@@ -32,6 +32,37 @@ export async function api<T>(method: string, path: string, body?: unknown, optio
   return data as T
 }
 
+/** Sent and total bytes of an upload, as it goes. */
+export type UploadProgress = { loaded: number; total: number }
+
+/**
+ * POSTs a file like `api`, reporting progress (fetch can't report it for uploads).
+ * Rejects with an `ApiError`, or an `AbortError` DOMException when `signal` aborts.
+ */
+export function uploadFile<T>(path: string, file: Blob, onProgress: (p: UploadProgress) => void, signal?: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    const aborted = () => reject(new DOMException('Upload cancelled.', 'AbortError'))
+    if (signal?.aborted) return aborted()
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+    xhr.open('POST', path)
+    xhr.withCredentials = true
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
+    xhr.setRequestHeader('X-Monterrey-CSRF', '1')
+    xhr.upload.onprogress = (event) => onProgress({ loaded: event.loaded, total: event.lengthComputable ? event.total : file.size })
+    xhr.onabort = aborted
+    xhr.onerror = () => reject(new ApiError(0, 'The connection to the server was lost.'))
+    xhr.onload = () => {
+      let data: unknown = {}
+      try { data = xhr.responseText ? JSON.parse(xhr.responseText) : {} } catch { /* not JSON */ }
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(data as T)
+      if (xhr.status === 401) window.dispatchEvent(new Event('monterrey:session-expired'))
+      reject(new ApiError(xhr.status, (data as { error?: string }).error ?? xhr.statusText))
+    }
+    xhr.send(file)
+  })
+}
+
 export type User = {
   id: number
   username: string

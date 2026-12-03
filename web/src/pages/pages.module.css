@@ -342,6 +342,41 @@ button.avatar {
 .dropZone p {
   margin: 0;
 }
+.uploadProgress {
+  display: grid;
+  gap: var(--space-s8);
+  margin-top: var(--space-s12);
+  font: 400 14px var(--font-sans);
+}
+.uploadName {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.uploadTrack {
+  height: 6px;
+  border-radius: var(--radius-bar);
+  background: var(--color-track);
+  overflow: hidden;
+}
+.uploadFill {
+  height: 100%;
+  border-radius: var(--radius-bar);
+  background: var(--color-accent);
+  transition: width 0.2s linear;
+}
+.uploadMeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-s12);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+@media (prefers-reduced-motion: reduce) {
+  .uploadFill {
+    transition: none;
+  }
+}
 .uploadResults {
   padding-inline-start: var(--space-s22);
   overflow-wrap: anywhere;
@@ -615,4 +650,53 @@ button.avatar {
 .serverNote {
   flex-basis: 100%;
   margin: 0;
+}
+
+/* Desktop window chrome (desktop D3) */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  max-width: min(560px, calc(100vw - 32px));
+  margin: 0;
+  padding: 12px 18px;
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+  font: 400 14px var(--font-sans);
+  z-index: 20;
+}
+.shortcuts {
+  display: grid;
+  gap: var(--space-s16);
+  min-width: min(440px, 80vw);
+}
+.shortcuts section {
+  display: grid;
+  gap: var(--space-s6);
+}
+.shortcuts h3 {
+  margin: 0;
+  color: var(--color-text-tertiary);
+}
+.shortcuts dl {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+.shortcuts dl div {
+  display: grid;
+  grid-template-columns: minmax(150px, 40%) 1fr;
+  gap: var(--space-s16);
+  font: 400 14px var(--font-sans);
+}
+.shortcuts dd {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.shortcuts kbd {
+  font: 500 13px var(--font-sans);
+  color: var(--color-ink);
 }
