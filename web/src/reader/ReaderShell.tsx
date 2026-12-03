@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type R
 import type { Chapter } from '../api'
 import { ContentsList } from '../components/ContentsList'
 import { ReaderDialog } from './ReaderDialog'
+import { swipeStep } from './swipe'
 import { useMedia } from './useMedia'
 import styles from './reader.module.css'
 
@@ -116,11 +117,33 @@ export function ReaderShell(props: Props) {
     if (Math.abs(wheelDistance.current) >= 38) props.turn(sign)
   })
 
+  // Touch screens (iPad): a horizontal swipe turns the page, like the wheel.
+  // It's off where the wheel doesn't turn pages (scrolled layout, zoomed comic).
+  const swipe = useRef<{ x: number; y: number; at: number } | null>(null)
+  const handleTouchStart = useEffectEvent((event: TouchEvent) => {
+    const touch = event.touches[0]
+    swipe.current = event.touches.length === 1 && touch ? { x: touch.clientX, y: touch.clientY, at: performance.now() } : null
+  })
+  const handleTouchEnd = useEffectEvent((event: TouchEvent) => {
+    const start = swipe.current
+    const touch = event.changedTouches[0]
+    swipe.current = null
+    if (!start || !touch || event.touches.length > 0) return
+    if (!props.wheelTurns || !ready || (panel && !sidebar)) return
+    // Selecting text by dragging isn't a swipe.
+    const selection = (event.view ?? window).getSelection()
+    if (selection && !selection.isCollapsed) return
+    const step = swipeStep(touch.clientX - start.x, touch.clientY - start.y, performance.now() - start.at, Boolean(rtl))
+    if (step) props.turn(step)
+  })
+
   useEffect(() => {
     const element = surface.current
     if (!element) return
     const key = (event: KeyboardEvent) => handleKey(event)
     const wheel = (event: WheelEvent) => handleWheel(event)
+    const touchStart = (event: TouchEvent) => handleTouchStart(event)
+    const touchEnd = (event: TouchEvent) => handleTouchEnd(event)
     const syncFullscreen = () => setFullscreen(document.fullscreenElement === root.current)
     const frames = new Map<HTMLIFrameElement, () => void>()
     function bind(frame: HTMLIFrameElement) {
@@ -128,12 +151,16 @@ export function ReaderShell(props: Props) {
       function clear() {
         document?.removeEventListener('keydown', key, true)
         document?.removeEventListener('wheel', wheel, true)
+        document?.removeEventListener('touchstart', touchStart, true)
+        document?.removeEventListener('touchend', touchEnd, true)
       }
       function onLoad() {
         clear()
         document = frame.contentDocument
         document?.addEventListener('keydown', key, true)
         document?.addEventListener('wheel', wheel, { passive: false, capture: true })
+        document?.addEventListener('touchstart', touchStart, { passive: true, capture: true })
+        document?.addEventListener('touchend', touchEnd, { passive: true, capture: true })
       }
       frame.addEventListener('load', onLoad)
       onLoad()
@@ -149,6 +176,8 @@ export function ReaderShell(props: Props) {
     }
     window.addEventListener('keydown', key, true)
     element.addEventListener('wheel', wheel, { passive: false })
+    element.addEventListener('touchstart', touchStart, { passive: true })
+    element.addEventListener('touchend', touchEnd, { passive: true })
     document.addEventListener('fullscreenchange', syncFullscreen)
     const mutations = new MutationObserver(updateFrames)
     mutations.observe(element, { childList: true, subtree: true })
@@ -156,6 +185,8 @@ export function ReaderShell(props: Props) {
     return () => {
       window.removeEventListener('keydown', key, true)
       element.removeEventListener('wheel', wheel)
+      element.removeEventListener('touchstart', touchStart)
+      element.removeEventListener('touchend', touchEnd)
       document.removeEventListener('fullscreenchange', syncFullscreen)
       mutations.disconnect()
       for (const release of frames.values()) release()

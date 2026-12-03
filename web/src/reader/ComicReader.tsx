@@ -1,7 +1,8 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { api, bookPath } from '../api'
 import { comicGroups, comicImageURL, comicLocator, pageAspect, restoreComic, type ComicLayout, type ComicManifest, type ComicPage } from './comicPages'
 import { ReaderShell } from './ReaderShell'
+import { tapSide } from './swipe'
 import { ResumeNotice } from './ReaderOptions'
 import { ReadingSettingsPanel } from './ReadingSettingsPanel'
 import { pagePalette, warmthTint } from './readingSettings'
@@ -191,6 +192,16 @@ export default function ComicReader(props: BookReaderView) {
     else moveTo(groups[Math.max(0, Math.min(groups.length - 1, groupIndex + step))]?.[0] ?? index)
   }
 
+  // A tap or click on the left or right third of the page turns it (mirrored for
+  // right-to-left books), as in other comic readers. Not while zoomed in, where a
+  // drag pans, nor in the scrolled layout.
+  function tapTurn(event: MouseEvent<HTMLDivElement>) {
+    if (layout === 'scroll' || zoom > 1 || event.button !== 0) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const side = tapSide((event.clientX - rect.left) / rect.width)
+    if (side) turn(rtl ? -side : side)
+  }
+
   function touchStart(event: PointerEvent<HTMLDivElement>) {
     if (event.pointerType === 'mouse' && (zoom <= 1 || event.button !== 0)) return
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
@@ -295,6 +306,7 @@ export default function ComicReader(props: BookReaderView) {
     <div className={styles.comicViewport} ref={viewport} onScroll={observeScroll}
       data-zoom={zoom.toFixed(2)} data-layout={layout}
       style={{ touchAction: layout === 'scroll' ? 'pan-y' : 'none' }}
+      onClick={tapTurn}
       onPointerDown={touchStart} onPointerMove={touchMove} onPointerUp={endTouch} onPointerCancel={endTouch}
       onLostPointerCapture={endTouch}>
       {ready && (layout === 'scroll' ? <div className={styles.comicScroll} ref={scrollPages} style={{ width: scrollWidth }}>
