@@ -142,6 +142,36 @@ cp data/monterrey.db /mnt/raid6/backups/monterrey-$(date +%F).db
 tools/deploy.sh server
 ```
 
+## Server on a VPS (for readers outside the LAN)
+
+`tools/deploy-vps.sh` runs a second, separate server on a VPS, behind
+[Caddy](https://caddyserver.com) with an automatic Let's Encrypt certificate. It uses an
+`sslip.io` name (`77-90-40-224.sslip.io` resolves to `77.90.40.224`), so no DNS setup is needed.
+
+| | |
+|---|---|
+| Server | <https://77-90-40-224.sslip.io>, containers `monterrey` and `caddy`, restart automatically |
+| VPS | `root@77.90.40.224` (Ubuntu, Docker), everything in `/srv/monterrey` |
+| Books | `/srv/monterrey/books` as "Library", plus **Uploads** (Admin → Libraries → upload EPUB/CBZ) |
+| Accounts | `admin`, and readers made with `tools/deploy-vps.sh reader NAME`; passwords are in `vps.env` |
+
+```bash
+cp vps.env.example vps.env        # once: VPS_HOST and VPS_DOMAIN
+tools/deploy-vps.sh server        # build on the VPS from the last commit and (re)start
+tools/deploy-vps.sh books DIR     # copy EPUB/CBZ files from DIR into the library
+tools/deploy-vps.sh reader NAME   # a reader account
+tools/deploy-vps.sh status        # health and book counts
+tools/deploy-vps.sh logs
+```
+
+The VPS builds the image itself from `git archive HEAD`, so uncommitted changes aren't
+deployed. The server listens on `127.0.0.1:8080` only; Caddy is the only thing on ports 80
+and 443. Discovery and self-registration are off.
+
+Because every request reaches the server from Caddy, the server sees one address for
+everyone, so its sign-in rate limit is shared: someone guessing passwords can briefly lock
+readers out of signing in (already signed-in devices keep working).
+
 ## iPad / iPhone
 
 ### One-time Mac setup

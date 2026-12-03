@@ -25,3 +25,7 @@ node_modules/
 # Deploy settings (tools/deploy.sh)
 deploy.env
 compose.override.yaml
+
+# VPS settings and generated passwords (tools/deploy-vps.sh)
+vps.env
+vps.env.tmp
