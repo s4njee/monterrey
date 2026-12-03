@@ -168,9 +168,13 @@ The VPS builds the image itself from `git archive HEAD`, so uncommitted changes 
 deployed. The server listens on `127.0.0.1:8080` only; Caddy is the only thing on ports 80
 and 443. Discovery and self-registration are off.
 
-Because every request reaches the server from Caddy, the server sees one address for
-everyone, so its sign-in rate limit is shared: someone guessing passwords can briefly lock
-readers out of signing in (already signed-in devices keep working).
+Every request reaches the server from Caddy, so the script sets
+`MONTERREY_TRUSTED_PROXIES=127.0.0.1,::1`. The server then takes each reader's address from
+the `X-Forwarded-For` header Caddy adds, and the sign-in limits (5 wrong passwords a minute
+per account and address, 30 per address) apply to each reader separately. Someone guessing
+passwords locks out only themselves. Set the same variable for any other reverse proxy in
+front of the server, and leave it empty when readers connect directly: it would let them
+pick their own address.
 
 ## iPad / iPhone
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -74,14 +73,6 @@ func (a *api) requireUser(next http.Handler, adminOnly bool) http.Handler {
 		ctx := context.WithValue(context.WithValue(r.Context(), userKey, u), tokenKey, tok)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
-}
-
-func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
 }
 
 func (a *api) secure(r *http.Request) bool {
@@ -194,7 +185,7 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	ip := clientIP(r)
+	ip := a.clientIP(r)
 	key := ip + "|" + strings.ToLower(req.Username)
 	for _, c := range []struct {
 		lim *auth.Limiter
@@ -289,7 +280,7 @@ func (a *api) changePassword(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	// Same limits as sign-in, so a stolen session can't be used to guess the password.
 	// 403, not 401: the session is fine, and clients treat 401 as "signed out".
-	key := clientIP(r) + "|" + strings.ToLower(u.Username)
+	key := a.clientIP(r) + "|" + strings.ToLower(u.Username)
 	if ok, wait := a.userLimit.Allowed(key); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many attempts; try again in %d seconds", int(wait.Seconds())+1))

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"time"
 
@@ -36,6 +37,9 @@ type Options struct {
 	PublicURL         *url.URL
 	AllowRegistration bool
 	SessionTTL        time.Duration
+	// TrustedProxies are reverse proxies whose X-Forwarded-For is believed when they
+	// connect, so sign-in limits count each client behind them separately.
+	TrustedProxies []netip.Prefix
 	// Background is the server lifetime context, for work that outlives a request (scans).
 	Background context.Context
 }

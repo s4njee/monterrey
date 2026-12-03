@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -38,6 +39,10 @@ type Config struct {
 	Name              string        // MONTERREY_NAME, default "Monterrey on <hostname>"; shown to apps that discover the server
 	AdminUser         string        // MONTERREY_ADMIN_USER, optional; creates the first admin when there are no accounts
 	AdminPassword     string        // MONTERREY_ADMIN_PASSWORD, required with MONTERREY_ADMIN_USER
+	// MONTERREY_TRUSTED_PROXIES, optional: addresses or CIDR ranges of reverse proxies in
+	// front of the server ("127.0.0.1", "10.0.0.0/8, ::1"). Their X-Forwarded-For is used
+	// to tell clients apart for sign-in limits. Leave empty when clients connect directly.
+	TrustedProxies []netip.Prefix
 }
 
 // Error names the offending environment variable.
@@ -101,6 +106,14 @@ func Load(getenv func(string) string) (Config, error) {
 			return c, &Error{"MONTERREY_PUBLIC_URL", v, "must be an absolute http(s) URL"}
 		}
 		c.PublicURL = u
+	}
+
+	if v := get("MONTERREY_TRUSTED_PROXIES", ""); v != "" {
+		proxies, err := parseProxies(v)
+		if err != nil {
+			return c, err
+		}
+		c.TrustedProxies = proxies
 	}
 
 	if err := c.LogLevel.UnmarshalText([]byte(get("MONTERREY_LOG_LEVEL", "info"))); err != nil {
@@ -183,6 +196,28 @@ func parseLibraries(spec string) ([]Library, error) {
 		return nil, &Error{"MONTERREY_LIBRARIES", spec, "no libraries configured"}
 	}
 	return libs, nil
+}
+
+// parseProxies reads a comma-separated list of addresses and CIDR ranges.
+func parseProxies(spec string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, part := range strings.Split(spec, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(part); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(part)
+		if err != nil || addr.Zone() != "" {
+			return nil, &Error{"MONTERREY_TRUSTED_PROXIES", spec, fmt.Sprintf("%q is not an IP address or CIDR range", part)}
+		}
+		addr = addr.Unmap()
+		out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	return out, nil
 }
 
 // FromEnv loads configuration from the process environment.

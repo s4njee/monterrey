@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -92,5 +93,25 @@ func TestAdminBootstrapSettings(t *testing.T) {
 		if _, err := Load(env(half)); err == nil {
 			t.Fatalf("accepted only one of the pair: %v", half)
 		}
+	}
+}
+
+func TestTrustedProxies(t *testing.T) {
+	c, err := Load(env(map[string]string{"MONTERREY_TRUSTED_PROXIES": "127.0.0.1, 10.0.0.0/8 ,::1,"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := fmt.Sprint(c.TrustedProxies)
+	if got != "[127.0.0.1/32 10.0.0.0/8 ::1/128]" {
+		t.Fatalf("proxies = %s", got)
+	}
+	for _, bad := range []string{"localhost", "10.0.0.0/33", "fe80::1%eth0"} {
+		var cerr *Error
+		if _, err := Load(env(map[string]string{"MONTERREY_TRUSTED_PROXIES": bad})); !errors.As(err, &cerr) || cerr.Key != "MONTERREY_TRUSTED_PROXIES" {
+			t.Errorf("%q: err = %v", bad, err)
+		}
+	}
+	if c, _ := Load(env(nil)); c.TrustedProxies != nil {
+		t.Fatalf("default proxies = %v", c.TrustedProxies)
 	}
 }

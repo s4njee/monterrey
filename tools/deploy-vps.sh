@@ -78,6 +78,7 @@ docker run -d --name monterrey --restart unless-stopped --network host --user 65
   -e MONTERREY_PUBLIC_URL="https://$DOMAIN" \
   -e MONTERREY_NAME=Monterrey \
   -e MONTERREY_DISCOVERY=false \
+  -e MONTERREY_TRUSTED_PROXIES=127.0.0.1,::1 \
   -e MONTERREY_LIBRARIES=Library=/books \
   -e MONTERREY_UPLOADS_DIR=/data/uploads \
   -v "$REMOTE/books:/books:ro" -v "$REMOTE/data:/data" \

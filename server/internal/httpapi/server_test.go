@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -46,7 +47,7 @@ func newApp(t *testing.T, withBooks bool, web fstest.MapFS) *testApp {
 	return newAppWithUploadDir(t, withBooks, web, "")
 }
 
-func newAppWithUploadDir(t *testing.T, withBooks bool, web fstest.MapFS, uploads string) *testApp {
+func newAppWithUploadDir(t *testing.T, withBooks bool, web fstest.MapFS, uploads string, configure ...func(*Options)) *testApp {
 	t.Helper()
 	ctx := context.Background()
 	libDir := t.TempDir()
@@ -97,6 +98,9 @@ func newAppWithUploadDir(t *testing.T, withBooks bool, web fstest.MapFS, uploads
 	if web != nil {
 		opts.Web = web
 	}
+	for _, f := range configure {
+		f(&opts)
+	}
 	srv := httptest.NewServer(New(opts))
 	t.Cleanup(srv.Close)
 	return &testApp{t, srv, st, sc}
@@ -108,6 +112,8 @@ type client struct {
 	http  *http.Client
 	token string
 	csrf  bool
+	// forwardedFor, when set, is sent as X-Forwarded-For (as a reverse proxy would).
+	forwardedFor string
 }
 
 func (a *testApp) web() *client {
@@ -135,6 +141,9 @@ func (c *client) request(method, path string, r io.Reader, contentType string) (
 	}
 	if c.csrf {
 		req.Header.Set(csrfHeader, "1")
+	}
+	if c.forwardedFor != "" {
+		req.Header.Set("X-Forwarded-For", c.forwardedFor)
 	}
 	h := c.http
 	if h == nil {
@@ -272,6 +281,34 @@ func TestLoginRateLimit(t *testing.T) {
 	if res.StatusCode != 429 || res.Header.Get("Retry-After") == "" {
 		t.Fatalf("6th attempt: %d", res.StatusCode)
 	}
+}
+
+// Behind a trusted proxy each client has its own limit; otherwise X-Forwarded-For is ignored.
+func TestLoginRateLimitBehindProxy(t *testing.T) {
+	wrong := map[string]any{"username": "ada", "password": "wrong password!"}
+	right := map[string]any{"username": "ada", "password": pw}
+
+	app := newAppWithUploadDir(t, false, nil, "", func(o *Options) {
+		o.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32"), netip.MustParsePrefix("::1/128")}
+	})
+	app.setupAdmin()
+	guesser := &client{app: app, forwardedFor: "203.0.113.7"}
+	for range 5 {
+		guesser.json("POST", "/api/auth/login", wrong, 401, nil)
+	}
+	guesser.json("POST", "/api/auth/login", right, 429, nil)
+	// A friend behind the same proxy still signs in.
+	(&client{app: app, forwardedFor: "198.51.100.20"}).json("POST", "/api/auth/login", right, 200, nil)
+	// A forged entry on the left doesn't hide the guesser.
+	(&client{app: app, forwardedFor: "198.51.100.99, 203.0.113.7"}).json("POST", "/api/auth/login", right, 429, nil)
+
+	// Not trusted: the header is ignored, so changing it doesn't escape the limit.
+	direct := newApp(t, false, nil)
+	direct.setupAdmin()
+	for i := range 5 {
+		(&client{app: direct, forwardedFor: fmt.Sprintf("203.0.113.%d", i)}).json("POST", "/api/auth/login", wrong, 401, nil)
+	}
+	(&client{app: direct, forwardedFor: "198.51.100.20"}).json("POST", "/api/auth/login", right, 429, nil)
 }
 
 func TestChangePassword(t *testing.T) {
