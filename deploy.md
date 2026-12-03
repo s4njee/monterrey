@@ -176,6 +176,77 @@ passwords locks out only themselves. Set the same variable for any other reverse
 front of the server, and leave it empty when readers connect directly: it would let them
 pick their own address.
 
+## Server on a Raspberry Pi, through a Cloudflare Tunnel
+
+`tools/deploy-pi.sh` runs the server on a Raspberry Pi at home, serving book folders that are
+already on the Pi. Readers outside reach it through a
+[Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/):
+the Pi connects out to Cloudflare, so no port is opened on the router and the home IP isn't
+shown. Nothing is uploaded, and the library can be as big as the Pi's disk.
+
+**What you need**
+- A Raspberry Pi 4 or 5 with at least 2 GB of memory, running a 64-bit OS (Raspberry Pi OS or
+  Ubuntu), with SSH key login. The image is built on the Pi, and the web build needs the memory.
+- The books on a USB SSD or hard drive rather than the SD card, plus `PI_DIR` (database, covers
+  and the resized-page cache) on the same drive if possible.
+- A domain whose DNS is on Cloudflare (a free account is enough). Cloudflare's no-domain
+  "quick tunnels" change address on every restart, so they don't suit this.
+- Ethernet, if you can. Readers share your home upload bandwidth with everything else, torrents
+  included.
+
+**One-time setup**
+1. `cp pi.env.example pi.env`, then set `PI_HOST` and `PI_LIBRARIES` (for example
+   `Manga=/mnt/books/manga`). Paths with spaces are fine.
+2. `tools/deploy-pi.sh setup` installs Docker on the Pi if it's missing (it asks for the Pi
+   user's sudo password). Sign out and back in on the Pi afterwards.
+3. `tools/deploy-pi.sh server` builds and starts the server on the Pi only, without a tunnel,
+   and creates the admin account (its password goes in `pi.env`). `tools/deploy-pi.sh status`
+   should list the libraries with their book counts.
+4. In the Cloudflare dashboard, under **Zero Trust → Networks → Tunnels**, create a tunnel of type
+   **Cloudflared**. Copy its token (the long string after `--token` in the install command) into
+   `PI_TUNNEL_TOKEN`. Skip installing the connector: the script runs it in Docker.
+5. In the same tunnel, add a **public hostname**, such as `books.example.com`, with service
+   **HTTP** and URL `localhost:8080`. Put the hostname in `PI_DOMAIN`.
+6. `tools/deploy-pi.sh server` again. This time it also starts `cloudflared` and waits until
+   `https://$PI_DOMAIN` answers.
+7. `tools/deploy-pi.sh reader NAME` creates your friend's account. Send them the address and
+   the password (`PI_READER_NAME` in `pi.env`).
+
+```bash
+tools/deploy-pi.sh server        # build on the Pi from the last commit and (re)start
+tools/deploy-pi.sh books DIR     # copy EPUB/CBZ files from here into the first library
+tools/deploy-pi.sh reader NAME   # a reader account
+tools/deploy-pi.sh status        # health and book counts
+tools/deploy-pi.sh logs          # server log
+tools/deploy-pi.sh tunnel-logs   # cloudflared log
+```
+
+**How it runs**
+- **Containers:** `monterrey` and `cloudflared`, both with host networking and restarting
+  automatically, including after the Pi reboots.
+- **Server:** listens on `127.0.0.1:8080` only, so the tunnel is the only way in from
+  outside. Discovery is off.
+- **Sign-in limits:** `cloudflared` connects from localhost and passes each reader's address
+  on in `X-Forwarded-For`, so `MONTERREY_TRUSTED_PROXIES=127.0.0.1,::1` counts readers
+  separately, as on the VPS.
+- **Files:** the server runs as the Pi user, so it can read your book folders, which are
+  mounted read-only, and write `PI_DIR` without any `chown`.
+- **New books:** books copied into a library folder appear within seconds.
+- **Build cache:** a week's worth is kept, so rebuilds are quick without the disk slowly
+  filling up.
+- **Tunnel token:** it's a password for the tunnel. It's kept in `pi.env` here and in
+  `PI_DIR/tunnel.env` on the Pi, both readable only by their owner.
+
+**Limits of the free Cloudflare plan**
+- **Uploads:** one upload can be at most 100 MB. Larger web uploads (Admin → Upload) fail
+  with a message saying so. Copy big files onto the Pi instead, with `tools/deploy-pi.sh books`
+  or any file copy.
+- **Reading and downloads:** these aren't affected. The reader fetches one comic page at a
+  time, and downloads have no size limit.
+- **Cloudflare's terms:** they don't want the free plan used mainly for serving large amounts
+  of media. A few readers of a personal library is light use, but read the current terms if
+  the audience grows.
+
 ## iPad / iPhone
 
 ### One-time Mac setup

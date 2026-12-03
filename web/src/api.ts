@@ -27,9 +27,23 @@ export async function api<T>(method: string, path: string, body?: unknown, optio
     if (res.status === 401 && !path.startsWith('/api/auth/')) {
       window.dispatchEvent(new Event('monterrey:session-expired'))
     }
-    throw new ApiError(res.status, (data as { error?: string }).error ?? res.statusText)
+    throw new ApiError(res.status, errorMessage(res.status, data, res.statusText))
   }
   return data as T
+}
+
+/**
+ * The message for a failed request. The server sends JSON errors; a proxy in front of it
+ * (Caddy, a Cloudflare Tunnel) sends its own HTML pages, and over HTTP/2 there's no status
+ * text either, so those get a message of their own.
+ */
+export function errorMessage(status: number, data: unknown, statusText: string) {
+  const error = (data as { error?: unknown } | null)?.error
+  if (typeof error === 'string' && error) return error
+  if (status === 413) return 'This file is too large to send through the connection to the server. Copy it into the server\'s books folder instead.'
+  if (status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 530))
+    return 'The server isn\'t reachable right now. Try again in a minute.'
+  return statusText || `The request failed (HTTP ${status}).`
 }
 
 /** Sent and total bytes of an upload, as it goes. */
@@ -57,7 +71,7 @@ export function uploadFile<T>(path: string, file: Blob, onProgress: (p: UploadPr
       try { data = xhr.responseText ? JSON.parse(xhr.responseText) : {} } catch { /* not JSON */ }
       if (xhr.status >= 200 && xhr.status < 300) return resolve(data as T)
       if (xhr.status === 401) window.dispatchEvent(new Event('monterrey:session-expired'))
-      reject(new ApiError(xhr.status, (data as { error?: string }).error ?? xhr.statusText))
+      reject(new ApiError(xhr.status, errorMessage(xhr.status, data, xhr.statusText)))
     }
     xhr.send(file)
   })

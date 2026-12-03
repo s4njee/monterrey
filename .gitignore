@@ -29,3 +29,6 @@ compose.override.yaml
 # VPS settings and generated passwords (tools/deploy-vps.sh)
 vps.env
 vps.env.tmp
+# Raspberry Pi settings, tunnel token and generated passwords (tools/deploy-pi.sh)
+pi.env
+pi.env.tmp
