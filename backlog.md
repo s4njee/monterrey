@@ -46,6 +46,8 @@ Also done alongside group 1:
 | R1.1 sidebar | Done (web, iPad) | At 1000 px wide or more, the page reflows beside a 340 px sidebar. `Esc`, `A` and Done close it, and page turns keep working beside it. On the app, Back closes it. Narrower screens keep the bottom sheet. |
 | R1.2 order | Done | Text size, font list (each name in its own face), margins, page colour, warmth, page turns / scroll, Customize, Reset. Comics show page colour, warmth and their own layout and direction options. |
 | R1.4 reset | Done | Clears every chosen value and syncs. No confirmation step yet (the story asks for one when more than three values would change). |
+| R3.1 two-page spreads | Done (web) | **Pages: Auto** (the new default) shows two pages in landscape windows at least 900 px wide, so every iPad held sideways; One page and Two pages are fixed choices. Readium still drops to one page when two wouldn't each fit 40 characters a line (for example beside the open sidebar). Checked on an emulated iPad at 1180 × 820 (two pages) and 820 × 1180 (one). Not done: a first page on the right, which reflowable EPUBs don't have in practice; the app. |
+| R5.2 smart spreads | Done (web) | Comics also default to **Auto** (pairs in the same landscape windows). In pairs the cover is alone, a double-page spread is alone across the width, and pairing restarts after it. Manga pairs read right to left. Checked on the emulated iPad with the sample comic and manga. Not done in the app. |
 
 ---
 
@@ -95,7 +97,7 @@ mobile apps each hard-code their defaults (`web/src/reader/readingSettings.ts`,
 | Justification | On | **The book's own** | Some books are set ragged on purpose, such as poetry and code. |
 | Hyphenation | On | **On when justified and the language is supported** | Hyphenation without justification only adds noise. |
 | Layout | Paged | **Paged** | Unchanged. |
-| Two pages | Off (wide-screen option on web) | **Auto**: on in landscape on tablets and in windows ≥ 1200 px wide | Matches how books are read on large screens. |
+| Two pages | Off (wide-screen option on web) | **Auto**: on in landscape on tablets and in landscape windows ≥ 900 px wide | Matches how books are read on large screens. |
 | Page turn | Slide; none with Reduce Motion | **Slide**, and **Fade** with Reduce Motion | Reduce Motion should soften the animation, not remove it. |
 | Comic fit | Fit to screen | **Fit to screen**, with double-tap to zoom | Unchanged. |
 | Comic layout | Single, with spread as an option | **Auto**: two pages in landscape, spreads detected (R5.2) | No toggling needed when you rotate the device. |
@@ -388,6 +390,5 @@ As a reader, I never want to lose my place because I rotated the device or chang
 - **System font.** On the web, "System" means different fonts on different machines, so positions
   and page counts can differ between your devices. Is that acceptable, given that Locators keep
   the exact place either way?
-- **Two-page threshold.** 1200 px matches plan.md S4.3.1. The 13-inch iPad Air is 1366 points
-  wide in landscape and passes, but the 11-inch model (1180 points) would not. Should tablets use
-  orientation rather than width?
+- **Two-page threshold.** Settled (December 2026): orientation and width together, landscape and
+  at least 900 px, so every iPad held sideways (1,080–1,366 points) gets two pages.

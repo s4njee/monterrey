@@ -16,6 +16,7 @@ import { ReadingSettingsPanel } from './ReadingSettingsPanel'
 import { fontFamily, fontScale, pagePalette, recordReading, resolve, warmthTint, type ReadingSettings } from './readingSettings'
 import { marginChars } from './readingDefaults'
 import { useMedia } from './useMedia'
+import { epubColumns, SPREAD_QUERY } from './spreads'
 import { ReaderShell } from './ReaderShell'
 import type { BookReaderView } from './types'
 import styles from './reader.module.css'
@@ -136,7 +137,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const [demoTheme, setDemoTheme] = useState<ReaderThemeName>('paper')
   const [demoSize, setDemoSize] = useState(1)
   const [debugJump, setDebugJump] = useState('')
-  const [spread, setSpread] = useState(() => savedNumber('monterrey.epub.columns', 1, 1, 2) === 2)
+  const [pageChoice, setPageChoice] = useState(() => savedNumber('monterrey.epub.columns', 0, 0, 2))
   const [error, setError] = useState('')
   const [annotationError, setAnnotationError] = useState('')
   const [highlights, setHighlights] = useState<Highlight[]>([])
@@ -167,9 +168,8 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     else done()
   }, [])
   const rtl = reader?.book.readingDirection === 'rtl'
-  const wide = useMedia('(min-width: 1200px)')
-  // Two columns only make sense for page turns.
-  const columns = spread && wide && reader?.reading.layout !== 'scroll' ? 2 : 1
+  const landscape = useMedia(SPREAD_QUERY)
+  const columns = epubColumns(pageChoice, landscape, reader?.reading.layout === 'scroll')
   const settings = reader?.reading ?? demoSettings
   const palette = reader ? pagePalette(settings.pageTheme, reader.appDark) : readerThemes[demoTheme]
   const fontSize = reader ? undefined : demoSize
@@ -510,17 +510,19 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       </div>}
       settings={<ReadingSettingsPanel settings={settings} update={reader.setReading} appDark={reader.appDark}
         reset={reader.resetReading} isDefault={reader.readingIsDefault}>
-        <label className={styles.option}>Reading columns
-          <select value={spread ? 2 : 1} onChange={(e) => {
+        <label className={styles.option}>Pages
+          <select value={pageChoice} onChange={(e) => {
             const next = Number(e.target.value)
-            setSpread(next === 2)
+            setPageChoice(next)
             saveNumber('monterrey.epub.columns', next)
-          }} disabled={!wide || settings.layout === 'scroll'}>
-            <option value={1}>One column</option>
-            <option value={2}>Two columns</option>
+          }} disabled={settings.layout === 'scroll'}>
+            <option value={0}>Auto</option>
+            <option value={1}>One page</option>
+            <option value={2}>Two pages</option>
           </select>
         </label>
-        {!wide && <p className="t-caption">Two columns are available in windows at least 1,200 px wide.</p>}
+        {pageChoice === 0 && settings.layout !== 'scroll' &&
+          <p className="t-caption">Two pages side by side in landscape, on wide enough screens.</p>}
       </ReadingSettingsPanel>}
       notice={ready && offer ? <><ResumeNotice offer={offer}
         jump={() => {

@@ -556,7 +556,7 @@ As a laptop reader, I want to sign in from a browser.
 **S4.3.1 — Read EPUB (P0)**
 As a laptop reader, I want to read in the browser with the same feel as the app.
 - [x] The ts-toolkit navigator loads the book's RWPM (S1.4.4) and applies the Paper reading preferences (same fonts, size steps, themes).
-- [x] Paginated by default, with two columns on wide screens (≥ 1200 px) when the user turns it on.
+- [x] Paginated by default, with two pages side by side in landscape windows ≥ 900 px wide (Auto, backlog R3.1); one or two pages can also be fixed.
 - [x] Shared chrome: back, title, "Aa", TOC, scrubber, and "Page X of Y".
 
 **S4.3.2 — Sync on the web (P0)**

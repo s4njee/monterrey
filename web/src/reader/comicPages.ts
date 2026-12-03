@@ -2,7 +2,7 @@ import type { ReadingLocator } from '../api'
 
 export type ComicPage = { index: number; href?: string; width: number; height: number; spread: boolean; url: string }
 export type ComicManifest = { readingDirection: 'rtl' | 'ltr'; pages: ComicPage[] }
-export type ComicLayout = 'single' | 'spread' | 'scroll'
+export type ComicLayout = 'auto' | 'single' | 'spread' | 'scroll'
 
 const imageTypes: Record<string, string> = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
@@ -30,10 +30,14 @@ export function restoreComic(pages: ComicPage[], locator: ReadingLocator | undef
   return Math.max(0, Math.min(pages.length - 1, (locator.locations?.position ?? 1) - 1))
 }
 
+/**
+ * The pages shown together. In pairs, the cover is alone (it's a right-hand page in print),
+ * a double-page spread is alone across the whole width, and pairing starts again after it.
+ */
 export function comicGroups(pages: ComicPage[], pair: boolean) {
   const result: number[][] = []
   for (let index = 0; index < pages.length; index++) {
-    if (pair && !pages[index].spread && index + 1 < pages.length && !pages[index + 1].spread)
+    if (pair && index > 0 && !pages[index].spread && index + 1 < pages.length && !pages[index + 1].spread)
       result.push([index, ++index])
     else result.push([index])
   }

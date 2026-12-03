@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { api, bookPath } from '../api'
 import { comicGroups, comicImageURL, comicLocator, pageAspect, restoreComic, type ComicLayout, type ComicManifest, type ComicPage } from './comicPages'
+import { comicPairs, SPREAD_QUERY } from './spreads'
+import { useMedia } from './useMedia'
 import { ReaderShell } from './ReaderShell'
 import { tapSide } from './swipe'
 import { ResumeNotice } from './ReaderOptions'
@@ -29,11 +31,11 @@ function ComicImage({ page, width, lazy }: { page: ComicPage; width: number; laz
 function savedLayout(id: string): ComicLayout {
   try {
     const value = localStorage.getItem(`monterrey.comic.layout.${id}`)
-    if (value === 'spread' || value === 'scroll') return value
+    if (value === 'single' || value === 'spread' || value === 'scroll') return value
   } catch {
     // Settings work for this session without storage.
   }
-  return 'single'
+  return 'auto'
 }
 
 export default function ComicReader(props: BookReaderView) {
@@ -58,7 +60,8 @@ export default function ComicReader(props: BookReaderView) {
   const ignoreScroll = useRef(false)
   const pages = useMemo(() => manifest?.pages ?? [], [manifest])
   const rtl = manifest?.readingDirection === 'rtl'
-  const pairs = layout === 'spread' && size.width >= 640
+  const landscape = useMedia(SPREAD_QUERY)
+  const pairs = comicPairs(layout, landscape, size.width)
   const groups = useMemo(() => comicGroups(pages, pairs), [pages, pairs])
   const groupIndex = groups.findIndex((group) => group.includes(index))
   const visible = groups[groupIndex] ?? []
@@ -254,7 +257,7 @@ export default function ComicReader(props: BookReaderView) {
     for (let next = Math.max(0, index - 2); next <= Math.min(pageCount - 1, index + 4); next++) {
       if (layout !== 'scroll' && active.has(next)) continue
       const page = pages[next]
-      const width = layout === 'scroll' ? scrollWidth : fit(page, pairs && !page.spread ? 2 : 1)
+      const width = layout === 'scroll' ? scrollWidth : fit(page, groups.find((group) => group.includes(next))?.length ?? 1)
       const image = new Image()
       image.src = comicImageURL(page, width)
     }
@@ -281,8 +284,9 @@ export default function ComicReader(props: BookReaderView) {
       reset={props.resetReading} isDefault={props.readingIsDefault}>
       <label className={styles.option}>Comic layout
         <select value={layout} onChange={(e) => setMode(e.target.value as ComicLayout)}>
+          <option value="auto">Auto</option>
           <option value="single">Single page</option>
-          <option value="spread">Two-page spread</option>
+          <option value="spread">Two pages</option>
           <option value="scroll">Vertical scroll</option>
         </select>
       </label>
