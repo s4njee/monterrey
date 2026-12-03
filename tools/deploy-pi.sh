@@ -36,9 +36,11 @@ fi
 forward_pid=
 forward() {
   [[ -n $PI_DOMAIN || -n $forward_pid ]] && return
-  ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -N -L "${url##*:}:127.0.0.1:$PI_PORT" "$PI_HOST" &
+  ssh -o BatchMode=yes -o ExitOnForwardFailure=yes -o LogLevel=ERROR -N -L "${url##*:}:127.0.0.1:$PI_PORT" "$PI_HOST" 2>/dev/null &
   forward_pid=$!
   for _ in $(seq 1 20); do curl -fsS -o /dev/null "$url/healthz" 2>/dev/null && return; sleep 0.5; done
+  echo "deploy-pi: the server isn't answering on $PI_HOST; start it with: tools/deploy-pi.sh server" >&2
+  exit 1
 }
 cleanup() { [[ -n $forward_pid ]] && kill "$forward_pid" 2>/dev/null || true; }
 trap cleanup EXIT
@@ -57,6 +59,7 @@ json() { python3 -c 'import json,sys; it=iter(sys.argv[1:]); print(json.dumps({k
 
 # Signs in as the admin and prints a device token (revoked again by `signout`).
 signin() {
+  : "${PI_ADMIN_PASSWORD:?no admin password in pi.env yet; run: tools/deploy-pi.sh server}"
   curl -fsS "$url/api/auth/login" -H 'Content-Type: application/json' \
     -d "$(json username "$PI_ADMIN_USER" password "$PI_ADMIN_PASSWORD" client device deviceName deploy-pi platform linux)" |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])'
