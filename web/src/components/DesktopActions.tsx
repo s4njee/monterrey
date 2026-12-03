@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { BookDetail } from '../api'
 import {
-  downloadBook, libraryChanged, onOpened, pickFiles, pickFolder, removeDownload, type Opened, type ServerStatus,
+  downloadBook, libraryChanged, onCommand, onOpened, openWindow, pickFiles, pickFolder, removeDownload,
+  type FolderScan, type Opened, type ServerStatus,
 } from '../platform'
+import { ReaderDialog } from '../reader/ReaderDialog'
 import styles from '../pages/pages.module.css'
 
 function navigate(path: string) {
@@ -20,12 +22,6 @@ function describe(failed: Opened['failed']) {
 export function DesktopActions({ large = false }: { large?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
-
-  useEffect(() => onOpened((opened) => {
-    if (opened.failed.length) setNotice(describe(opened.failed))
-    if (opened.ids.length) navigate(`/read/${encodeURIComponent(opened.ids[0])}`)
-    else if (!opened.failed.length) dispatchEvent(new Event('monterrey:library-changed'))
-  }), [])
 
   async function run(action: () => Promise<Opened | { cancelled?: boolean; failed: Opened['failed']; added?: number }>) {
     setBusy(true)
@@ -108,5 +104,102 @@ export function DesktopBookActions({ book, onChange }: { book: BookDetail; onCha
     <button type="button" className={styles.secondaryButton} disabled={busy}
       onClick={() => { void run(() => removeDownload(book.id)) }}>Remove download</button>
     {error && <p className={`${styles.error} ${styles.serverNote}`} role="alert">{error}</p>}
+  </>
+}
+
+const mac = /Mac/.test(navigator.platform)
+const mod = mac ? '⌘' : 'Ctrl'
+const shortcuts: [string, [string, string][]][] = [
+  ['Reading', [
+    ['← →', 'Previous and next page'],
+    ['Space, Shift+Space', 'Next and previous page'],
+    ['Page Up, Page Down', 'Previous and next page'],
+    ['T', 'Contents'],
+    ['A', 'Reading settings'],
+    ['F', 'Full screen (the page)'],
+    [`${mod}+F`, 'Search in the book'],
+    ['Esc', 'Close a panel'],
+  ]],
+  ['Library', [
+    [`${mod}+O`, 'Open books'],
+    [`${mod}+Shift+O`, 'Add a folder'],
+    [`${mod}+F`, 'Search the library'],
+    [mac ? '⌘+Click' : 'Ctrl+Click, middle click', 'Open a book in a new window'],
+  ]],
+  ['Windows', [
+    [`${mod}+N`, 'New window'],
+    [`${mod}+Shift+N`, 'Open this page in a new window'],
+    [`${mod}+W`, 'Close the window'],
+    [`${mod}+=, ${mod}+−, ${mod}+0`, 'Zoom in, zoom out, actual size'],
+    [mac ? 'Ctrl+⌘+F' : 'F11', 'Full screen'],
+    [mac ? '⌘+[, ⌘+]' : 'Alt+←, Alt+→', 'Back and forward'],
+    [mac ? '' : 'Alt+Home', mac ? '' : 'Library'],
+    [`${mod}+/`, 'This list'],
+    [`${mod}+Q`, 'Quit'],
+  ]],
+]
+
+/**
+ * Monterrey Desktop's window-level behaviour, on every page: menu commands for
+ * the page (Library, Server, Keyboard Shortcuts), books opened from the menu,
+ * a drop or another start, and Ctrl/middle click to open a link in a new window.
+ */
+export function DesktopChrome() {
+  const [help, setHelp] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    const stops = [
+      onCommand('library', () => navigate('/')),
+      onCommand('server', () => navigate('/server')),
+      onCommand('shortcuts', () => setHelp((open) => !open)),
+      onOpened((opened) => {
+        setNotice(opened.failed.length ? describe(opened.failed) : '')
+        if (opened.ids.length) navigate(`/read/${encodeURIComponent(opened.ids[0])}`)
+        else if (!opened.failed.length) libraryChanged()
+      }),
+    ]
+    const folderAdded = (e: Event) => {
+      const scan = (e as CustomEvent<FolderScan & { error?: string }>).detail
+      if (scan.cancelled) return
+      setNotice(scan.error ?? (scan.failed?.length ? describe(scan.failed) : ''))
+      navigate('/')
+      libraryChanged()
+    }
+    // Ctrl/⌘+click or middle click on a link to a page of the app: a new window.
+    const click = (e: MouseEvent) => {
+      if (!(e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey)))) return
+      const link = (e.target as Element | null)?.closest?.('a[href^="/"]')
+      if (!link) return
+      e.preventDefault()
+      void openWindow(link.getAttribute('href') ?? '/')
+    }
+    window.addEventListener('monterrey:folder-added', folderAdded)
+    window.addEventListener('click', click, true)
+    window.addEventListener('auxclick', click, true)
+    return () => {
+      for (const stop of stops) stop()
+      window.removeEventListener('monterrey:folder-added', folderAdded)
+      window.removeEventListener('click', click, true)
+      window.removeEventListener('auxclick', click, true)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(''), 8000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  return <>
+    {notice && <p className={styles.toast} role="alert">{notice}</p>}
+    {help && <ReaderDialog title="Keyboard shortcuts" close={() => setHelp(false)}>
+      <div className={styles.shortcuts}>
+        {shortcuts.map(([group, keys]) => <section key={group}>
+          <h3 className="t-eyebrow">{group}</h3>
+          <dl>{keys.filter(([k]) => k).map(([k, what]) => <div key={k + what}><dt><kbd>{k}</kbd></dt><dd>{what}</dd></div>)}</dl>
+        </section>)}
+      </div>
+    </ReaderDialog>}
   </>
 }

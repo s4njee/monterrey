@@ -4,15 +4,23 @@
 //!
 //!   monterrey [book.epub | comic.cbz | comic.cbr | folder]…
 //!
-//! Files given on the command line or dropped on the window are added to the
-//! library and opened; folders become library folders.
+//! Files given on the command line or dropped on a window are added to the
+//! library and opened; folders become library folders. A second start hands its
+//! files to the running app (`single.rs`). Without files, the windows open at
+//! the last quit come back (`windows.rs`), so it opens on the last-read page.
 //!
 //! A Monterrey server can be signed in to from the Server page (D2); its device
 //! token is kept in the OS keychain (`keychain.rs`) and synced in the background.
+//! The menu bar is in `menu.rs` (D3).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod keychain;
+mod menu;
+#[cfg(feature = "perf")]
+mod perf;
+mod single;
+mod windows;
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
@@ -21,62 +29,89 @@ use std::time::Duration;
 use monterrey_core::{Core, Request, Response, Store};
 use serde_json::{Value, json};
 use tauri::http;
-use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, WebviewWindow, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
+
+use crate::windows::Windows;
 
 /// Tells the web app it's running in the desktop shell (see web/src/platform.ts).
 const INIT_SCRIPT: &str = "window.__MONTERREY_DESKTOP__ = { version: 1 };";
 
 fn main() {
+    keep_menu_in_window();
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    // Already running: it opens the files (or comes forward) instead.
+    if single::forward(&args) {
+        return;
+    }
 
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .menu(menu::build)
+        .on_menu_event(|app, event| menu::handle(app, event.id().as_ref()))
         .register_asynchronous_uri_scheme_protocol("monterrey", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             // Book files and dialogs can take a while: never block the UI thread.
             std::thread::spawn(move || responder.respond(serve(&app, &request)));
-        })
+        });
+    #[cfg(feature = "perf")]
+    let builder = builder.manage(perf::Perf::default());
+
+    builder
         .setup(move |app| {
             let data = app.path().app_data_dir()?;
             let cache = app.path().app_cache_dir()?;
+            app.manage(Windows::load(&data));
             let core = Arc::new(Core::with_secrets(Store::open(data, cache), Box::new(keychain::Keychain::open())));
             app.manage(core.clone());
             let handle = app.handle().clone();
             core.server.set_notify(Box::new(move || {
-                if let Some(w) = handle.get_webview_window("main") {
+                for w in handle.webview_windows().values() {
                     let _ = w.eval("window.dispatchEvent(new Event('monterrey:library-changed'))");
                 }
             }));
             core.start_sync();
 
+            let handle = app.handle().clone();
+            single::listen(move |message| opened_elsewhere(&handle, &message.paths));
+
             let (ids, failed) = core.add_paths(&args);
             for (path, error) in &failed {
                 eprintln!("monterrey: {}: {error}", path.display());
             }
-            let start = ids.first().map(|id| format!("/read/{id}")).unwrap_or_else(|| "/".into());
-            WebviewWindowBuilder::new(
-                app,
-                "main",
-                WebviewUrl::CustomProtocol(format!("monterrey://localhost{start}").parse()?),
-            )
-            .title("Monterrey")
-            .inner_size(1200.0, 860.0)
-            .min_inner_size(420.0, 360.0)
-            .background_color(tauri::window::Color(0xF5, 0xEE, 0xE1, 0xFF))
-            .initialization_script(init_script())
-            .build()?;
+            let session = app.state::<Windows>().session();
+            let pages = match ids.first() {
+                Some(id) => vec![format!("/read/{id}")],
+                None if args.is_empty() && !session.is_empty() => session,
+                None => vec!["/".into()],
+            };
+            for (i, page) in pages.iter().enumerate() {
+                windows::open(app.handle(), (i == 0).then_some("main"), page)?;
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
-                let app = window.app_handle().clone();
-                let paths = paths.clone();
-                std::thread::spawn(move || {
-                    let core = app.state::<Arc<Core>>();
-                    let (ids, failed) = core.add_paths(&paths);
-                    announce(&app, &ids, &failed);
-                });
+            let app = window.app_handle();
+            let Some(webview) = app.get_webview_window(window.label()) else { return };
+            match event {
+                WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                    let (app, paths) = (app.clone(), paths.clone());
+                    std::thread::spawn(move || {
+                        let core = app.state::<Arc<Core>>();
+                        let (ids, failed) = core.add_paths(&paths);
+                        announce(&webview, &ids, &failed);
+                    });
+                }
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) => app.state::<Windows>().remember(&webview),
+                WindowEvent::CloseRequested { .. } => {
+                    let windows = app.state::<Windows>();
+                    windows.remember(&webview);
+                    // The last window: the app quits, so this is what to reopen.
+                    if app.webview_windows().len() <= 1 {
+                        windows.set_session(vec![windows::page_of(&webview)]);
+                    }
+                }
+                _ => {}
             }
         })
         .build(tauri::generate_context!())
@@ -86,6 +121,38 @@ fn main() {
                 flush(app);
             }
         });
+}
+
+/// KDE's global menu (`appmenu-gtk-module`, loaded through `GTK_MODULES`)
+/// recurses without end when muda attaches a menu bar, and the app dies of a
+/// stack overflow. Without the module the menu bar stays in the window.
+/// Runs first in `main`, before GTK and any other thread start.
+fn keep_menu_in_window() {
+    if cfg!(target_os = "linux")
+        && let Ok(modules) = std::env::var("GTK_MODULES")
+        && modules.contains("appmenu-gtk-module")
+    {
+        let kept: Vec<&str> = modules.split(':').filter(|m| !m.is_empty() && *m != "appmenu-gtk-module").collect();
+        // SAFETY: single-threaded here; nothing else reads the environment yet.
+        unsafe {
+            std::env::set_var("GTK_MODULES", kept.join(":"));
+            std::env::remove_var("UBUNTU_MENUPROXY");
+        }
+    }
+}
+
+/// Files from a second start (`monterrey book.epub` while running).
+fn opened_elsewhere(app: &AppHandle, paths: &[PathBuf]) {
+    let core = app.state::<Arc<Core>>().inner().clone();
+    let (ids, failed) = core.add_paths(paths);
+    let window = windows::focused(app);
+    if let Some(w) = &window {
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        announce(w, &ids, &failed);
+    } else if let Some(id) = ids.first() {
+        let _ = windows::open(app, Some("main"), &format!("/read/{id}"));
+    }
 }
 
 /// Sends the last reading position before quitting, waiting at most two seconds.
@@ -104,7 +171,7 @@ fn flush(app: &AppHandle) {
 
 /// The page's start-up script. Debug builds also run `$MONTERREY_DEV_SCRIPT`
 /// (a JavaScript file), which the desktop checks use to drive the reader.
-fn init_script() -> String {
+pub(crate) fn init_script() -> String {
     let mut script = INIT_SCRIPT.to_string();
     if cfg!(debug_assertions)
         && let Some(extra) = std::env::var_os("MONTERREY_DEV_SCRIPT").and_then(|p| std::fs::read_to_string(p).ok())
@@ -113,15 +180,19 @@ fn init_script() -> String {
         script.push_str(&extra);
         script.push_str("\n}");
     }
+    #[cfg(feature = "perf")]
+    if let Some(extra) = perf::script() {
+        script.push_str("\nif (window.top === window) {\n");
+        script.push_str(&extra);
+        script.push_str("\n}");
+    }
     script
 }
 
-/// Tells the page what was just added (it opens the first book or shows the problems).
-fn announce(app: &AppHandle, ids: &[String], failed: &[(PathBuf, String)]) {
+/// Tells a page what was just added (it opens the first book or shows the problems).
+pub(crate) fn announce(window: &WebviewWindow, ids: &[String], failed: &[(PathBuf, String)]) {
     let detail = opened_json(ids, failed);
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.eval(format!("window.dispatchEvent(new CustomEvent('monterrey:opened', {{ detail: {detail} }}))"));
-    }
+    let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('monterrey:opened', {{ detail: {detail} }}))"));
 }
 
 fn opened_json(ids: &[String], failed: &[(PathBuf, String)]) -> Value {
@@ -139,13 +210,37 @@ fn serve(app: &AppHandle, request: &http::Request<Vec<u8>>) -> http::Response<Ve
     let response = if path.starts_with("/api/") {
         let core = app.state::<Arc<Core>>();
         match (method, path) {
-            ("POST", "/api/local/pick-files") => pick_files(app, &core),
+            ("POST", "/api/local/pick-files") => {
+                let (ids, failed) = core.add_paths(&pick_paths(app));
+                Response::json(&opened_json(&ids, &failed))
+            }
             ("POST", "/api/local/pick-folder") => pick_folder(app, &core),
+            // Ctrl/middle click on a book: a window of its own.
+            ("POST", "/api/local/windows") => {
+                let body: Value = serde_json::from_slice(request.body()).unwrap_or(Value::Null);
+                match windows::open(app, None, body["page"].as_str().unwrap_or("/")) {
+                    Ok(_) => Response::no_content(),
+                    Err(e) => Response::error(500, &e.to_string()),
+                }
+            }
             // Debug builds: lets MONTERREY_DEV_SCRIPT report back to the terminal.
             ("POST", "/api/local/dev-log") if cfg!(debug_assertions) => {
                 eprintln!("[page] {}", String::from_utf8_lossy(request.body()));
                 Response::no_content()
             }
+            // Debug builds: runs a menu item (the desktop checks can't click the menu bar).
+            ("POST", "/api/local/dev-menu") if cfg!(debug_assertions) => {
+                menu::handle(app, uri.query().unwrap_or(""));
+                std::thread::sleep(Duration::from_millis(600));
+                let open: Vec<Value> = app
+                    .webview_windows()
+                    .iter()
+                    .map(|(label, w)| json!({"label": label, "page": windows::page_of(w)}))
+                    .collect();
+                Response::json(&json!({"windows": open}))
+            }
+            #[cfg(feature = "perf")]
+            ("POST", p) if p.starts_with("/api/local/perf/") => perf::handle(app, p, request.body()),
             _ => core.handle(&Request { method, path, query: uri.query().unwrap_or(""), body: request.body() }),
         }
     } else {
@@ -180,19 +275,19 @@ fn asset(app: &AppHandle, path: &str) -> Response {
     }
 }
 
-fn pick_files(app: &AppHandle, core: &Core) -> Response {
+/// The system's Open dialog. Blocks: call it off the UI thread.
+pub(crate) fn pick_paths(app: &AppHandle) -> Vec<PathBuf> {
     let picked = app
         .dialog()
         .file()
         .set_title("Open books")
         .add_filter("Books and comics", &["epub", "cbz", "cbr"])
         .blocking_pick_files();
-    let paths: Vec<PathBuf> = picked.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).collect();
-    let (ids, failed) = core.add_paths(&paths);
-    Response::json(&opened_json(&ids, &failed))
+    picked.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).collect()
 }
 
-fn pick_folder(app: &AppHandle, core: &Core) -> Response {
+/// The system's folder dialog; adds and scans the folder. Blocks.
+pub(crate) fn pick_folder(app: &AppHandle, core: &Core) -> Response {
     let Some(folder) = app.dialog().file().set_title("Add a folder to your library").blocking_pick_folder() else {
         return Response::json(&json!({"cancelled": true}));
     };

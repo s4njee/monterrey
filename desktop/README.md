@@ -13,8 +13,9 @@ With D2 (server sign-in and sync) the binary is 9.9 MB and the `.deb` and `.rpm`
 | Folder | What it is |
 |---|---|
 | `core/` | `monterrey-core`: the library (EPUB, CBZ, CBR), local state, the local API, and the server client and sync (`server.rs`, `remote.rs`, `discovery.rs`) |
-| `app/` | `monterrey-desktop`: the Tauri shell (window, `monterrey://` protocol, dialogs, drag and drop, the keychain) |
+| `app/` | `monterrey-desktop`: the Tauri shell (`monterrey://` protocol, dialogs, drag and drop, the keychain, the menu bar, windows and their state, single instance) |
 | `tools/size-check.sh` | Fails if the binary or a bundle is over budget |
+| `tools/perf-check.sh` | Measures start-up, page turns and memory against the D3 budgets |
 | `spike/` | The D0 prototypes (Tauri and gpui), kept for reference |
 
 The web app runs **unchanged**. The core answers the same `/api/...` requests as the Go server,
@@ -66,8 +67,23 @@ make desktop-size
 ```
 
 `make desktop-run` builds `web/dist` first, because the app embeds it at compile time. With no
-arguments it opens the library. Files and folders on the command line are added and the first
-book opens.
+arguments it reopens the windows that were open at the last quit (or the library). Files and
+folders on the command line are added and the first book opens; if the app is already running,
+it opens them instead. Window sizes, the zoom level and the open windows are kept in
+`windows.json` in the data folder.
+
+Help ▸ Keyboard Shortcuts (Ctrl+/) lists the shortcuts. On KDE the app turns off the global-menu
+GTK module for itself (it crashes muda's menu bar), so the menu bar is in the window.
+
+### Performance budgets
+
+```bash
+make desktop-perf
+```
+
+Builds a measuring release binary in `target/perf`, then reports start-up to the last-read page,
+frames per second while turning pages, and memory at rest, failing if one is over budget
+(`PERF_FIRST_PAGE_MS`, `PERF_MIN_FPS` and `PERF_MEMORY_MB` change the budgets).
 
 ### Checking the app by hand, scripted
 

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { api, ApiError, bookPath, type BookDetail, type User } from './api'
 import { AdminPage } from './pages/AdminPage'
 import { AuthPage } from './pages/AuthPage'
-import { DesktopActions, DesktopBookActions, DesktopWelcome, ServerLink } from './components/DesktopActions'
+import { DesktopActions, DesktopBookActions, DesktopChrome, DesktopWelcome, ServerLink } from './components/DesktopActions'
 import { BookDetailPage } from './pages/BookDetailPage'
 import { LibraryPage } from './pages/LibraryPage'
 import { ServerPage } from './pages/ServerPage'
@@ -72,7 +72,15 @@ function libraryHref() {
   return '/'
 }
 
+/** The app; Monterrey Desktop adds its window-level behaviour (menus, shortcuts). */
 export default function App() {
+  return <>
+    <Routes />
+    {desktop && <DesktopChrome />}
+  </>
+}
+
+function Routes() {
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
   const [path, setPath] = useState(location.pathname)
   const [theme, setTheme] = useState<ThemeChoice>(loadTheme)

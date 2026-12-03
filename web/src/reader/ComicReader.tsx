@@ -274,7 +274,7 @@ export default function ComicReader(props: BookReaderView) {
     }
   }
 
-  return <ReaderShell title={book.title} back={props.back}
+  return <ReaderShell title={book.title} back={props.back} rememberKey={book.id}
     page={index + 1} total={pageCount} ready={ready} rtl={rtl}
     wheelTurns={layout !== 'scroll' && zoom === 1} turn={turn} seek={(page) => moveTo(page - 1)}
     palette={pagePalette(props.reading.pageTheme, props.appDark)} warmth={warmthTint(props.reading.warmth)}

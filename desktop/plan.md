@@ -8,9 +8,9 @@ It follows the conventions of the main [plan.md](../plan.md):
 
 - **Priority:** P0 is needed for the first release, P1 should follow soon after, and P2 is nice to have.
 - **Size:** S is under a day, M is a few days, and L is a week or more.
-- **Status:** December 2026. D0 is done ([ADR 0005](../docs/adr/0005-desktop-toolkit.md)). D1 (local reader)
-  and D2 (server) are built in `desktop/core` and `desktop/app` (see [README](README.md)), with the
-  open items below.
+- **Status:** December 2026. D0 is done ([ADR 0005](../docs/adr/0005-desktop-toolkit.md)). D1 (local reader),
+  D2 (server) and D3 (desktop polish) are built in `desktop/core` and `desktop/app` (see
+  [README](README.md)), with the open items below.
 
 ---
 
@@ -283,8 +283,9 @@ As a reader, I want to open a book from my files and start reading.
   `.cb7` is still to do (P1).
 - [x] A recently opened file reopens at the same position (checked: page 10 of Middlemarch
   survives a restart).
-- [ ] A second `monterrey book.epub` while the app is open should open the book in the running
-  window (single instance), not a second app.
+- [x] A second `monterrey book.epub` while the app is open opens the book in the running app
+  (single instance over a Unix socket per data folder, `app/src/single.rs`; it hands over in about
+  40 ms). Windows still starts a second app.
 
 **SD1.1.2 — Local library (P0, M)**
 - [x] Add one or more folders (**Add folder**). They are scanned for EPUB, CBZ and CBR, nested
@@ -379,21 +380,63 @@ As a reader, I want to open a book from my files and start reading.
 ## D3 — Desktop polish
 
 **SD3.1 — Keyboard and menus (P1, S)**
-- [ ] The web reader's shortcuts (arrows, Space, `T`, `A`, `F`, `Esc`), plus native menus and
-  standard shortcuts for Open, Close, Find, Zoom and Full screen.
+- [x] The web reader's shortcuts work in the app (arrows, Space, Page Up/Down, `T`, `A`, `F`,
+  `Esc`); they stay in the page, since one-key menu accelerators would take keys from text fields.
+- [x] A native menu bar (decided with the owner: visible, not hidden), `app/src/menu.rs`:
+  - **File:** Open… (Ctrl+O), Add Folder… (Ctrl+Shift+O), New Window (Ctrl+N), Open in New
+    Window (Ctrl+Shift+N), Close Window (Ctrl+W), Quit (Ctrl+Q).
+  - **Edit:** Find… (Ctrl+F), which searches the book in the reader and the library elsewhere.
+  - **View:** Zoom In, Zoom Out and Actual Size (Ctrl+=, Ctrl+−, Ctrl+0; remembered), Full Screen
+    (F11).
+  - **Go:** Library (Alt+Home), Server, Back and Forward (Alt+←, Alt+→).
+  - **Help:** Keyboard Shortcuts (Ctrl+/, a sheet listing them all), About.
+  - On Linux there's no Copy or Paste item: WebKit handles those keys itself, and GTK menu items
+    would take them from it. macOS gets the standard app and Edit menus (not built yet).
+- [x] KDE's global menu module (`appmenu-gtk-module` in `GTK_MODULES`) made any menu bar recurse
+  until the app crashed with a stack overflow. The app drops that module at start, so on KDE the
+  menu bar stays in the window rather than moving to a global menu.
+- [ ] Not tried by clicking: the menu items were driven through the same handler from a test
+  page, and the shortcuts through GTK haven't been pressed by hand.
 
 **SD3.2 — Windows and state (P1, S)**
-- [ ] One window per book, if wanted. Window size, position and sidebar state are remembered per
-  book.
+- [x] Any number of windows (`app/src/windows.rs`). Ctrl+click or middle click on a book, or File ▸
+  Open in New Window, gives a book its own window.
+- [x] Window size, position and maximized state are remembered: the main window's own, and per
+  book for a book's window. On Wayland the compositor places windows, so only sizes come back.
+- [x] The reading-settings sidebar is remembered per book (open or closed), on the web too.
+- [x] The windows open at quit come back at the next start, on the same pages, so the app opens on
+  the last-read page.
 
 **SD3.3 — Accessibility (P1, M)**
-- [ ] Screen readers (Orca, VoiceOver, Narrator) can read the library and the book text through
-  the webview's accessibility tree. High contrast and Reduce Motion follow the OS.
+- [x] Reduce Motion follows the OS: with animations off in the desktop settings (GNOME, or KDE's
+  animation speed, which it copies to GTK), WebKitGTK reports `prefers-reduced-motion` and page
+  turns aren't animated.
+- [x] High contrast follows GNOME's high-contrast switch (or the HighContrast GTK theme): the page
+  uses the high-contrast colour tokens. KDE's high-contrast colour schemes don't reach GTK apps,
+  so they don't change the page.
+- [ ] Screen readers: the library and book text are web content, so WebKitGTK exposes them over
+  AT-SPI, and the desktop additions (Server page, Download, shortcuts sheet, notices) use labelled
+  controls, dialogs and alerts. Not tried with Orca: it isn't installed here and the accessibility
+  bus isn't running. VoiceOver and Narrator wait for those builds.
 
 **SD3.4 — Performance budgets (P0, S)**
-- [ ] Cold start to the last-read page in under 1 s on the owner's machine.
-- [ ] Page turns at 60 fps, and memory at rest within the D0 baseline +20%.
-- [ ] Checked in CI on Linux.
+- [x] `tools/perf-check.sh` builds a release binary with the `perf` feature (the measuring code
+  isn't in the shipped app), reads Middlemarch to a page and quits, then starts three times
+  and takes the medians. On the owner's machine (December 2026):
+
+  | Measure | Median | Budget |
+  |---|---|---|
+  | Start to the last-read page | 956–974 ms (about 210 ms app and webview, 770 ms the page) | < 1000 ms |
+  | Frames per second while turning | 63 (p95 frame 17 ms, 0–1 late frames of 82) | ≥ 55 |
+  | Memory at rest after 20 turns | 342 MB | ≤ 407 (D0's 339 MB + 20%) |
+
+  Start-up has little room: nearly all of it is the web reader opening the book, so the next
+  gains are in `web/` (loading the reader alongside the book's details didn't help).
+- [x] CI runs the check on Linux (the Desktop job, under Xvfb), checked locally with
+  `tools/ci-local.sh desktop`. Times there depend on the runner, so they're reported (in the
+  Debian container: 934 ms, 63 fps). Memory fails the build against a CI baseline: software
+  rendering under Xvfb used 452 MB there, so the CI budget is 540 MB (452 + 20%). Recalibrate it
+  after the first run on GitHub's runners.
 
 ## D4 — Packaging and release
 

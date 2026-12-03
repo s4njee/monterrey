@@ -4,14 +4,14 @@
 # Use it to check CI before pushing, or when there is no remote.
 #
 #   tools/ci-local.sh            # all jobs
-#   tools/ci-local.sh web server # selected jobs: actionlint tokens server web app docker
+#   tools/ci-local.sh web server # selected jobs: actionlint tokens server web app desktop docker
 #
 # The Flutter job uses the host's Flutter (the CI image is several GB); everything
 # else runs in the same images/versions the workflow pins.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="${CI_LOCAL_DIR:-$HOME/.cache/monterrey-tmp/ci-local}"
-JOBS=("${@:-actionlint tokens server web app docker}")
+JOBS=("${@:-actionlint tokens server web app desktop docker}")
 read -r -a JOBS <<<"${JOBS[*]}"
 
 rm -rf "$WORK" && mkdir -p "$WORK/src"
@@ -46,6 +46,19 @@ for job in "${JOBS[@]}"; do
     app)
       (cd "$WORK/src/app" && mkdir -p "$WORK/tmp" && export TMPDIR="$WORK/tmp" &&
         flutter pub get >/dev/null && flutter analyze && flutter test --exclude-tags golden) ;;
+    desktop)
+      # The web app first (it's embedded), then Rust in a Debian image with WebKitGTK,
+      # as root for apt (the checkout is a throwaway copy).
+      run node:26 web 'npm ci --no-audit --no-fund >/dev/null && npm run build >/dev/null && echo web build ok' &&
+      docker run --rm -e HOME=/tmp -e CARGO_HOME=/tmp/cargo -v "$WORK/src:/src" -w /src/desktop rust:1 sh -ec '
+        apt-get update -qq && apt-get install -y -qq libwebkit2gtk-4.1-dev libdbus-1-dev xvfb xauth python3-pil >/dev/null
+        rustup component add rustfmt clippy >/dev/null 2>&1
+        ../tools/sample-library/fetch.sh >/dev/null && echo sample library ok
+        cargo fmt --check
+        cargo clippy -q -p monterrey-core -p monterrey-desktop --all-targets -- -D warnings
+        cargo test -q -p monterrey-core -p monterrey-desktop
+        cargo build -q --release -p monterrey-desktop && tools/size-check.sh
+        PERF_REPORT_ONLY=1 PERF_MEMORY_MB=540 xvfb-run -a tools/perf-check.sh' ;;
     docker)
       (cd "$WORK/src" && docker build -q -f docker/Dockerfile -t monterrey:ci . >/dev/null &&
         docker run -d --name monterrey-ci-local -p 18081:8080 monterrey:ci >/dev/null &&

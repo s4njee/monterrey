@@ -471,6 +471,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     const offer = reader.offer
     const notes = highlights.filter((item) => !item.value.deleted)
     return <ReaderShell title={reader.book.title || title} back={reader.back} page={page} total={total}
+      rememberKey={reader.book.id}
       ready={ready} rtl={rtl} wheelTurns={settings.layout !== 'scroll'} turn={turn}
       palette={palette} warmth={warmthTint(settings.warmth)}
       seek={(next) => {

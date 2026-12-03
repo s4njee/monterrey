@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { api, detailHref, readerHref, type BookList, type CollectionSummary, type Home, type ShelfStatus } from '../api'
+import { onCommand } from '../platform'
 import { BookArt } from '../components/BookArt'
 import styles from './pages.module.css'
 
@@ -120,6 +121,12 @@ export function LibraryPage({ headerActions, emptyLibrary, sources }: {
       window.removeEventListener('monterrey:library-changed', changed)
     }
   }, [])
+
+  // Edit ▸ Find in Monterrey Desktop opens the library search.
+  useEffect(() => onCommand('find', () => {
+    setSearch(true)
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[type="search"]')?.focus())
+  }), [])
 
   useEffect(() => {
     const signal = new AbortController()

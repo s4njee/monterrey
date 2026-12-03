@@ -95,7 +95,7 @@ deploy-status: ## Server URL, health, setup state and last scan
 	tools/deploy.sh status
 
 # --- desktop (Tauri; see desktop/README.md) ---------------------------------------
-.PHONY: desktop-run desktop-test desktop-lint desktop-bundle desktop-size
+.PHONY: desktop-run desktop-test desktop-lint desktop-bundle desktop-size desktop-perf
 desktop-run: web-build ## Run Monterrey Desktop (release build) with the files in ARGS
 	cd desktop && cargo run --release -p monterrey-desktop -- $(ARGS)
 
@@ -110,6 +110,9 @@ desktop-bundle: web/node_modules ## Build the .deb and .rpm (cargo tauri build)
 
 desktop-size: ## Fail if the binary or a bundle is over the 20 MB budget
 	desktop/tools/size-check.sh
+
+desktop-perf: web/node_modules ## Measure start-up, page turns and memory against the D3 budgets
+	desktop/tools/perf-check.sh
 
 # --- everything -----------------------------------------------------------------
 .PHONY: test lint build docker-build ci-local

@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Chapter } from '../api'
 import { ContentsList } from '../components/ContentsList'
+import { onCommand } from '../platform'
 import { ReaderDialog } from './ReaderDialog'
 import { swipeStep } from './swipe'
 import { useMedia } from './useMedia'
@@ -33,6 +34,17 @@ type Props = {
   warmth?: string
   /** Right-hand footer status, e.g. "12 pages left". */
   status?: ReactNode
+  /** Remembers per book (this key) whether the settings sidebar was open. */
+  rememberKey?: string
+}
+
+function sidebarKey(key: string) {
+  return `monterrey.sidebar.${key}`
+}
+
+function sidebarWasOpen(key?: string) {
+  if (!key) return false
+  try { return localStorage.getItem(sidebarKey(key)) === '1' } catch { return false }
 }
 
 function textInput(target: EventTarget | null) {
@@ -43,7 +55,8 @@ function textInput(target: EventTarget | null) {
 
 export function ReaderShell(props: Props) {
   const { page, total, ready, rtl, contents, notes, children, notice } = props
-  const [panel, setPanel] = useState<Panel | undefined>(props.openNotes && notes ? 'notes' : undefined)
+  const [panel, setPanel] = useState<Panel | undefined>(() => props.openNotes && notes ? 'notes'
+    : sidebarWasOpen(props.rememberKey) && matchMedia('(min-width: 1000px)').matches ? 'settings' : undefined)
   const [scrub, setScrub] = useState<number>()
   const [fullscreen, setFullscreen] = useState(false)
   const root = useRef<HTMLElement>(null)
@@ -70,6 +83,18 @@ export function ReaderShell(props: Props) {
   useEffect(() => {
     if (sidebar) sidebarRef.current?.focus()
   }, [sidebar])
+
+  // The sidebar's state is remembered per book (desktop D3). Only on wide
+  // windows, where it is a sidebar; elsewhere settings are a passing sheet.
+  const { rememberKey } = props
+  useEffect(() => {
+    if (!rememberKey || !wide) return
+    try { localStorage.setItem(sidebarKey(rememberKey), sidebar ? '1' : '0') } catch { /* optional storage */ }
+  }, [rememberKey, sidebar, wide])
+
+  // Edit ▸ Find in Monterrey Desktop searches the book.
+  const hasSearch = Boolean(props.search)
+  useEffect(() => onCommand('find', () => { if (hasSearch) setPanel('search') }), [hasSearch])
 
   async function toggleFullscreen() {
     if (document.fullscreenElement) await document.exitFullscreen?.().catch(() => {})

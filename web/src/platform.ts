@@ -23,6 +23,18 @@ export function pickFolder() {
   return api<FolderScan>('POST', '/api/local/pick-folder')
 }
 
+/** A menu command for the page (Find, Library, Server, Keyboard Shortcuts), sent by the shell. */
+export function onCommand(name: string, handler: () => void) {
+  const listener = (e: Event) => { if ((e as CustomEvent<string>).detail === name) handler() }
+  window.addEventListener('monterrey:command', listener)
+  return () => window.removeEventListener('monterrey:command', listener)
+}
+
+/** Opens a page ("/read/<id>"…) in a new window. */
+export function openWindow(page: string) {
+  return api<void>('POST', '/api/local/windows', { page })
+}
+
 /** Books dropped on the window or given on the command line (sent by the shell). */
 export function onOpened(handler: (opened: Opened) => void) {
   const listener = (e: Event) => handler((e as CustomEvent<Opened>).detail)

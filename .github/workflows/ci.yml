@@ -83,6 +83,53 @@ jobs:
       - run: flutter analyze
       - run: flutter test --exclude-tags golden
 
+  desktop:
+    name: Desktop (Rust)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries (WebKitGTK, D-Bus, a virtual display)
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev xvfb
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Web app (embedded in the binary)
+        working-directory: web
+        run: npm ci && npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Sample library
+        working-directory: .
+        run: |
+          python -m pip install pillow
+          tools/sample-library/fetch.sh
+      - run: cargo fmt --check
+      - run: cargo clippy -p monterrey-core -p monterrey-desktop --all-targets -- -D warnings
+      - run: cargo test -p monterrey-core -p monterrey-desktop
+      - name: Size budget (binary)
+        run: cargo build --release -p monterrey-desktop && tools/size-check.sh
+      # Times depend on the runner (no GPU, a virtual display), so they're reported.
+      # Memory is enforced against a CI baseline: software rendering under Xvfb uses
+      # more than the owner's machine (452 MB in a Debian container, December 2026),
+      # plus the same 20%.
+      - name: Performance budgets
+        run: xvfb-run -a tools/perf-check.sh
+        env:
+          PERF_REPORT_ONLY: '1'
+          PERF_MEMORY_MB: '540'
+
   docker:
     name: Docker image
     runs-on: ubuntu-latest
