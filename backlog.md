@@ -369,6 +369,16 @@ As a reader, I never want to lose my place because I rotated the device or chang
   without opening settings, and note anything they wanted to change. Any change wanted by two or
   more people becomes a default change.
 
+### R10 Server storage
+
+**R10.1 — Books in S3-compatible storage (P2, L)**
+- [ ] A library or Uploads can live in a bucket (`s3://bucket/prefix`) instead of a folder, so a
+  small VPS disk holds only the database, covers and a capped page cache. The design, costs and
+  five-step plan are in [docs/adr/0006-s3-storage.md](docs/adr/0006-s3-storage.md) (proposed,
+  not built). Parked in December 2026 in favour of serving from home; worth picking up if the
+  server moves back to a VPS. Its steps 1 and 3 (an archive cache for comics and a cap on the
+  resized page cache) help on local disk too.
+
 ---
 
 ## 4. Suggested order
