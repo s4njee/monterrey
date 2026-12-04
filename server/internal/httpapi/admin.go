@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -30,9 +31,10 @@ func (a *api) adminUsers(w http.ResponseWriter, r *http.Request) {
 
 func (a *api) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Username string `json:"username"`
-		Password string `json:"password"`
-		IsAdmin  bool   `json:"isAdmin"`
+		Username   string  `json:"username"`
+		Password   string  `json:"password"`
+		IsAdmin    bool    `json:"isAdmin"`
+		LibraryIDs []int64 `json:"libraryIds"` // empty = all libraries
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -41,12 +43,15 @@ func (a *api) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if !a.knownLibraries(w, r, req.LibraryIDs) {
+		return
+	}
 	hash, err := auth.HashPassword(req.Password)
 	if err != nil {
 		a.internal(w, r, err)
 		return
 	}
-	u, err := a.Store.CreateUser(r.Context(), req.Username, hash, req.IsAdmin)
+	u, err := a.Store.CreateUserIn(r.Context(), req.Username, hash, req.IsAdmin, req.LibraryIDs)
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "username is taken")
 		return
@@ -56,6 +61,29 @@ func (a *api) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, u)
+}
+
+// knownLibraries answers 400 unless every id names a configured library.
+func (a *api) knownLibraries(w http.ResponseWriter, r *http.Request, ids []int64) bool {
+	if len(ids) == 0 {
+		return true
+	}
+	libs, err := a.Store.Libraries(r.Context(), 0)
+	if err != nil {
+		a.internal(w, r, err)
+		return false
+	}
+	known := map[int64]bool{}
+	for _, lib := range libs {
+		known[lib.ID] = true
+	}
+	for _, id := range ids {
+		if !known[id] {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("no library with id %d", id))
+			return false
+		}
+	}
+	return true
 }
 
 // lastAdminGuard stops changes that would leave no enabled admin.
@@ -108,6 +136,9 @@ func (a *api) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	var libs []int64
 	if req.LibraryIDs != nil {
 		libs = append([]int64{}, *req.LibraryIDs...)
+		if !a.knownLibraries(w, r, libs) {
+			return
+		}
 	}
 	if err := a.Store.UpdateUser(r.Context(), id, isAdmin, disabled, libs); err != nil {
 		a.internal(w, r, err)
@@ -204,6 +235,14 @@ func (a *api) adminUpload(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength > maxUploadBytes {
 		writeError(w, http.StatusRequestEntityTooLarge, "files must be 512 MiB or smaller")
 		return
+	}
+	if root, ok := a.Scanner.UploadRoot(); ok {
+		if free, low := a.lowOnSpace(root.Path, max(r.ContentLength, 0)); low {
+			writeError(w, http.StatusInsufficientStorage, fmt.Sprintf(
+				"the server is short of disk space (%s free, and %s is kept free); free some space or lower MONTERREY_MIN_FREE",
+				humanBytes(int64(free)), humanBytes(a.MinFree)))
+			return
+		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	defer r.Body.Close()

@@ -125,6 +125,15 @@ func (s *Store) migrate(ctx context.Context) error {
 	return nil
 }
 
+// LatestSchema is the newest schema version this server knows how to use.
+func LatestSchema() int {
+	all, err := available()
+	if err != nil || len(all) == 0 {
+		return 0
+	}
+	return all[len(all)-1].version
+}
+
 // SchemaVersion returns the applied migration version.
 func (s *Store) SchemaVersion(ctx context.Context) (int, error) {
 	var v int

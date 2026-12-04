@@ -535,9 +535,17 @@ paths:
       requestBody:
         content:
           application/json:
-            schema: { type: object, required: [username, password], properties: { username: { type: string }, password: { type: string }, isAdmin: { type: boolean } } }
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string }
+                isAdmin: { type: boolean }
+                libraryIds: { type: array, items: { type: integer }, description: Libraries the user can see; empty or missing = all }
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "400": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /api/admin/users/{id}:
     patch:
@@ -633,6 +641,7 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+        "507": { description: The server's disk is short of space (MONTERREY_MIN_FREE), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/admin/scan:
     post:
       operationId: adminScan
@@ -657,6 +666,48 @@ paths:
                 type: array
                 items: { type: object, properties: { library: { type: string }, path: { type: string }, error: { type: string }, seenAt: { type: integer } } }
         "401": { $ref: "#/components/responses/Error" }
+  /api/admin/status:
+    get:
+      operationId: adminStatus
+      summary: Server version, disk space, page cache and backups, with warnings (admin)
+      responses:
+        "200":
+          description: Status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { type: string }
+                  startedAt: { type: integer }
+                  schema: { type: integer, description: Database schema version }
+                  databaseSize: { type: integer, description: Bytes, with the WAL }
+                  minFree: { type: integer, description: Bytes kept free (MONTERREY_MIN_FREE) }
+                  disks:
+                    type: array
+                    items: { type: object, properties: { name: { type: string }, path: { type: string }, free: { type: integer }, total: { type: integer }, low: { type: boolean } } }
+                  pageCache: { type: object, properties: { size: { type: integer }, limit: { type: integer } } }
+                  backups:
+                    nullable: true
+                    type: object
+                    properties:
+                      dir: { type: string }
+                      interval: { type: integer, description: Seconds; 0 = scheduled backups off }
+                      keep: { type: integer }
+                      count: { type: integer }
+                      last: { $ref: "#/components/schemas/Backup" }
+                      lastError: { type: string }
+                      stale: { type: boolean }
+                  warnings: { type: array, items: { type: string } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/admin/backups:
+    post:
+      operationId: adminBackup
+      summary: Back up the database now (admin)
+      responses:
+        "201": { description: Made, content: { application/json: { schema: { $ref: "#/components/schemas/Backup" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "500": { $ref: "#/components/responses/Error" }
 
 components:
   securitySchemes:
@@ -715,6 +766,13 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    Backup:
+      type: object
+      nullable: true
+      properties:
+        name: { type: string }
+        size: { type: integer }
+        createdAt: { type: integer }
     Error:
       type: object
       properties: { error: { type: string } }

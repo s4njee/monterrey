@@ -134,13 +134,48 @@ New, changed and removed books are picked up within seconds, and a full rescan r
 ### Backups
 
 Everything worth keeping is in `./data/monterrey.db` (users, reading positions,
-highlights, notes, collections). Covers and the cache are rebuilt on demand. To back up:
+highlights, notes, collections). Covers and the page cache are rebuilt on demand.
+
+The server backs the database up by itself: once at startup if the newest backup is older
+than `MONTERREY_BACKUP_INTERVAL` (24 h), then every interval after that. Backups go to
+`./data/backups/monterrey-<date>-<time>.db`, and the newest `MONTERREY_BACKUP_KEEP` (14) are
+kept. **Admin → Server** shows the last backup, warns when one failed or is overdue, and has
+**Back up now**. From a shell, while the server runs:
+
+```bash
+docker compose exec monterrey /app/monterrey backup
+```
+
+Backups sit on the same disk as the database, so copy `./data/backups` somewhere else as
+well (another disk, or off the machine) for when that disk dies.
+
+**Restoring.** Stop the server first; `restore` refuses to run while it's up. It checks the
+backup before it touches anything, and keeps the database it replaces as
+`monterrey.db.before-restore-<time>`:
 
 ```bash
 make down
-cp data/monterrey.db /mnt/raid6/backups/monterrey-$(date +%F).db
+docker compose run --rm --no-deps monterrey restore /data/backups/monterrey-20261204-030000.db
 tools/deploy.sh server
 ```
+
+Restoring goes back to that moment: reading progress, highlights and accounts made since are
+gone (they're still in the kept file).
+
+On the VPS and the Pi, where the scripts start the container with `docker run`, the data
+folder is `/srv/monterrey/data` on the VPS and `~/monterrey/data` on the Pi (tag
+`monterrey:pi`, and `--user "$(id -u):$(id -g)"`):
+
+```bash
+docker exec monterrey /app/monterrey backup
+docker stop monterrey
+docker run --rm --user 65532:65532 -v /srv/monterrey/data:/data monterrey:vps restore /data/backups/<file>
+docker start monterrey
+```
+
+**Disk space.** Resized comic pages are cached in `./data/cache/pages`, up to
+`MONTERREY_PAGE_CACHE` (2 GB). When a disk has less than `MONTERREY_MIN_FREE` (1 GB) free,
+uploads are refused, pages stop being cached, and **Admin → Server** says so.
 
 ## Server on a VPS (for readers outside the LAN)
 

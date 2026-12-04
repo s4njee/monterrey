@@ -43,6 +43,11 @@ type Config struct {
 	// front of the server ("127.0.0.1", "10.0.0.0/8, ::1"). Their X-Forwarded-For is used
 	// to tell clients apart for sign-in limits. Leave empty when clients connect directly.
 	TrustedProxies []netip.Prefix
+
+	BackupInterval time.Duration // MONTERREY_BACKUP_INTERVAL, default 24h; 0 turns scheduled backups off
+	BackupKeep     int           // MONTERREY_BACKUP_KEEP, default 14 backups in DATA_DIR/backups
+	PageCache      int64         // MONTERREY_PAGE_CACHE, default 2GB of resized comic pages; 0 keeps none
+	MinFree        int64         // MONTERREY_MIN_FREE, default 1GB; below it uploads stop and pages aren't cached
 }
 
 // Error names the offending environment variable.
@@ -127,6 +132,7 @@ func Load(getenv func(string) string) (Config, error) {
 		{"MONTERREY_SCAN_INTERVAL", "6h", &c.ScanInterval},
 		{"MONTERREY_MISSING_GRACE", "720h", &c.MissingGrace},
 		{"MONTERREY_SESSION_TTL", "720h", &c.SessionTTL},
+		{"MONTERREY_BACKUP_INTERVAL", "24h", &c.BackupInterval},
 	}
 	for _, d := range durations {
 		v := get(d.key, d.def)
@@ -135,6 +141,29 @@ func Load(getenv func(string) string) (Config, error) {
 			return c, &Error{d.key, v, "must be a non-negative duration like 6h or 30m"}
 		}
 		*d.dst = parsed
+	}
+
+	keep := get("MONTERREY_BACKUP_KEEP", "14")
+	if n, err := strconv.Atoi(keep); err != nil || n < 1 || n > 1000 {
+		return c, &Error{"MONTERREY_BACKUP_KEEP", keep, "must be a whole number from 1 to 1000"}
+	} else {
+		c.BackupKeep = n
+	}
+
+	sizes := []struct {
+		key, def string
+		dst      *int64
+	}{
+		{"MONTERREY_PAGE_CACHE", "2GB", &c.PageCache},
+		{"MONTERREY_MIN_FREE", "1GB", &c.MinFree},
+	}
+	for _, sz := range sizes {
+		v := get(sz.key, sz.def)
+		n, err := ParseSize(v)
+		if err != nil {
+			return c, &Error{sz.key, v, "must be a size like 500MB or 2GB (or 0)"}
+		}
+		*sz.dst = n
 	}
 
 	bools := []struct {
@@ -218,6 +247,27 @@ func parseProxies(spec string) ([]netip.Prefix, error) {
 		out = append(out, netip.PrefixFrom(addr, addr.BitLen()))
 	}
 	return out, nil
+}
+
+// ParseSize reads a size such as "2GB", "500 MB", "1.5GiB" or "1048576" (bytes).
+// KB, MB, GB and TB are powers of 1000; KiB, MiB, GiB and TiB are powers of 1024.
+func ParseSize(v string) (int64, error) {
+	s := strings.TrimSpace(v)
+	i := len(s)
+	for i > 0 && (s[i-1] < '0' || s[i-1] > '9') {
+		i--
+	}
+	num, unit := strings.TrimSpace(s[:i]), strings.ToUpper(strings.TrimSpace(s[i:]))
+	mult := map[string]float64{
+		"": 1, "B": 1,
+		"KB": 1e3, "MB": 1e6, "GB": 1e9, "TB": 1e12,
+		"KIB": 1 << 10, "MIB": 1 << 20, "GIB": 1 << 30, "TIB": 1 << 40,
+	}[unit]
+	f, err := strconv.ParseFloat(num, 64)
+	if mult == 0 || err != nil || f < 0 || f*mult > 1<<62 {
+		return 0, fmt.Errorf("bad size %q", v)
+	}
+	return int64(f * mult), nil
 }
 
 // FromEnv loads configuration from the process environment.

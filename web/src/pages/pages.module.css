@@ -310,6 +310,56 @@ button.avatar {
   font: 400 13px var(--font-sans);
   color: var(--color-text-secondary);
 }
+.warning {
+  margin: 0 0 var(--space-s10);
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-accent);
+  color: var(--color-ink);
+  font: 400 14px var(--font-sans);
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 10px 24px;
+  margin: 0;
+  font: 400 14px var(--font-sans);
+}
+.facts dt {
+  font: 600 11px var(--font-sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+  padding-top: 3px;
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .facts {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+  .facts dd {
+    margin-bottom: 10px;
+  }
+}
+.libraryChoice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s6) var(--space-s16);
+  align-items: center;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: 400 14px var(--font-sans);
+}
+.libraryChoice legend {
+  float: left;
+  margin-right: var(--space-s10);
+  color: var(--color-text-secondary);
+}
 .notice {
   margin: 0;
   padding: 10px 14px;

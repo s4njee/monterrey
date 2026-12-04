@@ -599,9 +599,10 @@ func (a *api) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cached := filepath.Join(a.DataDir, "cache", "pages", b.ID, fmt.Sprintf("%s-%d-%d.jpg", b.Fingerprint[:12], n, width))
-	if f, err := os.Open(cached); err == nil {
+	name := fmt.Sprintf("%s-%d-%d.jpg", b.Fingerprint[:12], n, width)
+	if f, err := os.Open(a.PageCache.File(b.ID, name)); err == nil {
 		defer f.Close()
+		a.PageCache.Touch(b.ID)
 		w.Header().Set("Content-Type", "image/jpeg")
 		http.ServeContent(w, r, "", modTime, f)
 		return
@@ -622,10 +623,10 @@ func (a *api) page(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(cached), 0o755); err == nil {
-		tmp := cached + ".tmp"
-		if os.WriteFile(tmp, buf.Bytes(), 0o644) == nil {
-			_ = os.Rename(tmp, cached)
+	// Kept for the next reader unless the disk is nearly full (MONTERREY_MIN_FREE).
+	if _, low := a.lowOnSpace(a.DataDir, int64(buf.Len())); !low {
+		if err := a.PageCache.Put(b.ID, name, buf.Bytes()); err != nil {
+			a.log.Warn("page not cached", "book", b.ID, "err", err)
 		}
 	}
 	w.Header().Set("Content-Type", "image/jpeg")

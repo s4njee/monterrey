@@ -115,3 +115,43 @@ func TestTrustedProxies(t *testing.T) {
 		t.Fatalf("default proxies = %v", c.TrustedProxies)
 	}
 }
+
+func TestBackupAndDiskSettings(t *testing.T) {
+	c, err := Load(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.BackupInterval != 24*time.Hour || c.BackupKeep != 14 || c.PageCache != 2_000_000_000 || c.MinFree != 1_000_000_000 {
+		t.Fatalf("defaults: interval %v, keep %d, page cache %d, min free %d", c.BackupInterval, c.BackupKeep, c.PageCache, c.MinFree)
+	}
+	c, err = Load(env(map[string]string{
+		"MONTERREY_BACKUP_INTERVAL": "0", "MONTERREY_BACKUP_KEEP": "3",
+		"MONTERREY_PAGE_CACHE": "500MiB", "MONTERREY_MIN_FREE": "0",
+	}))
+	if err != nil || c.BackupInterval != 0 || c.BackupKeep != 3 || c.PageCache != 500<<20 || c.MinFree != 0 {
+		t.Fatalf("custom: %+v, %v", c, err)
+	}
+	for key, bad := range map[string]string{
+		"MONTERREY_BACKUP_KEEP": "0", "MONTERREY_PAGE_CACHE": "lots", "MONTERREY_MIN_FREE": "-1GB",
+	} {
+		var cfgErr *Error
+		if _, err := Load(env(map[string]string{key: bad})); !errors.As(err, &cfgErr) || cfgErr.Key != key {
+			t.Errorf("%s=%s: %v", key, bad, err)
+		}
+	}
+}
+
+func TestParseSize(t *testing.T) {
+	for in, want := range map[string]int64{
+		"0": 0, "1048576": 1 << 20, "2GB": 2e9, "500 MB": 5e8, "1.5GiB": 3 << 29, "10kb": 1e4, "1TB": 1e12,
+	} {
+		if got, err := ParseSize(in); err != nil || got != want {
+			t.Errorf("ParseSize(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", "GB", "2XB", "-5", "1e30GB"} {
+		if _, err := ParseSize(bad); err == nil {
+			t.Errorf("ParseSize(%q) succeeded", bad)
+		}
+	}
+}

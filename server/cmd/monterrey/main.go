@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,10 +18,13 @@ import (
 	"unicode/utf8"
 
 	"monterrey/server/internal/auth"
+	"monterrey/server/internal/backup"
 	"monterrey/server/internal/config"
+	"monterrey/server/internal/datadir"
 	"monterrey/server/internal/discovery"
 	"monterrey/server/internal/httpapi"
 	"monterrey/server/internal/library"
+	"monterrey/server/internal/pagecache"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
 )
@@ -42,6 +46,16 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
+	// `monterrey backup` copies the database now (safe while the server runs);
+	// `monterrey restore <file>` puts a backup back (with the server stopped).
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "backup":
+			os.Exit(backupCommand(cfg))
+		case "restore":
+			os.Exit(restoreCommand(cfg, os.Args[2:]))
+		}
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
 	if err := run(cfg, log); err != nil {
 		log.Error("fatal", "err", err)
@@ -56,6 +70,14 @@ func run(cfg config.Config, log *slog.Logger) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
 		return fmt.Errorf("data dir: %w", err)
 	}
+	release, err := datadir.Lock(cfg.DataDir)
+	if errors.Is(err, datadir.ErrLocked) {
+		return fmt.Errorf("%s: %w (stop the other server first)", cfg.DataDir, err)
+	}
+	if err != nil {
+		return fmt.Errorf("data dir lock: %w", err)
+	}
+	defer release()
 	if cfg.UploadsDir != "" {
 		if err := os.MkdirAll(cfg.UploadsDir, 0o755); err != nil {
 			return fmt.Errorf("MONTERREY_UPLOADS_DIR: %w", err)
@@ -93,6 +115,13 @@ func run(cfg config.Config, log *slog.Logger) error {
 	scanner := library.NewScanner(st, cfg.DataDir, roots, log, cfg.MissingGrace)
 	go scanner.Run(ctx, cfg.Watch, cfg.ScanInterval)
 
+	backups := &backup.Scheduler{
+		DB: st.DB, Dir: filepath.Join(cfg.DataDir, "backups"), Keep: cfg.BackupKeep, Interval: cfg.BackupInterval, Log: log,
+	}
+	go backups.Run(ctx, 10*time.Minute)
+	pages := pagecache.New(filepath.Join(cfg.DataDir, "cache", "pages"), cfg.PageCache)
+	go pages.Run(ctx, 10*time.Minute, log)
+
 	var web fs.FS
 	if cfg.WebDir != "" {
 		web = os.DirFS(cfg.WebDir)
@@ -112,7 +141,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		Handler: httpapi.New(httpapi.Options{
 			Logger: log, Store: st, Scanner: scanner, DataDir: cfg.DataDir, Web: web, Publications: spike,
 			PublicURL: cfg.PublicURL, AllowRegistration: cfg.AllowRegistration, SessionTTL: cfg.SessionTTL, Background: ctx,
-			TrustedProxies: cfg.TrustedProxies,
+			TrustedProxies: cfg.TrustedProxies, PageCache: pages, Backups: backups, MinFree: cfg.MinFree,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
@@ -188,6 +217,61 @@ func bootstrapAdmin(ctx context.Context, st *store.Store, username, password str
 			"minimum", auth.MinPasswordLen)
 	}
 	return nil
+}
+
+// backupCommand writes a backup of the database to DATA_DIR/backups and prints its path.
+// It reads the database without changing it, so it's safe while the server runs.
+func backupCommand(cfg config.Config) int {
+	dbPath := filepath.Join(cfg.DataDir, "monterrey.db")
+	if _, err := os.Stat(dbPath); err != nil {
+		fmt.Fprintf(os.Stderr, "monterrey backup: no database at %s\n", dbPath)
+		return 1
+	}
+	db, err := sql.Open("sqlite", "file:"+dbPath+"?mode=ro&_pragma=busy_timeout(10000)")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "monterrey backup:", err)
+		return 1
+	}
+	defer db.Close()
+	dir := filepath.Join(cfg.DataDir, "backups")
+	info, err := backup.Create(context.Background(), db, dir, cfg.BackupKeep, time.Now())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "monterrey backup:", err)
+		return 1
+	}
+	fmt.Printf("%s (%d bytes)\n", filepath.Join(dir, info.Name), info.Size)
+	return 0
+}
+
+// restoreCommand replaces the database with a backup. The server must be stopped; the
+// database it replaces is kept beside it.
+func restoreCommand(cfg config.Config, args []string) int {
+	if len(args) != 1 {
+		fmt.Fprintln(os.Stderr, "usage: monterrey restore <backup file>  (the server must be stopped)")
+		return 2
+	}
+	release, err := datadir.Lock(cfg.DataDir)
+	if errors.Is(err, datadir.ErrLocked) {
+		fmt.Fprintf(os.Stderr, "monterrey restore: the server is running on %s. Stop it first, then run restore again.\n", cfg.DataDir)
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "monterrey restore:", err)
+		return 1
+	}
+	defer release()
+	dbPath := filepath.Join(cfg.DataDir, "monterrey.db")
+	kept, err := backup.Restore(context.Background(), args[0], dbPath, store.LatestSchema(), time.Now())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "monterrey restore:", err)
+		return 1
+	}
+	fmt.Printf("Restored %s to %s.\n", args[0], dbPath)
+	if kept != "" {
+		fmt.Printf("The database it replaced is kept at %s.\n", kept)
+	}
+	fmt.Println("Start the server again.")
+	return 0
 }
 
 func healthcheck(addr string) int {

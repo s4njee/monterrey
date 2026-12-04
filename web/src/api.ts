@@ -188,6 +188,29 @@ export type AdminLibrary = {
 
 export type ScanError = { library: string; path: string; error: string; seenAt: number }
 
+export type BackupInfo = { name: string; size: number; createdAt: number }
+
+/** GET /api/admin/status: the admin page's Server section. */
+export type ServerStatus = {
+  version: string
+  startedAt: number
+  schema: number
+  databaseSize: number
+  minFree: number
+  disks: { name: string; path: string; free: number; total: number; low: boolean }[]
+  pageCache: { size: number; limit: number }
+  backups: {
+    dir: string
+    interval: number
+    keep: number
+    count: number
+    last: BackupInfo | null
+    lastError?: string
+    stale: boolean
+  } | null
+  warnings: string[]
+}
+
 export type Device = {
   id: number
   kind: 'device' | 'session'

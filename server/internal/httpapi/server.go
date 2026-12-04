@@ -11,10 +11,13 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"path/filepath"
 	"time"
 
 	"monterrey/server/internal/auth"
+	"monterrey/server/internal/backup"
 	"monterrey/server/internal/library"
+	"monterrey/server/internal/pagecache"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
 )
@@ -42,6 +45,15 @@ type Options struct {
 	TrustedProxies []netip.Prefix
 	// Background is the server lifetime context, for work that outlives a request (scans).
 	Background context.Context
+	// PageCache holds resized comic pages; New makes one in DataDir/cache/pages (2 GB) if nil.
+	PageCache *pagecache.Cache
+	// Backups backs up the database; nil means "Back up now" and backup status are off.
+	Backups *backup.Scheduler
+	// MinFree is the disk space kept free: below it uploads are refused and pages
+	// aren't cached. 0 turns the check off.
+	MinFree int64
+	// StartedAt is when the server started (for the admin page); New uses now if zero.
+	StartedAt time.Time
 }
 
 type api struct {
@@ -112,6 +124,8 @@ var routes = []route{
 	{"POST", "/api/admin/uploads", admin, (*api).adminUpload},
 	{"POST", "/api/admin/scan", admin, (*api).adminScan},
 	{"GET", "/api/admin/errors", admin, (*api).adminErrors},
+	{"GET", "/api/admin/status", admin, (*api).adminStatus},
+	{"POST", "/api/admin/backups", admin, (*api).adminBackup},
 }
 
 // New returns the root handler.
@@ -124,6 +138,12 @@ func New(opts Options) http.Handler {
 	}
 	if opts.Background == nil {
 		opts.Background = context.Background()
+	}
+	if opts.PageCache == nil {
+		opts.PageCache = pagecache.New(filepath.Join(opts.DataDir, "cache", "pages"), 2_000_000_000)
+	}
+	if opts.StartedAt.IsZero() {
+		opts.StartedAt = time.Now()
 	}
 	a := &api{
 		Options:   opts,

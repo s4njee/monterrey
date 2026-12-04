@@ -1,0 +1,138 @@
+package httpapi
+
+import (
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"monterrey/server/internal/backup"
+	"monterrey/server/internal/datadir"
+)
+
+// lowOnSpace reports whether writing need more bytes under path would leave less than
+// MinFree on its disk, with the bytes free now. When free space can't be read, it
+// never blocks.
+func (a *api) lowOnSpace(path string, need int64) (free uint64, low bool) {
+	if a.MinFree <= 0 {
+		return 0, false
+	}
+	free, _, err := datadir.Space(path)
+	if err != nil {
+		return 0, false
+	}
+	return free, int64(free) < a.MinFree+need
+}
+
+// humanBytes writes a size the way the admin page does: 1.2 GB, 850 MB.
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1e12:
+		return fmt.Sprintf("%.1f TB", float64(n)/1e12)
+	case n >= 1e9:
+		return fmt.Sprintf("%.1f GB", float64(n)/1e9)
+	case n >= 1e6:
+		return fmt.Sprintf("%.0f MB", float64(n)/1e6)
+	case n >= 1e3:
+		return fmt.Sprintf("%.0f KB", float64(n)/1e3)
+	}
+	return fmt.Sprintf("%d bytes", n)
+}
+
+type diskStatus struct {
+	Name  string `json:"name"` // "Data" or "Uploads"
+	Path  string `json:"path"`
+	Free  uint64 `json:"free"`
+	Total uint64 `json:"total"`
+	Low   bool   `json:"low"`
+}
+
+type serverStatus struct {
+	Version      string       `json:"version"`
+	StartedAt    int64        `json:"startedAt"`
+	Schema       int          `json:"schema"`
+	DatabaseSize int64        `json:"databaseSize"`
+	MinFree      int64        `json:"minFree"`
+	Disks        []diskStatus `json:"disks"`
+	PageCache    struct {
+		Size  int64 `json:"size"`
+		Limit int64 `json:"limit"`
+	} `json:"pageCache"`
+	Backups  *backup.Status `json:"backups"` // null when the server has no backup scheduler
+	Warnings []string       `json:"warnings"`
+}
+
+// adminStatus is the admin page's Server section: version, disk, cache and backups.
+func (a *api) adminStatus(w http.ResponseWriter, r *http.Request) {
+	out := serverStatus{Version: Version, StartedAt: a.StartedAt.Unix(), MinFree: a.MinFree, Warnings: []string{}}
+	var err error
+	if out.Schema, err = a.Store.SchemaVersion(r.Context()); err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	for _, ext := range []string{"", "-wal"} {
+		if fi, err := os.Stat(filepath.Join(a.DataDir, "monterrey.db"+ext)); err == nil {
+			out.DatabaseSize += fi.Size()
+		}
+	}
+
+	paths := []diskStatus{{Name: "Data", Path: a.DataDir}}
+	if a.Scanner != nil {
+		if root, ok := a.Scanner.UploadRoot(); ok {
+			paths = append(paths, diskStatus{Name: "Uploads", Path: root.Path})
+		}
+	}
+	for _, d := range paths {
+		free, total, err := datadir.Space(d.Path)
+		if err != nil {
+			continue
+		}
+		// Uploads on the same disk as the data folder would repeat the same numbers.
+		if len(out.Disks) > 0 && out.Disks[0].Free == free && out.Disks[0].Total == total {
+			continue
+		}
+		d.Free, d.Total = free, total
+		d.Low = a.MinFree > 0 && int64(free) < a.MinFree
+		out.Disks = append(out.Disks, d)
+		if d.Low {
+			out.Warnings = append(out.Warnings, fmt.Sprintf(
+				"Only %s is free on the disk for %s. Uploads are paused and comic pages aren't cached until more than %s is free.",
+				humanBytes(int64(free)), d.Path, humanBytes(a.MinFree)))
+		}
+	}
+
+	out.PageCache.Limit = a.PageCache.Limit
+	out.PageCache.Size, _ = a.PageCache.Size()
+
+	if a.Backups != nil {
+		st := a.Backups.Status()
+		out.Backups = &st
+		switch {
+		case st.LastError != "":
+			out.Warnings = append(out.Warnings, "The last backup failed: "+st.LastError)
+		case st.Stale && st.Last == nil:
+			out.Warnings = append(out.Warnings, "There is no backup of the database yet.")
+		case st.Stale:
+			age := time.Since(time.Unix(st.Last.CreatedAt, 0))
+			out.Warnings = append(out.Warnings, fmt.Sprintf("The newest backup is %d days old.", int(age.Hours()/24)))
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, out)
+}
+
+// adminBackup makes a backup now ("Back up now").
+func (a *api) adminBackup(w http.ResponseWriter, r *http.Request) {
+	if a.Backups == nil {
+		writeError(w, http.StatusNotFound, "backups aren't set up on this server")
+		return
+	}
+	info, err := a.Backups.Now(r.Context())
+	if err != nil {
+		a.log.Error("backup failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "the backup failed: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, info)
+}

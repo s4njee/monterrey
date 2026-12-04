@@ -28,15 +28,33 @@ func (s *Store) UserCount(ctx context.Context) (int, error) {
 }
 
 func (s *Store) CreateUser(ctx context.Context, username, passwordHash string, admin bool) (*User, error) {
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?)`,
-		username, passwordHash, admin, s.nowUnix())
-	if err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
-			return nil, ErrConflict
+	return s.CreateUserIn(ctx, username, passwordHash, admin, nil)
+}
+
+// CreateUserIn creates a user limited to libraryIDs (none = all libraries). The user
+// and the limit are written together, so a failure never leaves the user unlimited.
+func (s *Store) CreateUserIn(ctx context.Context, username, passwordHash string, admin bool, libraryIDs []int64) (*User, error) {
+	var id int64
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?)`,
+			username, passwordHash, admin, s.nowUnix())
+		if err != nil {
+			if strings.Contains(err.Error(), "UNIQUE") {
+				return ErrConflict
+			}
+			return err
 		}
+		id, _ = res.LastInsertId()
+		for _, lid := range libraryIDs {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO user_libraries (user_id, library_id) VALUES (?, ?)`, id, lid); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
-	id, _ := res.LastInsertId()
 	return s.User(ctx, id)
 }
 

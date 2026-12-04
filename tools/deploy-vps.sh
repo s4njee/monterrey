@@ -87,6 +87,8 @@ docker run -d --name caddy --restart unless-stopped --network host \
   -v "$REMOTE/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$REMOTE/caddy:/data" \
   caddy:2 >/dev/null
 docker image prune -f >/dev/null
+# Keep a week of build cache: enough to make the next build quick, not enough to fill the disk.
+docker builder prune -f --filter until=168h >/dev/null
 EOF
   echo -n "Waiting for $url "
   for _ in $(seq 1 60); do
