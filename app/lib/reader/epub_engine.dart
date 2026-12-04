@@ -13,6 +13,7 @@ import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
 import 'reader_engine.dart';
+import 'fixed_layout.dart';
 import 'spreads.dart';
 
 class EpubEngine extends ChangeNotifier implements ReaderEngine {
@@ -55,6 +56,9 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   late double _textScale;
   Size _window = Size.zero;
 
+  /// A fixed-layout book's page size, to fit whole pages (see fixed_layout.dart).
+  Size? _pageSize;
+
   /// What the view needs to size the text columns: the settings in effect, the
   /// system text scale (margins are a line length, backlog R2.3) and the
   /// number of columns.
@@ -68,8 +72,16 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     final wanted = epubColumns(
       pages,
       spreadWindow(_window),
-      _settings.layout == ReadingLayout.scroll,
+      !book.fixed && _settings.layout == ReadingLayout.scroll,
     );
+    if (book.fixed) {
+      // Readium for Android pairs pages left to right whatever the book's
+      // direction, so right-to-left spreads would read backwards: Auto shows
+      // one page. (Two pages is still there to choose.)
+      if (book.rtl && Platform.isAndroid && pages == PageChoice.auto) return 1;
+      // Fixed-layout pages are scaled to fit, so two always fit.
+      return wanted;
+    }
     if (wanted == 1) return 1;
     // As on the web, two columns fall back to one when a column would hold
     // fewer than 40 characters (with the settings sidebar open, say).
@@ -153,7 +165,13 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     _settings = settings;
     _textScale = textScale;
     _window = window;
-    _preferences = _paperPreferences(colors, settings, textScale, _columns);
+    _preferences = _paperPreferences(
+      colors,
+      settings,
+      textScale,
+      _columns,
+      fixed: book.fixed,
+    );
     _applied = _key(colors, settings, textScale, _columns);
     _layout.value = (settings, textScale, _columns);
     _readium.setDefaultPreferences(_preferences);
@@ -164,6 +182,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     // string as a path (a URL there fails with FileSystemError, because of the
     // %20 in "Application Support"); Android accepts either.
     _publication = await _readium.openPublication(file.path);
+    if (book.fixed) _pageSize = await fixedPageSize(file.path);
     _opened = true;
     _positions = book.positions.map(Locator.fromJson).nonNulls.toList();
     _initial = chapter != null
@@ -197,13 +216,16 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   }
 
   /// Maps the reading settings onto Readium preferences. With the book's own
-  /// font, no family is set so the publisher's CSS applies.
+  /// font, no family is set so the publisher's CSS applies. A fixed-layout
+  /// book shows its pages as made, one at a time or as spreads; Readium fits
+  /// them to the screen and zooms them with a pinch.
   static EPUBPreferences _paperPreferences(
     PaperColors colors,
     ReadingSettings s,
     double textScale,
-    int columns,
-  ) => EPUBPreferences(
+    int columns, {
+    bool fixed = false,
+  }) => EPUBPreferences(
     backgroundColor: colors.bg,
     textColor: colors.ink,
     fontFamily: s.font.family,
@@ -216,7 +238,8 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     textAlign: s.justify ? TextAlign.justify : TextAlign.start,
     hyphens: s.hyphens,
     publisherStyles: s.publisherStyles,
-    scroll: s.layout == ReadingLayout.scroll,
+    scroll: !fixed && s.layout == ReadingLayout.scroll,
+    spread: fixed ? (columns == 2 ? 'always' : 'never') : null,
   );
 
   static String _key(
@@ -301,6 +324,19 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
           _window = window;
           WidgetsBinding.instance.addPostFrameCallback((_) => _update());
         }
+        if (book.fixed) {
+          // Readium fits fixed-layout pages to the width of their slots, so
+          // the slots take the pages' shape. The margins beside them work like
+          // the pages: a tap shows the controls, a swipe turns the page.
+          final margin = _fixedPadding(context, constraints.biggest, layout.$3);
+          return Row(
+            children: [
+              SizedBox(width: margin, child: _margin()),
+              Expanded(child: child!),
+              SizedBox(width: margin, child: _margin()),
+            ],
+          );
+        }
         return AnimatedPadding(
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
@@ -340,6 +376,47 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
       },
     ),
   );
+
+  Widget _margin() => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: () => controls.value = !controls.value,
+    onHorizontalDragEnd: (details) {
+      final velocity = details.primaryVelocity ?? 0;
+      if (velocity.abs() < 200) return;
+      // A swipe towards the start of the line turns forward.
+      final forward = book.rtl ? velocity > 0 : velocity < 0;
+      unawaited(
+        (forward ? _readium.goForward() : _readium.goBackward()).catchError(
+          (Object _) {},
+        ),
+      );
+    },
+  );
+
+  /// The padding for fixed-layout pages, worked out once for each window size
+  /// and number of pages. Readium sizes a page as it loads it and doesn't fit
+  /// it again, so the reader's controls coming and going (which resizes the
+  /// reader) mustn't change the pages' slots.
+  (Size, int, double)? _fixedSlots;
+  double _fixedPadding(BuildContext context, Size view, int columns) {
+    final window = MediaQuery.sizeOf(context);
+    if (_fixedSlots case (final w, final c, final padding)
+        when w == window && c == columns) {
+      return padding;
+    }
+    // On Android Readium's navigator also keeps clear of the system bars,
+    // wherever the reader is on the screen.
+    final bars = Platform.isAndroid
+        ? MediaQuery.viewPaddingOf(context).vertical
+        : 0.0;
+    final padding = fixedPadding(
+      Size(view.width, view.height - bars),
+      _pageSize,
+      columns,
+    );
+    _fixedSlots = (window, columns, padding);
+    return padding;
+  }
 
   Locator? _chapter(Chapter chapter) {
     String normalize(String href) =>
@@ -477,7 +554,13 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     final key = _key(_colors, _settings, _textScale, columns);
     if (key == _applied) return;
     _applied = key;
-    _preferences = _paperPreferences(_colors, _settings, _textScale, columns);
+    _preferences = _paperPreferences(
+      _colors,
+      _settings,
+      _textScale,
+      columns,
+      fixed: book.fixed,
+    );
     _layout.value = (_settings, _textScale, columns);
     if (!_ready) return;
     _holdPlace();

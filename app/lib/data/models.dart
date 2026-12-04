@@ -14,6 +14,13 @@ class Book {
   /// Read a page at a time with no word count (comics and PDFs): readers
   /// show pages left rather than minutes.
   bool get paged => format != 'epub';
+
+  /// A fixed-layout EPUB (picture books, cookbooks, some manga): pages at the
+  /// publisher's size, with no type settings (backlog F1.2).
+  bool get fixed => json['layout'] == 'fixed';
+
+  /// Shows pages left rather than minutes: comics, PDFs and fixed layouts.
+  bool get countsPages => paged || fixed;
   bool get rtl => json['readingDirection'] == 'rtl';
   String get subtitle => json['subtitle'] as String? ?? '';
   int? get year => json['year'] as int?;
@@ -75,7 +82,9 @@ class Book {
   /// Minutes to the end of the chapter (not the section within it).
   int? chapterMinutes(int position, [double wordsPerMinute = 250]) {
     final chapter = chapterAt(position, topLevel: true);
-    if (chapter == null || wordCount <= 0 || pageCount <= 0) return null;
+    if (chapter == null || countsPages || wordCount <= 0 || pageCount <= 0) {
+      return null;
+    }
     final remaining = (chapter.start + chapter.pages - position).clamp(
       0,
       chapter.pages,

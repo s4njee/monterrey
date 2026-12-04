@@ -351,7 +351,7 @@ class _BookPageState extends State<BookPage> {
             runSpacing: 8,
             children: [
               _stat('${book.pageCount}', 'pages'),
-              if (book.paged)
+              if (book.countsPages)
                 _stat('${book.pagesLeft}', 'pages left')
               else if (book.wordCount > 0)
                 _stat(

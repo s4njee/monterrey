@@ -96,6 +96,8 @@ export type BookSummary = {
   pageCount: number
   year?: number
   readingDirection: 'ltr' | 'rtl'
+  /** "fixed" for a pre-paginated EPUB: pages, not text that reflows. */
+  layout?: 'fixed'
   cover: { small: string; medium: string } | null
   state: BookState
 }

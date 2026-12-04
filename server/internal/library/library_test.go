@@ -322,6 +322,30 @@ func TestPDFs(t *testing.T) {
 	}
 }
 
+func TestFixedLayoutEPUBs(t *testing.T) {
+	f := newFixture(t, map[string]string{
+		"picture-book.epub": "Books/Fixtures/picture-book.epub",
+		"manga.epub":        "Books/Fixtures/manga-fixed-layout.epub",
+		"no-cover.epub":     "Books/Fixtures/no-cover.epub",
+	})
+	if _, err := f.sc.Scan(context.Background(), f.libID); err != nil {
+		t.Fatal(err)
+	}
+	books := f.books(t)
+	p := books["picture-book.epub"]
+	// One position per page, and the cover image is the book's cover.
+	if p.Format != "epub" || p.Layout != "fixed" || p.PageCount != 9 || len(p.Spine) != 9 || !p.HasCover ||
+		p.Spine[3].Positions != 1 || len(p.TOC) != 3 {
+		t.Fatalf("picture book = %+v", p.Book)
+	}
+	if m := books["manga.epub"]; m.Layout != "fixed" || m.ReadingDirection != "rtl" {
+		t.Fatalf("manga = %+v", m.Book)
+	}
+	if r := books["no-cover.epub"]; r.Layout != "reflowable" {
+		t.Fatalf("reflowable layout = %q", r.Layout)
+	}
+}
+
 func TestPDFTitlesAndAuthors(t *testing.T) {
 	for title, want := range map[string]string{
 		"Microsoft Word - Thesis final.docx": "file", "Untitled": "file", "": "file",

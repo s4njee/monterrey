@@ -116,11 +116,11 @@ export function BookDetailPage({ book: original, back, actions }: { book: BookDe
         <p className={`t-meta ${styles.secondary}`}>{[book.authors.join(', '), book.year].filter(Boolean).join(' · ')}</p>
         <dl className={styles.bookStats}>
           <div><dt>Pages</dt><dd>{book.pageCount.toLocaleString()}</dd></div>
-          {book.format !== 'epub' && <div><dt>Left</dt><dd>{pagesLeft(book)} pages</dd></div>}
-          {book.format === 'epub' && <>
-            <div><dt>Time left</dt><dd>{remaining(book.minutesLeft)}</dd></div>
-            <div><dt>Highlights</dt><dd>{book.highlights}</dd></div>
-          </>}
+          {(book.format !== 'epub' || book.layout === 'fixed') &&
+            <div><dt>Left</dt><dd>{pagesLeft(book)} pages</dd></div>}
+          {book.format === 'epub' && book.layout !== 'fixed' &&
+            <div><dt>Time left</dt><dd>{remaining(book.minutesLeft)}</dd></div>}
+          {book.format === 'epub' && <div><dt>Highlights</dt><dd>{book.highlights}</dd></div>}
         </dl>
         <div className={styles.detailButtons}>
           <a className={styles.primary} href={readerHref(book.id, { restart: isFinished })}>{readingLabel}</a>

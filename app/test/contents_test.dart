@@ -5,6 +5,7 @@ void main() {
   // Chapter 1 is one file with sections 1.1–1.3 inside it (positions 17–28).
   final book = Book({
     'id': 'b',
+    'format': 'epub',
     'title': 'Fundamentals',
     'pageCount': 100,
     'wordCount': 25000, // 250 words a position

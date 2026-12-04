@@ -402,7 +402,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// words on those pages over the time spent is a reading-speed sample.
   /// Jumps, back turns and long pauses only restart the clock.
   void _sampleReadingSpeed(int? position) {
-    if (position == null || _book.paged) return;
+    if (position == null || _book.countsPages) return;
     final now = DateTime.now();
     final last = _samplePosition;
     final at = _sampleAt;
@@ -1039,7 +1039,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 style: PaperText.status.copyWith(color: c.textTertiary),
               ),
             ),
-            if (_book.paged)
+            if (_book.countsPages)
               Text(
                 total - page == 1
                     ? '1 page left'

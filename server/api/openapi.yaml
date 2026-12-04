@@ -867,6 +867,12 @@ components:
         year: { type: integer }
         pageCount: { type: integer, description: Readium positions (EPUB) or pages (CBZ) }
         readingDirection: { type: string, enum: [ltr, rtl] }
+        layout:
+          type: string
+          enum: [fixed]
+          description: >-
+            Set for fixed-layout (pre-paginated) EPUBs, whose pages are shown at the publisher's
+            size: one position per page, pages left rather than minutes. Absent for reflowable books.
         libraryId: { type: integer }
         cover:
           description: Null when there is no cover art (draw a typographic placeholder)

@@ -215,7 +215,19 @@ Today phone layouts and screen readers are partly checked (plan.md S5.7.1, S5.7.
 
 **F1.2 — Fixed-layout EPUB (P1, L)**
 Picture books, cookbooks and some manga are fixed-layout EPUBs (backlog R3.5).
-- [ ] Spreads, zoom and fit, on both clients.
+- [x] The server records an EPUB's layout (`layout: "fixed"` on the book) and counts pages
+  left rather than minutes for it, as the clients do. Type settings are hidden for these books.
+- [x] Spreads follow the Pages choice (Auto: two pages in landscape on wide screens), with the
+  cover alone and right-to-left books paired right to left on the web.
+- [x] The web fits the whole page or the page's width and zooms 100–400% from the settings,
+  remembered per book; a page bigger than the reader scrolls. Pinching zooms on touch screens.
+- [x] The app fits the whole page and zooms with a pinch or a double-tap. On Android the
+  reader takes the pages' shape, since Readium there fits pages to their width and crops the
+  rest, and the margins beside the pages turn them too.
+- Not done: the app's zoom isn't remembered and it has no page-width fit (flutter_readium has
+  no fit setting). Readium for Android pairs pages left to right whatever the book's
+  direction, so right-to-left books show one page on Auto there. Checked on the web and an
+  Android tablet; not on iOS or the desktop app.
 
 **F1.3 — MOBI, AZW3 and FB2 by conversion (P2, M)**
 - [ ] With Calibre's `ebook-convert` installed (an optional sidecar image), these are

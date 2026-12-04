@@ -161,6 +161,16 @@
 }
 .epub { position: absolute; inset: 0 max(3%, calc((100% - 940px) / 2)); }
 .epub[data-columns='2'] { inset-inline: max(3%, calc((100% - 1480px) / 2)); }
+/* Fixed-layout pages: Readium fits them inside its area, which fills the reader, or is bigger
+   for a fit to the page's width or a zoom, and then scrolls. */
+.epub[data-layout='fixed'] { inset: 0 12px; overflow: auto; scrollbar-gutter: stable; }
+.epub[data-layout='fixed'] .epubHost {
+  inset: 0 auto auto 0; margin: 0; overflow: hidden;
+  width: var(--fxl-width, 100%) !important; height: var(--fxl-height, 100%);
+}
+/* Readium places each page by its left and top; in right-to-left books a right would win. */
+.epub[data-layout='fixed'] .epubHost :global(.readium-navigator-iframe) { right: auto; bottom: auto; }
+.zoomButtons { display: inline-flex; gap: 6px; }
 .surface:has(.epub[data-columns='1']) .edge {
   width: max(18px, 3%, calc((100% - 940px) / 2));
 }

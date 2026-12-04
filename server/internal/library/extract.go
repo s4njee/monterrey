@@ -124,7 +124,8 @@ func sortName(name string) string {
 // on the next scan even if the file hasn't changed.
 //
 //	2: contents entries record where their #fragment falls inside the file.
-const ExtractVersion = 2
+//	3: EPUBs record their layout (fixed-layout books, F1.2).
+const ExtractVersion = 3
 
 func extractEPUB(ctx context.Context, file string) (*extracted, error) {
 	pub, err := rwpm.Open(ctx, file)
@@ -185,6 +186,9 @@ func extractEPUB(ctx context.Context, file string) (*extracted, error) {
 	}
 	if m.EffectiveReadingProgression() == manifest.RTL {
 		b.ReadingDirection = "rtl"
+	}
+	if pub.Manifest.Metadata.Layout == manifest.LayoutFixed {
+		b.Layout = "fixed"
 	}
 
 	b.TOC = convertTOC(pub.Manifest.TableOfContents)

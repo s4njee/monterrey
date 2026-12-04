@@ -50,6 +50,7 @@ type bookSummary struct {
 	Year             *int64    `json:"year,omitempty"`
 	PageCount        int       `json:"pageCount"`
 	ReadingDirection string    `json:"readingDirection"`
+	Layout           string    `json:"layout,omitempty"` // "fixed" for a pre-paginated EPUB
 	LibraryID        int64     `json:"libraryId"`
 	Cover            *coverURL `json:"cover"` // null: draw a typographic placeholder
 	State            bookState `json:"state"`
@@ -99,6 +100,9 @@ func summarize(b *store.BookWithState) bookSummary {
 	}
 	for i, a := range b.Authors {
 		s.Authors[i] = a.Name
+	}
+	if b.Layout == "fixed" {
+		s.Layout = "fixed"
 	}
 	if b.HasCover {
 		v := strconv.FormatInt(b.UpdatedAt, 36)
@@ -235,7 +239,7 @@ func contents(b *store.BookWithState) []contentsEntry {
 }
 
 func minutesLeft(b *store.BookWithState, wpm float64) int {
-	if b.Format != "epub" { // no word count to go on
+	if b.Format != "epub" || b.Layout == "fixed" { // no word count to go on, or pages, not prose
 		return 0
 	}
 	left := float64(b.WordCount) * (1 - b.State.TotalProgression)
@@ -249,7 +253,7 @@ func chapterProgress(b *store.BookWithState, wpm float64) (title string, minutes
 		return "", 0
 	}
 	for _, s := range b.Spine {
-		if stripFragment(s.Href) == stripFragment(href) {
+		if b.Layout != "fixed" && stripFragment(s.Href) == stripFragment(href) {
 			minutes = int(math.Ceil(float64(s.Words) * (1 - prog) / wpm))
 		}
 	}

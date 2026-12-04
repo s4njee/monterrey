@@ -64,6 +64,7 @@ type Book struct {
 	PrintPageCount   *int64
 	WordCount        int
 	ReadingDirection string // "ltr" | "rtl"
+	Layout           string // "reflowable" (or "") | "fixed": a pre-paginated EPUB
 	TOC              []TOCEntry
 	Spine            []SpineItem
 	// ExtractVersion is the scanner version that produced this metadata.
@@ -78,7 +79,7 @@ type Book struct {
 const bookColumns = `b.id, b.library_id, b.rel_path, b.format, b.size, b.mtime, b.fingerprint, b.title, b.sort_title,
 	COALESCE(b.subtitle, ''), b.authors, b.sort_author, COALESCE(b.series, ''), b.series_index, b.year,
 	COALESCE(b.language, ''), COALESCE(b.description, ''), COALESCE(b.publisher, ''), b.identifiers,
-	b.page_count, b.print_page_count, b.word_count, b.reading_direction, b.toc, b.spine, b.pages,
+	b.page_count, b.print_page_count, b.word_count, b.reading_direction, b.layout, b.toc, b.spine, b.pages,
 	b.has_cover, b.added_at, b.updated_at, b.missing_since`
 
 type scanner interface{ Scan(...any) error }
@@ -89,7 +90,7 @@ func scanBook(r scanner, extra ...any) (*Book, error) {
 	dst := []any{&b.ID, &b.LibraryID, &b.RelPath, &b.Format, &b.Size, &b.MTime, &b.Fingerprint, &b.Title, &b.SortTitle,
 		&b.Subtitle, &authors, &b.SortAuthor, &b.Series, &b.SeriesIndex, &b.Year,
 		&b.Language, &b.Description, &b.Publisher, &ids,
-		&b.PageCount, &b.PrintPageCount, &b.WordCount, &b.ReadingDirection, &toc, &spine, &pages,
+		&b.PageCount, &b.PrintPageCount, &b.WordCount, &b.ReadingDirection, &b.Layout, &toc, &spine, &pages,
 		&b.HasCover, &b.AddedAt, &b.UpdatedAt, &b.MissingSince}
 	if err := r.Scan(append(dst, extra...)...); err != nil {
 		return nil, err
@@ -193,12 +194,12 @@ func (s *Store) SaveBook(ctx context.Context, b *Book) (string, error) {
 		_, err = tx.ExecContext(ctx, `UPDATE books SET library_id = ?, rel_path = ?, format = ?, size = ?, mtime = ?, fingerprint = ?,
 			title = ?, sort_title = ?, subtitle = NULLIF(?, ''), authors = ?, sort_author = ?, series = NULLIF(?, ''), series_index = ?,
 			year = ?, language = NULLIF(?, ''), description = NULLIF(?, ''), publisher = NULLIF(?, ''), identifiers = ?,
-			page_count = ?, print_page_count = ?, word_count = ?, reading_direction = ?, toc = ?, spine = ?, pages = ?,
+			page_count = ?, print_page_count = ?, word_count = ?, reading_direction = ?, layout = ?, toc = ?, spine = ?, pages = ?,
 			has_cover = ?, extract_version = ?, updated_at = ?, missing_since = NULL WHERE id = ?`,
 			b.LibraryID, b.RelPath, b.Format, b.Size, b.MTime, b.Fingerprint,
 			b.Title, b.SortTitle, b.Subtitle, mustJSON(b.Authors), b.SortAuthor, b.Series, b.SeriesIndex,
 			b.Year, b.Language, b.Description, b.Publisher, mustJSON(b.Identifiers),
-			b.PageCount, b.PrintPageCount, b.WordCount, b.ReadingDirection, mustJSON(b.TOC), mustJSON(b.Spine), mustJSON(b.Pages),
+			b.PageCount, b.PrintPageCount, b.WordCount, b.ReadingDirection, layoutOrDefault(b.Layout), mustJSON(b.TOC), mustJSON(b.Spine), mustJSON(b.Pages),
 			b.HasCover, max(b.ExtractVersion, 1), now, id)
 		if err != nil {
 			return err
@@ -467,4 +468,11 @@ func (s *Store) BookForUser(ctx context.Context, userID int64, id string) (*Book
 		return nil, err
 	}
 	return &BookWithState{b, st}, nil
+}
+
+func layoutOrDefault(layout string) string {
+	if layout == "" {
+		return "reflowable"
+	}
+	return layout
 }

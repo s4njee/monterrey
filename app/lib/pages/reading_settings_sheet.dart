@@ -63,6 +63,8 @@ class ReadingSettingsSheet extends StatelessWidget {
     final c = context.colors;
     final s = session.reading;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
+    // Fixed-layout pages are drawn as made: no type settings.
+    final fixed = epub?.book.fixed ?? false;
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -100,7 +102,7 @@ class ReadingSettingsSheet extends StatelessWidget {
           ],
         ),
         const SizedBox(height: PaperSpace.s16),
-        if (comic == null && pdf == null) ...[
+        if (comic == null && pdf == null && !fixed) ...[
           _SizeStepper(
             size: s.textSize(textScale),
             onChanged: (v) => _set(s.copyWith(textSize: v)),
@@ -152,6 +154,22 @@ class ReadingSettingsSheet extends StatelessWidget {
             name: (l) => l.label,
             onChanged: engine.setLayout,
           ),
+        ] else if (epub case final EpubEngine engine when fixed) ...[
+          _Choice<PageChoice>(
+            label: 'Pages',
+            value: engine.pages,
+            values: PageChoice.values,
+            name: (p) => p.label,
+            onChanged: engine.setPages,
+          ),
+          Text(
+            engine.pages == PageChoice.auto
+                ? 'Two pages side by side in landscape, on wide enough '
+                      'screens. Pinch or double-tap to zoom.'
+                : 'Pinch or double-tap to zoom.',
+            style: PaperText.caption.copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: PaperSpace.s8),
         ] else ...[
           _Segmented(
             labels: const ['Page turns', 'Scroll'],

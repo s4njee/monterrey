@@ -8,6 +8,8 @@ Writes into DEST/Books and DEST/Comics:
   no-cover.epub           EPUB 3 without any cover image
   sections-one-file.epub  contents entries pointing at #sections inside one chapter file
   corrupt.epub            truncated zip (scanner must record an error, not crash)
+  picture-book.epub       fixed layout (pre-paginated), 600x800 pages, a cover alone then spreads
+  manga-fixed-layout.epub fixed layout, right to left
   Comics/Sample Series/Sample Series 001.cbz   ComicInfo.xml, mixed jpg/png/webp, a double-page spread
   Comics/Sample Series/Sample Series 002.cbz   nested folders, natural sort (2 < 10), __MACOSX junk, no ComicInfo
   Comics/manga-rtl.cbz    ComicInfo Manga=YesAndRightToLeft
@@ -148,6 +150,67 @@ def epub3(dest, filename, *, title, author, lang="en", rtl=False, paragraphs=Non
     files += [(f"OEBPS/{h}", _chapter(t, paragraphs, lang, dir_attr)) for h, t in chapters]
     if cover_png:
         files.append(("OEBPS/cover.png", cover_png))
+    _write_epub(os.path.join(dest, filename), files)
+
+
+def fixed_layout(dest, filename, *, title, rtl=False, pages=9):
+    """A pre-paginated EPUB 3: a picture book (or, right to left, a manga) of 600x800 pages
+    with a cover alone and the rest in spreads, drawn as full-page images with a caption."""
+    lang = "ja" if rtl else "en"
+    side = ["right", "left"] if rtl else ["left", "right"]
+    first, second = side
+    items, refs, files = [], [], []
+    for n in range(1, pages + 1):
+        label = f"{'P' if not rtl else 'M'}{n}"
+        img = page_image(label, (1200, 1600), PAGE_COLORS[(n - 1) % len(PAGE_COLORS)])
+        caption = "The cover" if n == 1 else f"Page {n}: a fox goes walking in the long grass."
+        xhtml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" lang="{lang}">
+<head><title>{label}</title><meta name="viewport" content="width=600, height=800"/>
+<style>html,body{{margin:0;padding:0;width:600px;height:800px;overflow:hidden}}
+body{{position:relative}}
+img{{position:absolute;left:0;top:0;width:600px;height:800px}}
+p{{position:absolute;left:40px;right:40px;bottom:40px;margin:0;font:28px/1.3 serif;color:#2B1D14;
+background:rgba(255,255,255,.75);padding:12px 16px}}</style></head>
+<body><img src="images/p{n}.jpg" alt="{label}"/><p>{caption}</p></body></html>"""
+        files += [(f"OEBPS/p{n}.xhtml", xhtml), (f"OEBPS/images/p{n}.jpg", img)]
+        items.append(f'<item id="p{n}" href="p{n}.xhtml" media-type="application/xhtml+xml"/>')
+        items.append(
+            f'<item id="i{n}" href="images/p{n}.jpg" media-type="image/jpeg"'
+            + (' properties="cover-image"' if n == 1 else "") + "/>"
+        )
+        # The cover stands alone; then pairs, the first page of each on the near side.
+        spread = "rendition:page-spread-center" if n == 1 else f"page-spread-{first if n % 2 == 0 else second}"
+        refs.append(f'<itemref idref="p{n}" properties="{spread}"/>')
+    spine_attr = ' page-progression-direction="rtl"' if rtl else ""
+    modified = datetime(2026, 1, 1, tzinfo=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="{lang}"
+  prefix="rendition: http://www.idpf.org/vocab/rendition/#">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>{title}</dc:title>
+    <dc:creator>Ada Fixture</dc:creator>
+    <dc:language>{lang}</dc:language>
+    <dc:identifier id="uid">urn:uuid:7d1d9a6e-0000-4000-8000-{zlib.crc32(filename.encode()):012d}</dc:identifier>
+    <meta property="dcterms:modified">{modified}</meta>
+    <meta property="rendition:layout">pre-paginated</meta>
+    <meta property="rendition:spread">landscape</meta>
+  </metadata>
+  <manifest>
+    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+    {chr(10).join(items)}
+  </manifest>
+  <spine{spine_attr}>{"".join(refs)}</spine>
+</package>"""
+    toc = [(1, "Cover"), (2, "Morning"), (6, "Evening")]
+    nav_items = "".join(f'<li><a href="p{n}.xhtml">{t}</a></li>' for n, t in toc if n <= pages)
+    nav = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="{lang}">
+<head><title>Contents</title></head>
+<body><nav epub:type="toc"><ol>{nav_items}</ol></nav></body></html>"""
+    files = [("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf), ("OEBPS/nav.xhtml", nav)] + files
     _write_epub(os.path.join(dest, filename), files)
 
 
@@ -432,6 +495,8 @@ def main():
     )
     corrupt(books)
     sections_one_file(books)
+    fixed_layout(books, "picture-book.epub", title="A Fox in the Grass")
+    fixed_layout(books, "manga-fixed-layout.epub", title="Manga Fixture: Fixed Layout", rtl=True)
     pdf_field_guide(books)
     pdf_untitled(books)
 

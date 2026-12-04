@@ -235,9 +235,10 @@ As a reader, I never want to lose my place because I rotated the device or chang
   vertical-writing EPUBs (`writing-mode: vertical-rl`) are shown vertically and page right to left.
 
 **R3.5 — Fixed-layout EPUBs (P1, L)**
-- [ ] Pre-paginated EPUBs, such as picture books, cookbooks and some comics, show page by page
+- [x] Pre-paginated EPUBs, such as picture books, cookbooks and some comics, show page by page
   at the publisher's size, fitted to the screen, as spreads in landscape. They support zoom, and
-  the zoom level is remembered per book. Today only reflowable EPUBs have been tested.
+  the zoom level is remembered per book. Done in backlogv2 F1.2, which lists what's left (the
+  app doesn't remember zoom).
 
 ### R4 Reading flow and navigation
 
