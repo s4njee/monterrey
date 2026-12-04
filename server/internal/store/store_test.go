@@ -39,6 +39,68 @@ func TestMigrationsAndDowngradeRefusal(t *testing.T) {
 	}
 }
 
+// TestBooksRebuildKeepsReadingState runs 0005 (which rebuilds books with foreign
+// keys off) over a database with reading state, and checks nothing cascades away.
+func TestBooksRebuildKeepsReadingState(t *testing.T) {
+	ctx := context.Background()
+	file := filepath.Join(t.TempDir(), "m.db")
+	s, err := Open(ctx, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	libs, _ := s.SyncLibraries(ctx, map[string]string{"Books": "/books"})
+	id, err := s.SaveBook(ctx, book(libs["Books"], "a.epub", "Middlemarch", "fp1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.CreateUser(ctx, "reader", "hash", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO user_books (user_id, book_id, status, total_progression) VALUES (?, ?, 'reading', 0.5)`,
+		`INSERT INTO sync_items (user_id, book_id, kind, item_id, updated_at, payload) VALUES (?, ?, 'highlight', 'h1', 1, '{}')`,
+	} {
+		if _, err := s.DB.ExecContext(ctx, q, u.ID, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Apply 0005 again on the next open.
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version >= 5`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if s, err = Open(ctx, file); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var n int
+	for table, want := range map[string]int{"user_books": 1, "sync_items": 1, "books": 1} {
+		_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&n)
+		if n != want {
+			t.Errorf("%s has %d rows after the rebuild, want %d", table, n, want)
+		}
+	}
+	var fk int
+	_ = s.DB.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fk)
+	if fk != 1 {
+		t.Error("foreign keys were left off")
+	}
+	pdf := book(libs["Books"], "b.pdf", "A Field Guide", "fp2")
+	pdf.Format = "pdf"
+	if _, err := s.SaveBook(ctx, pdf); err != nil {
+		t.Fatalf("saving a PDF: %v", err)
+	}
+	// Deleting a book still cascades.
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM books WHERE id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_books`).Scan(&n)
+	if n != 0 {
+		t.Error("foreign keys don't cascade after the rebuild")
+	}
+}
+
 func book(lib int64, path, title, fp string) *Book {
 	return &Book{LibraryID: lib, RelPath: path, Format: "epub", Size: 10, MTime: 1, Fingerprint: fp,
 		Title: title, SortTitle: title, Authors: []Author{{Name: "George Eliot", Sort: "Eliot, George"}}, SortAuthor: "Eliot, George",

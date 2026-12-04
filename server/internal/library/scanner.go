@@ -282,6 +282,8 @@ func extractBook(ctx context.Context, j job) (_ *extracted, err error) {
 		return extractEPUB(ctx, j.abs)
 	case "cbz":
 		return extractCBZ(j.abs)
+	case "pdf":
+		return extractPDF(ctx, j.abs)
 	default:
 		return nil, fmt.Errorf("unsupported format %q", j.format)
 	}

@@ -113,8 +113,7 @@ class LocalLibrary extends GeneratedDatabase {
   }
 
   String downloadDirectory(String account) => 'books/$account';
-  String filename(Book book) =>
-      '${storageKey(book.id)}.${book.comic ? 'cbz' : 'epub'}';
+  String filename(Book book) => '${storageKey(book.id)}.${book.format}';
   File download(String account, Book book) =>
       File('${directory.path}/${downloadDirectory(account)}/${filename(book)}');
 

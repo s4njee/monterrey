@@ -7,7 +7,7 @@ import type { ReaderStart } from './types'
 import styles from './reader.module.css'
 
 const EpubReader = lazy(() => import('./EpubReader'))
-const ComicReader = lazy(() => import('./ComicReader'))
+const ComicReader = lazy(() => import('./ComicReader')) // comics and PDFs
 
 function startOptions(): ReaderStart {
   const query = new URLSearchParams(location.search)
@@ -93,7 +93,7 @@ export default function BookReader({ book, user, theme, setTheme }: {
     initial: state.resume.initial, offer: state.resume.offer, resolve,
   }
   return <Suspense fallback={<p className={styles.readerOpening} role="status">Opening book…</p>}>
-    {book.format === 'cbz' ? <ComicReader {...reader} /> : <EpubReader reader={reader} />}
+    {book.format === 'epub' ? <EpubReader reader={reader} /> : <ComicReader {...reader} />}
   </Suspense>
 }
 

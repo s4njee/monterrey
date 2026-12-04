@@ -44,7 +44,7 @@ type Book struct {
 	ID               string
 	LibraryID        int64
 	RelPath          string
-	Format           string // "epub" | "cbz"
+	Format           string // "epub" | "cbz" | "pdf"
 	Size             int64
 	MTime            int64
 	Fingerprint      string

@@ -5,7 +5,7 @@
 #
 #   tools/deploy-pi.sh setup          install Docker on the Pi if it's missing (asks for sudo)
 #   tools/deploy-pi.sh server         build on the Pi from the last commit and (re)start; creates the admin once
-#   tools/deploy-pi.sh books DIR      copy a folder of EPUB/CBZ files into the Pi's first library
+#   tools/deploy-pi.sh books DIR      copy a folder of EPUB/CBZ/PDF files into the Pi's first library
 #   tools/deploy-pi.sh reader NAME    create a reader account; its password is saved in pi.env
 #   tools/deploy-pi.sh status         health and library counts
 #   tools/deploy-pi.sh logs           follow the server log
@@ -198,7 +198,7 @@ EOF
   ;;
 books)
   dir=${2:?usage: deploy-pi.sh books DIR}
-  rsync -rt --protect-args --info=stats1 --include='*/' --include='*.epub' --include='*.cbz' --exclude='*' \
+  rsync -rt --protect-args --info=stats1 --include='*/' --include='*.epub' --include='*.cbz' --include='*.pdf' --exclude='*' \
     "${dir%/}/" "$PI_HOST:$(first_library)/"
   echo "Copied; the server picks new books up within seconds."
   ;;

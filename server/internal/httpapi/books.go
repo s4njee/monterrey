@@ -139,7 +139,7 @@ func stripFragment(href string) string {
 // contents maps the TOC onto reading positions: where each entry starts, how
 // many positions it spans, and whether the reader has passed it.
 func contents(b *store.BookWithState) []contentsEntry {
-	if b.Format != "epub" || len(b.Spine) == 0 {
+	if (b.Format != "epub" && b.Format != "pdf") || len(b.Spine) == 0 {
 		return []contentsEntry{}
 	}
 	start := map[string]int{} // href -> first position (1-based)
@@ -235,7 +235,7 @@ func contents(b *store.BookWithState) []contentsEntry {
 }
 
 func minutesLeft(b *store.BookWithState, wpm float64) int {
-	if b.Format == "cbz" {
+	if b.Format != "epub" { // no word count to go on
 		return 0
 	}
 	left := float64(b.WordCount) * (1 - b.State.TotalProgression)
@@ -421,7 +421,7 @@ func (a *api) bookDetail(w http.ResponseWriter, r *http.Request) {
 	switch b.Format {
 	case "epub":
 		d.Links["manifest"] = "/api/books/" + b.ID + "/pub/manifest.json"
-	case "cbz":
+	case "cbz", "pdf":
 		d.Links["pages"] = "/api/books/" + b.ID + "/pages"
 	}
 	writeJSON(w, http.StatusOK, d)
@@ -507,10 +507,7 @@ func (a *api) file(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer f.Close()
-	ct := "application/epub+zip"
-	if b.Format == "cbz" {
-		ct = "application/vnd.comicbook+zip"
-	}
+	ct := map[string]string{"epub": "application/epub+zip", "cbz": "application/vnd.comicbook+zip", "pdf": "application/pdf"}[b.Format]
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("ETag", `"`+b.Fingerprint+`"`)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(b.RelPath)}))
@@ -522,21 +519,25 @@ func (a *api) pages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if b.Format != "cbz" {
-		writeError(w, http.StatusBadRequest, "pages are only available for comics")
+	if b.Format != "cbz" && b.Format != "pdf" {
+		writeError(w, http.StatusBadRequest, "pages are only available for comics and PDFs")
 		return
 	}
+	// A PDF's pages have sizes (in points) but no images: readers draw them.
 	type page struct {
 		Index  int    `json:"index"`
-		Href   string `json:"href"`
+		Href   string `json:"href,omitempty"`
 		Width  int    `json:"width"`
 		Height int    `json:"height"`
 		Spread bool   `json:"spread"`
-		URL    string `json:"url"`
+		URL    string `json:"url,omitempty"`
 	}
 	out := make([]page, len(b.Pages))
 	for i, p := range b.Pages {
-		out[i] = page{i, p.Name, p.Width, p.Height, p.Spread, fmt.Sprintf("/api/books/%s/pages/%d", b.ID, i)}
+		out[i] = page{Index: i, Width: p.Width, Height: p.Height, Spread: p.Spread}
+		if b.Format == "cbz" {
+			out[i].Href, out[i].URL = p.Name, fmt.Sprintf("/api/books/%s/pages/%d", b.ID, i)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"readingDirection": b.ReadingDirection, "pages": out})
 }

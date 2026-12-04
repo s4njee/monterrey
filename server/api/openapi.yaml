@@ -444,13 +444,17 @@ paths:
       summary: Original file, with Range support for resumable downloads
       parameters: [{ $ref: "#/components/parameters/BookID" }]
       responses:
-        "200": { description: File, content: { application/epub+zip: {}, application/vnd.comicbook+zip: {} } }
+        "200": { description: File, content: { application/epub+zip: {}, application/vnd.comicbook+zip: {}, application/pdf: {} } }
         "206": { description: Partial content }
         "401": { $ref: "#/components/responses/Error" }
   /api/books/{id}/pages:
     get:
       operationId: listPages
-      summary: Comic page list
+      summary: Page list of a comic or PDF
+      description: >-
+        A comic's pages have `href` and `url` (the image). A PDF's pages have only their size, in
+        points; readers draw them from the file. PDF positions are page numbers, saved as a locator
+        with href `publication.pdf`, `position` and fragment `page=N`.
       parameters: [{ $ref: "#/components/parameters/BookID" }]
       responses:
         "200":
@@ -463,12 +467,12 @@ paths:
                   readingDirection: { type: string, enum: [ltr, rtl] }
                   pages:
                     type: array
-                    items: { type: object, properties: { index: { type: integer }, href: { type: string, description: Archive entry name }, width: { type: integer }, height: { type: integer }, spread: { type: boolean }, url: { type: string } } }
+                    items: { type: object, properties: { index: { type: integer }, href: { type: string, description: Archive entry name (comics) }, width: { type: integer }, height: { type: integer }, spread: { type: boolean }, url: { type: string, description: Comics only } } }
         "400": { $ref: "#/components/responses/Error" }
   /api/books/{id}/pages/{n}:
     get:
       operationId: getPage
-      summary: One comic page; ?w= resizes (rounded up to 160 px steps, JPEG, cached)
+      summary: One comic page (not PDFs); ?w= resizes (rounded up to 160 px steps, JPEG, cached)
       parameters:
         - { $ref: "#/components/parameters/BookID" }
         - { name: n, in: path, required: true, schema: { type: integer, minimum: 0 } }
@@ -611,14 +615,14 @@ paths:
   /api/admin/uploads:
     post:
       operationId: adminUploadBook
-      summary: Upload and index an EPUB or CBZ (admin)
+      summary: Upload and index an EPUB, CBZ or PDF (admin)
       description: Accepts files up to 512 MiB. The new book is available when the request completes.
       parameters:
         - name: filename
           in: query
           required: true
           schema: { type: string }
-          description: Base filename with an EPUB or CBZ extension.
+          description: Base filename with an EPUB, CBZ or PDF extension.
       requestBody:
         required: true
         content:
@@ -854,7 +858,7 @@ components:
       type: object
       properties:
         id: { type: string }
-        format: { type: string, enum: [epub, cbz] }
+        format: { type: string, enum: [epub, cbz, pdf] }
         title: { type: string }
         subtitle: { type: string }
         authors: { type: array, items: { type: string } }
@@ -882,7 +886,7 @@ components:
             identifiers: { type: array, items: { type: string } }
             wordCount: { type: integer }
             printPageCount: { type: integer }
-            minutesLeft: { type: integer, description: At 250 words per minute }
+            minutesLeft: { type: integer, description: At 250 words per minute; 0 for comics and PDFs }
             highlights: { type: integer }
             contents:
               type: array

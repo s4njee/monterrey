@@ -3,7 +3,7 @@
 # HTTPS certificate. Settings are in vps.env (gitignored; see vps.env.example).
 #
 #   tools/deploy-vps.sh server        build here, ship the image, (re)start; creates the admin once
-#   tools/deploy-vps.sh books DIR     copy a folder of EPUB/CBZ files into the server's library
+#   tools/deploy-vps.sh books DIR     copy a folder of EPUB/CBZ/PDF files into the server's library
 #   tools/deploy-vps.sh reader NAME   create a reader account; its password is saved in vps.env
 #   tools/deploy-vps.sh status        health, version and library counts
 #   tools/deploy-vps.sh logs          follow the server log
@@ -115,7 +115,7 @@ EOF
   ;;
 books)
   dir=${2:?usage: deploy-vps.sh books DIR}
-  rsync -rt --info=stats1 --include='*/' --include='*.epub' --include='*.cbz' --exclude='*' \
+  rsync -rt --info=stats1 --include='*/' --include='*.epub' --include='*.cbz' --include='*.pdf' --exclude='*' \
     "${dir%/}/" "$VPS_HOST:$remote/books/"
   echo "Copied; the server picks new books up within seconds."
   ;;

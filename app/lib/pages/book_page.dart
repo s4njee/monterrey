@@ -351,14 +351,15 @@ class _BookPageState extends State<BookPage> {
             runSpacing: 8,
             children: [
               _stat('${book.pageCount}', 'pages'),
-              if (book.comic)
+              if (book.paged)
                 _stat('${book.pagesLeft}', 'pages left')
               else if (book.wordCount > 0)
                 _stat(
                   durationLabel(book.minutesLeft(session.wordsPerMinute)),
                   'left',
                 ),
-              _stat('${session.highlights(book.id).length}', 'highlights'),
+              if (!book.paged)
+                _stat('${session.highlights(book.id).length}', 'highlights'),
             ],
           ),
           const SizedBox(height: 16),
@@ -374,10 +375,11 @@ class _BookPageState extends State<BookPage> {
                     : 'Start reading',
                 onPressed: _busy ? null : () => _read(book),
               ),
-              PillButton.secondary(
-                label: 'Notes',
-                onPressed: () => _notes(book),
-              ),
+              if (!book.paged)
+                PillButton.secondary(
+                  label: 'Notes',
+                  onPressed: () => _notes(book),
+                ),
               if (book.comic && !session.downloaded(book))
                 PillButton.secondary(
                   label: 'Read online',

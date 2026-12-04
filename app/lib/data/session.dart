@@ -462,15 +462,14 @@ class Session extends ChangeNotifier {
       return withLocalState(cached ?? book);
     }
     final detail = book.file.isEmpty ? await client.detail(book.id) : book;
-    final asset = detail.comic
-        ? await client.pages(book.id)
-        : await client.positions(book.id);
+    // Comics keep their page list and EPUBs their positions for offline
+    // reading; a PDF's pages are its positions.
     final record = Book({
       ...detail.json,
       if (detail.comic)
-        'localComicPages': asset['pages']
-      else
-        'localPositions': asset['positions'],
+        'localComicPages': (await client.pages(book.id))['pages']
+      else if (!detail.pdf)
+        'localPositions': (await client.positions(book.id))['positions'],
     });
     await local.cacheBook(key, record);
     try {

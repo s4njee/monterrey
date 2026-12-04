@@ -1,6 +1,7 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { api, bookPath } from '../api'
 import { comicGroups, comicImageURL, comicLocator, pageAspect, restoreComic, type ComicLayout, type ComicManifest, type ComicPage } from './comicPages'
+import type { PagedBook } from './pagedBook'
 import { comicPairs, SPREAD_QUERY } from './spreads'
 import { useMedia } from './useMedia'
 import { ReaderShell } from './ReaderShell'
@@ -28,6 +29,22 @@ function ComicImage({ page, width, lazy }: { page: ComicPage; width: number; laz
   </div>
 }
 
+async function openComic(id: string, signal: AbortSignal): Promise<PagedBook> {
+  const manifest = await api<ComicManifest>('GET', `${bookPath(id)}/pages`, undefined, { signal })
+  return {
+    manifest,
+    renderPage: (page, width, lazy) => <ComicImage page={page} width={width} lazy={lazy} />,
+    preview: (page) => <img src={comicImageURL(page, 160, 1)} alt="" />,
+    prefetch: (page, width) => {
+      const image = new Image()
+      image.src = comicImageURL(page, width)
+    },
+    locator: comicLocator,
+    restore: restoreComic,
+    close: () => undefined,
+  }
+}
+
 function savedLayout(id: string): ComicLayout {
   try {
     const value = localStorage.getItem(`monterrey.comic.layout.${id}`)
@@ -38,11 +55,14 @@ function savedLayout(id: string): ComicLayout {
   return 'auto'
 }
 
+/** Comics and PDFs: books read a page at a time (see PagedBook). */
 export default function ComicReader(props: BookReaderView) {
   const { book, progress, offer, resolve, start, initial } = props
+  const pdf = book.format === 'pdf'
   const viewport = useRef<HTMLDivElement>(null)
   const scrollPages = useRef<HTMLDivElement>(null)
-  const [manifest, setManifest] = useState<ComicManifest>()
+  const [paged, setPaged] = useState<PagedBook>()
+  const manifest = paged?.manifest
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const [index, setIndex] = useState(0)
@@ -70,31 +90,43 @@ export default function ComicReader(props: BookReaderView) {
 
   useEffect(() => {
     const controller = new AbortController()
-    api<ComicManifest>('GET', `${bookPath(book.id)}/pages`, undefined, { signal: controller.signal }).then((response) => {
-      if (controller.signal.aborted) return
-      if (!response.pages.length) {
-        setError('This comic has no readable pages.')
+    let opened: PagedBook | undefined
+    const open = pdf
+      ? import('./pdfBook').then(({ openPdf }) => openPdf(book.id, controller.signal))
+      : openComic(book.id, controller.signal)
+    open.then((result) => {
+      if (controller.signal.aborted) {
+        result.close()
         return
       }
-      setIndex(start.page ? Math.min(response.pages.length - 1, start.page - 1) : restoreComic(response.pages, initial))
-      setManifest(response)
+      opened = result
+      const pages = result.manifest.pages
+      if (!pages.length) {
+        setError(pdf ? 'This PDF has no pages.' : 'This comic has no readable pages.')
+        return
+      }
+      setIndex(start.page ? Math.min(pages.length - 1, start.page - 1) : result.restore(pages, initial))
+      setPaged(result)
     }).catch((e) => {
       if (!controller.signal.aborted) setError((e as Error).message)
     })
-    return () => controller.abort()
-  }, [book.id, initial, revision, start.page])
+    return () => {
+      controller.abort()
+      opened?.close()
+    }
+  }, [book.id, pdf, initial, revision, start.page])
 
   useEffect(() => {
-    if (!ready || !pages[index]) return
+    if (!ready || !pages[index] || !paged) return
     progress.opened()
-    progress.observe(comicLocator(pages[index], index, pageCount))
+    progress.observe(paged.locator(pages[index], index, pageCount))
     if (seenIndex.current !== undefined && seenIndex.current !== index && index === pageCount - 1 &&
       !finishOffered.current && !offer) {
       finishOffered.current = true
       setFinish(true)
     }
     seenIndex.current = index
-  }, [index, pageCount, pages, progress, ready, offer])
+  }, [index, pageCount, pages, paged, progress, ready, offer])
 
   function scaleBy(multiplier: number, point: Point) {
     const element = viewport.current
@@ -252,14 +284,13 @@ export default function ComicReader(props: BookReaderView) {
   const scrollWidth = Math.min(size.width, 1040) * zoom
 
   const prefetch = useEffectEvent(() => {
-    if (!ready) return
+    if (!ready || !paged) return
     const active = new Set(visible)
     for (let next = Math.max(0, index - 2); next <= Math.min(pageCount - 1, index + 4); next++) {
       if (layout !== 'scroll' && active.has(next)) continue
       const page = pages[next]
       const width = layout === 'scroll' ? scrollWidth : fit(page, groups.find((group) => group.includes(next))?.length ?? 1)
-      const image = new Image()
-      image.src = comicImageURL(page, width)
+      paged.prefetch(page, width)
     }
   })
   useEffect(() => { prefetch() }, [index, layout, size, zoom, manifest])
@@ -279,10 +310,10 @@ export default function ComicReader(props: BookReaderView) {
     wheelTurns={layout !== 'scroll' && zoom === 1} turn={turn} seek={(page) => moveTo(page - 1)}
     palette={pagePalette(props.reading.pageTheme, props.appDark)} warmth={warmthTint(props.reading.warmth)}
     status={pageCount - index - 1 === 1 ? '1 page left' : `${Math.max(0, pageCount - index - 1)} pages left`}
-    seekPreview={(page) => pages[page - 1] && <img src={comicImageURL(pages[page - 1], 160, 1)} alt="" />}
+    seekPreview={(page) => pages[page - 1] && paged?.preview(pages[page - 1])}
     settings={<ReadingSettingsPanel settings={props.reading} update={props.setReading} appDark={props.appDark} type={false}
       reset={props.resetReading} isDefault={props.readingIsDefault}>
-      <label className={styles.option}>Comic layout
+      <label className={styles.option}>{pdf ? 'Page layout' : 'Comic layout'}
         <select value={layout} onChange={(e) => setMode(e.target.value as ComicLayout)}>
           <option value="auto">Auto</option>
           <option value="single">Single page</option>
@@ -296,7 +327,7 @@ export default function ComicReader(props: BookReaderView) {
       </div>
     </ReadingSettingsPanel>}
     notice={ready && offer ? <ResumeNotice offer={offer} jump={() => {
-      moveTo(restoreComic(pages, offer.locator))
+      moveTo(paged?.restore(pages, offer.locator) ?? 0)
       resolve(true)
     }} stay={() => resolve(false)} /> : finish ? <>
       <p>You reached the last page.</p>
@@ -314,11 +345,13 @@ export default function ComicReader(props: BookReaderView) {
       onPointerDown={touchStart} onPointerMove={touchMove} onPointerUp={endTouch} onPointerCancel={endTouch}
       onLostPointerCapture={endTouch}>
       {ready && (layout === 'scroll' ? <div className={styles.comicScroll} ref={scrollPages} style={{ width: scrollWidth }}>
-        {pages.map((page, i) => <ComicImage key={page.index} page={page} width={scrollWidth}
-          lazy={Math.abs(i - index) > 2} />)}
+        {pages.map((page, i) => <Fragment key={page.index}>
+          {paged?.renderPage(page, scrollWidth, Math.abs(i - index) > 2)}
+        </Fragment>)}
       </div> : <div className={styles.comicStage} data-paired={visible.length === 2 || undefined}>
-        {(rtl ? [...visible].reverse() : visible).map((number) =>
-          <ComicImage key={number} page={pages[number]} width={fit(pages[number], visible.length)} lazy={false} />)}
+        {(rtl ? [...visible].reverse() : visible).map((number) => <Fragment key={number}>
+          {paged?.renderPage(pages[number], fit(pages[number], visible.length), false)}
+        </Fragment>)}
       </div>)}
     </div>
     {error && <div className={styles.readerError} role="alert">

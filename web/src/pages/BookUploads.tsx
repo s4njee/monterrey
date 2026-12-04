@@ -94,8 +94,8 @@ export function BookUploads({ onComplete }: { onComplete: () => void }) {
         setDragging(false)
         void upload(Array.from(event.dataTransfer.files))
       }}>
-      <p>Drop EPUB or CBZ files here.</p>
-      <input type="file" aria-label="Book files" accept=".epub,.cbz" multiple hidden ref={input} onChange={(event) => {
+      <p>Drop EPUB, CBZ or PDF files here.</p>
+      <input type="file" aria-label="Book files" accept=".epub,.cbz,.pdf" multiple hidden ref={input} onChange={(event) => {
         const files = Array.from(event.currentTarget.files ?? [])
         event.currentTarget.value = ''
         void upload(files)

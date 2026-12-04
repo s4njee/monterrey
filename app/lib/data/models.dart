@@ -9,6 +9,11 @@ class Book {
   String get author => (json['authors'] as List? ?? []).join(', ');
   String get format => json['format'] as String;
   bool get comic => format == 'cbz';
+  bool get pdf => format == 'pdf';
+
+  /// Read a page at a time with no word count (comics and PDFs): readers
+  /// show pages left rather than minutes.
+  bool get paged => format != 'epub';
   bool get rtl => json['readingDirection'] == 'rtl';
   String get subtitle => json['subtitle'] as String? ?? '';
   int? get year => json['year'] as int?;
@@ -29,7 +34,7 @@ class Book {
   int minutesLeft([double wordsPerMinute = 250]) =>
       (wordCount * (1 - progress) / wordsPerMinute).ceil();
 
-  /// Pages still to read (comics show this instead of a time).
+  /// Pages still to read (comics and PDFs show this instead of a time).
   int get pagesLeft =>
       (pageCount - (locatorPosition(locator) ?? (progress * pageCount).round()))
           .clamp(0, pageCount);

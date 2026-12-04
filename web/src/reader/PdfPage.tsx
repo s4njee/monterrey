@@ -1,0 +1,64 @@
+import { useEffect, useRef, useState } from 'react'
+import { RenderingCancelledException, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
+import { pageAspect, type ComicPage } from './comicPages'
+import styles from './reader.module.css'
+
+/** Canvas pixels per page at most: enough for a sharp zoomed page, not enough to run out of memory. */
+const MAX_PIXELS = 16_000_000
+
+/** One PDF page drawn to a canvas. A new drawing replaces the old one only when it's done, so zooming doesn't flash. */
+export default function PdfPage({ doc, page, width, lazy, density }: {
+  doc: PDFDocumentProxy
+  page: ComicPage
+  width: number
+  lazy: boolean
+  density?: number
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const [failure, setFailure] = useState('')
+  const [retry, setRetry] = useState(0)
+  const number = page.index + 1
+
+  useEffect(() => {
+    const target = box.current
+    if (!target) return
+    // Pages away from the reader give their canvas back: a long scroll would otherwise keep them all.
+    if (lazy) {
+      target.replaceChildren()
+      return
+    }
+    if (width < 1) return
+    let task: RenderTask | undefined
+    let cancelled = false
+    doc.getPage(number).then((pdfPage) => {
+      if (cancelled) return
+      const natural = pdfPage.getViewport({ scale: 1 })
+      let scale = width * (density ?? window.devicePixelRatio ?? 1) / natural.width
+      const pixels = natural.width * natural.height * scale * scale
+      if (pixels > MAX_PIXELS) scale *= Math.sqrt(MAX_PIXELS / pixels)
+      const viewport = pdfPage.getViewport({ scale })
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.ceil(viewport.width)
+      canvas.height = Math.ceil(viewport.height)
+      task = pdfPage.render({ canvas, viewport })
+      return task.promise.then(() => {
+        if (!cancelled) target.replaceChildren(canvas)
+      })
+    }).catch((e: unknown) => {
+      if (!cancelled && !(e instanceof RenderingCancelledException)) setFailure((e as Error).message || 'drawing failed')
+    })
+    return () => {
+      cancelled = true
+      task?.cancel()
+    }
+  }, [doc, number, width, lazy, density, retry])
+
+  return <div className={styles.comicPage} data-comic-page={number} role="img" aria-label={`Page ${number}`}
+    style={{ width, aspectRatio: pageAspect(page) }}>
+    <div ref={box} className={styles.pdfCanvas} />
+    {failure && <button className={styles.control} type="button" onClick={() => {
+      setFailure('')
+      setRetry((n) => n + 1)
+    }}>Retry page {number}</button>}
+  </div>
+}

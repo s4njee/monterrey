@@ -135,13 +135,15 @@ func removeCovers(dataDir, bookID string) {
 	}
 }
 
-// isEPUB / isCBZ decide by extension.
+// formatOf decides by extension.
 func formatOf(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".epub":
 		return "epub"
 	case ".cbz":
 		return "cbz"
+	case ".pdf":
+		return "pdf"
 	}
 	return ""
 }

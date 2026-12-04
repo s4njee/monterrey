@@ -11,6 +11,8 @@ Writes into DEST/Books and DEST/Comics:
   Comics/Sample Series/Sample Series 001.cbz   ComicInfo.xml, mixed jpg/png/webp, a double-page spread
   Comics/Sample Series/Sample Series 002.cbz   nested folders, natural sort (2 < 10), __MACOSX junk, no ComicInfo
   Comics/manga-rtl.cbz    ComicInfo Manga=YesAndRightToLeft
+  field-guide.pdf         PDF with an Info dictionary, a nested outline, a drawn cover and text pages
+  untitled.pdf            PDF with a word processor's title, no outline, a landscape page
 
 Requires Pillow (`python3 -m pip install pillow`) to draw comic pages.
 """
@@ -286,6 +288,119 @@ def sections_one_file(dest):
     _write_epub(os.path.join(dest, "sections-one-file.epub"), files)
 
 
+# ---------------------------------------------------------------------------
+# PDF (written by hand: no library needed)
+
+
+def _pdf_text(s):
+    return "(" + s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ")"
+
+
+def _write_pdf(path, pages, *, info=None, outline=None):
+    """pages: list of (width, height, content stream str). outline: nested
+    [(title, page_index, children)]. Writes one Helvetica font for every page."""
+    objects = []  # index i holds object i+1
+
+    def add(body):
+        objects.append(body)
+        return len(objects)
+
+    def reserve():
+        objects.append(None)
+        return len(objects)
+
+    catalog, pages_id = reserve(), reserve()
+    font = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    page_ids = []
+    for width, height, content in pages:
+        data = content.encode("latin-1")
+        stream = add(f"<< /Length {len(data)} >>\nstream\n" + content + "\nendstream")
+        page_ids.append(add(f"<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 {width} {height}] "
+                            f"/Resources << /Font << /F1 {font} 0 R >> >> /Contents {stream} 0 R >>"))
+    objects[pages_id - 1] = f"<< /Type /Pages /Kids [{' '.join(f'{p} 0 R' for p in page_ids)}] /Count {len(page_ids)} >>"
+
+    extra = ""
+    if outline:
+        root = reserve()
+
+        def items(entries, parent):
+            ids = [reserve() for _ in entries]
+            total = 0
+            for i, (title, page, children) in enumerate(entries):
+                fields = [f"/Title {_pdf_text(title)}", f"/Parent {parent} 0 R", f"/Dest [{page_ids[page]} 0 R /Fit]"]
+                if i > 0:
+                    fields.append(f"/Prev {ids[i - 1]} 0 R")
+                if i + 1 < len(ids):
+                    fields.append(f"/Next {ids[i + 1]} 0 R")
+                if children:
+                    first, last, count = items(children, ids[i])
+                    fields += [f"/First {first} 0 R", f"/Last {last} 0 R", f"/Count {count}"]
+                    total += count
+                objects[ids[i] - 1] = "<< " + " ".join(fields) + " >>"
+                total += 1
+            return ids[0], ids[-1], total
+
+        first, last, count = items(outline, root)
+        objects[root - 1] = f"<< /Type /Outlines /First {first} 0 R /Last {last} 0 R /Count {count} >>"
+        extra = f" /Outlines {root} 0 R /PageMode /UseOutlines"
+    objects[catalog - 1] = f"<< /Type /Catalog /Pages {pages_id} 0 R{extra} >>"
+    trailer_info = ""
+    if info:
+        info_id = add("<< " + " ".join(f"/{k} {_pdf_text(v)}" for k, v in info.items()) + " >>")
+        trailer_info = f" /Info {info_id} 0 R"
+
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for i, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for off in offsets:
+        out += f"{off:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root {catalog} 0 R{trailer_info} >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    with open(path, "wb") as f:
+        f.write(out)
+
+
+def _pdf_text_page(heading, number, width=432, height=648, lines=30):
+    words = ("field notes on hedgerows moss lichen and the slow work of rain on old stone walls "
+             "where wrens nest and the light comes late in winter").split()
+    body = [" ".join(words[(i * 7 + j) % len(words)] for j in range(9)).capitalize() + "." for i in range(lines)]
+    text = " Tj T* ".join(_pdf_text(line) for line in body)
+    content = f"BT /F1 11 Tf 14 TL 54 {height - 110} Td {text} Tj ET"
+    if heading:
+        content = f"BT /F1 22 Tf 54 {height - 72} Td {_pdf_text(heading)} Tj ET\n" + content
+    return width, height, content + f"\nBT /F1 9 Tf {width / 2 - 4} 30 Td ({number}) Tj ET"
+
+
+def pdf_field_guide(dest):
+    cover = (432, 648, "0.70 0.33 0.16 rg 0 0 432 648 re f\n0.96 0.93 0.88 rg 36 300 360 4 re f\n"
+                       "BT /F1 34 Tf 0.96 0.93 0.88 rg 36 400 Td (A Small Field Guide) Tj ET\n"
+                       "BT /F1 16 Tf 0.96 0.93 0.88 rg 36 260 Td (Ada Fixture) Tj ET")
+    headings = {1: "Part One", 2: "Chapter 1: Hedgerows", 4: "Chapter 2: Moss", 7: "Part Two",
+                8: "Chapter 3: Stone Walls", 11: "Notes"}
+    pages = [cover] + [_pdf_text_page(headings.get(i), i + 1) for i in range(1, 12)]
+    _write_pdf(
+        os.path.join(dest, "field-guide.pdf"),
+        pages,
+        info={"Title": "A Small Field Guide", "Author": "Ada Fixture", "Subject": "A twelve-page PDF for the scanner and readers.",
+              "CreationDate": "D:20190314120000Z", "Producer": "make_fixtures.py"},
+        outline=[
+            ("Cover", 0, []),
+            ("Part One", 1, [("Chapter 1: Hedgerows", 2, []), ("Chapter 2: Moss", 4, [])]),
+            ("Part Two", 7, [("Chapter 3: Stone Walls", 8, [])]),
+            ("Notes", 11, []),
+        ],
+    )
+
+
+def pdf_untitled(dest):
+    pages = [_pdf_text_page("Draft", 1), _pdf_text_page("A wide table", 2, width=792, height=612, lines=20),
+             _pdf_text_page(None, 3)]
+    _write_pdf(os.path.join(dest, "untitled.pdf"), pages, info={"Title": "Microsoft Word - draft3.docx"})
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -317,6 +432,8 @@ def main():
     )
     corrupt(books)
     sections_one_file(books)
+    pdf_field_guide(books)
+    pdf_untitled(books)
 
     cbz_with_comicinfo(comics)
     cbz_nested_natural_sort(comics)

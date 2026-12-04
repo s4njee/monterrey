@@ -14,8 +14,8 @@ import (
 
 var (
 	ErrUploadsDisabled = errors.New("uploads are disabled")
-	ErrUploadName      = errors.New("choose an EPUB or CBZ file with a valid filename")
-	ErrUploadFormat    = errors.New("the file could not be opened as an EPUB or CBZ")
+	ErrUploadName      = errors.New("choose an EPUB, CBZ or PDF file with a valid filename")
+	ErrUploadFormat    = errors.New("the file could not be opened as an EPUB, CBZ or PDF")
 	ErrUploadDuplicate = errors.New("this book already exists in the library")
 	ErrUploadConflict  = errors.New("a different file has this name in Uploads; rename it and try again")
 )

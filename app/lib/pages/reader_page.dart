@@ -14,6 +14,7 @@ import '../data/sync_journal.dart';
 import '../data/session.dart';
 import '../reader/comic_engine.dart';
 import '../reader/epub_engine.dart';
+import '../reader/pdf_engine.dart';
 import '../reader/reader_engine.dart';
 import '../theme/paper_theme.dart';
 import 'common.dart';
@@ -190,6 +191,31 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           api: session.api,
           restart: widget.restart,
         );
+      } else if (ready.pdf) {
+        final key = 'pdf.${ready.id}.layout';
+        final layout = await session.local.setting(_account, key);
+        if (!mounted || _closing) return;
+        final engine = PdfEngine(
+          book: ready,
+          controls: _controls,
+          changed: _changed,
+          failed: _readerFailed,
+          layout: PdfPageLayout.values.firstWhere(
+            (value) => value.name == layout,
+            orElse: () => PdfPageLayout.paginated,
+          ),
+          layoutChanged: (layout) async {
+            try {
+              await session.local.setSetting(_account, key, layout.name);
+            } catch (_) {
+              if (mounted) {
+                setState(() => _notice = 'Could not save the PDF settings.');
+              }
+            }
+          },
+        );
+        opening = engine;
+        await engine.open(file!, widget.chapter, widget.restart);
       } else {
         final engine = EpubEngine(
           book: ready,
@@ -363,7 +389,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// words on those pages over the time spent is a reading-speed sample.
   /// Jumps, back turns and long pauses only restart the clock.
   void _sampleReadingSpeed(int? position) {
-    if (position == null || _book.comic) return;
+    if (position == null || _book.paged) return;
     final now = DateTime.now();
     final last = _samplePosition;
     final at = _sampleAt;
@@ -633,6 +659,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 session: session,
                 appNight: _appNight,
                 comic: engine is ComicEngine ? engine : null,
+                pdf: engine is PdfEngine ? engine : null,
                 onClose: () => setState(() => _sidebarOpen = false),
               ),
             ),
@@ -659,6 +686,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         session: session,
         appNight: _appNight,
         comic: engine is ComicEngine ? engine : null,
+        pdf: engine is PdfEngine ? engine : null,
       ),
     );
   }
@@ -690,7 +718,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           children: [
             if (engine != null && failure == null)
               Padding(
-                padding: _book.comic
+                padding: _book.paged
                     ? EdgeInsets.zero
                     : EdgeInsets.only(
                         top: inset.top + 48,
@@ -754,7 +782,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               right: 0,
               child: _chrome(
                 ColoredBox(
-                  color: _book.comic ? c.bg.withValues(alpha: 0.94) : c.bg,
+                  color: _book.paged ? c.bg.withValues(alpha: 0.94) : c.bg,
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
                       gutter - 8,
@@ -798,7 +826,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         if (engine != null)
                           TextButton(
                             onPressed: _settings,
-                            child: engine is ComicEngine
+                            child: engine is ComicEngine || engine is PdfEngine
                                 ? const Icon(
                                     Icons.tune,
                                     semanticLabel: 'Reading settings',
@@ -824,7 +852,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 bottom: 0,
                 child: _chrome(
                   ColoredBox(
-                    color: _book.comic ? c.bg.withValues(alpha: 0.94) : c.bg,
+                    color: _book.paged ? c.bg.withValues(alpha: 0.94) : c.bg,
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(
                         gutter,
@@ -996,7 +1024,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 style: PaperText.status.copyWith(color: c.textTertiary),
               ),
             ),
-            if (_book.comic)
+            if (_book.paged)
               Text(
                 total - page == 1
                     ? '1 page left'

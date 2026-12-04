@@ -1,6 +1,6 @@
 # Monterrey
 
-A self-hosted reader for EPUB ebooks and CBZ comics:
+A self-hosted reader for EPUB ebooks, CBZ comics and PDFs:
 
 - **`app/`**: Flutter app for iOS and Android (phone and tablet), rendering with Readium.
 - **`server/`**: Go server that runs in Docker on your machine. It indexes your library,
@@ -39,7 +39,7 @@ docs/      ADRs and spike notes
 ```bash
 make help            # list everything
 make tokens          # regenerate Dart/CSS/TS tokens after editing design/tokens.json
-make sample-library  # download sample EPUBs + generate EPUB/CBZ fixtures (tools/sample-library/books)
+make sample-library  # download sample EPUBs + generate EPUB/CBZ/PDF fixtures (tools/sample-library/books)
 make test            # Go, web and Flutter tests
 make lint            # token check, go vet + staticcheck, tsc + oxlint, flutter analyze
 make docker-build    # build the server image (monterrey:dev)
@@ -63,8 +63,8 @@ The app uploads offline changes when the server becomes reachable.
 
 The web Library has search, sorting, status shelves, and collections. Open a cover
 for book details, then start reading or choose a chapter from **Contents**. EPUB and
-CBZ positions sync with the mobile app. In an EPUB, select text to add a highlight
-or note. Comics can open as single pages, a two-page spread, or a vertical strip.
+CBZ and PDF positions sync with the mobile app. In an EPUB, select text to add a highlight
+or note. Comics and PDFs can open as single pages, a two-page spread, or a vertical strip.
 
 In the web reader, use the arrow keys, Space, or Page Up and Page Down to turn pages.
 `T` opens Contents when available, `A` opens reading settings, and `F` toggles
@@ -100,7 +100,7 @@ fullscreen where supported. Use Control and the scroll wheel or pinch to zoom a 
 
 To enable admin uploads with Compose, set `MONTERREY_UPLOADS_DIR=/data/uploads` in
 `.env` and recreate the service with `make up`. In **Admin → Libraries**, drop EPUB
-or CBZ files into **Upload books** or use **Choose files**. The server indexes each
+or CBZ files (or PDFs) into **Upload books** or use **Choose files**. The server indexes each
 file as it arrives, rejects fingerprints already present in the library, and accepts
 up to 512 MiB per file. To turn off uploads while retaining the library and reading
 history, add `Uploads=/data/uploads` to `MONTERREY_LIBRARIES` and unset

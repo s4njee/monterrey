@@ -200,9 +200,15 @@ Today phone layouts and screen readers are partly checked (plan.md S5.7.1, S5.7.
 ### F1 Formats
 
 **F1.1 — PDF (P1, M)**
-- [ ] PDFs are scanned for metadata, covers and page counts.
-- [ ] The app reads them with Readium's PDF navigators, and the web with pdf.js.
-- [ ] Positions sync as page plus progression.
+- [x] PDFs are scanned for metadata, covers and page counts. PDFium runs as WebAssembly
+  (go-pdfium on wazero), so the server stays CGO-free; the cover is page 1, drawn.
+- [x] The app reads them with Readium's PDF navigators, and the web with pdf.js (lazy, with
+  range requests, so a large PDF opens without downloading it whole).
+- [x] Positions sync as page plus progression: href `publication.pdf`, `position` and
+  `page=N`. The outline becomes Contents.
+- Not done: text selection, highlights and search in PDFs, on both clients. On Android the
+  page is always fitted to the width (Readium's Pdfium adapter has no fit-page setting);
+  iOS fits the whole page. The desktop reader doesn't list server PDFs.
 
 **F1.2 — Fixed-layout EPUB (P1, L)**
 Picture books, cookbooks and some manga are fixed-layout EPUBs (backlog R3.5).

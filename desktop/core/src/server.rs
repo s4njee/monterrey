@@ -509,6 +509,8 @@ impl Core {
             }
             cursor = next;
         }
+        // PDFs are read in the web and the app; this reader doesn't open them.
+        items.retain(|item| matches!(item["format"].as_str(), Some("epub" | "cbz")));
         let now = now_ms();
         Ok(self.server.update(|f| {
             let changed = items.len() != f.books.len()

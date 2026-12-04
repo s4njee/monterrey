@@ -285,3 +285,53 @@ func TestSectionsInsideOneFile(t *testing.T) {
 		t.Fatalf("third scan should skip it: %+v %v", stats, err)
 	}
 }
+
+func TestPDFs(t *testing.T) {
+	f := newFixture(t, map[string]string{
+		"Guides/field-guide.pdf": "Books/Fixtures/field-guide.pdf",
+		"untitled.pdf":           "Books/Fixtures/untitled.pdf",
+	})
+	if _, err := f.sc.Scan(context.Background(), f.libID); err != nil {
+		t.Fatal(err)
+	}
+	books := f.books(t)
+	g := books["Guides/field-guide.pdf"]
+	if g.Format != "pdf" || g.Title != "A Small Field Guide" || len(g.Authors) != 1 || g.Authors[0].Sort != "Fixture, Ada" ||
+		g.Year == nil || *g.Year != 2019 || g.PageCount != 12 || !g.HasCover || g.Description == "" {
+		t.Fatalf("field guide = %+v", g.Book)
+	}
+	if len(g.Pages) != 12 || g.Pages[0].Width != 432 || g.Pages[0].Height != 648 || g.Pages[0].Spread {
+		t.Fatalf("pages = %+v", g.Pages[:1])
+	}
+	if u := books["untitled.pdf"]; len(u.Pages) != 3 || !u.Pages[1].Spread || u.Pages[1].Width != 792 {
+		t.Fatalf("untitled pages = %+v", u.Pages)
+	}
+	if len(g.Spine) != 1 || g.Spine[0].Href != PDFHref || g.Spine[0].Positions != 12 {
+		t.Fatalf("spine = %+v", g.Spine)
+	}
+	if len(g.TOC) != 4 || g.TOC[1].Href != "publication.pdf#page=2" || len(g.TOC[1].Children) != 2 ||
+		g.TOC[1].Children[1].Href != "publication.pdf#page=5" {
+		t.Fatalf("toc = %+v", g.TOC)
+	}
+	if _, err := os.Stat(CoverPath(f.sc.DataDir, g.ID, "sm")); err != nil {
+		t.Fatalf("cover not written: %v", err)
+	}
+	// A word processor's title gives way to the file name.
+	if u := books["untitled.pdf"]; u.Title != "untitled" || u.PageCount != 3 || len(u.TOC) != 0 || len(u.Authors) != 0 {
+		t.Fatalf("untitled = %+v", u.Book)
+	}
+}
+
+func TestPDFTitlesAndAuthors(t *testing.T) {
+	for title, want := range map[string]string{
+		"Microsoft Word - Thesis final.docx": "file", "Untitled": "file", "": "file",
+		"Microsoft Word - The Real Title": "The Real Title", "On Moss": "On Moss",
+	} {
+		if got := pdfTitle(title, "/b/file.pdf"); got != want {
+			t.Errorf("pdfTitle(%q) = %q, want %q", title, got, want)
+		}
+	}
+	if got := pdfAuthors("Ada Fixture; Bo Example & Administrator"); len(got) != 2 || got[1] != "Bo Example" {
+		t.Errorf("pdfAuthors = %q", got)
+	}
+}

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/reading_settings.dart';
 import '../data/session.dart';
 import '../reader/comic_engine.dart';
+import '../reader/pdf_engine.dart';
 import '../theme/paper_theme.dart';
 
 /// Reading settings ("Aa", backlog R1): a sidebar beside the page on wide
@@ -17,6 +18,7 @@ class ReadingSettingsSheet extends StatelessWidget {
     required this.session,
     required this.appNight,
     this.comic,
+    this.pdf,
     this.onClose,
   });
 
@@ -28,6 +30,9 @@ class ReadingSettingsSheet extends StatelessWidget {
   /// Set when reading a comic: type options give way to page layout.
   final ComicEngine? comic;
 
+  /// Set when reading a PDF: it's drawn as made, so only its layout is offered.
+  final PdfEngine? pdf;
+
   /// Shown as a sidebar when set: Done calls this instead of closing a sheet.
   final VoidCallback? onClose;
 
@@ -37,7 +42,7 @@ class ReadingSettingsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session, ?comic]),
+    listenable: Listenable.merge([session, ?comic, ?pdf]),
     // Re-themed on every change, so the panel recolours with the page.
     builder: (context, _) => Theme(
       data: session.reading.theme(
@@ -89,7 +94,7 @@ class ReadingSettingsSheet extends StatelessWidget {
           ],
         ),
         const SizedBox(height: PaperSpace.s16),
-        if (comic == null) ...[
+        if (comic == null && pdf == null) ...[
           _SizeStepper(
             size: s.textSize(textScale),
             onChanged: (v) => _set(s.copyWith(textSize: v)),
@@ -132,6 +137,14 @@ class ReadingSettingsSheet extends StatelessWidget {
             values: ComicDirection.values,
             name: (d) => d.label,
             onChanged: engine.setDirection,
+          ),
+        ] else if (pdf case final PdfEngine engine) ...[
+          _Choice<PdfPageLayout>(
+            label: 'Layout',
+            value: engine.layout,
+            values: PdfPageLayout.values,
+            name: (l) => l.label,
+            onChanged: engine.setLayout,
           ),
         ] else ...[
           _Segmented(

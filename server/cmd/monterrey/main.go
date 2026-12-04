@@ -25,6 +25,7 @@ import (
 	"monterrey/server/internal/httpapi"
 	"monterrey/server/internal/library"
 	"monterrey/server/internal/pagecache"
+	"monterrey/server/internal/pdfdoc"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
 )
@@ -83,6 +84,8 @@ func run(cfg config.Config, log *slog.Logger) error {
 			return fmt.Errorf("MONTERREY_UPLOADS_DIR: %w", err)
 		}
 	}
+	// PDFium is compiled on the first PDF; keeping the result makes later starts quick.
+	pdfdoc.CacheDir = filepath.Join(cfg.DataDir, "cache", "pdfium")
 	st, err := store.Open(ctx, filepath.Join(cfg.DataDir, "monterrey.db"))
 	if err != nil {
 		return fmt.Errorf("database: %w", err)

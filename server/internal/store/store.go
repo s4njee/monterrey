@@ -112,17 +112,60 @@ func (s *Store) migrate(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := s.tx(ctx, func(tx *sql.Tx) error {
+		apply := func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, string(body)); err != nil {
 				return fmt.Errorf("migration %s: %w", m.name, err)
 			}
 			_, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)`, m.version, s.nowUnix())
 			return err
-		}); err != nil {
+		}
+		if strings.HasPrefix(string(body), foreignKeysOff) {
+			err = s.withoutForeignKeys(ctx, m.name, apply)
+		} else {
+			err = s.tx(ctx, apply)
+		}
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// foreignKeysOff starts a migration that rebuilds a table other tables refer to.
+// It runs with foreign keys off, as SQLite's 12-step table change requires: with
+// them on, dropping the old table would delete every row that refers to it.
+const foreignKeysOff = "-- foreign_keys: off"
+
+func (s *Store) withoutForeignKeys(ctx context.Context, name string, apply func(*sql.Tx) error) error {
+	conn, err := s.DB.Conn(ctx) // the pragma is per connection
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+		return err
+	}
+	defer conn.ExecContext(context.Background(), `PRAGMA foreign_keys = ON`) //nolint:errcheck
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := apply(tx); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	broken := rows.Next()
+	rows.Close()
+	if broken {
+		_ = tx.Rollback()
+		return fmt.Errorf("migration %s: it would leave rows pointing at nothing", name)
+	}
+	return tx.Commit()
 }
 
 // LatestSchema is the newest schema version this server knows how to use.

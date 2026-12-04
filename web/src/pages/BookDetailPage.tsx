@@ -116,7 +116,7 @@ export function BookDetailPage({ book: original, back, actions }: { book: BookDe
         <p className={`t-meta ${styles.secondary}`}>{[book.authors.join(', '), book.year].filter(Boolean).join(' · ')}</p>
         <dl className={styles.bookStats}>
           <div><dt>Pages</dt><dd>{book.pageCount.toLocaleString()}</dd></div>
-          {book.format === 'cbz' && <div><dt>Left</dt><dd>{pagesLeft(book)} pages</dd></div>}
+          {book.format !== 'epub' && <div><dt>Left</dt><dd>{pagesLeft(book)} pages</dd></div>}
           {book.format === 'epub' && <>
             <div><dt>Time left</dt><dd>{remaining(book.minutesLeft)}</dd></div>
             <div><dt>Highlights</dt><dd>{book.highlights}</dd></div>
@@ -146,7 +146,7 @@ export function BookDetailPage({ book: original, back, actions }: { book: BookDe
   </article>
 }
 
-/** Comics show pages left instead of a time. */
+/** Comics and PDFs show pages left instead of a time. */
 function pagesLeft(book: BookDetail) {
   const position = book.state.locator?.locations?.position
   const read = position ?? Math.round(book.state.totalProgression * book.pageCount)

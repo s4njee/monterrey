@@ -88,7 +88,7 @@ export type User = {
 
 export type BookSummary = {
   id: string
-  format: 'epub' | 'cbz'
+  format: 'epub' | 'cbz' | 'pdf'
   title: string
   subtitle?: string
   authors: string[]

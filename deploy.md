@@ -29,9 +29,10 @@ There are also `make deploy-server`, `make deploy-ios` and `make deploy-status` 
 | Data | `./data` (SQLite database, covers, cache) |
 | Mac | `192.168.50.248`, which builds and installs the app on the iPad Air (M2) |
 
-The server indexes **EPUB and CBZ** files only. Everything else in the books folder is
-ignored, including the piano scores and other PDFs, audiobooks and CBR comics. A book that
-is in both folders appears twice, once in each library.
+The server indexes **EPUB, CBZ and PDF** files only. Everything else in the books folder is
+ignored, including audiobooks and CBR comics. Since PDF support (backlog F1.1) the piano
+scores and other PDFs in these folders are indexed as books too. A book that is in both
+folders appears twice, once in each library.
 
 ## Server
 
@@ -187,13 +188,13 @@ uploads are refused, pages stop being cached, and **Admin → Server** says so.
 |---|---|
 | Server | <https://77-90-40-224.sslip.io>, containers `monterrey` and `caddy`, restart automatically |
 | VPS | `root@77.90.40.224` (Ubuntu, Docker), everything in `/srv/monterrey` |
-| Books | `/srv/monterrey/books` as "Library", plus **Uploads** (Admin → Libraries → upload EPUB/CBZ) |
+| Books | `/srv/monterrey/books` as "Library", plus **Uploads** (Admin → Libraries → upload EPUB/CBZ/PDF) |
 | Accounts | `admin`, and readers made with `tools/deploy-vps.sh reader NAME`; passwords are in `vps.env` |
 
 ```bash
 cp vps.env.example vps.env        # once: VPS_HOST and VPS_DOMAIN
 tools/deploy-vps.sh server        # build on the VPS from the last commit and (re)start
-tools/deploy-vps.sh books DIR     # copy EPUB/CBZ files from DIR into the library
+tools/deploy-vps.sh books DIR     # copy EPUB/CBZ/PDF files from DIR into the library
 tools/deploy-vps.sh reader NAME   # a reader account
 tools/deploy-vps.sh status        # health and book counts
 tools/deploy-vps.sh logs
@@ -249,7 +250,7 @@ shown. Nothing is uploaded, and the library can be as big as the Pi's disk.
 
 ```bash
 tools/deploy-pi.sh server        # build on the Pi from the last commit and (re)start
-tools/deploy-pi.sh books DIR     # copy EPUB/CBZ files from here into the first library
+tools/deploy-pi.sh books DIR     # copy EPUB/CBZ/PDF files from here into the first library
 tools/deploy-pi.sh reader NAME   # a reader account
 tools/deploy-pi.sh status        # health and book counts
 tools/deploy-pi.sh logs          # server log
@@ -377,4 +378,4 @@ once.
 | Server isn't listed under **On this network** | The device must be on the same network, and multicast must not be blocked (some guest or mesh Wi-Fi networks isolate clients). On iOS, check **Settings → Privacy & Security → Local Network → Monterrey**. Check from a computer with `avahi-browse -rt _monterrey._tcp`. You can always type the address instead. |
 | Port already in use after updating | With host networking, the server binds `MONTERREY_PORT` on the machine itself. Pick a free port in `.env` and redeploy. |
 | App can't reach the server | The iPad must be on the same network. Check `tools/deploy.sh status`, and that the address has the port (`:8080`). Plain `http://` works only for LAN IP addresses and `.local` names. Use `https://` for anything else. |
-| A book is missing | Only EPUB and CBZ are indexed. **Admin → Libraries** lists files that failed to open. |
+| A book is missing | Only EPUB, CBZ and PDF are indexed. **Admin → Libraries** lists files that failed to open. |

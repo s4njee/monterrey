@@ -1,6 +1,7 @@
 import type { ReadingLocator } from '../api'
 
-export type ComicPage = { index: number; href?: string; width: number; height: number; spread: boolean; url: string }
+/** A page with its size. Comic pages have an image URL; a PDF's pages are drawn by the reader instead. */
+export type ComicPage = { index: number; href?: string; width: number; height: number; spread: boolean; url?: string }
 export type ComicManifest = { readingDirection: 'rtl' | 'ltr'; pages: ComicPage[] }
 export type ComicLayout = 'auto' | 'single' | 'spread' | 'scroll'
 
@@ -51,7 +52,7 @@ export function pageAspect(page: ComicPage) {
 export function comicImageURL(page: ComicPage, width: number, density = window.devicePixelRatio || 1) {
   const needed = Math.ceil(width * density / 160) * 160
   const variant = Math.max(160, Math.min(4096, needed))
-  const url = new URL(page.url, location.origin)
+  const url = new URL(page.url ?? '', location.origin)
   url.searchParams.set('w', String(variant))
   return url.href
 }
