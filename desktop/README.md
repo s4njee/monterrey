@@ -6,7 +6,7 @@ A small EPUB and comic (CBZ, CBR) reader for Linux, then macOS and Windows: the 
 for why it's Tauri.
 
 **Size budget: 20 MB** for the binary and every installer bundle (`make desktop-size`).
-With D2 (server sign-in and sync) the binary is 9.9 MB and the `.deb` and `.rpm` are 6.1 MB.
+With D3 the binary is 9.9 MB and every Linux package is 5.4–6.1 MB (see "Linux packages").
 
 ## Layout
 
@@ -16,6 +16,8 @@ With D2 (server sign-in and sync) the binary is 9.9 MB and the `.deb` and `.rpm`
 | `app/` | `monterrey-desktop`: the Tauri shell (`monterrey://` protocol, dialogs, drag and drop, the keychain, the menu bar, windows and their state, single instance) |
 | `tools/size-check.sh` | Fails if the binary or a bundle is over budget |
 | `tools/perf-check.sh` | Measures start-up, page turns and memory against the D3 budgets |
+| `tools/linux-packages.sh`, `tools/flatpak.sh` | Build the release `.deb`, `.rpm` and Flatpak in Docker |
+| `packaging/` | The `.desktop` file, AppStream metadata, UnRAR's licence, the Arch `PKGBUILD` and the Flatpak manifest |
 | `spike/` | The D0 prototypes (Tauri and gpui), kept for reference |
 
 The web app runs **unchanged**. The core answers the same `/api/...` requests as the Go server,
@@ -74,6 +76,37 @@ it opens them instead. Window sizes, the zoom level and the open windows are kep
 
 Help ▸ Keyboard Shortcuts (Ctrl+/) lists the shortcuts. On KDE the app turns off the global-menu
 GTK module for itself (it crashes muda's menu bar), so the menu bar is in the window.
+
+### Linux packages
+
+| Package | Build | Output | Size |
+|---|---|---|---|
+| `.deb`, `.rpm` | `make desktop-packages` (Docker, Ubuntu 22.04) | `target/packages/` | 6.1 MB each |
+| Arch (`monterrey-desktop-git`) | `cd packaging/arch && makepkg -si` | the package, installed | 6.0 MB |
+| Flatpak (`dev.monterrey.Monterrey`, GNOME 51) | `make desktop-flatpak` (Docker) | `target/packages/monterrey.flatpak` | 5.4 MB |
+
+- **`.deb` and `.rpm`.** These are built on Ubuntu 22.04 so they need only glibc 2.34. A binary
+  built on CachyOS needs 2.39 and won't start on Debian 12. `make desktop-bundle` is the quick
+  build for this machine only.
+- **Tested.** Each package was installed in a clean container and opened a book under Xvfb:
+  the `.deb` on Ubuntu 22.04, Ubuntu 24.04 and Debian 12, the `.rpm` on Fedora 42, and the Arch
+  and Flatpak packages too. Each one registers as the default app for EPUB, CBZ and CBR files.
+- **Arch.** The `PKGBUILD` builds the latest commit from GitHub. `MONTERREY_GIT=file://$PWD/../../..
+  makepkg -si` builds this checkout's current branch instead. It can't go on the AUR while the
+  repository is private and has no licence.
+- **Flatpak.**
+  - The build reads the last commit (git), not the working tree.
+  - The GNOME runtime and SDK are downloaded once into `~/.cache/monterrey-tmp/flatpak`.
+  - To install the bundle: `flatpak install --user target/packages/monterrey.flatpak`.
+  - The sandbox can read and write your home folder, `/media`, `/run/media` and `/mnt`, where
+    library folders live. It also gets the network (for the server) and the keyring.
+  - Flathub would also need Cargo and npm sources listed in the manifest, and a domain to back
+    the app ID.
+- **Shared files.** All packages use the same files in `packaging/`: the `.desktop` file
+  (`Exec=monterrey %F`, so double-clicking a book opens it), AppStream metadata, and UnRAR's
+  licence. UnRAR's source is compiled in for CBR, and its licence allows that as long as the
+  licence is shipped with it.
+- **No AppImage.** It would have to bundle WebKitGTK (70+ MB).
 
 ### Performance budgets
 

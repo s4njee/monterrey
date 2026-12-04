@@ -1,0 +1,69 @@
+# Maintainer: Sanjee Yogeswaran
+#
+# Monterrey Desktop for Arch Linux and derivatives (CachyOS, EndeavourOS, Manjaro).
+#
+#   cd desktop/packaging/arch && makepkg -si
+#
+# Builds the latest commit of the repository. To build a local checkout instead:
+#   MONTERREY_GIT=file:///path/to/monterrey makepkg -si
+# (committed work only, on the checkout's current branch).
+
+pkgname=monterrey-desktop-git
+pkgver=0.1.0.r0.g0000000
+pkgrel=1
+pkgdesc='A small EPUB and comic reader'
+arch=('x86_64' 'aarch64')
+url='https://github.com/s4njee/monterrey'
+# The project has no licence yet (choose one before publishing to the AUR).
+# CBR support compiles in UnRAR's source, under its own licence (installed below).
+license=('LicenseRef-proprietary' 'LicenseRef-UnRAR')
+depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'gdk-pixbuf2' 'libsoup3' 'dbus'
+         'hicolor-icon-theme' 'libgcc' 'libstdc++' 'glibc')
+makedepends=('git' 'cargo' 'npm')
+optdepends=('org.freedesktop.secrets: keep the server sign-in in the keyring (GNOME Keyring, KWallet, KeePassXC)')
+provides=('monterrey-desktop')
+conflicts=('monterrey-desktop')
+# makepkg's LTO flags clash with the C++ UnRAR objects Cargo links; Cargo does its own LTO.
+# The release profile strips symbols, so a -debug package would be empty.
+options=('!lto' '!debug')
+source=("monterrey::git+${MONTERREY_GIT:-https://github.com/s4njee/monterrey.git}")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd monterrey
+  local version
+  version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml | head -1)
+  printf '%s.r%s.g%s' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd monterrey
+  npm --prefix web ci --no-audit --no-fund
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --manifest-path desktop/Cargo.toml --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd monterrey
+  # The binary embeds web/dist at compile time.
+  npm --prefix web run build
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  # Keep build paths out of the binary (panic messages carry source paths). makepkg still
+  # warns about $srcdir: Tauri's generated context embeds the app's folder, harmlessly.
+  export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/build"
+  cargo build --frozen --release --manifest-path desktop/Cargo.toml -p monterrey-desktop
+}
+
+package() {
+  cd monterrey
+  local linux=desktop/packaging/linux
+  install -Dm755 target/release/monterrey "$pkgdir/usr/bin/monterrey"
+  install -Dm644 "$linux/monterrey.desktop" "$pkgdir/usr/share/applications/dev.monterrey.Monterrey.desktop"
+  install -Dm644 "$linux/dev.monterrey.Monterrey.metainfo.xml" -t "$pkgdir/usr/share/metainfo"
+  local size file
+  for size in 32 128 256 512; do
+    case $size in 512) file=icon.png ;; *) file=${size}x${size}.png ;; esac
+    install -Dm644 "desktop/app/icons/$file" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/monterrey.png"
+  done
+  install -Dm644 desktop/packaging/UnRAR-license.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+}

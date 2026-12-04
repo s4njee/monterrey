@@ -47,6 +47,16 @@ function sidebarWasOpen(key?: string) {
   try { return localStorage.getItem(sidebarKey(key)) === '1' } catch { return false }
 }
 
+/** Drawn, not a ⛶ character: most Linux systems have no font with that glyph. */
+function FullscreenIcon({ exit }: { exit: boolean }) {
+  const corners = exit
+    ? 'M6 2v4H2M10 2v4h4M6 14v-4H2M10 14v-4h4'
+    : 'M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4'
+  return <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style={{ display: 'block' }}>
+    <path d={corners} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+}
+
 function textInput(target: EventTarget | null) {
   // An EPUB frame has its own DOM realm. Use the actual tag instead of instanceof.
   const element = target as Element | null
@@ -244,7 +254,7 @@ export function ReaderShell(props: Props) {
           title="Reading settings (A)" onClick={() => changePanel('settings')}>Aa</button>
         {document.fullscreenEnabled && <button type="button" className={styles.control}
           aria-label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-          title="Fullscreen (F)" onClick={() => { void toggleFullscreen() }}>⛶</button>}
+          title="Fullscreen (F)" onClick={() => { void toggleFullscreen() }}><FullscreenIcon exit={fullscreen} /></button>}
       </div>
     </header>
     <div className={styles.surface} ref={surface}>

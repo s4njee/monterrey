@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata: the description software centres show (GNOME Software, Discover). -->
+<component type="desktop-application">
+  <id>dev.monterrey.Monterrey</id>
+  <name>Monterrey</name>
+  <summary>Read EPUB books and comics</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <developer id="dev.monterrey">
+    <name>Monterrey</name>
+  </developer>
+  <description>
+    <p>
+      Monterrey reads EPUB, CBZ and CBR files from your disk, in a calm coffee-and-paper
+      design. It can also read and sync the library on a Monterrey server.
+    </p>
+    <ul>
+      <li>Add folders of books and comics, or open single files</li>
+      <li>Highlights, notes and search in EPUB books</li>
+      <li>Right-to-left manga and two-page spreads</li>
+      <li>Reading positions synced with the server and the iPad app</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">dev.monterrey.Monterrey.desktop</launchable>
+  <categories>
+    <category>Office</category>
+    <category>Viewer</category>
+  </categories>
+  <provides>
+    <binary>monterrey</binary>
+    <mediatype>application/epub+zip</mediatype>
+    <mediatype>application/vnd.comicbook+zip</mediatype>
+    <mediatype>application/vnd.comicbook-rar</mediatype>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-03"/>
+  </releases>
+</component>

@@ -95,7 +95,7 @@ deploy-status: ## Server URL, health, setup state and last scan
 	tools/deploy.sh status
 
 # --- desktop (Tauri; see desktop/README.md) ---------------------------------------
-.PHONY: desktop-run desktop-test desktop-lint desktop-bundle desktop-size desktop-perf
+.PHONY: desktop-run desktop-test desktop-lint desktop-bundle desktop-packages desktop-flatpak desktop-size desktop-perf
 desktop-run: web-build ## Run Monterrey Desktop (release build) with the files in ARGS
 	cd desktop && cargo run --release -p monterrey-desktop -- $(ARGS)
 
@@ -105,8 +105,14 @@ desktop-test: ## Rust core tests (reads tools/sample-library if downloaded)
 desktop-lint: ## rustfmt + clippy for the desktop crates
 	cd desktop && cargo fmt --check && cargo clippy -p monterrey-core -p monterrey-desktop -- -D warnings
 
-desktop-bundle: web/node_modules ## Build the .deb and .rpm (cargo tauri build)
+desktop-bundle: web/node_modules ## Build the .deb and .rpm for this machine (cargo tauri build)
 	cd desktop/app && cargo tauri build
+
+desktop-packages: web/node_modules ## Build the release .deb and .rpm on Ubuntu 22.04 (Docker)
+	desktop/tools/linux-packages.sh
+
+desktop-flatpak: ## Build the Flatpak bundle from the last commit (Docker)
+	desktop/tools/flatpak.sh
 
 desktop-size: ## Fail if the binary or a bundle is over the 20 MB budget
 	desktop/tools/size-check.sh

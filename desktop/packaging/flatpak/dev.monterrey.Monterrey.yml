@@ -1,0 +1,59 @@
+# Monterrey Desktop as a Flatpak (desktop/README.md, "Linux packages").
+#
+#   desktop/tools/flatpak.sh     # → desktop/target/packages/monterrey.flatpak, built in Docker
+#
+# Builds the repository's committed HEAD. It downloads Cargo and npm packages
+# during the build (--share=network), which is fine for a bundle we build
+# ourselves; Flathub would need them listed as sources (flatpak-builder-tools).
+app-id: dev.monterrey.Monterrey
+runtime: org.gnome.Platform
+runtime-version: '51'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.node26
+command: monterrey
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The Monterrey server: sign-in, sync and downloads.
+  - --share=network
+  # Library folders can be anywhere: home, external drives, mounts. Downloads from
+  # the server are saved into a library folder.
+  - --filesystem=home
+  - --filesystem=/media
+  - --filesystem=/run/media
+  - --filesystem=/mnt
+  # The server sign-in is kept in the keyring (Secret Service).
+  - --talk-name=org.freedesktop.secrets
+modules:
+  - name: monterrey
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/node26/bin
+      build-args:
+        - --share=network
+      env:
+        CARGO_HOME: /run/build/monterrey/cargo
+        npm_config_cache: /run/build/monterrey/npm-cache
+    build-commands:
+      - npm --prefix web ci --no-audit --no-fund
+      - npm --prefix web run build
+      - cargo build --locked --release --manifest-path desktop/Cargo.toml -p monterrey-desktop
+      - install -Dm755 desktop/target/release/monterrey /app/bin/monterrey
+      - install -Dm644 desktop/packaging/linux/monterrey.desktop /app/share/applications/dev.monterrey.Monterrey.desktop
+      - desktop-file-edit --set-icon=dev.monterrey.Monterrey /app/share/applications/dev.monterrey.Monterrey.desktop
+      - install -Dm644 desktop/packaging/linux/dev.monterrey.Monterrey.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 desktop/app/icons/32x32.png /app/share/icons/hicolor/32x32/apps/dev.monterrey.Monterrey.png
+      - install -Dm644 desktop/app/icons/128x128.png /app/share/icons/hicolor/128x128/apps/dev.monterrey.Monterrey.png
+      - install -Dm644 desktop/app/icons/256x256.png /app/share/icons/hicolor/256x256/apps/dev.monterrey.Monterrey.png
+      - install -Dm644 desktop/app/icons/icon.png /app/share/icons/hicolor/512x512/apps/dev.monterrey.Monterrey.png
+      - install -Dm644 desktop/packaging/UnRAR-license.txt -t /app/share/licenses/dev.monterrey.Monterrey
+    sources:
+      # The repository this manifest is in (desktop/tools/flatpak.sh builds the
+      # current branch instead of main).
+      - type: git
+        url: ../../..
+        branch: main

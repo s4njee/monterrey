@@ -9,8 +9,8 @@ It follows the conventions of the main [plan.md](../plan.md):
 - **Priority:** P0 is needed for the first release, P1 should follow soon after, and P2 is nice to have.
 - **Size:** S is under a day, M is a few days, and L is a week or more.
 - **Status:** December 2026. D0 is done ([ADR 0005](../docs/adr/0005-desktop-toolkit.md)). D1 (local reader),
-  D2 (server) and D3 (desktop polish) are built in `desktop/core` and `desktop/app` (see
-  [README](README.md)), with the open items below.
+  D2 (server), D3 (desktop polish) and the Linux packages (SD4.1) are built in `desktop/core`,
+  `desktop/app` and `desktop/packaging` (see [README](README.md)), with the open items below.
 
 ---
 
@@ -329,8 +329,8 @@ As a reader, I want to open a book from my files and start reading.
 - [x] `ComicReader` works unchanged (Akira 01.cbr: single page and turning checked). A CBR's page
   sizes are unknown until extracted, so two-page spreads can't spot wide pages there yet.
 - [ ] CB7 (`sevenz-rust`, P1).
-- [ ] Licensing: `unrar` uses the UnRAR source, which allows extracting but not creating RAR files.
-  That's fine for a reader. The package metadata states it, and distro packaging notes it.
+- [x] Licensing: `unrar` uses the UnRAR source, which allows extracting but not creating RAR files.
+  That's fine for a reader. Every package ships UnRAR's licence (SD4.1).
 - [ ] Clear the comic cache (`rar/`, `pages/` in the cache folder) when it grows past a limit.
 
 ## D2 — Server
@@ -441,10 +441,28 @@ As a reader, I want to open a book from my files and start reading.
 ## D4 — Packaging and release
 
 **SD4.1 — Linux (P0, M)**
-- [ ] An AUR `PKGBUILD` (depends on `webkit2gtk-4.1`), `.deb`, `.rpm` and a Flatpak (GNOME
-  runtime). Every package within the 20 MB budget (`make desktop-size`). `.deb` and `.rpm` are
-  built (`make desktop-bundle`, 5.0 MB each) but not yet installed and tried.
-- [ ] AppImage is not offered, because it would bundle WebKitGTK (70+ MB).
+- [x] `.deb` and `.rpm` (6.1 MB each), built on Ubuntu 22.04 in Docker (`make desktop-packages`).
+  Built on CachyOS, the binary needed glibc 2.39 and didn't start on Debian 12; now it needs only
+  2.34. Each was installed in a clean container and opened a book: Ubuntu 22.04 and 24.04,
+  Debian 12, Fedora 42.
+- [x] An Arch `PKGBUILD` (`monterrey-desktop-git`, 6.0 MB), built with `makepkg` in a clean Arch
+  container, checked with `namcap`, installed and run. It can't be published to the AUR while
+  the repository is private and has no licence (namcap reports the missing licence file).
+- [x] A Flatpak (`dev.monterrey.Monterrey`, GNOME 51 runtime, 5.4 MB bundle) built in Docker
+  (`make desktop-flatpak`), installed and run. It can read the home folder, `/media`, `/run/media`
+  and `/mnt` (library folders), and has the network and the keyring. Flathub would need vendored
+  Cargo and npm sources and an app ID on a domain we own.
+- [x] Fixed on the way:
+  - The `.desktop` file had `Exec=monterrey` without `%F`, so double-clicking a book opened the
+    app but not the book.
+  - The 2x icon went to a folder icon themes ignore.
+  - The reader's fullscreen button was a `⛶` character that most Linux fonts lack; it's now
+    drawn as an SVG.
+  - All packages now share one `.desktop` file, AppStream metadata and UnRAR's licence
+    (`packaging/`). This settles the UnRAR licensing note under risks.
+- [ ] Not tried on a real desktop yet: icons in the launcher and dock, file associations from a
+  file manager, and the Flatpak's file dialog.
+- [x] AppImage is not offered, because it would bundle WebKitGTK (70+ MB).
 
 **SD4.2 — Windows and macOS (P1, M)**
 - [ ] Windows: an `.msi` that uses the system's WebView2 (preinstalled on Windows 10 and 11).
@@ -463,7 +481,7 @@ As a reader, I want to open a book from my files and start reading.
 | WebKitGTK differs by distro (version, MathML, performance) | Build against the oldest supported WebKitGTK 4.1; run the web reader's Playwright WebKit suite; add a fidelity check on CachyOS and one Debian/Ubuntu LTS. |
 | Rust EPUB-to-manifest output drifts from the server's | The comparison test against the server on the whole sample library (SD1.2.1) runs in CI. |
 | Large comics are slow in a webview | Rust-side downscaling and prefetching; measure in D0; fall back to a native comic view if it fails the budget. |
-| CBR licensing (UnRAR) | Extract-only use is allowed; note it in packaging. Offer CB7 and CBZ as open alternatives. |
+| CBR licensing (UnRAR) | Extract-only use is allowed; every package ships UnRAR's licence (SD4.1). Offer CB7 and CBZ as open alternatives. |
 | The `web/` front-end grows desktop-only branches | All differences go in the platform adapter; reader components stay shared and tested once. |
 
 ## 6. Open questions

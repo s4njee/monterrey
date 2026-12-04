@@ -17,7 +17,8 @@ if [[ ${1:-} == --build ]]; then
 fi
 
 shopt -s nullglob
-files=("$TARGET/release/monterrey" "$TARGET"/release/bundle/{deb,rpm,appimage,msi,nsis,dmg,macos}/*.{deb,rpm,AppImage,msi,exe,dmg})
+files=("$TARGET/release/monterrey" "$TARGET"/release/bundle/{deb,rpm,appimage,msi,nsis,dmg,macos}/*.{deb,rpm,AppImage,msi,exe,dmg}
+       "$TARGET"/packages/*.{deb,rpm,flatpak} packaging/arch/*.pkg.tar.zst)
 [[ -f ${files[0]} ]] || { echo "no release build in $TARGET (run with --build)" >&2; exit 2; }
 
 over=0
@@ -26,6 +27,6 @@ for f in "${files[@]}"; do
   [[ -f $f ]] || continue
   size=$(stat -c %s "$f" 2>/dev/null || stat -f %z "$f")
   if (( size > BUDGET )); then status="OVER"; over=1; else status="ok ($(( (BUDGET - size) * 100 / BUDGET ))% left)"; fi
-  printf '%-60s %7.1f MB  %s\n' "${f#"$TARGET"/release/}" "$(awk "BEGIN { print $size / 1000000 }")" "$status"
+  printf '%-60s %7.1f MB  %s\n' "${f#"$TARGET"/}" "$(awk "BEGIN { print $size / 1000000 }")" "$status"
 done
 exit $over
