@@ -183,25 +183,4 @@ void main() {
       expect(await comic.read(comic.entries.last), bytes);
     },
   );
-
-  test('landscape pages are shown alone when pairing comic pages', () {
-    final pages = [
-      for (var index = 0; index < 6; index++)
-        ComicPage({'index': index, 'spread': index == 2}),
-    ];
-    expect(comicSpreads(pages, true), [
-      [0, 1],
-      [2],
-      [3, 4],
-      [5],
-    ]);
-    expect(comicSpreads(pages, false), [
-      [0],
-      [1],
-      [2],
-      [3],
-      [4],
-      [5],
-    ]);
-  });
 }

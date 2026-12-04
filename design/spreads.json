@@ -1,0 +1,69 @@
+{
+  "$comment": "Two pages side by side, like an open book (backlog R3.1, R5.2, A1.4). The web (web/src/reader/spreads.ts) and the app (app/lib/reader/spreads.dart) both run these cases, so the readers pair pages the same way. Widths and heights are CSS px / logical points.",
+  "window": {
+    "$comment": "Auto shows two pages in landscape windows at least minWidth wide: every iPad held sideways (1,080–1,366) and most laptop windows, but not phones or portrait tablets. Comics never pair in a view narrower than minPairedWidth.",
+    "minWidth": 900,
+    "minPairedWidth": 640
+  },
+  "spreadWindow": [
+    { "name": "iPad Air sideways", "width": 1180, "height": 820, "spread": true },
+    { "name": "iPad Air upright", "width": 820, "height": 1180, "spread": false },
+    { "name": "Android tablet sideways", "width": 1280, "height": 800, "spread": true },
+    { "name": "phone sideways", "width": 844, "height": 390, "spread": false },
+    { "name": "exactly the minimum width", "width": 900, "height": 600, "spread": true },
+    { "name": "a square window", "width": 1000, "height": 1000, "spread": false }
+  ],
+  "epubColumns": [
+    { "name": "Auto: two pages in a spread window", "choice": "auto", "spreadWindow": true, "scroll": false, "columns": 2 },
+    { "name": "Auto: one page otherwise", "choice": "auto", "spreadWindow": false, "scroll": false, "columns": 1 },
+    { "name": "One page stays one", "choice": "one", "spreadWindow": true, "scroll": false, "columns": 1 },
+    { "name": "Two pages stays two", "choice": "two", "spreadWindow": false, "scroll": false, "columns": 2 },
+    { "name": "scrolling is never split", "choice": "two", "spreadWindow": true, "scroll": true, "columns": 1 },
+    { "name": "scrolling on Auto is never split", "choice": "auto", "spreadWindow": true, "scroll": true, "columns": 1 }
+  ],
+  "comicPairs": [
+    { "name": "Auto pairs in a spread window", "layout": "auto", "spreadWindow": true, "width": 1180, "pairs": true },
+    { "name": "Auto doesn't pair upright", "layout": "auto", "spreadWindow": false, "width": 820, "pairs": false },
+    { "name": "Two pages pairs upright", "layout": "spread", "spreadWindow": false, "width": 820, "pairs": true },
+    { "name": "Two pages doesn't pair on a narrow screen", "layout": "spread", "spreadWindow": true, "width": 600, "pairs": false },
+    { "name": "One page never pairs", "layout": "single", "spreadWindow": true, "width": 1180, "pairs": false },
+    { "name": "scrolling never pairs", "layout": "scroll", "spreadWindow": true, "width": 1180, "pairs": false }
+  ],
+  "comicGroups": [
+    {
+      "name": "the cover is alone, then pages pair",
+      "spreads": [false, false, false, false, false],
+      "pairs": true,
+      "groups": [[0], [1, 2], [3, 4]]
+    },
+    {
+      "name": "a double-page spread is alone, and pairing starts again after it",
+      "spreads": [false, false, true, false, false, false],
+      "pairs": true,
+      "groups": [[0], [1], [2], [3, 4], [5]]
+    },
+    {
+      "name": "a last page without a partner is alone",
+      "spreads": [false, false, false, false],
+      "pairs": true,
+      "groups": [[0], [1, 2], [3]]
+    },
+    {
+      "name": "a landscape cover is alone too",
+      "spreads": [true, false, false],
+      "pairs": true,
+      "groups": [[0], [1, 2]]
+    },
+    {
+      "name": "every page is alone without pairs",
+      "spreads": [false, false, false],
+      "pairs": false,
+      "groups": [[0], [1], [2]]
+    }
+  ],
+  "displayOrder": [
+    { "name": "left to right: the earlier page on the left", "group": [1, 2], "rtl": false, "order": [1, 2] },
+    { "name": "right-to-left manga: the earlier page on the right", "group": [1, 2], "rtl": true, "order": [2, 1] },
+    { "name": "a page alone", "group": [0], "rtl": true, "order": [0] }
+  ]
+}

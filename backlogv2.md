@@ -170,12 +170,15 @@ Tailscale or a tunnel away (plan.md S6.2.1).
 **A1.4 — Two-page spreads in the app (P0, M)**
 Today the web has Pages: Auto and comic pairs (backlog R3.1, R5.2), but the app forces one
 column.
-- [ ] EPUB: Auto, One page and Two pages, with the web's rule (landscape and at least 900 points
-  wide).
-- [ ] Comics: the same pairing rules as the web, with the same tests (`spreads.ts` moved to a
-  shared spec, or ported with its cases): the cover alone, a double-page spread alone,
-  right-to-left manga.
-- [ ] Checked on the iPad held sideways.
+- [x] EPUB: Auto, One page and Two pages, with the web's rule (landscape and at least 900 points
+  wide). As on the web, two columns fall back to one when a column would hold fewer than 40
+  characters (with the settings sidebar open, say). `paper.css` lifts Readium CSS's own 60em
+  limit on two columns, and the margins now allow for Readium's wider gutters on big pages.
+- [x] Comics: the same pairing rules as the web, with the same tests: the cases live in
+  `design/spreads.json` and run in both `spreads.test.ts` and `spreads_test.dart`. The cover
+  alone, a double-page spread alone, right-to-left manga. Layouts are Auto, Single page, Two
+  pages and Vertical scrolling; an old "Two pages in landscape" choice becomes Auto.
+- [ ] Checked on the iPad held sideways. (Checked on the Android tablet emulator, both ways up.)
 
 **A1.5 — Bookmarks and footnotes (P0, M)**
 - [ ] Bookmarks, with V1.6.

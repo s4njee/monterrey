@@ -12,3 +12,13 @@
   line-height: 0.85;
   margin: 0.12em 0.12em 0 0;
 }
+
+/* Two pages (backlog A1.4): Readium CSS applies a column count only in pages at
+   least 60em wide. The app decides when two columns fit (as the web does, by
+   line length), so honour its choice at any width. */
+:root[style*="--USER__colCount: 2"] {
+  -webkit-column-count: 2 !important;
+  column-count: 2 !important;
+  -webkit-column-width: auto !important;
+  column-width: auto !important;
+}

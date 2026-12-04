@@ -140,19 +140,3 @@ int compareComicEntries(String a, String b) {
 
 bool _digit(String value) =>
     value.codeUnitAt(0) >= 48 && value.codeUnitAt(0) <= 57;
-
-List<List<int>> comicSpreads(List<ComicPage> pages, bool paired) {
-  final spreads = <List<int>>[];
-  for (var i = 0; i < pages.length; i++) {
-    final page = pages[i];
-    if (paired &&
-        !page.spread &&
-        i + 1 < pages.length &&
-        !pages[i + 1].spread) {
-      spreads.add([page.index, pages[++i].index]);
-    } else {
-      spreads.add([page.index]);
-    }
-  }
-  return spreads;
-}

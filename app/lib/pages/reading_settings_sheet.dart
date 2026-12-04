@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../data/reading_settings.dart';
 import '../data/session.dart';
 import '../reader/comic_engine.dart';
+import '../reader/epub_engine.dart';
 import '../reader/pdf_engine.dart';
+import '../reader/spreads.dart';
 import '../theme/paper_theme.dart';
 
 /// Reading settings ("Aa", backlog R1): a sidebar beside the page on wide
@@ -19,6 +21,7 @@ class ReadingSettingsSheet extends StatelessWidget {
     required this.appNight,
     this.comic,
     this.pdf,
+    this.epub,
     this.onClose,
   });
 
@@ -33,6 +36,9 @@ class ReadingSettingsSheet extends StatelessWidget {
   /// Set when reading a PDF: it's drawn as made, so only its layout is offered.
   final PdfEngine? pdf;
 
+  /// Set when reading an EPUB: offers one page, two or Auto.
+  final EpubEngine? epub;
+
   /// Shown as a sidebar when set: Done calls this instead of closing a sheet.
   final VoidCallback? onClose;
 
@@ -42,7 +48,7 @@ class ReadingSettingsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session, ?comic, ?pdf]),
+    listenable: Listenable.merge([session, ?comic, ?pdf, ?epub]),
     // Re-themed on every change, so the panel recolours with the page.
     builder: (context, _) => Theme(
       data: session.reading.theme(
@@ -154,6 +160,22 @@ class ReadingSettingsSheet extends StatelessWidget {
                 _set(s.copyWith(layout: ReadingLayout.values[i])),
           ),
           const SizedBox(height: PaperSpace.s8),
+          if (epub case final EpubEngine engine
+              when s.layout == ReadingLayout.paged) ...[
+            _Choice<PageChoice>(
+              label: 'Pages',
+              value: engine.pages,
+              values: PageChoice.values,
+              name: (p) => p.label,
+              onChanged: engine.setPages,
+            ),
+            if (engine.pages == PageChoice.auto)
+              Text(
+                'Two pages side by side in landscape, on wide enough screens.',
+                style: PaperText.caption.copyWith(color: c.textSecondary),
+              ),
+            const SizedBox(height: PaperSpace.s8),
+          ],
           _Advanced(settings: s, onChanged: _set),
         ],
         const SizedBox(height: PaperSpace.s8),

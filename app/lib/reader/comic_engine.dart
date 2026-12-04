@@ -10,15 +10,9 @@ import '../data/reading_settings.dart';
 import '../theme/paper_theme.dart';
 import 'comic_source.dart';
 import 'reader_engine.dart';
+import 'spreads.dart';
 
-enum ComicLayout {
-  single('Single page'),
-  spread('Two pages in landscape'),
-  webtoon('Vertical scrolling');
-
-  const ComicLayout(this.label);
-  final String label;
-}
+export 'spreads.dart' show ComicLayout;
 
 enum ComicDirection {
   publication('From ComicInfo'),
@@ -177,14 +171,16 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
     listenable: this,
     builder: (context, _) => LayoutBuilder(
       builder: (context, constraints) {
-        final paired =
-            layout == ComicLayout.spread &&
-            constraints.maxWidth > constraints.maxHeight;
+        final paired = comicPairs(
+          layout,
+          spreadWindow(MediaQuery.sizeOf(context)),
+          constraints.maxWidth,
+        );
         return _ComicViewport(
           key: ValueKey((
             _viewVersion,
             paired,
-            layout == ComicLayout.webtoon ? constraints.maxWidth : 0,
+            layout == ComicLayout.scroll ? constraints.maxWidth : 0,
           )),
           engine: this,
           paired: paired,
@@ -239,7 +235,9 @@ class _ComicViewport extends StatefulWidget {
 
 class _ComicViewportState extends State<_ComicViewport> {
   ComicEngine get engine => widget.engine;
-  late final _spreads = comicSpreads(engine.pages, widget.paired);
+  late final _spreads = comicGroups([
+    for (final page in engine.pages) page.spread,
+  ], widget.paired);
   late final _pageController = PageController(
     initialPage: _spreads.indexWhere(
       (spread) => spread.contains(engine.current),
@@ -330,7 +328,7 @@ class _ComicViewportState extends State<_ComicViewport> {
 
   @override
   Widget build(BuildContext context) {
-    if (engine.layout == ComicLayout.webtoon) {
+    if (engine.layout == ComicLayout.scroll) {
       return LayoutBuilder(
         builder: (context, constraints) {
           final offsets = _offsets ??= _pageOffsets(constraints.maxWidth);
@@ -369,7 +367,7 @@ class _ComicViewportState extends State<_ComicViewport> {
         _indexChanged(_spreads[page].first);
       },
       itemBuilder: (context, page) {
-        final spread = engine.rtl ? _spreads[page].reversed : _spreads[page];
+        final spread = displayOrder(_spreads[page], engine.rtl);
         return _ZoomedSpread(
           key: ValueKey(page),
           onTap: _tap,

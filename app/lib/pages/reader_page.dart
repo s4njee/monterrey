@@ -16,6 +16,7 @@ import '../reader/comic_engine.dart';
 import '../reader/epub_engine.dart';
 import '../reader/pdf_engine.dart';
 import '../reader/reader_engine.dart';
+import '../reader/spreads.dart';
 import '../theme/paper_theme.dart';
 import 'common.dart';
 import 'book_search_sheet.dart';
@@ -147,7 +148,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       final file = streaming ? null : session.local.download(_account, ready);
       if (ready.comic) {
         final prefix = 'comic.${ready.id}';
-        final layout = await session.local.setting(_account, '$prefix.layout');
+        final pages = await session.local.setting(_account, '$prefix.pages');
+        final legacy = await session.local.setting(_account, '$prefix.layout');
         final direction = await session.local.setting(
           _account,
           '$prefix.direction',
@@ -162,7 +164,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             try {
               await session.local.setSetting(
                 _account,
-                '$prefix.layout',
+                '$prefix.pages',
                 layout.name,
               );
               await session.local.setSetting(
@@ -176,10 +178,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               }
             }
           },
-          layout: ComicLayout.values.firstWhere(
-            (value) => value.name == layout,
-            orElse: () => ComicLayout.single,
-          ),
+          layout: ComicLayout.saved(pages, legacy),
           direction: ComicDirection.values.firstWhere(
             (value) => value.name == direction,
             orElse: () => ComicDirection.publication,
@@ -217,6 +216,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         opening = engine;
         await engine.open(file!, widget.chapter, widget.restart);
       } else {
+        const key = 'epub.pages';
+        final pages = await session.local.setting(_account, key);
+        if (!mounted || _closing) return;
         final engine = EpubEngine(
           book: ready,
           controls: _controls,
@@ -224,6 +226,16 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           failed: _readerFailed,
           selected: _selection,
           highlightTapped: _highlightTapped,
+          pages: PageChoice.values.asNameMap()[pages] ?? PageChoice.auto,
+          pagesChanged: (pages) async {
+            try {
+              await session.local.setSetting(_account, key, pages.name);
+            } catch (_) {
+              if (mounted) {
+                setState(() => _notice = 'Could not save the page setting.');
+              }
+            }
+          },
         );
         opening = engine;
         await engine.open(
@@ -231,6 +243,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           _readerColors,
           session.reading,
           _textScale,
+          MediaQuery.sizeOf(context),
           widget.chapter,
           widget.restart,
         );
@@ -660,6 +673,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 appNight: _appNight,
                 comic: engine is ComicEngine ? engine : null,
                 pdf: engine is PdfEngine ? engine : null,
+                epub: engine is EpubEngine ? engine : null,
                 onClose: () => setState(() => _sidebarOpen = false),
               ),
             ),
@@ -687,6 +701,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         appNight: _appNight,
         comic: engine is ComicEngine ? engine : null,
         pdf: engine is PdfEngine ? engine : null,
+        epub: engine is EpubEngine ? engine : null,
       ),
     );
   }

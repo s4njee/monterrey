@@ -2,7 +2,7 @@ import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, 
 import { api, bookPath } from '../api'
 import { comicGroups, comicImageURL, comicLocator, pageAspect, restoreComic, type ComicLayout, type ComicManifest, type ComicPage } from './comicPages'
 import type { PagedBook } from './pagedBook'
-import { comicPairs, SPREAD_QUERY } from './spreads'
+import { comicPairs, displayOrder, SPREAD_QUERY } from './spreads'
 import { useMedia } from './useMedia'
 import { ReaderShell } from './ReaderShell'
 import { tapSide } from './swipe'
@@ -349,7 +349,7 @@ export default function ComicReader(props: BookReaderView) {
           {paged?.renderPage(page, scrollWidth, Math.abs(i - index) > 2)}
         </Fragment>)}
       </div> : <div className={styles.comicStage} data-paired={visible.length === 2 || undefined}>
-        {(rtl ? [...visible].reverse() : visible).map((number) => <Fragment key={number}>
+        {displayOrder(visible, rtl).map((number) => <Fragment key={number}>
           {paged?.renderPage(pages[number], fit(pages[number], visible.length), false)}
         </Fragment>)}
       </div>)}

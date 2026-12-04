@@ -13,8 +13,9 @@ import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
 import 'reader_engine.dart';
+import 'spreads.dart';
 
-class EpubEngine implements ReaderEngine {
+class EpubEngine extends ChangeNotifier implements ReaderEngine {
   EpubEngine({
     required this.book,
     required this.controls,
@@ -22,6 +23,8 @@ class EpubEngine implements ReaderEngine {
     required this.failed,
     required this.selected,
     required this.highlightTapped,
+    required this.pages,
+    required this.pagesChanged,
   });
 
   final Book book;
@@ -30,6 +33,10 @@ class EpubEngine implements ReaderEngine {
   final ValueChanged<Object> failed;
   final void Function(String action, Json locator, String? text) selected;
   final ValueChanged<String> highlightTapped;
+
+  /// One page, two, or Auto: two in landscape on wide screens (backlog A1.4).
+  PageChoice pages;
+  final ValueChanged<PageChoice> pagesChanged;
   List<SyncRecord> _highlights = [];
   PaperColors? _highlightColors;
   static const _highlightGroup = 'monterrey-highlights';
@@ -43,13 +50,36 @@ class EpubEngine implements ReaderEngine {
   bool _ready = false;
   late EPUBPreferences _preferences;
   String _applied = '';
+  late PaperColors _colors;
+  late ReadingSettings _settings;
+  late double _textScale;
+  Size _window = Size.zero;
 
-  /// What the view needs to size the text column: the settings in effect and
-  /// the system text scale (margins are a line length, backlog R2.3).
-  final _layout = ValueNotifier<(ReadingSettings, double)>((
+  /// What the view needs to size the text columns: the settings in effect, the
+  /// system text scale (margins are a line length, backlog R2.3) and the
+  /// number of columns.
+  final _layout = ValueNotifier<(ReadingSettings, double, int)>((
     const ReadingSettings(),
     1.0,
+    1,
   ));
+
+  int get _columns {
+    final wanted = epubColumns(
+      pages,
+      spreadWindow(_window),
+      _settings.layout == ReadingLayout.scroll,
+    );
+    if (wanted == 1) return 1;
+    // As on the web, two columns fall back to one when a column would hold
+    // fewer than 40 characters (with the settings sidebar open, say).
+    final width = _width ?? _window.width;
+    final page = width - 2 * _edge(width);
+    final column = page / 2 - 2 * _readiumGutter(page);
+    return column >= _charWidth(_settings, _textScale) * 40 ? 2 : 1;
+  }
+
+  static double _edge(double width) => width >= 600 ? 24.0 : 4.0;
 
   /// The last position Readium reported while the layout was settled, with its
   /// text: where to return after a reflow (backlog R3.3).
@@ -115,12 +145,17 @@ class EpubEngine implements ReaderEngine {
     PaperColors colors,
     ReadingSettings settings,
     double textScale,
+    Size window,
     Chapter? chapter,
     bool restart,
   ) async {
-    _preferences = _paperPreferences(colors, settings, textScale);
-    _applied = _key(colors, settings, textScale);
-    _layout.value = (settings, textScale);
+    _colors = colors;
+    _settings = settings;
+    _textScale = textScale;
+    _window = window;
+    _preferences = _paperPreferences(colors, settings, textScale, _columns);
+    _applied = _key(colors, settings, textScale, _columns);
+    _layout.value = (settings, textScale, _columns);
     _readium.setDefaultPreferences(_preferences);
     await _readium.setCssInjections(const [
       InjectionAsset(assetPath: 'assets/reader/paper.css'),
@@ -167,6 +202,7 @@ class EpubEngine implements ReaderEngine {
     PaperColors colors,
     ReadingSettings s,
     double textScale,
+    int columns,
   ) => EPUBPreferences(
     backgroundColor: colors.bg,
     textColor: colors.ink,
@@ -174,20 +210,32 @@ class EpubEngine implements ReaderEngine {
     fontSize: s.fontScale(textScale),
     lineHeight: s.lineHeight,
     // The view's padding sets the line length (see _padding); Readium adds its
-    // standard gutter inside it. Two-page spreads come with backlog R3.1.
+    // standard gutter inside it, on each side of each column.
     pageMargins: 1,
-    columnCount: EpubColumnCount.one,
+    columnCount: columns == 2 ? EpubColumnCount.two : EpubColumnCount.one,
     textAlign: s.justify ? TextAlign.justify : TextAlign.start,
     hyphens: s.hyphens,
     publisherStyles: s.publisherStyles,
     scroll: s.layout == ReadingLayout.scroll,
   );
 
-  static String _key(PaperColors colors, ReadingSettings s, double scale) =>
-      '${colors.bg.toARGB32()}|${colors.ink.toARGB32()}|${s.toJson()}|$scale';
+  static String _key(
+    PaperColors colors,
+    ReadingSettings s,
+    double scale,
+    int columns,
+  ) =>
+      '${colors.bg.toARGB32()}|${colors.ink.toARGB32()}|${s.toJson()}|$scale|$columns';
 
-  /// Readium's own gutter at `pageMargins: 1`, inside the view's padding.
-  static const _readiumGutter = 20.0;
+  /// Readium's own gutter at `pageMargins: 1`, on each side of each column
+  /// inside the view's padding. Readium CSS widens it with the page.
+  static double _readiumGutter(double page) => page >= 1200
+      ? 50
+      : page >= 720
+      ? 40
+      : page >= 560
+      ? 30
+      : 20;
 
   /// A typical line of prose, for the average character width of a font.
   static const _sample =
@@ -196,11 +244,29 @@ class EpubEngine implements ReaderEngine {
   static final _charWidths = <(String, double), double>{};
 
   /// Horizontal padding that gives lines of about the chosen margin's length
-  /// (narrow ≈ 80, normal ≈ 66, wide ≈ 55 characters) in the font in effect.
-  static double _padding(double width, ReadingSettings s, double textScale) {
+  /// (narrow ≈ 80, normal ≈ 66, wide ≈ 55 characters) in the font in effect,
+  /// in each of [columns] columns.
+  static double _padding(
+    double width,
+    ReadingSettings s,
+    double textScale,
+    int columns,
+  ) {
+    final line = _charWidth(s, textScale) * s.margins.chars;
+    // The gutter depends on the page width the padding leaves: settle both.
+    var padding = _edge(width);
+    for (var i = 0; i < 3; i++) {
+      final gutter = _readiumGutter(width - 2 * padding);
+      padding = max(_edge(width), (width - columns * (line + 2 * gutter)) / 2);
+    }
+    return padding;
+  }
+
+  /// The average width of a character of prose in the reading font.
+  static double _charWidth(ReadingSettings s, double textScale) {
     final family = s.font.family ?? 'Literata';
     final px = ReadingDefaults.basePx * s.fontScale(textScale);
-    final perChar = _charWidths.putIfAbsent((family, px), () {
+    return _charWidths.putIfAbsent((family, px), () {
       final painter = TextPainter(
         text: TextSpan(
           text: _sample,
@@ -213,9 +279,6 @@ class EpubEngine implements ReaderEngine {
       painter.dispose();
       return w;
     });
-    final edge = width >= 600 ? 24.0 : 4.0;
-    final line = perChar * s.margins.chars;
-    return max(edge, (width - line) / 2 - _readiumGutter);
   }
 
   @override
@@ -227,9 +290,16 @@ class EpubEngine implements ReaderEngine {
     builder: (context, layout, child) => LayoutBuilder(
       builder: (context, constraints) {
         // The page got wider or narrower: keep the reader's place.
-        if (_width != constraints.maxWidth) {
-          if (_width != null && _ready) _holdPlace();
+        // Turned sideways, or the sidebar opened: the number of columns may
+        // change too.
+        final window = MediaQuery.sizeOf(context);
+        if (_width != constraints.maxWidth || window != _window) {
+          if (_width != null && _width != constraints.maxWidth && _ready) {
+            _holdPlace();
+          }
           _width = constraints.maxWidth;
+          _window = window;
+          WidgetsBinding.instance.addPostFrameCallback((_) => _update());
         }
         return AnimatedPadding(
           duration: MediaQuery.disableAnimationsOf(context)
@@ -237,7 +307,12 @@ class EpubEngine implements ReaderEngine {
               : const Duration(milliseconds: 180),
           curve: Curves.easeOut,
           padding: EdgeInsets.symmetric(
-            horizontal: _padding(constraints.maxWidth, layout.$1, layout.$2),
+            horizontal: _padding(
+              constraints.maxWidth,
+              layout.$1,
+              layout.$2,
+              layout.$3,
+            ),
           ),
           child: child,
         );
@@ -381,23 +456,46 @@ class EpubEngine implements ReaderEngine {
     ReadingSettings settings,
     double textScale,
   ) async {
-    final key = _key(colors, settings, textScale);
+    _colors = colors;
+    _settings = settings;
+    _textScale = textScale;
+    await _update();
+  }
+
+  Future<void> setPages(PageChoice value) async {
+    if (value == pages) return;
+    pages = value;
+    notifyListeners();
+    pagesChanged(value);
+    await _update();
+  }
+
+  /// Applies the settings, window and page choice in effect, if they changed.
+  Future<void> _update() async {
+    if (_closed) return;
+    final columns = _columns;
+    final key = _key(_colors, _settings, _textScale, columns);
     if (key == _applied) return;
     _applied = key;
-    _preferences = _paperPreferences(colors, settings, textScale);
-    _layout.value = (settings, textScale);
+    _preferences = _paperPreferences(_colors, _settings, _textScale, columns);
+    _layout.value = (_settings, _textScale, columns);
     if (!_ready) return;
     _holdPlace();
     await _readium.setEPUBPreferences(_preferences);
   }
 
+  bool _closed = false;
+
   @override
   Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
     _settle?.cancel();
     _layout.dispose();
+    dispose();
     if (_opened) await _readium.closePublication();
   }
 }
