@@ -8,10 +8,19 @@ import '../data/session.dart';
 import '../theme/paper_theme.dart';
 import '../ui/continue_reading_card.dart';
 import '../ui/paper_widgets.dart';
+import 'all_notes_page.dart';
 import 'book_page.dart';
 import 'common.dart';
 import 'reader_page.dart';
 import 'settings_page.dart';
+
+/// Book Detail opens beside the shelf, not over it, in landscape at 1000
+/// points wide and over (TAB-10). Portrait and phones keep the full page.
+bool bookDetailBeside(Size size) =>
+    size.width >= 1000 && size.width > size.height;
+
+/// The Book Detail pane's width beside the shelf.
+double bookDetailPaneWidth(double width) => (width * 0.42).clamp(420, 560);
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, required this.session});
@@ -57,6 +66,9 @@ class _LibraryPageState extends State<LibraryPage> {
   Book? _continue;
   String _continueMeta = '';
 
+  /// The book shown in the pane beside the shelf, when there is room (TAB-10).
+  Book? _pane;
+
   Session get session => widget.session;
 
   @override
@@ -64,6 +76,7 @@ class _LibraryPageState extends State<LibraryPage> {
     super.initState();
     _scroll.addListener(_scrolled);
     session.syncUpdates.addListener(_syncChanged);
+    session.downloads.addListener(_downloadsChanged);
     unawaited(_initialize());
   }
 
@@ -138,6 +151,7 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   void dispose() {
     session.syncUpdates.removeListener(_syncChanged);
+    session.downloads.removeListener(_downloadsChanged);
     _debounce?.cancel();
     _scroll.dispose();
     _search.dispose();
@@ -149,6 +163,12 @@ class _LibraryPageState extends State<LibraryPage> {
       : null;
   bool get _showCollections => _tab == 3 && !_searching;
   String get _query => _searching ? _search.text.trim() : '';
+
+  /// A download started from the pane beside the shelf finishes while the
+  /// shelf is on screen: show its badge.
+  void _downloadsChanged() {
+    if (mounted && _pane != null) setState(() {});
+  }
 
   void _syncChanged() {
     if (!_loading && mounted && _route?.isCurrent == true) {
@@ -357,6 +377,45 @@ class _LibraryPageState extends State<LibraryPage> {
     if (mounted) await _load();
   }
 
+  /// Book Detail: in the pane beside the shelf when there is room, where
+  /// tapping the marked cover again closes it; otherwise the full page.
+  void _details(Book book, [BuildContext? item]) {
+    if (!bookDetailBeside(MediaQuery.sizeOf(context))) {
+      unawaited(
+        _open(BookPage(session: session, summary: book, offline: _offline)),
+      );
+      return;
+    }
+    setState(() => _pane = _pane?.id == book.id ? null : book);
+    if (item == null) return;
+    // The shelf narrows when the pane opens: keep the cover in view.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      for (final policy in [
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+      ]) {
+        if (!item.mounted) return;
+        await Scrollable.ensureVisible(
+          item,
+          alignmentPolicy: policy,
+          duration: const Duration(milliseconds: 200),
+        );
+      }
+    });
+  }
+
+  /// When the window narrows (a turn to portrait, Split View) with the pane
+  /// open, the book carries on as the full page.
+  void _paneToPage() {
+    final book = _pane;
+    if (book == null || !mounted || _route?.isCurrent != true) return;
+    if (bookDetailBeside(MediaQuery.sizeOf(context))) return;
+    setState(() => _pane = null);
+    unawaited(
+      _open(BookPage(session: session, summary: book, offline: _offline)),
+    );
+  }
+
   Widget _resume(Book book) => FutureBuilder(
     future: session.cover(book),
     builder: (context, snapshot) => ContinueReadingCard(
@@ -372,8 +431,7 @@ class _LibraryPageState extends State<LibraryPage> {
           streamComic: book.comic && !_offline && !session.downloaded(book),
         ),
       ),
-      onLongPress: () =>
-          _open(BookPage(session: session, summary: book, offline: _offline)),
+      onLongPress: () => _details(book),
     ),
   );
 
@@ -383,12 +441,7 @@ class _LibraryPageState extends State<LibraryPage> {
       key: ValueKey(book.id),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PaperListRow(
-          title: book.title,
-          onTap: () => _open(
-            BookPage(session: session, summary: book, offline: _offline),
-          ),
-        ),
+        PaperListRow(title: book.title, onTap: () => _details(book)),
         if (book.author.isNotEmpty)
           Text(
             book.author,
@@ -438,276 +491,334 @@ class _LibraryPageState extends State<LibraryPage> {
     final books = _books;
     final book = _continue;
     final c = context.colors;
-    final tablet = MediaQuery.sizeOf(context).width >= 600;
+    final size = MediaQuery.sizeOf(context);
+    final tablet = size.width >= 600;
     final textSearch = _searching && _query.isNotEmpty && !_offline;
-    return Scaffold(
-      body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _load,
-          child: CustomScrollView(
-            controller: _scroll,
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 0),
-                sliver: SliverList.list(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Library',
-                            style: Theme.of(context).textTheme.displayLarge,
-                          ),
+    final beside = bookDetailBeside(size);
+    final pane = beside ? _pane : null;
+    if (_pane != null && !beside) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _paneToPage());
+    }
+    final shelf = SafeArea(
+      right: pane == null,
+      child: RefreshIndicator(
+        onRefresh: _load,
+        child: CustomScrollView(
+          controller: _scroll,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 0),
+              sliver: SliverList.list(
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Library',
+                          style: Theme.of(context).textTheme.displayLarge,
                         ),
-                        CircleIconButton(
-                          icon: _searching ? Icons.close : Icons.search,
-                          tooltip: _searching
-                              ? 'Close search'
-                              : 'Search library',
-                          onPressed: () {
-                            setState(() => _searching = !_searching);
-                            if (!_searching) {
-                              _search.clear();
-                              _debounce?.cancel();
-                              unawaited(_load());
-                            }
-                          },
-                        ),
-                        const SizedBox(width: 12),
-                        IconButton(
-                          tooltip: 'Settings',
-                          padding: EdgeInsets.zero,
-                          onPressed: () =>
-                              _open(SettingsPage(session: session)),
-                          icon: Avatar(
-                            initial: (session.username ?? '?').characters.first
-                                .toUpperCase(),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 22),
-                    if (_searching)
-                      TextField(
-                        controller: _search,
-                        autofocus: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Search library',
-                          hintText: 'Title, author, series or book text',
-                          prefixIcon: Icon(Icons.search),
-                        ),
-                        onChanged: (_) {
-                          _debounce?.cancel();
-                          _debounce = Timer(
-                            const Duration(milliseconds: 300),
-                            _load,
-                          );
+                      ),
+                      CircleIconButton(
+                        icon: _searching ? Icons.close : Icons.search,
+                        tooltip: _searching ? 'Close search' : 'Search library',
+                        onPressed: () {
+                          setState(() => _searching = !_searching);
+                          if (!_searching) {
+                            _search.clear();
+                            _debounce?.cancel();
+                            unawaited(_load());
+                          }
                         },
-                      )
-                    else
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: PaperTabs(
-                          labels: _labels,
-                          selected: _tab,
-                          onSelected: _select,
+                      ),
+                      const SizedBox(width: 12),
+                      CircleIconButton(
+                        icon: Icons.sticky_note_2_outlined,
+                        tooltip: 'Notes from every book',
+                        onPressed: () => _open(AllNotesPage(session: session)),
+                      ),
+                      const SizedBox(width: 12),
+                      IconButton(
+                        tooltip: 'Settings',
+                        padding: EdgeInsets.zero,
+                        onPressed: () => _open(SettingsPage(session: session)),
+                        icon: Avatar(
+                          initial: (session.username ?? '?').characters.first
+                              .toUpperCase(),
                         ),
                       ),
-                    if (_offline) ...[
-                      const SizedBox(height: 16),
-                      InlineError(
-                        message: 'Offline · Showing downloaded books',
-                        onRetry: _load,
+                    ],
+                  ),
+                  const SizedBox(height: 22),
+                  if (_searching)
+                    TextField(
+                      controller: _search,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Search library',
+                        hintText: 'Title, author, series or book text',
+                        prefixIcon: Icon(Icons.search),
                       ),
-                    ],
-                    if (book != null && !_searching) ...[
-                      const SizedBox(height: 24),
-                      _resume(book),
-                    ],
+                      onChanged: (_) {
+                        _debounce?.cancel();
+                        _debounce = Timer(
+                          const Duration(milliseconds: 300),
+                          _load,
+                        );
+                      },
+                    )
+                  else
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: PaperTabs(
+                        labels: _labels,
+                        selected: _tab,
+                        onSelected: _select,
+                      ),
+                    ),
+                  if (_offline) ...[
+                    const SizedBox(height: 16),
+                    InlineError(
+                      message: 'Offline · Showing downloaded books',
+                      onRetry: _load,
+                    ),
+                  ],
+                  if (book != null && !_searching) ...[
                     const SizedBox(height: 24),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _searching
-                                ? 'Search results'
-                                : _showCollections
-                                ? (_collection ?? 'Your collections')
-                                : 'On your shelf',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
+                    _resume(book),
+                  ],
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _searching
+                              ? 'Search results'
+                              : _showCollections
+                              ? (_collection ?? 'Your collections')
+                              : 'On your shelf',
+                          style: Theme.of(context).textTheme.titleLarge,
                         ),
-                        if (!textSearch)
-                          Semantics(
-                            label: 'Cover size',
-                            child: _coverSize(tablet),
-                          ),
-                        if (_tab >= 0 && !_searching)
-                          TextButton(
-                            onPressed: () => _select(-1),
-                            child: const Text('All books'),
-                          ),
-                        if (!_showCollections || _collection != null)
-                          PopupMenuButton<String>(
-                            tooltip: 'Sort shelf',
-                            onSelected: (sort) {
-                              setState(() => _sort = sort);
-                              unawaited(
-                                session.local.setSetting(
-                                  session.account,
-                                  'librarySort',
-                                  sort,
-                                ),
-                              );
-                              unawaited(_load());
-                            },
-                            itemBuilder: (context) => [
-                              for (final entry in _sorts.entries)
-                                PopupMenuItem(
-                                  value: entry.key,
-                                  child: Text(entry.value),
-                                ),
-                            ],
-                            child: Padding(
-                              padding: const EdgeInsets.all(8),
-                              child: Text(
-                                '${_sorts[_sort]} ▾',
-                                style: PaperText.body.copyWith(
-                                  color: c.textSecondary,
-                                ),
+                      ),
+                      if (!textSearch)
+                        Semantics(
+                          label: 'Cover size',
+                          child: _coverSize(tablet),
+                        ),
+                      if (_tab >= 0 && !_searching)
+                        TextButton(
+                          onPressed: () => _select(-1),
+                          child: const Text('All books'),
+                        ),
+                      if (!_showCollections || _collection != null)
+                        PopupMenuButton<String>(
+                          tooltip: 'Sort shelf',
+                          onSelected: (sort) {
+                            setState(() => _sort = sort);
+                            unawaited(
+                              session.local.setSetting(
+                                session.account,
+                                'librarySort',
+                                sort,
+                              ),
+                            );
+                            unawaited(_load());
+                          },
+                          itemBuilder: (context) => [
+                            for (final entry in _sorts.entries)
+                              PopupMenuItem(
+                                value: entry.key,
+                                child: Text(entry.value),
+                              ),
+                          ],
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Text(
+                              '${_sorts[_sort]} ▾',
+                              style: PaperText.body.copyWith(
+                                color: c.textSecondary,
                               ),
                             ),
                           ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    if (_loading) const LinearProgressIndicator(),
-                    if (_error != null)
-                      InlineError(
-                        message: _error!,
-                        onRetry: _cursor?.isNotEmpty == true ? _more : _load,
-                      ),
-                    if (_showCollections && _collection == null)
-                      for (final name in _collections.keys)
-                        PaperListRow(
-                          title: name,
-                          trailing: '${_collections[name]!.length}',
-                          onTap: () {
-                            setState(() => _collection = name);
-                            unawaited(_load());
-                          },
                         ),
-                    if (_showCollections && _collection != null)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton(
-                          onPressed: () {
-                            setState(() => _collection = null);
-                            unawaited(_load());
-                          },
-                          child: const Text('All collections'),
-                        ),
-                      ),
-                    if (!_loading && _error == null && books.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        child: Text(
-                          _searching
-                              ? 'No books match your search.'
-                              : _showCollections && _collection == null
-                              ? (_collections.isEmpty
-                                    ? 'Add books to a collection from Book Detail.'
-                                    : '')
-                              : _offline
-                              ? 'No downloaded books on this shelf.'
-                              : switch (_tab) {
-                                  0 =>
-                                    'Books you start reading will appear here.',
-                                  1 => 'Mark a book as Want to read to add it here.',
-                                  2 =>
-                                    'Mark a book as Finished to add it here.',
-                                  _ => 'There are no books on this shelf yet.',
-                                },
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              if (!_loading && textSearch)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 28),
-                  sliver: SliverList.builder(
-                    itemCount: books.length,
-                    itemBuilder: (context, index) => _textResult(books[index]),
+                    ],
                   ),
-                )
-              else if (!_loading)
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 28),
-                  sliver: SliverGrid.builder(
-                    itemCount: books.length,
-                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                      // As many columns as the chosen cover width allows.
-                      maxCrossAxisExtent: _coverWidths[tablet]!,
-                      crossAxisSpacing: tablet ? 22 : 14,
-                      mainAxisSpacing: 16,
-                      childAspectRatio: 0.64,
+                  const SizedBox(height: 12),
+                  if (_loading) const LinearProgressIndicator(),
+                  if (_error != null)
+                    InlineError(
+                      message: _error!,
+                      onRetry: _cursor?.isNotEmpty == true ? _more : _load,
                     ),
-                    itemBuilder: (context, index) {
-                      final book = session.withLocalState(books[index]);
-                      return InkWell(
-                        key: ValueKey(book.id),
-                        onTap: () => _open(
-                          BookPage(
-                            session: session,
-                            summary: book,
-                            offline: _offline,
-                          ),
-                        ),
-                        child: Column(
-                          children: [
-                            Stack(
-                              children: [
-                                BookArt(book: book, session: session),
-                                if (session.downloaded(book))
-                                  Positioned(
-                                    right: 6,
-                                    bottom: 6,
-                                    child: Tooltip(
-                                      message: 'Downloaded',
-                                      child: CircleAvatar(
-                                        radius: 11,
-                                        backgroundColor: c.surface,
-                                        foregroundColor: c.ink,
-                                        child: const Icon(
-                                          Icons.download_done,
-                                          size: 14,
+                  if (_showCollections && _collection == null)
+                    for (final name in _collections.keys)
+                      PaperListRow(
+                        title: name,
+                        trailing: '${_collections[name]!.length}',
+                        onTap: () {
+                          setState(() => _collection = name);
+                          unawaited(_load());
+                        },
+                      ),
+                  if (_showCollections && _collection != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () {
+                          setState(() => _collection = null);
+                          unawaited(_load());
+                        },
+                        child: const Text('All collections'),
+                      ),
+                    ),
+                  if (!_loading && _error == null && books.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Text(
+                        _searching
+                            ? 'No books match your search.'
+                            : _showCollections && _collection == null
+                            ? (_collections.isEmpty
+                                  ? 'Add books to a collection from Book Detail.'
+                                  : '')
+                            : _offline
+                            ? 'No downloaded books on this shelf.'
+                            : switch (_tab) {
+                                0 =>
+                                  'Books you start reading will appear here.',
+                                1 =>
+                                  'Mark a book as Want to read to add it here.',
+                                2 => 'Mark a book as Finished to add it here.',
+                                _ => 'There are no books on this shelf yet.',
+                              },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (!_loading && textSearch)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 28),
+                sliver: SliverList.builder(
+                  itemCount: books.length,
+                  itemBuilder: (context, index) => _textResult(books[index]),
+                ),
+              )
+            else if (!_loading)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 28),
+                sliver: SliverGrid.builder(
+                  itemCount: books.length,
+                  gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                    // As many columns as the chosen cover width allows.
+                    maxCrossAxisExtent: _coverWidths[tablet]!,
+                    crossAxisSpacing: tablet ? 22 : 14,
+                    mainAxisSpacing: 16,
+                    childAspectRatio: 0.64,
+                  ),
+                  itemBuilder: (context, index) {
+                    final book = session.withLocalState(books[index]);
+                    final marked = pane?.id == book.id;
+                    return Semantics(
+                      key: ValueKey(book.id),
+                      selected: pane == null ? null : marked,
+                      // The builder's context is the grid's: the cover needs
+                      // its own to be kept in view.
+                      child: Builder(
+                        builder: (cover) => InkWell(
+                          onTap: () => _details(book, cover),
+                          child: Column(
+                            children: [
+                              Stack(
+                                children: [
+                                  BookArt(book: book, session: session),
+                                  if (session.downloaded(book))
+                                    Positioned(
+                                      right: 6,
+                                      bottom: 6,
+                                      child: Tooltip(
+                                        message: 'Downloaded',
+                                        child: CircleAvatar(
+                                          radius: 11,
+                                          backgroundColor: c.surface,
+                                          foregroundColor: c.ink,
+                                          child: const Icon(
+                                            Icons.download_done,
+                                            size: 14,
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            if (book.progress > 0 && book.status != 'finished')
-                              PaperProgressBar(
-                                value: book.progress,
-                                height: 3,
-                                trackColor: c.line,
+                                  if (marked)
+                                    Positioned.fill(
+                                      child: IgnorePointer(
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            border: Border.all(
+                                              color: c.accent,
+                                              width: 3,
+                                            ),
+                                            borderRadius: PaperRadius.coverGrid,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
-                          ],
+                              const SizedBox(height: 4),
+                              if (book.progress > 0 &&
+                                  book.status != 'finished')
+                                PaperProgressBar(
+                                  value: book.progress,
+                                  height: 3,
+                                  trackColor: c.line,
+                                ),
+                            ],
+                          ),
                         ),
-                      );
-                    },
-                  ),
+                      ),
+                    );
+                  },
                 ),
-              if (_loadingMore)
-                const SliverToBoxAdapter(
-                  child: Center(child: CircularProgressIndicator()),
+              ),
+            if (_loadingMore)
+              const SliverToBoxAdapter(
+                child: Center(child: CircularProgressIndicator()),
+              ),
+          ],
+        ),
+      ),
+    );
+    return PopScope(
+      // Back closes the pane before it leaves the library.
+      canPop: pane == null,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(() => _pane = null);
+      },
+      child: Scaffold(
+        // Always a row, so the shelf keeps its scroll position (and the tapped
+        // cover) as the pane opens beside it.
+        body: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: shelf),
+            if (pane != null)
+              Container(
+                width: bookDetailPaneWidth(size.width),
+                decoration: BoxDecoration(
+                  border: BorderDirectional(start: BorderSide(color: c.line)),
                 ),
-            ],
-          ),
+                child: BookPage(
+                  key: ValueKey(pane.id),
+                  session: session,
+                  summary: pane,
+                  offline: _offline,
+                  onClose: () => setState(() => _pane = null),
+                  onChanged: () =>
+                      unawaited(_load(pullSync: false, showLoading: false)),
+                ),
+              ),
+          ],
         ),
       ),
     );

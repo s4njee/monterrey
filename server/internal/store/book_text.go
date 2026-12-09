@@ -102,6 +102,46 @@ func (s *Store) passageMatches(ctx context.Context, query string, books []BookWi
 	return out, rows.Err()
 }
 
+// BookPassageMatches finds query in one book's indexed text in reading order:
+// for a PDF, each page that has it (PR-4). Total counts every matching passage
+// before the limit; indexed is false when the book has no text at all, such as
+// a scanned PDF.
+func (s *Store) BookPassageMatches(ctx context.Context, b *Book, query string, limit int) (hits []PassageHit, total int, indexed bool, err error) {
+	if err = s.DB.QueryRowContext(ctx,
+		"SELECT EXISTS(SELECT 1 FROM book_passages WHERE book_id = ?)", b.ID).Scan(&indexed); err != nil || !indexed {
+		return nil, 0, indexed, err
+	}
+	q := ftsQuery(query)
+	if q == "" {
+		return nil, 0, true, nil
+	}
+	if err = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM book_text_fts
+		JOIN book_passages p ON p.id = book_text_fts.rowid
+		WHERE book_text_fts MATCH ? AND p.book_id = ?`, q, b.ID).Scan(&total); err != nil {
+		return nil, 0, true, err
+	}
+	rows, err := s.DB.QueryContext(ctx, `SELECT p.href, p.position, p.positions, p.start, p.span, p.body,
+		snippet(book_text_fts, 0, char(1), char(2), char(3), 22)
+		FROM book_text_fts JOIN book_passages p ON p.id = book_text_fts.rowid
+		WHERE book_text_fts MATCH ? AND p.book_id = ?
+		ORDER BY p.position, p.start, p.id LIMIT ?`, q, b.ID, limit)
+	if err != nil {
+		return nil, 0, true, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p Passage
+		var marked string
+		if err = rows.Scan(&p.Href, &p.Position, &p.Positions, &p.Start, &p.Span, &p.Body, &marked); err != nil {
+			return nil, 0, true, err
+		}
+		if hit, ok := passageHit(b, p, marked); ok {
+			hits = append(hits, hit)
+		}
+	}
+	return hits, total, true, rows.Err()
+}
+
 func passageHit(b *Book, p Passage, marked string) (PassageHit, bool) {
 	plain := strings.NewReplacer("\x01", "", "\x02", "").Replace(marked)
 	left, rest, ok := strings.Cut(marked, "\x01")

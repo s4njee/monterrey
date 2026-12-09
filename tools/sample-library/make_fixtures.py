@@ -15,6 +15,10 @@ Writes into DEST/Books and DEST/Comics:
   Comics/manga-rtl.cbz    ComicInfo Manga=YesAndRightToLeft
   field-guide.pdf         PDF with an Info dictionary, a nested outline, a drawn cover and text pages
   untitled.pdf            PDF with a word processor's title, no outline, a landscape page
+  textbook-features.epub  a textbook's hard parts (PR-10, PR-13). Look for: the PNG figure opens
+                          full screen on a tap and closing keeps the page; the SVG figure and its
+                          caption render; the 14-column table and the long code line (today they
+                          break up on a tablet); inline and display MathML; a bordered sidebar
 
 Requires Pillow (`python3 -m pip install pillow`) to draw comic pages.
 """
@@ -212,6 +216,111 @@ background:rgba(255,255,255,.75);padding:12px 16px}}</style></head>
 <body><nav epub:type="toc"><ol>{nav_items}</ol></nav></body></html>"""
     files = [("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf), ("OEBPS/nav.xhtml", nav)] + files
     _write_epub(os.path.join(dest, filename), files)
+
+
+def _figure_png(size=(1200, 800)):
+    """A plotted curve on a fine grid: details worth zooming into."""
+    w, h = size
+    img = Image.new("RGB", size, "#FAF6EE")
+    d = ImageDraw.Draw(img)
+    for x in range(0, w, 40):
+        d.line([(x, 0), (x, h)], fill="#5A5A8C" if x % 200 == 0 else "#C8C8D8", width=1)
+    for y in range(0, h, 40):
+        d.line([(0, y), (w, y)], fill="#5A5A8C" if y % 200 == 0 else "#C8C8D8", width=1)
+    curve = [(x, h - 20 - int((x / w) ** 2 * (h - 40))) for x in range(0, w, 4)]
+    d.line(curve, fill="#C82828", width=5)
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    return out.getvalue()
+
+
+def textbook_features(dest):
+    """A textbook's hard parts: figures, a wide table, code, MathML and a sidebar."""
+    para = (
+        "<p>Enzymes lower the activation energy of a reaction. The rate depends on temperature "
+        "and pH, and each enzyme has a range where it works best.</p>"
+    )
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 160" width="100%">'
+        '<rect width="300" height="160" fill="#f4efe6"/>'
+        '<circle cx="80" cy="80" r="50" fill="#7aa874"/><circle cx="210" cy="80" r="50" fill="#d9a441"/>'
+        '<text x="80" y="85" font-size="14" text-anchor="middle">Substrate</text>'
+        '<text x="210" y="85" font-size="14" text-anchor="middle">Enzyme</text>'
+        '<line x1="130" y1="80" x2="160" y2="80" stroke="#333" stroke-width="3"/></svg>'
+    )
+    table = (
+        "<table><caption>Table 2.1 Enzyme activity by temperature (°C)</caption><tr><th>Enzyme</th>"
+        + "".join(f"<th>{t}°</th>" for t in range(0, 65, 5))
+        + "</tr>"
+        + "".join(
+            f"<tr><td>{name}</td>" + "".join(f"<td>{(i * 7 + j * 3) % 97}</td>" for j in range(13)) + "</tr>"
+            for i, name in enumerate(["Amylase", "Catalase", "Pepsin", "Trypsin", "Lipase"])
+        )
+        + "</table>"
+    )
+    code = (
+        "<pre><code>def rate(temperature_in_celsius, optimum_temperature=37.0, width_of_curve=12.5):\n"
+        "    return max(0.0, 1.0 - ((temperature_in_celsius - optimum_temperature) / width_of_curve) ** 2)"
+        "</code></pre>"
+    )
+    mathml = (
+        '<p>The Michaelis–Menten equation is <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>v</mi><mo>=</mo>'
+        "<mfrac><mrow><msub><mi>V</mi><mi>max</mi></msub><mo>[</mo><mi>S</mi><mo>]</mo></mrow>"
+        "<mrow><msub><mi>K</mi><mi>m</mi></msub><mo>+</mo><mo>[</mo><mi>S</mi><mo>]</mo></mrow></mfrac></math>.</p>"
+        '<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mi>x</mi><mo>=</mo><mfrac><mrow><mo>−</mo>'
+        "<mi>b</mi><mo>±</mo><msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>−</mo><mn>4</mn><mi>a</mi><mi>c</mi></msqrt>"
+        "</mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></math>"
+    )
+    chapters = [
+        ("figures.xhtml", "1 Figures", "svg",
+         para + '<figure><img src="images/rate.png" alt="Reaction rate against temperature"/>'
+         "<figcaption>Figure 1.1 Reaction rate rises with temperature.</figcaption></figure>"
+         + para + f"<figure>{svg}<figcaption>Figure 1.2 An SVG diagram.</figcaption></figure>" + para * 3),
+        ("tables.xhtml", "2 Tables and code", "", para + table + para + code + para * 3),
+        ("math.xhtml", "3 Math", "mathml", para + mathml + para * 3),
+        ("sidebar.xhtml", "4 Sidebars", "",
+         para + '<aside epub:type="sidebar" class="sidebar"><h2>Did you know?</h2>'
+         "<p>Enzymes from hot-spring bacteria work best near 80 °C, which is why PCR uses them.</p></aside>" + para * 4),
+    ]
+
+    def page(title, body):
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml" '
+            'xmlns:epub="http://www.idpf.org/2007/ops" lang="en"><head><title>' + title + "</title>"
+            '<link rel="stylesheet" href="style.css" type="text/css"/></head><body><h1>' + title + "</h1>"
+            + body + "</body></html>"
+        )
+
+    items = "".join(
+        f'<item id="c{i}" href="{href}" media-type="application/xhtml+xml"'
+        + (f' properties="{props}"' if props else "")
+        + "/>"
+        for i, (href, _, props, _) in enumerate(chapters)
+    )
+    opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="id">urn:uuid:5d7c2f0e-9a51-4b1e-8f6a-0c0ffee70001</dc:identifier>
+<dc:title>Textbook Features</dc:title><dc:creator>Ada Fixture</dc:creator><dc:language>en</dc:language>
+<meta property="dcterms:modified">2026-12-09T00:00:00Z</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="css" href="style.css" media-type="text/css"/><item id="img" href="images/rate.png" media-type="image/png"/>
+{items}</manifest>
+<spine>{"".join(f'<itemref idref="c{i}"/>' for i in range(len(chapters)))}</spine></package>"""
+    nav = '<nav epub:type="toc"><ol>' + "".join(f'<li><a href="{h}">{t}</a></li>' for h, t, _, _ in chapters) + "</ol></nav>"
+    css = (
+        "figure{margin:1em 0;text-align:center} img{max-width:100%} figcaption{font-size:.9em;font-style:italic}"
+        " table{border-collapse:collapse} td,th{border:1px solid #999;padding:4px 8px}"
+        " .sidebar{border:2px solid #b08d57;background:#f6efe0;padding:.5em 1em;margin:1em 0}"
+    )
+    files = [
+        ("META-INF/container.xml", CONTAINER),
+        ("OEBPS/content.opf", opf),
+        ("OEBPS/nav.xhtml", page("Contents", nav).replace("<h1>Contents</h1>", "")),
+        ("OEBPS/style.css", css),
+        ("OEBPS/images/rate.png", _figure_png()),
+    ] + [(f"OEBPS/{href}", page(title, body)) for href, title, _, body in chapters]
+    _write_epub(os.path.join(dest, "textbook-features.epub"), files)
 
 
 def corrupt(dest):
@@ -499,6 +608,7 @@ def main():
     fixed_layout(books, "manga-fixed-layout.epub", title="Manga Fixture: Fixed Layout", rtl=True)
     pdf_field_guide(books)
     pdf_untitled(books)
+    textbook_features(books)
 
     cbz_with_comicinfo(comics)
     cbz_nested_natural_sort(comics)

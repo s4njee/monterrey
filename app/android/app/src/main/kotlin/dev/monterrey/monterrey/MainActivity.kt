@@ -6,6 +6,7 @@ import android.content.pm.LabeledIntent
 import android.os.BatteryManager
 import android.os.Build
 import android.net.Uri
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -39,9 +40,27 @@ class MainActivity : FlutterFragmentActivity() {
                     // Android 16 ignores orientation requests on large
                     // screens, so the rotation lock (TAB-6) asks first.
                     "sdk" -> result.success(Build.VERSION.SDK_INT)
+                    // The name the server shows for this device (PR-3).
+                    "model" -> result.success(deviceModel())
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /**
+     * The device's name as Settings > About shows it ("Galaxy Tab S9"), which
+     * the owner may have changed. Without one, the maker and model: Build.MODEL
+     * alone is often a code such as "SM-X710".
+     */
+    private fun deviceModel(): String {
+        val named = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)
+        if (!named.isNullOrBlank()) return named.trim()
+        val maker = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+        return if (Build.MODEL.startsWith(Build.MANUFACTURER, ignoreCase = true)) {
+            Build.MODEL
+        } else {
+            "$maker ${Build.MODEL}"
+        }
     }
 
     /**

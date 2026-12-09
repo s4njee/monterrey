@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"monterrey/server/internal/store"
 )
 
 func searchEPUB(t *testing.T, path, text string) {
@@ -64,6 +66,20 @@ func TestLibrarySearchIndexesAndJumpsToPublicationText(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(open.Path, "Guide.pdf"), pdf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	scan, err := os.ReadFile(filepath.Join("testdata", "opds", "scanned.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(open.Path, "Scanned.pdf"), scan, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	labelled, err := os.ReadFile(filepath.Join("..", "pdfdoc", "testdata", "labels.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(open.Path, "Labelled.pdf"), labelled, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	catalogComic(t, filepath.Join(open.Path, "Picture.cbz"), "Image catalogue", "Titleonly", "1")
@@ -125,6 +141,63 @@ func TestLibrarySearchIndexesAndJumpsToPublicationText(t *testing.T) {
 			t.Fatalf("PDF page anchor wrong: %+v", p)
 		}
 	}
+	// Search in one PDF: every page with the word, in page order (PR-4).
+	var inBook struct {
+		Results []struct {
+			Locator store.PassageLocator
+			Chapter string
+		}
+		Total      int
+		Searchable bool
+	}
+	reader.json("GET", "/api/books/"+paged.ID+"/search?q=wrens", nil, 200, &inBook)
+	if !inBook.Searchable || inBook.Total < len(paged.TextMatches) || len(inBook.Results) != inBook.Total {
+		t.Fatalf("PDF search in the book: %+v", inBook)
+	}
+	last := 0
+	for _, hit := range inBook.Results {
+		loc := hit.Locator
+		if loc.Type != "application/pdf" || loc.Locations.Position < last || loc.Text == nil ||
+			!strings.EqualFold(loc.Text.Highlight, "wrens") ||
+			len(loc.Locations.Fragments) != 1 || loc.Locations.Fragments[0] != fmt.Sprintf("page=%d", loc.Locations.Position) {
+			t.Fatalf("PDF search result out of order or without its page: %+v", inBook.Results)
+		}
+		last = loc.Locations.Position
+	}
+	reader.json("GET", "/api/books/"+paged.ID+"/search?q=zzzznothing", nil, 200, &inBook)
+	if !inBook.Searchable || inBook.Total != 0 || len(inBook.Results) != 0 {
+		t.Fatalf("no match should be an empty, searchable result: %+v", inBook)
+	}
+	var scanned []bookSummary
+	{
+		var result struct{ Items []bookSummary }
+		reader.json("GET", "/api/books?q=Scanned", nil, 200, &result)
+		scanned = result.Items
+	}
+	if len(scanned) != 1 || scanned[0].Format != "pdf" {
+		t.Fatalf("scanned PDF not listed: %+v", scanned)
+	}
+	reader.json("GET", "/api/books/"+scanned[0].ID+"/search?q=wrens", nil, 200, &inBook)
+	if inBook.Searchable || len(inBook.Results) != 0 {
+		t.Fatalf("a PDF without text should say it can't be searched: %+v", inBook)
+	}
+
+	// A PDF's printed page numbers come with its details (PR-5).
+	var detail struct{ PageLabels []string }
+	reader.json("GET", "/api/books/"+paged.ID, nil, 200, &detail)
+	if detail.PageLabels != nil {
+		t.Fatalf("plain page numbers needn't be sent: %q", detail.PageLabels)
+	}
+	var labelledBooks struct{ Items []bookSummary }
+	reader.json("GET", "/api/books?q=Labelled", nil, 200, &labelledBooks)
+	if len(labelledBooks.Items) != 1 {
+		t.Fatalf("labelled PDF not listed: %+v", labelledBooks)
+	}
+	reader.json("GET", "/api/books/"+labelledBooks.Items[0].ID, nil, 200, &detail)
+	if strings.Join(detail.PageLabels, ",") != "i,ii,1,2,A-1" {
+		t.Fatalf("page labels = %q", detail.PageLabels)
+	}
+
 	comic := query(reader, "Titleonly", "&text=1", 1)[0]
 	if comic.Format != "cbz" || len(comic.TextMatches) != 0 {
 		t.Fatalf("image-only matching is metadata only: %+v", comic)
@@ -146,7 +219,7 @@ func TestLibrarySearchIndexesAndJumpsToPublicationText(t *testing.T) {
 		t.Fatalf("reindex changed the book identity: %s -> %s", book.ID, got)
 	}
 	stats, err = app.sc.Scan(ctx, open.ID)
-	if err != nil || stats.Saved != 0 || stats.Unchanged != 3 {
+	if err != nil || stats.Saved != 0 || stats.Unchanged != 5 {
 		t.Fatalf("unchanged rescan: %+v, %v", stats, err)
 	}
 

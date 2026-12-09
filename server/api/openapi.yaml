@@ -169,6 +169,23 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
   /api/me/devices/{id}:
+    patch:
+      operationId: renameDevice
+      summary: Rename a session or device
+      description: Also renames the reading positions it saved, so prompts to continue from another device use the new name.
+      parameters: [{ $ref: "#/components/parameters/IntID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties: { name: { type: string, minLength: 1, maxLength: 64 } }
+      responses:
+        "204": { description: Renamed }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
     delete:
       operationId: revokeDevice
       summary: Revoke a session or device
@@ -300,6 +317,12 @@ paths:
       summary: Read the current revisions changed after a cursor
       parameters:
         - { name: since, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - name: marks
+          in: query
+          description: >-
+            1 to include bookmarks and page notes (kind `mark`). Left out by
+            default, because clients older than this stop at a kind they don't know.
+          schema: { type: string, enum: ["1"] }
       responses:
         "200":
           description: A page of changes in cursor order
@@ -485,6 +508,32 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/books/{id}/marks/{markId}:
+    put:
+      operationId: putMark
+      summary: Save or delete a bookmark or page note, in any format; it syncs as kind `mark`
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+        - { name: markId, in: path, required: true, schema: { type: string, pattern: "^[a-zA-Z0-9_-]{1,80}$" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, updatedAt]
+              properties:
+                kind: { type: string, enum: [bookmark, pageNote] }
+                locator: { type: object, description: Readium Locator; required unless deleted }
+                note: { type: string, maxLength: 16000, description: Required for a page note }
+                createdAt: { type: integer, description: Client Unix milliseconds }
+                updatedAt: { type: integer, description: Client Unix milliseconds }
+                deleted: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/SyncItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /api/books/{id}/cover:
     get:
       operationId: getCover
@@ -550,7 +599,12 @@ paths:
   /api/books/{id}/search:
     get:
       operationId: searchBook
-      summary: Find text in an EPUB; results are Readium Locators with text context
+      summary: Find text in an EPUB or a PDF; results are Readium Locators with text context
+      description: >-
+        EPUBs are searched in the publication itself. PDFs are searched in the
+        text index, one result per page that has the words, with a
+        `page=N` fragment; `searchable` is false for a PDF without a text layer
+        (a scan).
       parameters:
         - { $ref: "#/components/parameters/BookID" }
         - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 200 } }
@@ -566,6 +620,7 @@ paths:
                   query: { type: string }
                   total: { type: integer }
                   truncated: { type: boolean }
+                  searchable: { type: boolean, description: "PDFs only: false when the PDF has no text to search" }
                   results:
                     type: array
                     items:
@@ -1017,7 +1072,7 @@ components:
       properties:
         seq: { type: integer }
         bookId: { type: string }
-        kind: { type: string, enum: [book, highlight, collection] }
+        kind: { type: string, enum: [book, highlight, collection, mark] }
         id: { type: string, description: "Highlight id, collection name, or empty for book state" }
         updatedAt: { type: integer }
         value: { type: object, description: "BookState, highlight fields, or collection membership. A deleted value marks a deletion." }

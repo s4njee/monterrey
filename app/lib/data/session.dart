@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'addresses.dart';
 import 'api.dart';
+import 'device_name.dart';
 import 'download_policy.dart';
 import 'downloads.dart';
 import 'local_library.dart';
@@ -39,6 +40,9 @@ class Session extends ChangeNotifier {
   int _snapshotRequest = 0;
   int _issuedAt = 0;
   int? _deviceId;
+
+  /// This device's name on the server (PR-3): its model unless renamed.
+  String? deviceName;
   int? lastSyncedAt;
   int get pendingChanges => _snapshot.pending.length;
   final syncUpdates = ValueNotifier(0);
@@ -124,6 +128,7 @@ class Session extends ChangeNotifier {
         _userId = saved['id'] as int?;
         _token = saved['token'] as String?;
         _deviceId = saved['deviceId'] as int?;
+        deviceName = saved['deviceName'] as String?;
         if (_token != null && _userId != null) {
           await _loadAccount();
           _setApi();
@@ -152,6 +157,7 @@ class Session extends ChangeNotifier {
             if (username != null) 'username': username,
             if (_token != null) 'token': _token,
             if (_deviceId != null) 'deviceId': _deviceId,
+            if (deviceName != null) 'deviceName': deviceName,
           });
     final write = _writes.then(
       (_) => data == null
@@ -297,12 +303,18 @@ class Session extends ChangeNotifier {
   Future<void> signIn(String name, String password) async {
     final login = MonterreyApi(active ?? server!);
     try {
-      final result = await login.login(name.trim(), password);
+      final model = await deviceModel();
+      final result = await login.login(
+        name.trim(),
+        password,
+        deviceName: model,
+      );
       final user = result['user'] as Json;
       _userId = user['id'] as int;
       username = user['username'] as String;
       _token = result['token'] as String;
       _deviceId = (result['device'] as Json?)?['id'] as int?;
+      deviceName = (result['device'] as Json?)?['name'] as String? ?? model;
       await _loadAccount();
       await _persist();
       _setApi();
@@ -332,6 +344,47 @@ class Session extends ChangeNotifier {
       onChanged: () => _refreshSync(key),
     )..schedule(Duration.zero);
     unawaited(syncReading());
+    unawaited(_nameDevice(client));
+  }
+
+  /// Devices signed in before PR-3 are all "Monterrey on Android" or "on iOS":
+  /// they take the model's name once. Tried again at the next start on failure.
+  Future<void> _nameDevice(MonterreyApi client) async {
+    final id = _deviceId;
+    final known = deviceName;
+    if (id == null || (known != null && !isOldDeviceName(known))) return;
+    try {
+      var name = known;
+      if (name == null) {
+        final devices = await client.devices();
+        name =
+            devices.where((d) => d['id'] == id).firstOrNull?['name'] as String?;
+      }
+      if (name != null && isOldDeviceName(name)) {
+        name = await deviceModel();
+        await client.renameDevice(id, name);
+      }
+      if (name == null || api != client) return;
+      deviceName = name;
+      await _persist();
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// Renames this device on the server, for the device list and "Continue
+  /// from" prompts on the user's other devices (PR-3).
+  Future<void> renameDevice(String input) async {
+    final id = _deviceId;
+    final client = api;
+    final name = fitDeviceName(input);
+    if (name.isEmpty) throw const AppError('Enter a name for this device.');
+    if (id == null || client == null) {
+      throw const AppError('Sign in again to rename this device.');
+    }
+    await client.renameDevice(id, name);
+    deviceName = name;
+    await _persist();
+    notifyListeners();
   }
 
   /// Changes the password, then signs this device straight back in: the server
@@ -368,6 +421,7 @@ class Session extends ChangeNotifier {
     api = null;
     _token = null;
     _deviceId = null;
+    deviceName = null;
     notifyListeners();
     await _persist();
     await downloads.cancelAccount(key);
@@ -803,6 +857,8 @@ class Session extends ChangeNotifier {
     _snapshot = snapshot;
     lastSyncedAt = int.tryParse(time ?? '');
     syncUpdates.value++;
+    // Marks from other devices arrive with sync.
+    readingMarksUpdates.value++;
   }
 
   Future<ReadingResume> readingResume(Book book) async {
@@ -936,17 +992,123 @@ class Session extends ChangeNotifier {
     await _queued(key);
   }
 
-  Future<List<ReadingMark>> readingMarks(String accountKey, String bookId) =>
-      local.readingMarks(accountKey, bookId);
+  /// Bookmarks and page notes. They go through the sync journal like
+  /// highlights, so they reach the server and the other devices (PR-8).
+  Future<List<ReadingMark>> readingMarks(
+    String accountKey,
+    String bookId,
+  ) async {
+    await _moveLocalMarks(accountKey);
+    if (account != accountKey) return const [];
+    return _marks(bookId).values.toList()..sort(
+      (a, b) => a.createdAt != b.createdAt
+          ? a.createdAt.compareTo(b.createdAt)
+          : a.id.compareTo(b.id),
+    );
+  }
+
+  /// Every book's highlights and page notes, for the notes page (PR-12).
+  Future<Map<String, (List<SyncRecord>, List<ReadingMark>)>> allNotes() async {
+    final key = account;
+    await _moveLocalMarks(key);
+    final out = <String, (List<SyncRecord>, List<ReadingMark>)>{};
+    for (final record in _snapshot.objects(SyncKind.highlight).values) {
+      out.putIfAbsent(record.bookId, () => ([], [])).$1.add(record);
+    }
+    for (final record in _snapshot.objects(SyncKind.mark).values) {
+      final mark = readingMarkFromSync(record);
+      if (mark == null || mark.kind != ReadingMarkKind.pageNote) continue;
+      out.putIfAbsent(record.bookId, () => ([], [])).$2.add(mark);
+    }
+    return out;
+  }
+
+  /// A book's details by id: the downloaded copy's, else the server's; null
+  /// when neither has it (offline, or the book was removed).
+  Future<Book?> bookById(String id) async {
+    final key = account;
+    final cached = await local.cachedBook(key, id);
+    if (cached != null) return withLocalState(cached);
+    try {
+      return withLocalState(await api!.detail(id));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Map<String, ReadingMark> _marks(String bookId) {
+    final marks = <String, ReadingMark>{};
+    for (final record
+        in _snapshot.objects(SyncKind.mark, bookId: bookId).values) {
+      final mark = readingMarkFromSync(record);
+      if (mark != null) marks[mark.id] = mark;
+    }
+    return marks;
+  }
+
+  /// Marks made before they synced were kept on the device only: queue each
+  /// once, then forget the local copy.
+  Future<void> _moveLocalMarks(String key) async {
+    if (_movedMarks.contains(key)) return;
+    final local = await this.local.localReadingMarks(key);
+    for (final (bookId, mark) in local) {
+      await journal.enqueue(
+        key,
+        SyncRecord(
+          SyncKind.mark,
+          bookId,
+          mark.id,
+          _timestamp(),
+          readingMarkValue(mark.kind, mark.locator, mark.note, mark.createdAt),
+        ),
+      );
+      await this.local.deleteReadingMark(key, bookId, mark.kind, mark.id);
+    }
+    _movedMarks.add(key);
+    if (local.isNotEmpty) await _queued(key);
+  }
+
+  final _movedMarks = <String>{};
+
+  Future<void> _saveMark(
+    String key,
+    String bookId,
+    String id,
+    Json value,
+  ) async {
+    await journal.enqueue(
+      key,
+      SyncRecord(SyncKind.mark, bookId, id, _timestamp(), value),
+    );
+    await _queued(key);
+    if (account == key) readingMarksUpdates.value++;
+  }
 
   Future<bool> toggleBookmark(
     String accountKey,
     Book book,
     Json locator,
   ) async {
-    final added = await local.toggleBookmark(accountKey, book, locator);
-    if (account == accountKey) readingMarksUpdates.value++;
-    return added;
+    if (!hasReadingAnchor(locator)) {
+      throw ArgumentError('A bookmark needs a reading position.');
+    }
+    await _moveLocalMarks(accountKey);
+    final id = storageKey(bookmarkAnchor(book, locator));
+    final existing = _marks(book.id)[id];
+    await _saveMark(
+      accountKey,
+      book.id,
+      id,
+      existing != null
+          ? {'kind': ReadingMarkKind.bookmark.name, 'deleted': true}
+          : readingMarkValue(
+              ReadingMarkKind.bookmark,
+              locator,
+              '',
+              SyncClient.now(),
+            ),
+    );
+    return existing == null;
   }
 
   Future<void> savePageNote(
@@ -956,18 +1118,34 @@ class Session extends ChangeNotifier {
     String text, {
     String? id,
   }) async {
-    await local.savePageNote(accountKey, bookId, locator, text, id: id);
-    if (account == accountKey) readingMarksUpdates.value++;
+    final note = text.trim();
+    if (!hasReadingAnchor(locator) || note.isEmpty || note.length > 3500) {
+      throw ArgumentError(
+        'A page note needs a reading position and note text.',
+      );
+    }
+    final key = id ?? newReadingMarkId();
+    await _saveMark(
+      accountKey,
+      bookId,
+      key,
+      readingMarkValue(
+        ReadingMarkKind.pageNote,
+        locator,
+        note,
+        _marks(bookId)[key]?.createdAt ?? SyncClient.now(),
+      ),
+    );
   }
 
   Future<void> deleteReadingMark(
     String accountKey,
     String bookId,
     ReadingMark mark,
-  ) async {
-    await local.deleteReadingMark(accountKey, bookId, mark.kind, mark.id);
-    if (account == accountKey) readingMarksUpdates.value++;
-  }
+  ) => _saveMark(accountKey, bookId, mark.id, {
+    'kind': mark.kind.name,
+    'deleted': true,
+  });
 
   Map<String, List<Book>> collections() {
     final collections = <String, List<Book>>{};

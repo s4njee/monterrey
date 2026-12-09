@@ -11,6 +11,7 @@ import '../reader/pdf_engine.dart';
 import '../reader/reader_brightness.dart';
 import '../reader/spreads.dart';
 import '../theme/paper_theme.dart';
+import 'reader_side_panel.dart';
 
 /// Reading settings ("Aa", backlog R1): a sidebar beside the page on wide
 /// screens, a bottom sheet otherwise. Changes apply live on the page and sync
@@ -136,13 +137,7 @@ class ReadingSettingsSheet extends StatelessWidget {
                 ),
               ),
             ),
-            TextButton(
-              onPressed: onClose ?? () => Navigator.pop(context),
-              child: Text(
-                'Done',
-                style: PaperText.nav.copyWith(color: c.accent),
-              ),
-            ),
+            PanelDone(onClose: onClose),
           ],
         ),
         const SizedBox(height: PaperSpace.s16),
@@ -273,24 +268,11 @@ class ReadingSettingsSheet extends StatelessWidget {
       ],
     );
     if (_sidebar) {
-      return Material(
-        color: c.sheet,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: BorderDirectional(start: BorderSide(color: c.sheetBorder)),
-          ),
-          child: SafeArea(
-            left: false,
-            child: Semantics(
-              container: true,
-              explicitChildNodes: true,
-              label: 'Reading settings',
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(22, 14, 22, 26),
-                child: content,
-              ),
-            ),
-          ),
+      return ReaderSidePanel(
+        label: 'Reading settings',
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(22, 14, 22, 26),
+          child: content,
         ),
       );
     }

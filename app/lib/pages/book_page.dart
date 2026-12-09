@@ -29,10 +29,20 @@ class BookPage extends StatefulWidget {
     required this.session,
     required this.summary,
     this.offline = false,
+    this.onClose,
+    this.onChanged,
   });
   final Session session;
   final Book summary;
   final bool offline;
+
+  /// Set when Book Detail is a pane beside the library (TAB-10): its top
+  /// button closes the pane instead of going back.
+  final VoidCallback? onClose;
+
+  /// Called after reading or changing the book, so a library still on screen
+  /// beside it can show the new status and progress.
+  final VoidCallback? onChanged;
 
   @override
   State<BookPage> createState() => _BookPageState();
@@ -65,6 +75,7 @@ class _BookPageState extends State<BookPage> {
         ),
       ),
     );
+    widget.onChanged?.call();
     if (mounted) _reload(book);
   }
 
@@ -132,6 +143,7 @@ class _BookPageState extends State<BookPage> {
         case _BookAction.collection:
           await _collection(book);
       }
+      if (action != _BookAction.info) widget.onChanged?.call();
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -177,6 +189,7 @@ class _BookPageState extends State<BookPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(
+      left: widget.onClose == null,
       child: ListenableBuilder(
         listenable: session.syncUpdates,
         builder: (context, _) => FutureBuilder(
@@ -192,11 +205,18 @@ class _BookPageState extends State<BookPage> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      TextButton.icon(
-                        icon: const Icon(Icons.chevron_left, size: 20),
-                        onPressed: () => Navigator.pop(context),
-                        label: const Text('Library'),
-                      ),
+                      if (widget.onClose case final close?)
+                        TextButton.icon(
+                          icon: const Icon(Icons.close, size: 20),
+                          onPressed: close,
+                          label: const Text('Close'),
+                        )
+                      else
+                        TextButton.icon(
+                          icon: const Icon(Icons.chevron_left, size: 20),
+                          onPressed: () => Navigator.pop(context),
+                          label: const Text('Library'),
+                        ),
                       if (book != null)
                         PopupMenuButton<_BookAction>(
                           tooltip: 'Book actions',
@@ -340,6 +360,7 @@ class _BookPageState extends State<BookPage> {
                           ChapterRows(
                             chapters: book.contents,
                             position: locatorPosition(book.locator) ?? 0,
+                            pageLabels: book.pageLabels,
                             onSelected: (chapter) =>
                                 _read(book, chapter: chapter),
                           ),

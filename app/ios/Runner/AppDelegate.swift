@@ -36,6 +36,8 @@ import UIKit
             UIDevice.current.isBatteryMonitoringEnabled = true
             let level = UIDevice.current.batteryLevel
             result(level < 0 ? -1 : Int((level * 100).rounded()))
+          case "model":
+            result(deviceModel())
           case "holdOrientation":
             result(MonterreyViewController.hold(call.arguments as? Bool ?? false))
           default:
@@ -44,6 +46,23 @@ import UIKit
         }
     }
   }
+}
+
+/// The name the server shows for this device (PR-3). iOS 16 and later give
+/// apps "iPad" for the owner's device name, so the hardware identifier names the
+/// iPad minis, the tablets this app is tested on; other models are "iPad" or
+/// "iPhone", and can be renamed in Settings.
+func deviceModel() -> String {
+  var identifier = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"] ?? ""
+  if identifier.isEmpty {
+    var system = utsname()
+    uname(&system)
+    identifier = withUnsafeBytes(of: system.machine) { bytes in
+      String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+    }
+  }
+  let minis = ["iPad11,1", "iPad11,2", "iPad14,1", "iPad14,2", "iPad16,1", "iPad16,2"]
+  return minis.contains(identifier) ? "iPad mini" : UIDevice.current.model
 }
 
 /// The app's Flutter view, able to hold the orientation the iPad is in while a

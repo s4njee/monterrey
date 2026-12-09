@@ -71,3 +71,28 @@ func TestPDFYear(t *testing.T) {
 		}
 	}
 }
+
+// labels.pdf (made with Ghostscript) numbers its pages i, ii, 1, 2, A-1.
+func TestInspectPageLabels(t *testing.T) {
+	CacheDir = t.TempDir()
+	info, err := Inspect(context.Background(), filepath.Join("testdata", "labels.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"i", "ii", "1", "2", "A-1"}
+	if len(info.Labels) != len(want) {
+		t.Fatalf("labels = %q, want %q", info.Labels, want)
+	}
+	for i := range want {
+		if info.Labels[i] != want[i] {
+			t.Fatalf("labels = %q, want %q", info.Labels, want)
+		}
+	}
+	plain, err := Inspect(context.Background(), filepath.Join("..", "httpapi", "testdata", "opds", "scanned.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Labels != nil {
+		t.Fatalf("a PDF without page labels has %q", plain.Labels)
+	}
+}

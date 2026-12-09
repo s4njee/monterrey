@@ -32,9 +32,12 @@ type Info struct {
 	Year                   int // from CreationDate; 0 when absent
 	Pages                  int
 	Sizes                  []Size // each page's size in points, as displayed (rotation applied)
-	Outline                []Entry
-	Cover                  []byte // JPEG of the first page; nil when it couldn't be drawn
-	Text                   []PageText
+	// Labels are the page numbers the book prints (its /PageLabels), such as
+	// "iv" in the front matter; nil when it has none.
+	Labels  []string
+	Outline []Entry
+	Cover   []byte // JPEG of the first page; nil when it couldn't be drawn
+	Text    []PageText
 }
 
 type PageText struct {
@@ -168,6 +171,8 @@ func inspect(inst pdfium.Pdfium, file string, text bool) (*Info, error) {
 		info.Sizes[i] = Size{size.Width, size.Height}
 	}
 
+	info.Labels = pageLabels(inst, doc.Document, info.Pages)
+
 	if meta, err := inst.GetMetaData(&requests.GetMetaData{Document: doc.Document}); err == nil {
 		for _, t := range meta.Tags {
 			v := strings.TrimSpace(t.Value)
@@ -199,6 +204,28 @@ func inspect(inst pdfium.Pdfium, file string, text bool) (*Info, error) {
 		}
 	}
 	return info, nil
+}
+
+// pageLabels reads the printed page numbers. Nil when the PDF has none, or
+// when they are just 1, 2, 3, which says nothing the page count doesn't.
+func pageLabels(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, pages int) []string {
+	labels := make([]string, pages)
+	plain := true
+	for i := range labels {
+		got, err := inst.FPDF_GetPageLabel(&requests.FPDF_GetPageLabel{Document: doc, Page: i})
+		if err != nil {
+			return nil
+		}
+		labels[i] = strings.TrimSpace(got.Label)
+		if labels[i] == "" {
+			labels[i] = strconv.Itoa(i + 1)
+		}
+		plain = plain && labels[i] == strconv.Itoa(i+1)
+	}
+	if plain {
+		return nil
+	}
+	return labels
 }
 
 func pdfPageText(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, index, limit int) string {

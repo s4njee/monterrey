@@ -85,6 +85,27 @@ func (s *Store) Tokens(ctx context.Context, userID int64) ([]Token, error) {
 	return out, rows.Err()
 }
 
+// RenameToken renames one of the user's active tokens, and the reading
+// positions it saved, so "Continue from" prompts use the new name (PR-3).
+func (s *Store) RenameToken(ctx context.Context, userID, tokenID int64, name string) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, `UPDATE tokens SET name = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`, name, tokenID, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE user_books SET progress_device_name = ? WHERE user_id = ? AND progress_device_id = ?`, name, userID, tokenID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // RevokeToken revokes one of the user's tokens.
 func (s *Store) RevokeToken(ctx context.Context, userID, tokenID int64) error {
 	res, err := s.DB.ExecContext(ctx, `UPDATE tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`, s.nowUnix(), tokenID, userID)

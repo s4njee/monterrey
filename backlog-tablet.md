@@ -23,8 +23,8 @@ Checked on 2026-12-09 against the working tree, and on the Android tablet emulat
 | Area | Today | Gap |
 |---|---|---|
 | Two-page spreads | EPUB, fixed-layout EPUB and comics, with the web's rules (A1.4): landscape and at least 900 points wide | Checked on the iPad (A1.4) |
-| Reading settings beside the page | "Aa" is a sidebar at 1000 points wide and over, a sheet below | Contents, reading marks and search are still sheets: **TAB-9** |
-| Library grid | As many columns as the width allows; rotating shows more covers | Book Detail replaces the library: **TAB-10** |
+| Panels beside the page | "Aa", Contents with reading marks, and Search in book open beside the page at 1000 points wide and over, sheets below (TAB-9) | Checked on the Android tablet; the iPad still to check (TAB-22) |
+| Library grid | As many columns as the width allows; rotating shows more covers. In landscape at 1000 points and over, Book Detail opens in a pane beside it (TAB-10) | The iPad still to check (TAB-22) |
 | Tap to turn | One rule everywhere (TAB-1): the outer 30% of each side, at least 80 points, turns the page; the middle shows the controls. Shown once on a tablet | A choice of zones needs a flutter_readium fork: **TAB-1** |
 | Swipe to turn | Yes, everywhere | — |
 | Keyboard, page-turner remotes | None in the app (the web reader has keys, plan.md S4.5.1) | **TAB-2** |
@@ -212,19 +212,42 @@ The reader hides the status bar, so a long session loses the time.
 
 **TAB-9 — Panels beside the page (P1, M)**
 "Aa" opens beside the page on wide screens (R1.1); the rest still cover it.
-- [ ] At 1000 points wide and over, Contents, Reading marks (bookmarks, notes, quotes) and
+- [x] At 1000 points wide and over, Contents, Reading marks (bookmarks, notes, quotes) and
   Search in book open as the same sidebar, and the page reflows beside them, as with "Aa".
-- [ ] Choosing a chapter, a mark or a result moves the page and keeps the panel open, so you
+- [x] Choosing a chapter, a mark or a result moves the page and keeps the panel open, so you
   can step through search results.
-- [ ] Only one panel at a time; the top bar shows which is open.
-- [ ] Below 1000 points, nothing changes: sheets as now.
+- [x] Only one panel at a time; the top bar shows which is open.
+- [x] Below 1000 points, nothing changes: sheets as now.
+- Done 9 December 2026. `pages/reader_side_panel.dart` is the one sidebar frame (340 points,
+  a Done button); the reader page holds which panel is open, so opening one closes another,
+  the system back gesture closes it first, and its top-bar button sits on an accent tint.
+  Search beside the page keeps its words and results when closed and opened again, marks the
+  match on the page, and the keyboard goes over the book instead of squeezing it. Checked on
+  the Android tablet emulator in landscape (1280 points): Contents moved Persuasion to
+  chapter IV and stayed open, two "Bath" results in turn, Search swapped for "Aa", a comic's
+  bookmark opened page 1 with the panel still open; in portrait (800 points) Contents is the
+  bottom sheet as before and closes on a chapter. Widget tests in
+  `test/reader_panels_test.dart` and `test/reading_marks_widget_test.dart`. Not yet seen on
+  the iPad (TAB-22).
 
 **TAB-10 — Library and Book Detail side by side (P1, M)**
-- [ ] In landscape at 1000 points and over, tapping a cover shows its details in a pane on the
+- [x] In landscape at 1000 points and over, tapping a cover shows its details in a pane on the
   right, and the grid stays on the left with the cover marked. Read and Download work from
   the pane.
-- [ ] Back and the system back gesture close the pane before they leave the library.
-- [ ] Portrait and phones keep today's full-screen Book Detail.
+- [x] Back and the system back gesture close the pane before they leave the library.
+- [x] Portrait and phones keep today's full-screen Book Detail.
+- Done 9 December 2026. `bookDetailBeside` in `pages/library_page.dart` is the rule
+  (landscape, 1000 points and over, so an iPad mini held sideways too); the pane takes about
+  two fifths of the width (420 to 560 points). Book Detail in the pane has Close instead of
+  Library, and tells the shelf when a book was read or changed, so progress, status and the
+  download badge update beside it. Tapping the marked cover again closes the pane; the shelf
+  keeps the tapped cover in view as it narrows. The long press on Continue reading and the
+  titles in text search results use the pane too. Turning to portrait, or a narrower window,
+  carries the open book on as the full page. Checked on the Android tablet emulator: Moby
+  Dick, then Persuasion in the pane; Continue and back with 8% shown in the pane and the
+  card; Download, Remove download and Download again with the badge following; system Back
+  closing the pane; Bleak House turning into the full page in portrait. Tests in
+  `test/library_pane_test.dart`. Not yet seen on the iPad (TAB-22).
 
 **TAB-11 — Split View, Slide Over, Stage Manager and Android multi-window (P1, M)**
 Takes over F8.4's "Split View and Stage Manager on iPad".
@@ -327,7 +350,8 @@ nothing tests it end to end.
   mini (the smallest iPad screen), a 13-inch iPad if one can be borrowed, and an Android tablet
   (the emulator and one real device).
 - [ ] It covers: open each format; turn pages by tap, swipe and key; rotate mid-chapter;
-  spreads; "Aa" and the panels; highlights; Split View; a comic at full zoom; offline reading.
+  spreads; "Aa" and the panels beside the page (TAB-9, not yet seen on an iPad); Book Detail
+  beside the library (TAB-10, the same); highlights; Split View; a comic at full zoom; offline reading.
   From TAB-B, what the simulators couldn't show: the rotation lock holding against a real
   turn on an iPad and on an Android 15 tablet, the iPad's own brightness going down and back,
   the battery level on an iPad, and the screen sleeping 10 minutes after the last page turn.
@@ -347,8 +371,8 @@ nothing tests it end to end.
    place never moves, and taps turn pages the same way everywhere. These are the everyday
    annoyances.
 2. **TAB-2, TAB-22.** Keyboards and page turners, then the first real iPad check (with A1.1).
-3. **TAB-9, TAB-13, TAB-15, TAB-6.** The big screen and comics.
-4. **TAB-11, TAB-10, TAB-14, TAB-7, TAB-23.**
+3. **TAB-9, TAB-13, TAB-15, TAB-6** (TAB-9 and TAB-6 done). The big screen and comics.
+4. **TAB-11, TAB-10, TAB-14, TAB-7, TAB-23** (TAB-10 and TAB-7 done).
 5. **The rest** as P2, with the spikes (TAB-12, TAB-16, TAB-17) first so their sizes are known.
 
 ## Open questions

@@ -77,17 +77,20 @@ type contentsEntry struct {
 
 type bookDetail struct {
 	bookSummary
-	Description    string            `json:"description,omitempty"`
-	Language       string            `json:"language,omitempty"`
-	Publisher      string            `json:"publisher,omitempty"`
-	Identifiers    []string          `json:"identifiers"`
-	WordCount      int               `json:"wordCount"`
-	PrintPageCount *int64            `json:"printPageCount,omitempty"`
-	Contents       []contentsEntry   `json:"contents"`
-	MinutesLeft    int               `json:"minutesLeft"`
-	Highlights     int               `json:"highlights"`
-	File           fileInfo          `json:"file"`
-	Links          map[string]string `json:"links"`
+	Description    string   `json:"description,omitempty"`
+	Language       string   `json:"language,omitempty"`
+	Publisher      string   `json:"publisher,omitempty"`
+	Identifiers    []string `json:"identifiers"`
+	WordCount      int      `json:"wordCount"`
+	PrintPageCount *int64   `json:"printPageCount,omitempty"`
+	// PageLabels are a PDF's printed page numbers, one per page, when they
+	// aren't simply 1, 2, 3 (PR-5).
+	PageLabels  []string          `json:"pageLabels,omitempty"`
+	Contents    []contentsEntry   `json:"contents"`
+	MinutesLeft int               `json:"minutesLeft"`
+	Highlights  int               `json:"highlights"`
+	File        fileInfo          `json:"file"`
+	Links       map[string]string `json:"links"`
 }
 
 type fileInfo struct {
@@ -484,7 +487,23 @@ func (a *api) bookDetail(w http.ResponseWriter, r *http.Request) {
 	case "cbz", "cbr", "pdf":
 		d.Links["pages"] = "/api/books/" + b.ID + "/pages"
 	}
+	if b.Format == "pdf" {
+		d.PageLabels = pdfPageLabels(b.Pages)
+	}
 	writeJSON(w, http.StatusOK, d)
+}
+
+func pdfPageLabels(pages []store.Page) []string {
+	labels := make([]string, len(pages))
+	plain := true
+	for i, p := range pages {
+		labels[i] = p.Name
+		plain = plain && p.Name == strconv.Itoa(i+1)
+	}
+	if plain {
+		return nil
+	}
+	return labels
 }
 
 func (a *api) setBookState(w http.ResponseWriter, r *http.Request) {
@@ -825,21 +844,56 @@ func (a *api) publication(w http.ResponseWriter, r *http.Request) (*store.BookWi
 	if !ok {
 		return nil, nil, false
 	}
+	p, ok := a.publicationOf(w, r, b)
+	return b, p, ok
+}
+
+func (a *api) publicationOf(w http.ResponseWriter, r *http.Request, b *store.BookWithState) (*pub.Publication, bool) {
 	if b.Format != "epub" {
 		writeError(w, http.StatusBadRequest, "only EPUBs are served as web publications")
-		return nil, nil, false
+		return nil, false
 	}
 	src, _, err := a.bookPath(r, b)
 	if err != nil {
 		a.internal(w, r, err)
-		return nil, nil, false
+		return nil, false
 	}
 	p, err := a.pubs.Get(r.Context(), b.ID+b.Fingerprint, src)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "cannot open publication: "+err.Error())
-		return nil, nil, false
+		return nil, false
 	}
-	return b, p, true
+	return p, true
+}
+
+// searchPDF finds q on a PDF's pages from the text index, in page order
+// (PR-4). Scanned PDFs have no text: searchable is false so readers can say
+// so rather than show no results.
+func (a *api) searchPDF(w http.ResponseWriter, r *http.Request, b *store.BookWithState, q string, limit int) {
+	hits, total, indexed, err := a.Store.BookPassageMatches(r.Context(), b.Book, q, limit)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	chapters := contents(b)
+	type result struct {
+		Locator store.PassageLocator `json:"locator"`
+		Chapter string               `json:"chapter,omitempty"`
+	}
+	results := make([]result, 0, len(hits))
+	for _, h := range hits {
+		loc := h.Locator
+		loc.Text = &store.PassageSnippet{Before: h.Snippet.Before, Highlight: h.Snippet.Highlight, After: h.Snippet.After}
+		chapter := ""
+		for _, c := range chapters {
+			if c.StartPosition <= loc.Locations.Position {
+				chapter = c.Title
+			}
+		}
+		results = append(results, result{Locator: loc, Chapter: chapter})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"query": q, "results": results, "total": total,
+		"truncated": total > len(hits), "searchable": indexed})
 }
 
 // manifest serves the EPUB as a Readium Web Publication (for the web reader).
@@ -881,7 +935,15 @@ func (a *api) search(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	b, p, ok := a.publication(w, r)
+	b, ok := a.loadBook(w, r)
+	if !ok {
+		return
+	}
+	if b.Format == "pdf" {
+		a.searchPDF(w, r, b, q, limit)
+		return
+	}
+	p, ok := a.publicationOf(w, r, b)
 	if !ok {
 		return
 	}

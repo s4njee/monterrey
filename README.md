@@ -1,14 +1,15 @@
 <div align="center">
 
-<img src="docs/brand/icon-rounded-1024.png" alt="Monterrey icon: a cup of coffee seen from above" width="128" height="128">
+<img src="docs/brand/icon-rounded-1024.png" alt="Cafe icon: a cup of coffee seen from above" width="128" height="128">
 
-# Monterrey
+# Cafe
 
 **A calm, private home for your ebooks, comics and manga.**<br>
-Read the books you own on your phone, tablet, computer and web browser, and pick up exactly where you left off.
+Read the books you own on your phone, tablet, computer and web browser, and pick up exactly where you left off.<br>
+<sub>Code name: Monterrey, which is the name you'll still see in the code, commands and settings.</sub>
 
-[![CI](https://github.com/s4njee/monterrey/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/monterrey/actions/workflows/ci.yml)
-[![Desktop release](https://github.com/s4njee/monterrey/actions/workflows/desktop-release.yml/badge.svg)](https://github.com/s4njee/monterrey/actions/workflows/desktop-release.yml)
+[![CI](https://github.com/s4njee/cafe/actions/workflows/ci.yml/badge.svg)](https://github.com/s4njee/cafe/actions/workflows/ci.yml)
+[![Desktop release](https://github.com/s4njee/cafe/actions/workflows/desktop-release.yml/badge.svg)](https://github.com/s4njee/cafe/actions/workflows/desktop-release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-b5532b)](LICENSE)
 [![Self-hosted](https://img.shields.io/badge/self--hosted-Docker-2496ED?logo=docker&logoColor=white)](#running-your-own-server)
 

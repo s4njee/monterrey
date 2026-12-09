@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:archive/archive.dart';
+
 import 'models.dart';
 import 'reading_marks.dart';
 import 'sync_journal.dart';
@@ -91,4 +95,43 @@ String notesMarkdown(
     }
   }
   return out.toString();
+}
+
+/// A file name for a book's notes: its title and author, without characters
+/// that Files, Windows or Obsidian refuse.
+String notesFileName(Book book, Set<String> taken) {
+  final base = [book.title, if (book.author.isNotEmpty) book.author]
+      .join(' - ')
+      .replaceAll(RegExp(r'[\\/:*?"<>|#^\[\]\x00-\x1f]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final short = base.isEmpty
+      ? 'Notes'
+      : base.length > 120
+      ? base.substring(0, 120).trim()
+      : base;
+  var name = '$short.md';
+  for (var n = 2; taken.contains(name.toLowerCase()); n++) {
+    name = '$short ($n).md';
+  }
+  taken.add(name.toLowerCase());
+  return name;
+}
+
+/// Every book's notes as Markdown files in one zip (PR-12), one file per book.
+List<int> allNotesZip(
+  List<(Book book, List<SyncRecord> highlights, List<ReadingMark> pageNotes)>
+  books,
+) {
+  final archive = Archive();
+  final taken = <String>{};
+  for (final (book, highlights, pageNotes) in books) {
+    final bytes = utf8.encode(
+      notesMarkdown(book, highlights, pageNotes: pageNotes),
+    );
+    archive.addFile(
+      ArchiveFile(notesFileName(book, taken), bytes.length, bytes),
+    );
+  }
+  return ZipEncoder().encode(archive)!;
 }

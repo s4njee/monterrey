@@ -95,9 +95,13 @@ void main() {
           ),
         ),
       );
-      final login = await probe.login('reader', 'a test password');
+      final login = await probe.login(
+        'reader',
+        'a test password',
+        deviceName: 'Galaxy Tab S9',
+      );
       expect(requests['/api/auth/login']?['client'], 'device');
-      expect(requests['/api/auth/login']?['deviceName'], isNotEmpty);
+      expect(requests['/api/auth/login']?['deviceName'], 'Galaxy Tab S9');
 
       var expired = false;
       final api = MonterreyApi(

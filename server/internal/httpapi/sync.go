@@ -25,7 +25,8 @@ func (a *api) syncChanges(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	items, err := a.Store.SyncChanges(r.Context(), currentUser(r).ID, since, syncPageSize+1)
+	marks := r.URL.Query().Get("marks") == "1"
+	items, err := a.Store.SyncChanges(r.Context(), currentUser(r).ID, since, syncPageSize+1, marks)
 	if err != nil {
 		a.internal(w, r, err)
 		return
@@ -191,6 +192,46 @@ func (a *api) putHighlight(w http.ResponseWriter, r *http.Request) {
 		value["locator"], value["color"], value["note"] = req.Locator, req.Color, req.Note
 	}
 	a.putSyncItem(w, r, b.ID, "highlight", id, req.UpdatedAt, value)
+}
+
+// putMark saves a bookmark or a page note (PR-8). Unlike highlights, they work
+// in every format: a PDF page or a comic page is a place too.
+func (a *api) putMark(w http.ResponseWriter, r *http.Request) {
+	b, ok := a.loadBook(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("markId")
+	if !highlightID.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "a valid mark id is required")
+		return
+	}
+	var req struct {
+		Kind      string          `json:"kind"`
+		Locator   json.RawMessage `json:"locator"`
+		Note      string          `json:"note"`
+		CreatedAt int64           `json:"createdAt"`
+		Deleted   bool            `json:"deleted"`
+		UpdatedAt int64           `json:"updatedAt"`
+	}
+	if !readJSON(w, r, &req) || !validClientTime(w, req.UpdatedAt) {
+		return
+	}
+	if req.Kind != "bookmark" && req.Kind != "pageNote" {
+		writeError(w, http.StatusBadRequest, "kind must be bookmark or pageNote")
+		return
+	}
+	value := map[string]any{"kind": req.Kind, "deleted": req.Deleted}
+	if !req.Deleted {
+		note := strings.TrimSpace(req.Note)
+		if !validLocator(req.Locator, false) || len(req.Note) > 16000 ||
+			(req.Kind == "pageNote" && note == "") || req.CreatedAt < 0 {
+			writeError(w, http.StatusBadRequest, "a mark needs a Locator, and a page note its text of at most 16000 bytes")
+			return
+		}
+		value["locator"], value["note"], value["createdAt"] = req.Locator, note, req.CreatedAt
+	}
+	a.putSyncItem(w, r, b.ID, "mark", id, req.UpdatedAt, value)
 }
 
 func (a *api) setCollection(w http.ResponseWriter, r *http.Request) {

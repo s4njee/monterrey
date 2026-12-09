@@ -33,8 +33,13 @@ func extractPDF(ctx context.Context, file string) (*extracted, error) {
 		TOC:              pdfTOC(info.Outline, info.Pages),
 	}
 	// Page sizes let readers lay pages out before drawing them, as for comics.
+	// A PDF page's name is its printed number (PR-5).
 	for i, s := range info.Sizes {
-		b.Pages = append(b.Pages, store.Page{Name: strconv.Itoa(i + 1),
+		name := strconv.Itoa(i + 1)
+		if i < len(info.Labels) {
+			name = info.Labels[i]
+		}
+		b.Pages = append(b.Pages, store.Page{Name: name,
 			Width: int(math.Round(s.Width)), Height: int(math.Round(s.Height)), Spread: s.Width > s.Height})
 	}
 	b.SortTitle = SortTitle(b.Title)

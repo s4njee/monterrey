@@ -11,6 +11,7 @@ import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
 import 'common.dart';
 import 'highlight_editor.dart';
+import 'reader_side_panel.dart';
 
 enum ReadingMarksTab { contents, bookmarks, notes, quotes }
 
@@ -23,6 +24,7 @@ class ReadingMarksSheet extends StatefulWidget {
     this.current,
     this.onChapter,
     this.initialTab = ReadingMarksTab.bookmarks,
+    this.onClose,
   });
 
   final Session session;
@@ -31,6 +33,10 @@ class ReadingMarksSheet extends StatefulWidget {
   final ValueChanged<Json> onOpen;
   final ValueChanged<Chapter>? onChapter;
   final ReadingMarksTab initialTab;
+
+  /// Shown as a panel beside the page when set (TAB-9): it fills the height,
+  /// and Done calls this. Choosing a chapter or a mark leaves it open.
+  final VoidCallback? onClose;
 
   @override
   State<ReadingMarksSheet> createState() => _ReadingMarksSheetState();
@@ -155,134 +161,146 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
       ReadingMarksTab.notes,
       ReadingMarksTab.quotes,
     ];
+    final panel = widget.onClose != null;
+    final marks = DefaultTabController(
+      length: tabs.length,
+      initialIndex: tabs.contains(widget.initialTab)
+          ? tabs.indexOf(widget.initialTab)
+          : 0,
+      child: ListenableBuilder(
+        listenable: _session.syncUpdates,
+        builder: (context, _) => FutureBuilder(
+          future: _marks,
+          builder: (context, snapshot) {
+            final marks = snapshot.data ?? const <ReadingMark>[];
+            final notes =
+                marks.where((m) => m.kind == ReadingMarkKind.pageNote).toList()
+                  ..sort(
+                    (a, b) => (markPosition(_book, a.locator) ?? 0).compareTo(
+                      markPosition(_book, b.locator) ?? 0,
+                    ),
+                  );
+            final quotes = _session.account == _account
+                ? _session.highlights(_book.id).where((item) {
+                    final locator = item.value['locator'];
+                    return locator is Json &&
+                        highlightQuote(locator).trim().isNotEmpty;
+                  }).toList()
+                : const <SyncRecord>[];
+            return Column(
+              children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    panel ? 22 : 24,
+                    panel ? 14 : 0,
+                    panel ? 10 : 24,
+                    0,
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            'Reading marks',
+                            style: PaperText.sheetTitle.copyWith(
+                              color: context.colors.ink,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (quotes.isNotEmpty || notes.isNotEmpty)
+                        Builder(
+                          builder: (button) => IconButton(
+                            tooltip: 'Export notes and quotes as Markdown',
+                            icon: const Icon(Icons.ios_share),
+                            onPressed: _busy
+                                ? null
+                                : () => _export(button, quotes, notes),
+                          ),
+                        ),
+                      if (panel) PanelDone(onClose: widget.onClose),
+                    ],
+                  ),
+                ),
+                TabBar(
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  tabs: [
+                    for (final tab in tabs)
+                      Tab(
+                        text: switch (tab) {
+                          ReadingMarksTab.contents => 'Contents',
+                          ReadingMarksTab.bookmarks => 'Bookmarks',
+                          ReadingMarksTab.notes => 'Notes',
+                          ReadingMarksTab.quotes => 'Quotes',
+                        },
+                      ),
+                  ],
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: InlineError(message: _error!),
+                  ),
+                if (snapshot.hasError)
+                  Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: InlineError(
+                      message: 'Could not load bookmarks and page notes.',
+                      onRetry: _reload,
+                    ),
+                  ),
+                Expanded(
+                  child: TabBarView(
+                    children: [
+                      for (final tab in tabs)
+                        switch (tab) {
+                          ReadingMarksTab.contents => _list(tab, [
+                            ChapterRows(
+                              chapters: _book.contents,
+                              position: locatorPosition(widget.current) ?? 1,
+                              pageLabels: _book.pageLabels,
+                              onSelected: widget.onChapter!,
+                            ),
+                          ]),
+                          ReadingMarksTab.bookmarks => _bookmarks(
+                            marks
+                                .where(
+                                  (m) => m.kind == ReadingMarkKind.bookmark,
+                                )
+                                .toList(),
+                            snapshot.connectionState == ConnectionState.waiting,
+                          ),
+                          ReadingMarksTab.notes => _passages(
+                            tab,
+                            quotes,
+                            notes,
+                            localReady:
+                                snapshot.connectionState ==
+                                    ConnectionState.done &&
+                                !snapshot.hasError,
+                          ),
+                          ReadingMarksTab.quotes => _passages(
+                            tab,
+                            quotes,
+                            const [],
+                          ),
+                        },
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    if (panel) return ReaderSidePanel(label: 'Reading marks', child: marks);
     return SafeArea(
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.77,
-        child: DefaultTabController(
-          length: tabs.length,
-          initialIndex: tabs.contains(widget.initialTab)
-              ? tabs.indexOf(widget.initialTab)
-              : 0,
-          child: ListenableBuilder(
-            listenable: _session.syncUpdates,
-            builder: (context, _) => FutureBuilder(
-              future: _marks,
-              builder: (context, snapshot) {
-                final marks = snapshot.data ?? const <ReadingMark>[];
-                final notes =
-                    marks
-                        .where((m) => m.kind == ReadingMarkKind.pageNote)
-                        .toList()
-                      ..sort(
-                        (a, b) => (markPosition(_book, a.locator) ?? 0)
-                            .compareTo(markPosition(_book, b.locator) ?? 0),
-                      );
-                final quotes = _session.account == _account
-                    ? _session.highlights(_book.id).where((item) {
-                        final locator = item.value['locator'];
-                        return locator is Json &&
-                            highlightQuote(locator).trim().isNotEmpty;
-                      }).toList()
-                    : const <SyncRecord>[];
-                return Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Reading marks',
-                              style: PaperText.sheetTitle,
-                            ),
-                          ),
-                          if (quotes.isNotEmpty || notes.isNotEmpty)
-                            Builder(
-                              builder: (button) => IconButton(
-                                tooltip: 'Export notes and quotes as Markdown',
-                                icon: const Icon(Icons.ios_share),
-                                onPressed: _busy
-                                    ? null
-                                    : () => _export(button, quotes, notes),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    TabBar(
-                      isScrollable: true,
-                      tabAlignment: TabAlignment.start,
-                      tabs: [
-                        for (final tab in tabs)
-                          Tab(
-                            text: switch (tab) {
-                              ReadingMarksTab.contents => 'Contents',
-                              ReadingMarksTab.bookmarks => 'Bookmarks',
-                              ReadingMarksTab.notes => 'Notes',
-                              ReadingMarksTab.quotes => 'Quotes',
-                            },
-                          ),
-                      ],
-                    ),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: InlineError(message: _error!),
-                      ),
-                    if (snapshot.hasError)
-                      Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: InlineError(
-                          message: 'Could not load bookmarks and page notes.',
-                          onRetry: _reload,
-                        ),
-                      ),
-                    Expanded(
-                      child: TabBarView(
-                        children: [
-                          for (final tab in tabs)
-                            switch (tab) {
-                              ReadingMarksTab.contents => _list(tab, [
-                                ChapterRows(
-                                  chapters: _book.contents,
-                                  position:
-                                      locatorPosition(widget.current) ?? 1,
-                                  onSelected: widget.onChapter!,
-                                ),
-                              ]),
-                              ReadingMarksTab.bookmarks => _bookmarks(
-                                marks
-                                    .where(
-                                      (m) => m.kind == ReadingMarkKind.bookmark,
-                                    )
-                                    .toList(),
-                                snapshot.connectionState ==
-                                    ConnectionState.waiting,
-                              ),
-                              ReadingMarksTab.notes => _passages(
-                                tab,
-                                quotes,
-                                notes,
-                                localReady:
-                                    snapshot.connectionState ==
-                                        ConnectionState.done &&
-                                    !snapshot.hasError,
-                              ),
-                              ReadingMarksTab.quotes => _passages(
-                                tab,
-                                quotes,
-                                const [],
-                              ),
-                            },
-                        ],
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
+        child: marks,
       ),
     );
   }

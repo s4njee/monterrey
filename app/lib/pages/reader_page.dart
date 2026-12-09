@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_readium/flutter_readium.dart' show Locator;
+import 'package:flutter_readium/flutter_readium.dart'
+    show Locator, TextSearchResult;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -15,6 +16,10 @@ import '../data/sync_journal.dart';
 import '../data/session.dart';
 import '../reader/comic_engine.dart';
 import '../reader/epub_engine.dart';
+import '../reader/footnotes.dart';
+import '../reader/go_to_page.dart';
+import '../reader/image_viewer.dart';
+import '../reader/jump_back.dart';
 import '../reader/lookup.dart';
 import '../reader/pdf_engine.dart';
 import '../reader/reader_brightness.dart';
@@ -28,6 +33,7 @@ import '../theme/paper_theme.dart';
 import 'common.dart';
 import 'book_search_sheet.dart';
 import 'highlight_editor.dart';
+import 'reader_side_panel.dart';
 import 'reading_marks_sheet.dart';
 import 'reading_settings_sheet.dart';
 
@@ -67,6 +73,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool _finishOffered = false;
   bool _finishPrompt = false;
   Timer? _debounce;
+
+  /// Where the reader was before each jump, for "Back to page N" (PR-6).
+  final _jumps = JumpBack();
+  DateTime _jumpedAt = DateTime(0);
+
+  /// The Back pill shows for a while after a jump, and with the chrome.
+  bool _backFresh = false;
+  String? _searchJumped;
+  Timer? _backTimer;
   int? _dragging;
   Object? _failure;
   String? _notice;
@@ -97,7 +112,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   PaperColors get _readerColors =>
       session.reading.palette(night: _appNight, highContrast: _highContrast);
   ReadingSettings? _appliedReading;
-  bool _sidebarOpen = false;
+
+  /// The panel beside the page on a wide screen, if one is open (R1.1,
+  /// TAB-9). One at a time.
+  _Panel? _panel;
+
+  /// The last search, so the search panel opens on it again, and how many
+  /// times a search for selected text has started it afresh.
+  String _searchQuery = '';
+  int _searchStarts = 0;
 
   /// Whether the tap zones are showing, the first time a book opens on a
   /// tablet (TAB-1).
@@ -314,6 +337,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           failed: _readerFailed,
           selected: _selection,
           highlightTapped: _highlightTapped,
+          linked: _linked,
+          imageTapped: _imageTapped,
           pages: PageChoice.values.asNameMap()[pages] ?? PageChoice.auto,
           pagesChanged: (pages) async {
             try {
@@ -535,6 +560,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         (before?['locations'] as Json?)?['progression'] !=
             (locator['locations'] as Json?)?['progression'];
     if (moved) _awake.activity();
+    if (moved) _undoImageTurn(before, locator);
+    // Back to a place by turning pages: it isn't offered any more. Not while
+    // a jump is still landing, when Readium can report the old page once.
+    if (DateTime.now().difference(_jumpedAt) > const Duration(seconds: 2)) {
+      _jumps.arrived(locator);
+    }
     setState(() {
       _locator = locator;
       if (moved &&
@@ -617,6 +648,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     try {
       if (jump) {
         final target = offer['locator'] as Json;
+        _left(_locator);
         await engine.goTo(target);
         await session.rememberRemote(_account, _book.id, offer);
         if (mounted) setState(() => _locator = target);
@@ -698,11 +730,71 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     session.readingMarksUpdates.removeListener(_refreshBookmarks);
     session.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
+    _backTimer?.cancel();
     _controls.removeListener(_updateSystemBars);
     _controls.dispose();
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     unawaited(_engine?.close().catchError((Object _) {}));
     super.dispose();
+  }
+
+  /// Remembers where the reader is as a jump leaves it (PR-6).
+  void _left(Json? from) {
+    if (from == null) return;
+    _jumps.left(from);
+    _jumpedAt = DateTime.now();
+    _backTimer?.cancel();
+    _backTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => _backFresh = false);
+    });
+    if (mounted) setState(() => _backFresh = true);
+  }
+
+  /// A jump that "Back to page N" can undo.
+  Future<void> _jumpFrom(Future<void> Function() action) async {
+    _left(_locator);
+    await _navigate(action);
+  }
+
+  Future<void> _goBack() async {
+    final engine = _engine;
+    final target = _jumps.take();
+    if (engine == null || target == null) return;
+    _jumpedAt = DateTime.now();
+    setState(() => _backFresh = !_jumps.isEmpty);
+    await _navigate(() => engine.goTo(target));
+  }
+
+  /// A link in the book: a note opens over the page and the page stays; any
+  /// other link is a jump that Back undoes (PR-6, PR-7).
+  Future<void> _linked(Json? from, String target) async {
+    final engine = _engine;
+    if (engine is! EpubEngine || !mounted) return;
+    final here = from ?? _locator;
+    Footnote? note;
+    if (target.contains('#')) {
+      note = await engine.footnote(
+        target,
+        from: here == null ? null : locatorHref(here),
+      );
+    }
+    if (!mounted || _closing) return;
+    if (note == null || here == null) {
+      _left(here);
+      return;
+    }
+    // Readium has already followed the link: back to the text, under the note.
+    _jumpedAt = DateTime.now();
+    unawaited(_navigate(() => engine.goTo(here)));
+    final open = await showModalBottomSheet<bool>(
+      context: _ctx,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => _NoteSheet(note: note!),
+    );
+    if (open == true && mounted) {
+      await _jumpFrom(() => engine.goToHref(target));
+    }
   }
 
   Future<void> _navigate(Future<void> Function() action) async {
@@ -797,9 +889,26 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
   }
 
+  /// A top-bar button, marked while its panel is open beside the page.
+  Widget _marked(bool open, Widget button) => Semantics(
+    selected: open,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: open ? _ctx.colors.accent.withValues(alpha: 0.14) : null,
+        borderRadius: BorderRadius.circular(PaperRadius.control),
+      ),
+      child: button,
+    ),
+  );
+
+  /// Opens [panel] beside the page, or closes it if it's open.
+  void _togglePanel(_Panel panel) =>
+      setState(() => _panel = _panel == panel ? null : panel);
+
   void _readingMarks() {
     final engine = _engine;
     if (engine == null) return;
+    if (_wide(_ctx)) return _togglePanel(_Panel.marks);
     showModalBottomSheet<void>(
       context: _ctx,
       showDragHandle: true,
@@ -813,11 +922,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             : ReadingMarksTab.contents,
         onOpen: (locator) {
           Navigator.pop(context);
-          unawaited(_navigate(() => engine.goTo(locator)));
+          unawaited(_jumpFrom(() => engine.goTo(locator)));
         },
         onChapter: (chapter) {
           Navigator.pop(context);
-          unawaited(_navigate(() => engine.jump(chapter)));
+          unawaited(_jumpFrom(() => engine.jump(chapter)));
         },
       ),
     );
@@ -843,17 +952,133 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _search(EpubEngine engine, [String query = '']) async {
+  /// How this book is searched: Readium for EPUBs, on the device; the
+  /// server's text index for PDFs (PR-4). Comics have no text.
+  Future<List<TextSearchResult>> Function(String)? _searchFor(
+    ReaderEngine? engine,
+  ) => switch (engine) {
+    final EpubEngine epub => epub.search,
+    PdfEngine() => _pdfSearch,
+    _ => null,
+  };
+
+  static const _pdfSearchNeedsServer = AppError(
+    'Search in a PDF needs the server. Connect, then try again.',
+  );
+
+  Future<List<TextSearchResult>> _pdfSearch(String query) async {
+    if (query.trim().length < 2) return const [];
+    final api = session.api;
+    if (api == null) throw _pdfSearchNeedsServer;
+    final Json response;
+    try {
+      response = await api.searchBook(_book.id, query.trim());
+    } on AppError catch (error) {
+      if (error.unreachable) throw _pdfSearchNeedsServer;
+      rethrow;
+    }
+    if (response['searchable'] == false) {
+      throw const AppError('This PDF has no text to search. It may be a scan.');
+    }
+    return [
+      for (final result in (response['results'] as List? ?? []).cast<Json>())
+        if (Locator.fromJson(result['locator'] as Json?) case final locator?)
+          TextSearchResult(
+            locator: locator,
+            chapterTitle: result['chapter'] as String?,
+          ),
+    ];
+  }
+
+  /// A tap on an image also reaches Readium, which turns the page when the
+  /// image is in the turning part of the page. Whichever comes first, the
+  /// image tap or the turn, the reader goes back to the image's page.
+  DateTime _imageTapAt = DateTime(0);
+  Json? _imagePage;
+  DateTime _movedAt = DateTime(0);
+  Json? _beforeMove;
+  static const _imageTurnWindow = Duration(milliseconds: 600);
+
+  void _imageTapped(String href, String? caption) {
+    if (_engine case final EpubEngine engine) {
+      final now = DateTime.now();
+      _imageTapAt = now;
+      _imagePage = _locator;
+      if (now.difference(_movedAt) < _imageTurnWindow && _beforeMove != null) {
+        _imagePage = _beforeMove;
+        unawaited(_returnTo(_beforeMove!));
+      }
+      unawaited(showBookImage(_ctx, engine.image(href), caption: caption));
+    }
+  }
+
+  void _undoImageTurn(Json? before, Json now) {
+    final at = DateTime.now();
+    _movedAt = at;
+    _beforeMove = before;
+    final page = _imagePage;
+    if (page != null &&
+        at.difference(_imageTapAt) < _imageTurnWindow &&
+        !sameReadingPage(page, now)) {
+      _imagePage = null;
+      unawaited(_returnTo(page));
+    }
+  }
+
+  Future<void> _returnTo(Json locator) async {
+    _jumpedAt = DateTime.now(); // not a place to go Back from
+    try {
+      await _engine?.goTo(locator);
+    } catch (_) {}
+  }
+
+  /// "Page 14", by the printed number when the PDF has one.
+  String _pageName(int page) => 'Page ${_pageNumber(page)}';
+
+  String _pageNumber(int page) {
+    final labels = _book.pageLabels;
+    return page >= 1 && page <= labels.length ? labels[page - 1] : '$page';
+  }
+
+  Future<void> _search(ReaderEngine engine, [String query = '']) async {
+    final search = _searchFor(engine);
+    if (search == null) return;
+    if (_wide(_ctx)) {
+      // A search for selected text opens on it; the button toggles.
+      if (query.isNotEmpty) {
+        setState(() {
+          _searchQuery = query;
+          _searchStarts++;
+          _panel = _Panel.search;
+        });
+      } else {
+        _togglePanel(_Panel.search);
+      }
+      return;
+    }
     final target = await showModalBottomSheet<Locator>(
       context: _ctx,
       isScrollControlled: true,
       showDragHandle: true,
       builder: (context) =>
-          BookSearchSheet(search: engine.search, initial: query),
+          BookSearchSheet(search: search, initial: query, pageName: _pageName),
     );
     if (target == null || !mounted) return;
+    await _showMatch(engine, target);
+  }
+
+  Future<void> _showMatch(ReaderEngine engine, Locator target) async {
+    // Stepping through one search beside the page: Back returns to where the
+    // search started, not to the match before.
+    final search = '$_searchStarts/$_searchQuery';
+    if (_panel != _Panel.search || _searchJumped != search) _left(_locator);
+    _searchJumped = _panel == _Panel.search ? search : null;
     try {
-      await engine.showSearchResult(target, _readerColors);
+      if (engine is EpubEngine) {
+        await engine.showSearchResult(target, _readerColors);
+      } else {
+        await engine.goTo(target.toJson());
+      }
     } catch (error) {
       if (mounted) {
         setState(
@@ -869,29 +1094,62 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// The page with the settings sidebar beside it when open on a wide screen:
   /// the page narrows and reflows instead of being covered. Back closes it.
   Widget _withSidebar(BuildContext context, Widget page) {
-    final open = _sidebarOpen && _wide(context);
     final engine = _engine;
+    final panel = _wide(context) && engine != null ? _panel : null;
+    void close() => setState(() => _panel = null);
     return PopScope(
-      canPop: !open,
+      canPop: panel == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(() => _sidebarOpen = false);
+        if (!didPop) close();
       },
       child: Row(
         // Full height: the sidebar's surface runs under the status bar too.
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: page),
-          if (open)
+          if (panel != null)
             SizedBox(
-              width: 340,
-              child: ReadingSettingsSheet(
-                session: session,
-                appNight: _appNight,
-                comic: engine is ComicEngine ? engine : null,
-                pdf: engine is PdfEngine ? engine : null,
-                epub: engine is EpubEngine ? engine : null,
-                onClose: () => setState(() => _sidebarOpen = false),
-              ),
+              width: readerPanelWidth,
+              child: switch (panel) {
+                _Panel.settings => ReadingSettingsSheet(
+                  session: session,
+                  appNight: _appNight,
+                  comic: engine is ComicEngine ? engine : null,
+                  pdf: engine is PdfEngine ? engine : null,
+                  epub: engine is EpubEngine ? engine : null,
+                  onClose: close,
+                ),
+                // Choosing a chapter or a mark moves the page and leaves the
+                // panel open.
+                _Panel.marks => ReadingMarksSheet(
+                  key: ValueKey(_book.id),
+                  session: session,
+                  book: _book,
+                  current: hasReadingAnchor(_locator) ? _locator : null,
+                  initialTab: _book.contents.isEmpty
+                      ? ReadingMarksTab.bookmarks
+                      : ReadingMarksTab.contents,
+                  onOpen: (locator) =>
+                      unawaited(_jumpFrom(() => engine!.goTo(locator))),
+                  onChapter: (chapter) =>
+                      unawaited(_jumpFrom(() => engine!.jump(chapter))),
+                  onClose: close,
+                ),
+                _Panel.search => switch (_searchFor(engine)) {
+                  final search? => BookSearchSheet(
+                    // Typing doesn't restart it; a new selected-text
+                    // search does.
+                    key: ValueKey(_searchStarts),
+                    search: search,
+                    pageName: _pageName,
+                    initial: _searchQuery,
+                    onQuery: (query) => _searchQuery = query,
+                    onOpen: (match) => unawaited(_showMatch(engine!, match)),
+                    onClose: close,
+                  ),
+                  null => const SizedBox.shrink(),
+                },
+              },
             ),
         ],
       ),
@@ -900,10 +1158,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   void _settings() {
     final engine = _engine;
-    if (_wide(_ctx)) {
-      setState(() => _sidebarOpen = !_sidebarOpen);
-      return;
-    }
+    if (_wide(_ctx)) return _togglePanel(_Panel.settings);
     showModalBottomSheet<void>(
       context: _ctx,
       isScrollControlled: true,
@@ -951,6 +1206,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         MediaQuery.sizeOf(context).shortestSide >= 600 &&
         fillsScreen(context);
     _applyRotation(canLock, MediaQuery.orientationOf(context));
+    // The panel beside the page, marked on its button in the top bar.
+    final shown = _wide(context) ? _panel : null;
     final brightness = _brightnessValue;
     _deviceLooks = (session.readerClock, brightness);
     if (!_closing) _brightness.apply(brightness);
@@ -958,6 +1215,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     final page = _withSidebar(
       context,
       Scaffold(
+        // The keyboard (search beside the page, TAB-9) goes over the book
+        // rather than squeezing it; what has a text field makes room itself.
+        resizeToAvoidBottomInset: false,
         body: Stack(
           fit: StackFit.expand,
           children: [
@@ -1069,11 +1329,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
-                        if (engine is EpubEngine)
-                          IconButton(
-                            icon: const Icon(Icons.search),
-                            tooltip: 'Search in book',
-                            onPressed: () => _search(engine),
+                        if (engine != null && _searchFor(engine) != null)
+                          _marked(
+                            shown == _Panel.search,
+                            IconButton(
+                              icon: const Icon(Icons.search),
+                              color: shown == _Panel.search ? c.accent : null,
+                              tooltip: 'Search in book',
+                              onPressed: () => _search(engine),
+                            ),
                           ),
                         if (engine != null && canLock)
                           IconButton(
@@ -1103,26 +1367,36 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                                 : () => _toggleBookmark(current),
                           ),
                         if (engine != null)
-                          IconButton(
-                            icon: const Icon(Icons.list),
-                            tooltip: 'Contents and reading marks',
-                            onPressed: _readingMarks,
+                          _marked(
+                            shown == _Panel.marks,
+                            IconButton(
+                              icon: const Icon(Icons.list),
+                              color: shown == _Panel.marks ? c.accent : null,
+                              tooltip: 'Contents and reading marks',
+                              onPressed: _readingMarks,
+                            ),
                           ),
                         if (engine != null)
-                          TextButton(
-                            onPressed: _settings,
-                            child: engine is ComicEngine || engine is PdfEngine
-                                ? const Icon(
-                                    Icons.tune,
-                                    semanticLabel: 'Reading settings',
-                                  )
-                                : Text(
-                                    'Aa',
-                                    style: PaperText.readerAa.copyWith(
-                                      color: c.textTertiary,
+                          _marked(
+                            shown == _Panel.settings,
+                            TextButton(
+                              onPressed: _settings,
+                              child:
+                                  engine is ComicEngine || engine is PdfEngine
+                                  ? const Icon(
+                                      Icons.tune,
+                                      semanticLabel: 'Reading settings',
+                                    )
+                                  : Text(
+                                      'Aa',
+                                      style: PaperText.readerAa.copyWith(
+                                        color: shown == _Panel.settings
+                                            ? c.accent
+                                            : c.textTertiary,
+                                      ),
+                                      semanticsLabel: 'Reading settings',
                                     ),
-                                    semanticsLabel: 'Reading settings',
-                                  ),
+                            ),
                           ),
                       ],
                     ),
@@ -1175,6 +1449,18 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                     ),
                   ),
                 ),
+              ),
+            if (failure == null &&
+                engine != null &&
+                offer == null &&
+                !_finishPrompt &&
+                _notice == null &&
+                _jumps.target != null)
+              Positioned(
+                left: gutter,
+                right: gutter,
+                bottom: inset.bottom + 86,
+                child: Center(child: _backPill(_jumps.target!)),
               ),
             if (failure == null && offer != null && engine != null)
               Positioned(
@@ -1272,6 +1558,48 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   });
 
   /// Shown while the chrome is hidden, out of the way of touches.
+  /// "Back to page 45": shown for a while after a jump, and with the chrome.
+  Widget _backPill(Json target) {
+    final c = _ctx.colors;
+    final page = locatorPosition(target);
+    final label = page == null ? 'Back' : 'Back to page ${_pageNumber(page)}';
+    return ValueListenableBuilder(
+      valueListenable: _controls,
+      builder: (context, controls, _) {
+        final shown = controls || _backFresh;
+        return IgnorePointer(
+          ignoring: !shown,
+          child: AnimatedOpacity(
+            opacity: shown ? 1 : 0,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : PaperMotion.chromeFade,
+            child: Material(
+              color: c.surface,
+              elevation: 2,
+              shape: StadiumBorder(side: BorderSide(color: c.line)),
+              child: InkWell(
+                customBorder: const StadiumBorder(),
+                onTap: () => unawaited(_goBack()),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 18, 10),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.undo, size: 18, color: c.accent),
+                      const SizedBox(width: 8),
+                      Text(label, style: PaperText.body.copyWith(color: c.ink)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _withoutChrome(Widget child) => IgnorePointer(
     child: ValueListenableBuilder(
       valueListenable: _controls,
@@ -1307,6 +1635,30 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       ),
     ),
   );
+
+  PrintedPages _printedPages(ReaderEngine engine) => switch (engine) {
+    PdfEngine() when _book.pageLabels.length == engine.pageCount =>
+      PrintedPages(labels: _book.pageLabels, pages: engine.pageCount),
+    final EpubEngine epub when epub.printPages.isNotEmpty => PrintedPages(
+      labels: epub.printPages,
+      pages: engine.pageCount,
+    ),
+    _ => PrintedPages.plain(engine.pageCount),
+  };
+
+  Future<void> _goToPage(ReaderEngine engine) async {
+    final target = await showGoToPage(_ctx, _printedPages(engine));
+    if (target == null || !mounted) return;
+    await _jumpFrom(() async {
+      if (target.page case final page?) {
+        await engine.seek(page);
+      } else if (engine is EpubEngine) {
+        await engine.goToPrintPage(target.index!);
+      } else {
+        await engine.seek(target.index! + 1);
+      }
+    });
+  }
 
   Widget _footer(ReaderEngine engine) {
     final c = _ctx.colors;
@@ -1355,16 +1707,33 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 : (value) => setState(() => _dragging = value.round()),
             onChangeEnd: (value) {
               setState(() => _dragging = null);
-              unawaited(_navigate(() => engine.seek(value.round())));
+              unawaited(_jumpFrom(() => engine.seek(value.round())));
             },
           ),
         ),
         Row(
           children: [
             Expanded(
-              child: Text(
-                'Page $page of $total',
-                style: PaperText.status.copyWith(color: c.textTertiary),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Semantics(
+                  button: true,
+                  hint: 'Go to page',
+                  child: InkWell(
+                    onTap: () => unawaited(_goToPage(engine)),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Text(
+                        switch (_printedPages(engine).labelOf(page)) {
+                          final printed? => 'Page $printed · $page of $total',
+                          null => 'Page $page of $total',
+                        },
+                        style: PaperText.status.copyWith(color: c.textTertiary),
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
             if (session.readerClock)
@@ -1392,6 +1761,67 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// The panels that open beside the page on a wide screen.
+enum _Panel { settings, marks, search }
+
+/// A footnote or endnote over the page (PR-7). Pops true for "Go to note".
+class _NoteSheet extends StatelessWidget {
+  const _NoteSheet({required this.note});
+  final Footnote note;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  'Note',
+                  style: PaperText.sheetTitle.copyWith(color: c.ink),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    note.text,
+                    style: Theme.of(context).textTheme.bodyLarge
+                        ?.copyWith(color: c.ink, height: 1.5),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Go to note'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Close'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

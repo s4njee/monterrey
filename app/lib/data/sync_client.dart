@@ -116,6 +116,7 @@ class SyncClient {
         if (_closed) return false;
         final changes = (page['changes'] as List)
             .cast<Json>()
+            .where((change) => knownSyncKind(change['kind']))
             .map(SyncRecord.fromServer)
             .toList();
         final next = page['nextCursor'] as int;
@@ -161,6 +162,8 @@ class SyncClient {
         await api.updateState(record.bookId, body);
       case SyncKind.highlight:
         await api.updateHighlight(record.bookId, record.id, body);
+      case SyncKind.mark:
+        await api.updateMark(record.bookId, record.id, body);
       case SyncKind.collection:
         await api.updateCollection(record.bookId, {
           'name': record.id,

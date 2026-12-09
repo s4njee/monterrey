@@ -122,6 +122,27 @@ class LocalLibrary extends GeneratedDatabase {
           )
           .toList();
 
+  /// Every device-only mark of [account], from before marks synced (PR-8).
+  Future<List<(String, ReadingMark)>> localReadingMarks(String account) async =>
+      (await customSelect(
+            'SELECT * FROM reading_marks WHERE account = ? ORDER BY created_at, id',
+            variables: [Variable(account)],
+          ).get())
+          .map(
+            (row) => (
+              row.read<String>('book_id'),
+              ReadingMark(
+                id: row.read<String>('id'),
+                kind: ReadingMarkKind.values.byName(row.read<String>('kind')),
+                locator: jsonDecode(row.read<String>('locator')) as Json,
+                note: row.read<String>('note'),
+                createdAt: row.read<int>('created_at'),
+                updatedAt: row.read<int>('updated_at'),
+              ),
+            ),
+          )
+          .toList();
+
   Future<bool> toggleBookmark(String account, Book book, Json locator) {
     if (!hasReadingAnchor(locator)) {
       throw ArgumentError('A bookmark needs a reading position.');

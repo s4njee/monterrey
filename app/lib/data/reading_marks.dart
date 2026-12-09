@@ -3,8 +3,9 @@ import 'dart:math';
 
 import 'models.dart';
 import 'reading_sync.dart';
+import 'sync_journal.dart';
 
-/// Marks the server's EPUB highlights endpoint cannot represent.
+/// Bookmarks and page notes, in any format. They sync as `mark` changes (PR-8).
 enum ReadingMarkKind { bookmark, pageNote }
 
 class ReadingMark {
@@ -24,6 +25,37 @@ class ReadingMark {
   final int createdAt;
   final int updatedAt;
 }
+
+/// A synced mark, or null for a deletion or one this build can't read.
+ReadingMark? readingMarkFromSync(SyncRecord record) {
+  final value = record.value;
+  final kind = ReadingMarkKind.values
+      .where((k) => k.name == value['kind'])
+      .firstOrNull;
+  final locator = value['locator'];
+  if (value['deleted'] == true || kind == null || locator is! Json) return null;
+  return ReadingMark(
+    id: record.id,
+    kind: kind,
+    locator: locator,
+    note: value['note'] as String? ?? '',
+    createdAt: value['createdAt'] as int? ?? record.updatedAt,
+    updatedAt: record.updatedAt,
+  );
+}
+
+Json readingMarkValue(
+  ReadingMarkKind kind,
+  Json locator,
+  String note,
+  int createdAt,
+) => {
+  'kind': kind.name,
+  'locator': locator,
+  'note': note,
+  'createdAt': createdAt,
+  'deleted': false,
+};
 
 bool hasReadingAnchor(Json? locator) =>
     (locator?['href'] as String?)?.trim().isNotEmpty == true;
@@ -63,9 +95,14 @@ String markLocationLabel(Book book, Json locator) {
     return title != null && title.isNotEmpty ? title : 'Saved position';
   }
   final chapter = book.chapterAt(position)?.title;
+  // A PDF's page by the number it prints (PR-5).
+  final labels = book.pageLabels;
+  final page = position >= 1 && position <= labels.length
+      ? labels[position - 1]
+      : '$position';
   return chapter == null || chapter.isEmpty
-      ? 'Page $position'
-      : 'Page $position · $chapter';
+      ? 'Page $page'
+      : 'Page $page · $chapter';
 }
 
 String newReadingMarkId() {

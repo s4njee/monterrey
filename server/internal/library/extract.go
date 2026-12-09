@@ -129,10 +129,15 @@ func sortName(name string) string {
 //	4: comics are CBZ or CBR by their contents, and AVIF pages have sizes (C1.4, C1.5).
 //	5: comic archives of several issues are a book per issue, and comics take their
 //	   titles, numbers and cover dates from their names (C2.1, C2.2).
+//	6: EPUBs and PDFs index their text for search (always so for those formats).
+//	7: PDFs name their pages by the numbers they print (PR-5).
 const ExtractVersion = 5
 
 func extractVersion(format string) int {
-	if format == "epub" || format == "pdf" {
+	switch format {
+	case "pdf":
+		return max(ExtractVersion, 7)
+	case "epub":
 		return max(ExtractVersion, 6) // first version with full-text passages
 	}
 	return ExtractVersion

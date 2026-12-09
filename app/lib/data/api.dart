@@ -170,18 +170,31 @@ class MonterreyApi {
     }
   }
 
-  Future<Json> login(String username, String password) => _request<Json>(
+  Future<Json> login(
+    String username,
+    String password, {
+    required String deviceName,
+  }) => _request<Json>(
     '/api/auth/login',
     method: 'POST',
     data: {
       'username': username,
       'password': password,
       'client': 'device',
-      'deviceName': Platform.isIOS
-          ? 'Monterrey on iOS'
-          : 'Monterrey on Android',
+      'deviceName': deviceName,
       'platform': Platform.operatingSystem,
     },
+  );
+
+  /// The signed-in user's sessions and devices, this one marked `current`.
+  Future<List<Json>> devices() async =>
+      (await _request<List<Object?>>('/api/me/devices')).cast<Json>();
+
+  /// Renames a session or device (PR-3).
+  Future<void> renameDevice(int id, String name) => _request<Object?>(
+    '/api/me/devices/$id',
+    method: 'PATCH',
+    data: {'name': name},
   );
 
   /// Changes the signed-in user's password. The server then revokes every token,
@@ -233,6 +246,16 @@ class MonterreyApi {
     ).toString(),
   );
 
+  /// Finds [query] in one book. For a PDF, one result per page from the
+  /// server's text index, and `searchable` false for a scan (PR-4).
+  Future<Json> searchBook(String id, String query, {int limit = 500}) =>
+      _request<Json>(
+        Uri(
+          path: '/api/books/$id/search',
+          queryParameters: {'q': query, 'limit': '$limit'},
+        ).toString(),
+      );
+
   /// Books in [series] (the server's search matches series names), in series
   /// order. A few pages at most: enough for "Download next 3 in series".
   Future<List<Book>> seriesBooks(String series) async {
@@ -268,8 +291,16 @@ class MonterreyApi {
   Future<Json> updateState(String id, Json data) =>
       _request<Json>('${bookPath(id)}/state', method: 'PUT', data: data);
 
+  /// Changes after [since], with bookmarks and page notes (PR-8).
   Future<Json> syncChanges(int since) =>
-      _request<Json>('/api/sync?since=$since');
+      _request<Json>('/api/sync?since=$since&marks=1');
+
+  /// Saves or deletes a bookmark or page note.
+  Future<Json> updateMark(String id, String mark, Json data) => _request<Json>(
+    '${bookPath(id)}/marks/${Uri.encodeComponent(mark)}',
+    method: 'PUT',
+    data: data,
+  );
 
   Future<Json> progress(String id) =>
       _request<Json>('${bookPath(id)}/progress');

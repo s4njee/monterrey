@@ -15,6 +15,7 @@ import '../ui/highlight_style.dart';
 import 'reader_engine.dart';
 import 'fixed_layout.dart';
 import 'page_turns.dart';
+import 'footnotes.dart';
 import 'spreads.dart';
 import 'tap_zones.dart';
 
@@ -28,6 +29,8 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     required this.highlightTapped,
     required this.pages,
     required this.pagesChanged,
+    this.linked,
+    this.imageTapped,
   });
 
   final Book book;
@@ -36,6 +39,17 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   final ValueChanged<Object> failed;
   final void Function(String action, Json locator, String? text) selected;
   final ValueChanged<String> highlightTapped;
+
+  /// A link in the book was followed: where the reader was, and the link's
+  /// href with its fragment (PR-6, PR-7). Readium has already jumped.
+  final void Function(Json? from, String target)? linked;
+
+  /// An image in the book was tapped: its href, and its caption or alt text
+  /// (PR-10).
+  final void Function(String href, String? caption)? imageTapped;
+
+  /// An image of the book, by its href, for the full-screen viewer.
+  ImageProvider image(String href) => _readium.imageProvider(href);
 
   /// One page, two, or Auto: two in landscape on wide screens (backlog A1.4).
   PageChoice pages;
@@ -50,6 +64,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   final _readium = FlutterReadium();
   final _subscriptions = <StreamSubscription<Object?>>[];
   late Publication _publication;
+  late String _path;
   late List<Locator> _positions;
   Locator? _initial;
   bool _opened = false;
@@ -187,6 +202,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     // string as a path (a URL there fails with FileSystemError, because of the
     // %20 in "Application Support"); Android accepts either.
     _publication = await _readium.openPublication(file.path);
+    _path = file.path;
     if (book.fixed) _pageSize = await fixedPageSize(file.path);
     _opened = true;
     _positions = book.positions.map(Locator.fromJson).nonNulls.toList();
@@ -412,6 +428,10 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
       ],
       onSelectionAction: (event) =>
           selected(event.actionId, event.locator.toJson(), event.selectedText),
+      onInternalLinkActivated: (event) =>
+          linked?.call(event.from?.toJson(), event.target.href),
+      onImageTapped: (event) =>
+          imageTapped?.call(event.href, event.caption ?? event.alt),
       onDecorationInteraction: (event) {
         if (event.group == _highlightGroup) {
           highlightTapped(event.decorationId);
@@ -493,6 +513,29 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     final target = Locator.fromJson(locator);
     if (target == null || !await _readium.goToLocator(target)) {
       throw const AppError('This reading position could not be opened.');
+    }
+  }
+
+  /// The footnote or endnote [target] points to, when it is one (PR-7).
+  Future<Footnote?> footnote(String target, {String? from}) =>
+      readFootnote(_path, targetHref: target, sourceHref: from);
+
+  /// Opens a place in the book by its href, with its fragment.
+  /// The print edition's page numbers, when the EPUB has a page list (PR-5).
+  List<String> get printPages => [
+    for (final link in _publication.pageList) link.title?.trim() ?? '',
+  ];
+
+  Future<void> goToPrintPage(int index) async {
+    final link = _publication.pageList[index];
+    if (!await _readium.goByLink(link, _publication)) {
+      throw const AppError('This page could not be opened.');
+    }
+  }
+
+  Future<void> goToHref(String href) async {
+    if (!await _readium.goByLink(Link(href: href), _publication)) {
+      throw const AppError('This place in the book could not be opened.');
     }
   }
 

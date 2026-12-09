@@ -180,11 +180,14 @@ func scanSyncItem(row scanner, item *SyncItem) error {
 	return err
 }
 
-func (s *Store) SyncChanges(ctx context.Context, userID, since int64, limit int) ([]SyncItem, error) {
+// SyncChanges lists changes after the cursor since. Bookmarks and page notes
+// (kind "mark") are left out unless marks is set: clients from before PR-8
+// stop at a kind they don't know.
+func (s *Store) SyncChanges(ctx context.Context, userID, since int64, limit int, marks bool) ([]SyncItem, error) {
 	return s.syncItems(ctx, `SELECT i.seq, i.book_id, i.kind, i.item_id, i.updated_at, i.payload
 		FROM sync_items i JOIN books b ON b.id = i.book_id
-		WHERE i.user_id = ? AND i.seq > ? AND `+accessClause+` ORDER BY i.seq LIMIT ?`,
-		userID, since, userID, userID, limit)
+		WHERE i.user_id = ? AND i.seq > ? AND (? OR i.kind != 'mark') AND `+accessClause+` ORDER BY i.seq LIMIT ?`,
+		userID, since, marks, userID, userID, limit)
 }
 
 func (s *Store) BookHighlights(ctx context.Context, userID int64, bookID string) ([]SyncItem, error) {

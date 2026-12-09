@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monterrey/data/models.dart';
 import 'package:monterrey/data/notes_export.dart';
@@ -82,5 +85,29 @@ void main() {
     expect(md, contains('<sub>Page 70 · rose · 2026-11-23</sub>'));
     expect(md, isNot(contains('gone')));
     expect(md.indexOf('## Book I'), lessThan(md.indexOf('## Book II')));
+  });
+
+  test('every book exports as its own Markdown file in one zip (PR-12)', () {
+    final other = Book({
+      'id': 'b2',
+      'title': 'What/is: Life?',
+      'authors': ['Erwin Schrödinger'],
+      'pageCount': 40,
+    });
+    final zip = ZipDecoder().decodeBytes(
+      allNotesZip([
+        (book, [note('h1', 3, 'A quote')], const []),
+        (other, const [], const []),
+        (book, [note('h2', 60, 'Second copy')], const []),
+      ]),
+    );
+    expect(zip.files.map((f) => f.name), [
+      'Middlemarch - George Eliot.md',
+      'What is Life - Erwin Schrödinger.md',
+      'Middlemarch - George Eliot (2).md',
+    ]);
+    final first = utf8.decode(zip.files.first.content as List<int>);
+    expect(first, contains('# Middlemarch'));
+    expect(first, contains('> A quote'));
   });
 }

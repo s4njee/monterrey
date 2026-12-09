@@ -44,6 +44,8 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   background_downloader: ^9.6.6
   archive: ^3.6.1
+  # Footnotes and endnotes are read from the book's XHTML (PR-7).
+  xml: ^7.1.0
   crypto: ^3.0.8
   flutter_riverpod: ^3.5.0
   go_router: ^18.1.4

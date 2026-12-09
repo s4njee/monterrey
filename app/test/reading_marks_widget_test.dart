@@ -120,6 +120,7 @@ Future<_Session> _mount(
   WidgetTester tester,
   List<Json> opened, {
   ReadingMarksTab tab = ReadingMarksTab.bookmarks,
+  VoidCallback? onClose,
 }) async {
   tester.view.physicalSize = const Size(420, 800);
   tester.view.devicePixelRatio = 1;
@@ -143,6 +144,7 @@ Future<_Session> _mount(
           current: _loc(2),
           initialTab: tab,
           onOpen: opened.add,
+          onClose: onClose,
         ),
       ),
     ),
@@ -152,6 +154,22 @@ Future<_Session> _mount(
 }
 
 void main() {
+  testWidgets('beside the page, a mark opens and the panel stays (TAB-9)', (
+    tester,
+  ) async {
+    final opened = <Json>[];
+    var closed = false;
+    await _mount(tester, opened, onClose: () => closed = true);
+    await tester.tap(find.text('Bookmark this page'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Page 2'));
+    await tester.pumpAndSettle();
+    expect(opened.single, _loc(2));
+    expect(find.text('Reading marks'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    expect(closed, isTrue);
+  });
+
   testWidgets('bookmark tab adds, opens and removes the current place', (
     tester,
   ) async {

@@ -5,7 +5,11 @@ import 'package:drift/drift.dart';
 import 'local_library.dart';
 import 'models.dart';
 
-enum SyncKind { book, progress, status, opened, highlight, collection }
+enum SyncKind { book, progress, status, opened, highlight, collection, mark }
+
+/// Whether this build knows a kind of change the server sent: a newer server
+/// may send kinds an older app can't read, and those are skipped.
+bool knownSyncKind(Object? kind) => SyncKind.values.any((k) => k.name == kind);
 
 typedef SyncKey = (SyncKind, String, String);
 

@@ -72,6 +72,25 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _renameDevice() async {
+    final session = widget.session;
+    final input = await showDialog<String>(
+      context: context,
+      builder: (context) => _DeviceNameDialog(initial: session.deviceName),
+    );
+    if (input == null || !mounted) return;
+    try {
+      await session.renameDevice(input);
+      if (mounted) setState(() => _error = null);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = errorMessage(error, 'Could not rename this device.'),
+        );
+      }
+    }
+  }
+
   Future<void> _removeFinished() async {
     final sure = await showDialog<bool>(
       context: context,
@@ -247,6 +266,15 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               enabled: !_busy,
               onTap: _editAway,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.tablet_outlined),
+              title: const Text('This device'),
+              subtitle: Text(session.deviceName ?? 'Named by its model'),
+              trailing: const Icon(Icons.edit_outlined),
+              enabled: !_busy,
+              onTap: _renameDevice,
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -452,6 +480,62 @@ class _AwayDialogState extends State<_AwayDialog> {
       TextButton(
         onPressed: () => Navigator.pop(context, _address.text),
         child: const Text('Save'),
+      ),
+    ],
+  );
+}
+
+class _DeviceNameDialog extends StatefulWidget {
+  const _DeviceNameDialog({this.initial});
+
+  final String? initial;
+
+  @override
+  State<_DeviceNameDialog> createState() => _DeviceNameDialogState();
+}
+
+class _DeviceNameDialogState extends State<_DeviceNameDialog> {
+  late final _name = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    if (_name.text.trim().isNotEmpty) Navigator.pop(context, _name.text);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Device name'),
+    content: SizedBox(
+      width: 400,
+      child: TextField(
+        controller: _name,
+        autofocus: true,
+        maxLength: 64,
+        textCapitalization: TextCapitalization.words,
+        decoration: const InputDecoration(
+          labelText: 'Name',
+          helperText: 'Shown when you continue reading on another device.',
+          helperMaxLines: 2,
+        ),
+        onSubmitted: (_) => _save(),
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      ListenableBuilder(
+        listenable: _name,
+        builder: (context, _) => TextButton(
+          onPressed: _name.text.trim().isEmpty ? null : _save,
+          child: const Text('Save'),
+        ),
       ),
     ],
   );

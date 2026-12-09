@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,4 +139,103 @@ func TestSyncAcrossSessions(t *testing.T) {
 	(&client{app: app}).json("GET", "/api/sync", nil, http.StatusUnauthorized, nil)
 	web.csrf = false
 	web.json("PUT", annotation, map[string]any{"deleted": true, "updatedAt": base + 80}, 403, nil)
+}
+
+// Bookmarks and page notes sync as marks (PR-8), only to clients that ask: older
+// apps stop at a kind of change they don't know.
+func TestMarksSyncToClientsThatAsk(t *testing.T) {
+	app := newApp(t, true, nil)
+	app.setupAdmin()
+	tablet := app.device("ada", pw)
+	var list struct{ Items []summary }
+	tablet.json("GET", "/api/books?q=middlemarch", nil, 200, &list)
+	if len(list.Items) != 1 {
+		t.Fatal("middlemarch fixture missing")
+	}
+	path := "/api/books/" + list.Items[0].ID + "/marks/"
+	now := time.Now().Add(-time.Minute).UnixMilli()
+	place := json.RawMessage(`{"href":"epub/text/chapter-2.xhtml","type":"application/xhtml+xml","locations":{"position":15,"progression":0.25}}`)
+	note := map[string]any{"kind": "pageNote", "locator": place, "note": " Compare with chapter 40 ", "createdAt": now, "updatedAt": now}
+	tablet.json("PUT", path+"n1", note, 200, nil)
+	tablet.json("PUT", path+"b1", map[string]any{"kind": "bookmark", "locator": place, "createdAt": now, "updatedAt": now}, 200, nil)
+
+	type feed struct{ Changes []store.SyncItem }
+	var old, marks feed
+	tablet.json("GET", "/api/sync", nil, 200, &old)
+	for _, c := range old.Changes {
+		if c.Kind == "mark" {
+			t.Fatalf("a client that didn't ask was sent a mark: %+v", c)
+		}
+	}
+	tablet.json("GET", "/api/sync?marks=1", nil, 200, &marks)
+	got := map[string]map[string]any{}
+	for _, c := range marks.Changes {
+		if c.Kind == "mark" {
+			var v map[string]any
+			if err := json.Unmarshal(c.Value, &v); err != nil {
+				t.Fatal(err)
+			}
+			got[c.ID] = v
+		}
+	}
+	if len(got) != 2 || got["n1"]["kind"] != "pageNote" || got["n1"]["note"] != "Compare with chapter 40" ||
+		got["b1"]["kind"] != "bookmark" || got["b1"]["deleted"] != false {
+		t.Fatalf("marks in the feed: %+v", got)
+	}
+
+	// Validation: kind, id, a place, and text for a page note.
+	tablet.json("PUT", path+"n2", map[string]any{"kind": "highlight", "locator": place, "updatedAt": now}, 400, nil)
+	tablet.json("PUT", path+"bad%20id", note, 400, nil)
+	tablet.json("PUT", path+"n2", map[string]any{"kind": "pageNote", "locator": place, "note": "  ", "updatedAt": now}, 400, nil)
+	tablet.json("PUT", path+"n2", map[string]any{"kind": "bookmark", "updatedAt": now}, 400, nil)
+
+	// An older change loses; a deletion wins and keeps no text.
+	stale := map[string]any{"kind": "pageNote", "locator": place, "note": "older", "createdAt": now, "updatedAt": now - 5}
+	tablet.json("PUT", path+"n1", stale, 200, nil)
+	tablet.json("PUT", path+"n1", map[string]any{"kind": "pageNote", "deleted": true, "updatedAt": now + 5}, 200, nil)
+	marks = feed{}
+	tablet.json("GET", "/api/sync?marks=1", nil, 200, &marks)
+	for _, c := range marks.Changes {
+		if c.Kind == "mark" && c.ID == "n1" && (!json.Valid(c.Value) || string(c.Value) != `{"deleted":true,"kind":"pageNote"}`) {
+			t.Fatalf("deleted note = %s", c.Value)
+		}
+	}
+}
+
+// Renaming a device renames the positions it saved, for "Continue from" prompts (PR-3).
+func TestRenameDevice(t *testing.T) {
+	app := newApp(t, true, nil)
+	web := app.setupAdmin()
+	tablet := app.device("ada", pw)
+	var list struct{ Items []summary }
+	tablet.json("GET", "/api/books?q=middlemarch", nil, 200, &list)
+	path := "/api/books/" + list.Items[0].ID
+	locator := json.RawMessage(`{"href":"epub/text/chapter-2.xhtml","type":"application/xhtml+xml","locations":{"position":15,"totalProgression":0.02}}`)
+	var state store.Progress
+	tablet.json("PUT", path+"/progress", map[string]any{"locator": locator, "updatedAt": time.Now().UnixMilli(), "totalProgression": 0.02}, 200, &state)
+
+	device := fmt.Sprintf("/api/me/devices/%d", state.DeviceID)
+	tablet.json("PATCH", device, map[string]any{"name": "  "}, 400, nil)
+	tablet.json("PATCH", device, map[string]any{"name": strings.Repeat("x", 65)}, 400, nil)
+	tablet.json("PATCH", "/api/me/devices/999999", map[string]any{"name": "Galaxy Tab S9"}, 404, nil)
+	tablet.json("PATCH", device, map[string]any{"name": " Galaxy Tab S9 "}, 204, nil)
+
+	var devices []struct {
+		ID   int64
+		Name string
+	}
+	web.json("GET", "/api/me/devices", nil, 200, &devices)
+	named := false
+	for _, d := range devices {
+		named = named || (d.ID == state.DeviceID && d.Name == "Galaxy Tab S9")
+	}
+	web.json("GET", path+"/progress", nil, 200, &state)
+	if !named || state.DeviceName != "Galaxy Tab S9" {
+		t.Fatalf("devices %+v, progress %+v", devices, state)
+	}
+
+	// Another user can't rename it.
+	web.json("POST", "/api/admin/users", map[string]any{"username": "reader", "password": pw}, 201, nil)
+	other := app.device("reader", pw)
+	other.json("PATCH", device, map[string]any{"name": "Mine"}, 404, nil)
 }

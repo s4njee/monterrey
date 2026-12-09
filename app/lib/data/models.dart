@@ -19,6 +19,11 @@ class Book {
   /// publisher's size, with no type settings (backlog F1.2).
   bool get fixed => json['layout'] == 'fixed';
 
+  /// A PDF's printed page numbers, one per page, when they aren't 1, 2, 3
+  /// (PR-5); empty otherwise.
+  List<String> get pageLabels =>
+      (json['pageLabels'] as List? ?? []).cast<String>();
+
   /// Shows pages left rather than minutes: comics, PDFs and fixed layouts.
   bool get countsPages => paged || fixed;
   bool get rtl => json['readingDirection'] == 'rtl';
