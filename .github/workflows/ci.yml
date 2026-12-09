@@ -92,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: System libraries (WebKitGTK, D-Bus, a virtual display)
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev xvfb
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev xvfb xauth dbus-x11 fonts-dejavu-core rar
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
@@ -110,6 +110,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      - name: Desktop third-party licences and notices
+        run: |
+          cargo install --locked --version 0.20.2 cargo-deny
+          cargo install --locked --version 0.9.3 --features cli cargo-about
+          cargo fetch --locked
+          cargo deny --offline --locked check licenses
+          python tools/third-party-notices.py --check
       - name: Sample library
         working-directory: .
         run: |
@@ -117,18 +124,49 @@ jobs:
           tools/sample-library/fetch.sh
       - run: cargo fmt --check
       - run: cargo clippy -p monterrey-core -p monterrey-desktop --all-targets -- -D warnings
+      - name: Check the Flatpak portal build
+        run: cargo clippy --locked -p monterrey-desktop --no-default-features --features flatpak -- -D warnings
       - run: cargo test -p monterrey-core -p monterrey-desktop
-      - name: Size budget (binary)
-        run: cargo build --release -p monterrey-desktop && tools/size-check.sh
-      # Times depend on the runner (no GPU, a virtual display), so they're reported.
-      # Memory is enforced against a CI baseline: software rendering under Xvfb uses
-      # more than the owner's machine (452 MB in a Debian container, December 2026),
-      # plus the same 20%.
+        env:
+          MONTERREY_REQUIRE_SAMPLE_LIBRARY: '1'
+      - name: Build desktop release bundles and enforce size budgets
+        run: |
+          cargo install --locked --version 2.12.4 tauri-cli
+          cargo tauri build --ci --bundles deb,rpm --config '{"build":{"beforeBuildCommand":""}}' -- --locked
+          shopt -s nullglob
+          debs=(target/release/bundle/deb/*.deb)
+          rpms=(target/release/bundle/rpm/*.rpm)
+          test "${#debs[@]}" -eq 1 && test "${#rpms[@]}" -eq 1
+          tools/size-check.sh
+      - name: Install release .deb and smoke-test all formats offline
+        timeout-minutes: 12
+        run: |
+          shopt -s nullglob
+          debs=(target/release/bundle/deb/*.deb)
+          test "${#debs[@]}" -eq 1
+          tools/release-smoke-linux.sh "${debs[0]}"
+      # Time and fps depend on the host CPU, so only report them. Memory uses
+      # the provisional Ubuntu 24.04/Xvfb reference limits in perf-report.py.
+      # Keep the raw samples to recalibrate when hosted runner measurements exist.
       - name: Performance budgets
-        run: xvfb-run -a tools/perf-check.sh
+        run: |
+          set -o pipefail
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          export XDG_RUNTIME_DIR
+          dpkg-query -W libwebkit2gtk-4.1-0
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1024x24' tools/perf-check.sh | tee -a "$GITHUB_STEP_SUMMARY"
         env:
           PERF_REPORT_ONLY: '1'
-          PERF_MEMORY_MB: '540'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GSETTINGS_BACKEND: memory
+          PERF_RESULTS: ../desktop-perf.json
+      - name: Upload desktop performance samples
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-performance
+          path: desktop-perf.json
+          if-no-files-found: ignore
 
   docker:
     name: Docker image

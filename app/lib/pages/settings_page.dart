@@ -4,6 +4,18 @@ import '../data/models.dart';
 import '../data/session.dart';
 import 'change_password_page.dart';
 import 'common.dart';
+import 'download_widgets.dart';
+
+/// Storage limits offered for downloads, in bytes (0: no limit).
+const storageLimits = [
+  0,
+  1 << 30,
+  2 << 30,
+  5 << 30,
+  10 << 30,
+  20 << 30,
+  50 << 30,
+];
 
 const themeLabels = {
   ThemeMode.system: 'System',
@@ -28,6 +40,91 @@ class _SettingsPageState extends State<SettingsPage> {
   late Future<List<Book>> _books = widget.session.offlineBooks();
   String? _error;
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.session.downloads.completed.addListener(_refreshDownloads);
+  }
+
+  @override
+  void dispose() {
+    widget.session.downloads.completed.removeListener(_refreshDownloads);
+    super.dispose();
+  }
+
+  Future<void> _editAway() async {
+    final session = widget.session;
+    final input = await showDialog<String>(
+      context: context,
+      builder: (context) => _AwayDialog(initial: session.away?.toString()),
+    );
+    if (input == null || !mounted) return;
+    try {
+      await session.setAway(input);
+      if (mounted) setState(() => _error = null);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = errorMessage(error, 'Could not save the address.'),
+        );
+      }
+    }
+  }
+
+  Future<void> _removeFinished() async {
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove finished books'),
+        content: const Text(
+          'Delete the downloads of the books you’ve finished? They stay on the server.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (sure != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final removed = await widget.session.removeFinished();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(switch (removed) {
+            0 => 'No finished books were downloaded.',
+            1 => 'Removed 1 finished book.',
+            _ => 'Removed $removed finished books.',
+          }),
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _error = 'Could not remove finished books. Try again.');
+      }
+    }
+    if (mounted) _refreshDownloads();
+  }
+
+  Future<void> _setLimit(int bytes) async {
+    try {
+      await widget.session.setStorageLimit(bytes);
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error = 'Could not apply the storage limit. Try again.',
+        );
+      }
+    }
+    if (mounted) _refreshDownloads();
+  }
 
   Future<void> _remove(Book book) async {
     try {
@@ -132,8 +229,24 @@ class _SettingsPageState extends State<SettingsPage> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text(session.username ?? ''),
-              subtitle: Text(session.server.toString()),
+              subtitle: Text(
+                session.away == null
+                    ? session.server.toString()
+                    : 'Home: ${session.server}${session.usingAway ? '' : ' · in use'}',
+              ),
               leading: const Icon(Icons.person_outline),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.travel_explore_outlined),
+              title: const Text('Away address'),
+              subtitle: Text(
+                session.away == null
+                    ? 'None. Add a Tailscale or tunnel address for reading away from home.'
+                    : '${session.away}${session.usingAway ? ' · in use' : ''}',
+              ),
+              enabled: !_busy,
+              onTap: _editAway,
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -184,6 +297,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   }
                   if (books == null) return const LinearProgressIndicator();
                   final bytes = books.fold(0, (sum, book) => sum + book.size);
+                  final limit = session.storageLimit;
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -191,10 +305,61 @@ class _SettingsPageState extends State<SettingsPage> {
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Downloads'),
                         subtitle: Text(
-                          books.isEmpty
-                              ? 'No downloaded books'
-                              : '${books.length} books · ${sizeLabel(bytes)}',
+                          [
+                            books.isEmpty
+                                ? 'No downloaded books'
+                                : '${books.length} ${books.length == 1 ? 'book' : 'books'} · ${sizeLabel(bytes)}',
+                            if (limit > 0) 'limit ${sizeLabel(limit)}',
+                          ].join(' · '),
                         ),
+                      ),
+                      ListenableBuilder(
+                        listenable: session.downloads,
+                        builder: (context, _) => Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final item in session.downloads.items(
+                              session.account,
+                            ))
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: DownloadControls(
+                                  session: session,
+                                  item: item,
+                                  showTitle: true,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Storage limit'),
+                        subtitle: const Text(
+                          'Over it, the downloads of finished books go, oldest finished first.',
+                        ),
+                        trailing: DropdownButton<int>(
+                          value: storageLimits.contains(limit) ? limit : null,
+                          hint: Text(sizeLabel(limit)),
+                          onChanged: (value) {
+                            if (value != null) _setLimit(value);
+                          },
+                          items: [
+                            for (final bytes in storageLimits)
+                              DropdownMenuItem(
+                                value: bytes,
+                                child: Text(
+                                  bytes == 0 ? 'No limit' : sizeLabel(bytes),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.cleaning_services_outlined),
+                        title: const Text('Remove finished books'),
+                        onTap: _removeFinished,
                       ),
                       for (final book in books)
                         ListTile(
@@ -242,4 +407,52 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
+}
+
+/// Add, change or clear the away address. The dialog owns its text field's
+/// controller, so it lives until the dialog has finished closing.
+class _AwayDialog extends StatefulWidget {
+  const _AwayDialog({this.initial});
+
+  final String? initial;
+
+  @override
+  State<_AwayDialog> createState() => _AwayDialogState();
+}
+
+class _AwayDialogState extends State<_AwayDialog> {
+  late final _address = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Away address'),
+    content: TextField(
+      controller: _address,
+      autofocus: true,
+      autocorrect: false,
+      keyboardType: TextInputType.url,
+      decoration: const InputDecoration(
+        labelText: 'Tailscale or tunnel address',
+        hintText: 'books.tail1234.ts.net',
+        helperText: 'Leave empty for none.',
+      ),
+      onSubmitted: (value) => Navigator.pop(context, value),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      TextButton(
+        onPressed: () => Navigator.pop(context, _address.text),
+        child: const Text('Save'),
+      ),
+    ],
+  );
 }

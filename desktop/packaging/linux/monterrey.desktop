@@ -2,13 +2,13 @@
 Type=Application
 Name=Monterrey
 GenericName=Book Reader
-Comment=Read EPUB books and comics
-Keywords=ebook;epub;comic;manga;cbz;cbr;reader;
+Comment=Read EPUB books, PDFs and comics
+Keywords=ebook;epub;pdf;comic;manga;cbz;cbr;cb7;cbt;reader;
 Exec=monterrey %F
 Icon=monterrey
 Terminal=false
 Categories=Office;Viewer;
-MimeType=application/epub+zip;application/vnd.comicbook+zip;application/vnd.comicbook-rar;
+MimeType=application/epub+zip;application/pdf;application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cb7;application/x-cbt;
 StartupNotify=true
 # Tauri doesn't set a GTK application id, so on Wayland the window's app id is the
 # program name. This lets docks match the window to this file whatever it's called.

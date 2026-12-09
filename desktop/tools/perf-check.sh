@@ -1,83 +1,96 @@
 #!/usr/bin/env bash
-# Checks Monterrey Desktop's performance budgets (plan SD3.4) on this machine:
-#
-#   - start to the last-read page (the app reopens it), in ms;
-#   - EPUB page turns: frames per second during the turn animation;
-#   - memory at rest after 20 turns (the app and WebKit's processes), in MB.
-#
-# Builds a release binary with the `perf` feature into target/perf (the shipped
-# binary has no measuring code), reads Middlemarch to a page and quits, then
-# starts it PERF_RUNS times without arguments and takes the median of each.
-#
-#   desktop/tools/perf-check.sh [--no-build]
-#
-# Budgets (override for slower machines, e.g. CI):
-#   PERF_FIRST_PAGE_MS  start to the last-read page        (default 1000)
-#   PERF_MIN_FPS        frames per second during turns      (default 55)
-#   PERF_MEMORY_MB      memory at rest; the D0 baseline was
-#                       339 MB, plus 20%                     (default 407)
-#   PERF_REPORT_ONLY    set to 1 to report without failing on time and fps
+# Run the reader performance suite in fresh profiles on Linux. Use Xvfb on CI.
 set -euo pipefail
-
 here=$(cd "$(dirname "$0")/.." && pwd)
-book=${PERF_BOOK:-$here/../tools/sample-library/books/Books/george-eliot_middlemarch.epub}
+case_name=all
+build=1
+while (($#)); do
+  case $1 in
+    --no-build) build=0 ;;
+    --case) shift; case_name=${1:?missing benchmark case} ;;
+    *) echo 'usage: perf-check.sh [--no-build] [--case all|epub|pdf|cbz|cbr|cycles]' >&2; exit 2 ;;
+  esac
+  shift
+done
+case $case_name in all|epub|pdf|cbz|cbr|cycles) ;; *) echo "unknown benchmark case: $case_name" >&2; exit 2 ;; esac
 runs=${PERF_RUNS:-3}
-first_page_ms=${PERF_FIRST_PAGE_MS:-1000}
-min_fps=${PERF_MIN_FPS:-55}
-memory_mb=${PERF_MEMORY_MB:-407}
-target=$here/target/perf
+[[ $runs =~ ^[1-9][0-9]*$ ]] || { echo 'PERF_RUNS must be positive' >&2; exit 2; }
 
-if [[ ! -f $book ]]; then
+book=${PERF_BOOK:-$here/../tools/sample-library/books/Books/george-eliot_middlemarch.epub}
+if [[ $case_name == all || $case_name == epub ]] && [[ ! -f $book ]]; then
   echo "perf-check: no $book (run tools/sample-library/fetch.sh)" >&2
   exit 2
 fi
-if [[ ${1:-} != --no-build ]]; then
-  if command -v npm >/dev/null; then
-    npm --prefix "$here/../web" run build >/dev/null
-  elif [[ ! -f $here/../web/dist/index.html ]]; then
-    echo "perf-check: no web/dist and no npm to build it" >&2
-    exit 2
-  fi
+
+target=$here/target/perf
+bin=${PERF_BINARY:-$target/release/monterrey}
+if ((build)) && [[ -z ${PERF_BINARY:-} ]]; then
+  npm --prefix "$here/../web" run build >/dev/null
   (cd "$here" && CARGO_TARGET_DIR=$target cargo build --release -p monterrey-desktop --features perf)
 fi
-bin=$target/release/monterrey
+[[ -x $bin ]] || { echo "perf-check: no instrumented binary at $bin" >&2; exit 2; }
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-export XDG_DATA_HOME=$scratch/data XDG_CACHE_HOME=$scratch/cache
-
-# Open the book, read a few pages, quit: the next start reopens that page.
-MONTERREY_PERF=prepare timeout 120 "$bin" "$book" >/dev/null 2>&1
-
-for i in $(seq 1 "$runs"); do
-  MONTERREY_PERF=measure MONTERREY_PERF_OUT=$scratch/run$i.json MONTERREY_PERF_T0=$(date +%s%N) \
-    timeout 120 "$bin" >/dev/null 2>&1 || true
-  if [[ ! -s $scratch/run$i.json ]]; then
-    echo "perf-check: run $i didn't finish" >&2
-    exit 1
+export LANG=C.UTF-8
+natives() {
+  local profile=$1 mode=$2 result=$3
+  shift 3
+  mkdir -p "$profile"
+  if ! XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache" XDG_CONFIG_HOME="$profile/config" \
+    MONTERREY_PERF="$mode" MONTERREY_PERF_OUT="$result" MONTERREY_PERF_T0="$(date +%s%N)" \
+    timeout 150s "$bin" "$@" >"$profile/log" 2>&1; then
+    cat "$profile/log" >&2
+    return 1
   fi
-done
-
-python3 - "$scratch" "$runs" "$first_page_ms" "$min_fps" "$memory_mb" "${PERF_REPORT_ONLY:-0}" <<'EOF'
-import json, statistics, sys
-scratch, runs, first_ms, min_fps, memory_mb, report_only = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5]), sys.argv[6] == "1"
-results = [json.load(open(f"{scratch}/run{i}.json")) for i in range(1, runs + 1)]
-med = lambda k: statistics.median(r[k] for r in results if r.get(k) is not None)
-rows = [
-    ("Start to the last-read page", med("firstPageMs"), "ms", first_ms, "max", True),
-    ("Frames per second while turning", med("fps"), "fps", min_fps, "min", True),
-    ("Memory at rest after 20 turns", med("memoryMb"), "MB", memory_mb, "max", False),
-]
-print(f"{'measure':34} {'median':>8}  budget")
-failed = False
-for name, value, unit, budget, kind, timing in rows:
-    ok = value <= budget if kind == "max" else value >= budget
-    note = "ok" if ok else ("over (reported only)" if timing and report_only else "OVER")
-    failed |= not ok and not (timing and report_only)
-    print(f"{name:34} {value:6.0f} {unit:3}  {'≤' if kind == 'max' else '≥'} {budget:.0f}  {note}")
-print(f"start: {med('webviewMs'):.0f} ms until the page starts loading (app and webview), {med('pageMs'):.0f} ms for the page")
-print(f"turns: median {med('turnMedianMs'):.0f} ms, p95 {med('turnP95Ms'):.0f} ms; "
-      f"frame p95 {med('frameP95Ms'):.1f} ms; late frames {[r['lateFrames'] for r in results]} of {[r['frames'] for r in results]}")
-print("runs:", json.dumps(results))
-sys.exit(1 if failed else 0)
-EOF
+  if [[ -n $result && ! -s $result ]]; then
+    cat "$profile/log" >&2
+    echo "perf-check: missing benchmark result ($result)" >&2
+    return 1
+  fi
+}
+run_epub() {
+  mkdir -p "$scratch/results/epub"
+  natives "$scratch/epub-profile" prepare '' "$book"
+  for ((i=1; i<=runs; i++)); do
+    echo "perf-check: EPUB resume $i of $runs" >&2
+    natives "$scratch/epub-profile" measure "$scratch/results/epub/$i.json"
+  done
+}
+fixtures=${PERF_FIXTURES:-$scratch/fixtures}
+run_paged() {
+  local format=$1 i
+  export MONTERREY_PERF_FILES
+  MONTERREY_PERF_FILES=$(python3 - "$fixtures" "$format" <<'PY'
+from pathlib import Path
+import json, sys
+source = Path(sys.argv[1]).resolve()
+files = dict(pdf=source/'scan.pdf', cbz=source/'issue.cbz', cbr=source/'issue.cbr')
+keys = files if sys.argv[2]=='cycles' else [sys.argv[2]]
+assert all(files[key].is_file() for key in keys), 'missing generated benchmark fixture'
+print(json.dumps({key: str(files[key]) for key in keys}))
+PY
+)
+  mkdir -p "$scratch/results/$format"
+  if [[ $format == cycles ]]; then
+    echo 'perf-check: 20 open/turn/close rounds across PDF, CBZ and CBR' >&2
+    natives "$scratch/cycles-profile" cycles "$scratch/results/cycles/1.json"
+  else
+    for ((i=1; i<=runs; i++)); do
+      echo "perf-check: ${format^^} first page $i of $runs" >&2
+      natives "$scratch/$format-$i-profile" paged "$scratch/results/$format/$i.json"
+    done
+  fi
+  unset MONTERREY_PERF_FILES
+}
+mkdir -p "$scratch/results"
+if [[ $case_name != epub && -z ${PERF_FIXTURES:-} ]]; then
+  python3 "$here/tools/perf-fixtures.py" "$fixtures"
+fi
+if [[ $case_name == all || $case_name == epub ]]; then run_epub; fi
+if [[ $case_name == all ]]; then
+  for format in pdf cbz cbr cycles; do run_paged "$format"; done
+elif [[ $case_name != epub ]]; then
+  run_paged "$case_name"
+fi
+python3 "$here/tools/perf-report.py" "$scratch/results"

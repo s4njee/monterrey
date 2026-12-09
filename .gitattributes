@@ -5,6 +5,8 @@
 *.jpg binary
 *.epub binary
 *.cbz binary
+*.cbr binary
+*.pdf binary
 # Generated from design/tokens.json by tools/gen-tokens
 app/lib/theme/tokens.g.dart linguist-generated
 web/src/styles/tokens.css linguist-generated

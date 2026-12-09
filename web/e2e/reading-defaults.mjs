@@ -35,24 +35,16 @@ const id = books.items[0].id
 const inFrame = (fn, arg) => page.evaluate(([source, arg]) => {
   const frame = [...document.querySelectorAll('iframe')].find((f) => f.style.visibility !== 'hidden' && f.contentDocument?.querySelector('p'))
   if (!frame) return null
-  return new Function('doc', 'win', 'arg', `return (${source})(doc, win, arg)`)(frame.contentDocument, frame.contentWindow, arg)
+  return new Function('doc', 'win', 'arg', 'columns', `return (${source})(doc, win, arg, columns)`)(
+    frame.contentDocument, frame.contentWindow, arg, Number(frame.closest('[data-columns]')?.dataset.columns) || 1,
+  )
 }, [fn.toString(), arg])
 
-/** The first ~40 characters of text visible on the page. */
-const firstVisible = () => inFrame((doc, win) => {
-  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
-  const range = doc.createRange()
-  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const text = n.textContent
-    for (let i = 0; i + 40 < text.length; i += 3) {
-      range.setStart(n, i)
-      range.setEnd(n, i + 1)
-      const r = range.getClientRects()[0]
-      if (r && r.left >= 0 && r.right <= win.innerWidth && r.top >= 0 && r.bottom <= win.innerHeight) return text.slice(i, i + 40)
-    }
-  }
-  return null
-})
+/** The exact locator the reader saved when the user last turned a page. */
+const savedPosition = () => page.evaluate((book) => {
+  const key = Object.keys(localStorage).find((name) => name.startsWith('monterrey.progress.') && name.endsWith('.' + book))
+  return key ? JSON.parse(localStorage.getItem(key)) : null
+}, id)
 
 /** Whether a snippet of text is on the visible page. */
 const isVisible = (snippet) => inFrame((doc, win, snippet) => {
@@ -70,7 +62,7 @@ const isVisible = (snippet) => inFrame((doc, win, snippet) => {
 }, snippet)
 
 /** Median characters per line among the full lines visible on the page. */
-const charsPerLine = () => inFrame((doc, win) => {
+const charsPerLine = () => inFrame((doc, win, _arg, columns) => {
   const lines = new Map()
   const range = doc.createRange()
   for (const p of doc.querySelectorAll('p')) {
@@ -83,8 +75,11 @@ const charsPerLine = () => inFrame((doc, win) => {
         range.setEnd(n, i + 1)
         const r = range.getClientRects()[0]
         if (!r || r.left < 0 || r.right > win.innerWidth || r.top < 0 || r.bottom > win.innerHeight) continue
-        const top = Math.round(r.top)
-        lines.set(top, (lines.get(top) ?? 0) + 1)
+        // Readium can put a two-page spread inside one iframe. Text from the
+        // facing page may share a Y coordinate but is a different line.
+        const column = Math.floor((r.left + r.right) * columns / (2 * win.innerWidth))
+        const key = `${column}:${Math.round(r.top)}`
+        lines.set(key, (lines.get(key) ?? 0) + 1)
       }
     }
   }
@@ -118,8 +113,9 @@ ok(`defaults: ${size}px text, ${normal.toFixed(0)} characters a line`)
 // itself only narrows if the line no longer fits.
 const area = () => page.evaluate(() => document.querySelector('[data-columns]')?.parentElement?.getBoundingClientRect().width)
 const before = await area()
-const anchor = await firstVisible()
-assert.ok(anchor, 'some text is visible')
+const position = await savedPosition()
+const anchor = position?.locator?.text?.highlight
+assert.ok(anchor && await isVisible(anchor), 'the saved anchor marks the passage currently visible')
 await page.getByRole('button', { name: 'Reading settings' }).click()
 const sidebar = page.getByRole('complementary', { name: 'Reading settings' })
 await sidebar.waitFor()
@@ -164,6 +160,9 @@ await sidebar.getByRole('button', { name: 'Done' }).click()
 await settle()
 assert.equal(await sidebar.count(), 0)
 assert.ok(await isVisible(anchor), `still on "${anchor}" after closing the sidebar`)
+const afterReflows = await savedPosition()
+assert.deepEqual(afterReflows.locator, position.locator, 'settings reflows did not move saved progress')
+assert.equal(afterReflows.updatedAt, position.updatedAt, 'settings reflows did not rewrite saved progress')
 ok('font change and closing the sidebar keep the place')
 
 // Only the chosen values are stored; Reset clears them.

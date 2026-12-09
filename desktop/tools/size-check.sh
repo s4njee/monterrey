@@ -11,14 +11,16 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 BUDGET_MB=${SIZE_BUDGET_MB:-20}
 BUDGET=$((BUDGET_MB * 1000 * 1000))
 TARGET=${CARGO_TARGET_DIR:-target}
+STAGED=${DESKTOP_PACKAGES_DIR:-target/packages}
 
 if [[ ${1:-} == --build ]]; then
   (cd app && cargo tauri build)
 fi
 
 shopt -s nullglob
-files=("$TARGET/release/monterrey" "$TARGET"/release/bundle/{deb,rpm,appimage,msi,nsis,dmg,macos}/*.{deb,rpm,AppImage,msi,exe,dmg}
-       "$TARGET"/packages/*.{deb,rpm,flatpak} packaging/arch/*.pkg.tar.zst)
+# The macos bundler directory can contain a temporary read/write image.
+files=("$TARGET/release/monterrey" "$TARGET"/release/bundle/{deb,rpm,appimage,msi,nsis,dmg}/*.{deb,rpm,AppImage,msi,exe,dmg}
+       "$STAGED"/*.{deb,rpm,flatpak,pkg.tar.zst} packaging/arch/*.pkg.tar.zst)
 [[ -f ${files[0]} ]] || { echo "no release build in $TARGET (run with --build)" >&2; exit 2; }
 
 over=0

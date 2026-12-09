@@ -1,0 +1,31 @@
+{
+  "tag": "20250915",
+  "common": [
+    {"name":"models-cunet/scale2.0x_model.bin","bytes":2776400,"sha256":"d82ed30207fd07e1c16726a9ca838ce44e6e25a105b0278c7ca681516ee0e18e"}
+  ],
+  "linux": {
+    "bytes":36658685,"sha256":"848e0fba55657d34da90b775b8139e9806dc754798b029f95e106ba8850a731f",
+    "files":[
+      {"name":"waifu2x-ncnn-vulkan","bytes":8275344,"sha256":"c18f4ec21879a8b91263551ebaab0a5b5f45ad4c456d90cf626aaaf561b42280"},
+      {"name":"models-cunet/scale2.0x_model.param","bytes":7249,"sha256":"ccc3b2f1c9fad829ecdda40cac8dc853fcddf14917170efba888b256fbf9074a"},
+      {"name":"LICENSE","bytes":1072,"sha256":"57157b0fc6954dd1645dc674cc99bebbab4cb84c5b306b910989777e3d0d6fbd"}
+    ]
+  },
+  "windows": {
+    "bytes":35497352,"sha256":"7425be94b94e4c8f37a1e433ac0e0100c43790e2c37418f4b65d8235adfbdc87",
+    "files":[
+      {"name":"waifu2x-ncnn-vulkan.exe","bytes":5094912,"sha256":"7ef2efc4c54e1a963046b3a9b0aee6bca5b1487a7c907373035a10f4187a733d"},
+      {"name":"vcomp140.dll","bytes":193152,"sha256":"55aba23cdcd6484fbb06f4155b8ca75adfce7a881f10afd0c49457165e677164"},
+      {"name":"models-cunet/scale2.0x_model.param","bytes":7310,"sha256":"9b06073e039ca93d5bd79f6bb42016cd98d5bdefa0e9761df6b22b844c39965f"},
+      {"name":"LICENSE","bytes":1093,"sha256":"0100dda18fae09954490a58690d1ddd9355794a0a60da80609c9a8886ca587c6"}
+    ]
+  },
+  "macos": {
+    "bytes":41706129,"sha256":"a5b58b239eb3aa030db5464f6759637fe412d8c07891a4346ea57f708b514d42",
+    "files":[
+      {"name":"waifu2x-ncnn-vulkan","bytes":23523264,"sha256":"1be8cd5976ac5fbda399b1b87a9f711e430689936bdd9d6514c49fca47507005"},
+      {"name":"models-cunet/scale2.0x_model.param","bytes":7249,"sha256":"ccc3b2f1c9fad829ecdda40cac8dc853fcddf14917170efba888b256fbf9074a"},
+      {"name":"LICENSE","bytes":1072,"sha256":"57157b0fc6954dd1645dc674cc99bebbab4cb84c5b306b910989777e3d0d6fbd"}
+    ]
+  }
+}

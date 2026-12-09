@@ -51,14 +51,15 @@ for job in "${JOBS[@]}"; do
       # as root for apt (the checkout is a throwaway copy).
       run node:26 web 'npm ci --no-audit --no-fund >/dev/null && npm run build >/dev/null && echo web build ok' &&
       docker run --rm -e HOME=/tmp -e CARGO_HOME=/tmp/cargo -v "$WORK/src:/src" -w /src/desktop rust:1 sh -ec '
-        apt-get update -qq && apt-get install -y -qq libwebkit2gtk-4.1-dev libdbus-1-dev xvfb xauth python3-pil >/dev/null
+        sed -i "s/^Components: main$/Components: main non-free/" /etc/apt/sources.list.d/debian.sources
+        apt-get update -qq && apt-get install -y -qq libwebkit2gtk-4.1-dev libdbus-1-dev xvfb xauth dbus-x11 fonts-dejavu-core python3-pil rar >/dev/null
         rustup component add rustfmt clippy >/dev/null 2>&1
         ../tools/sample-library/fetch.sh >/dev/null && echo sample library ok
         cargo fmt --check
         cargo clippy -q -p monterrey-core -p monterrey-desktop --all-targets -- -D warnings
         cargo test -q -p monterrey-core -p monterrey-desktop
         cargo build -q --release -p monterrey-desktop && tools/size-check.sh
-        PERF_REPORT_ONLY=1 PERF_MEMORY_MB=540 xvfb-run -a tools/perf-check.sh' ;;
+        PERF_REPORT_ONLY=1 LIBGL_ALWAYS_SOFTWARE=1 dbus-run-session -- xvfb-run -a -s "-screen 0 1440x1024x24" tools/perf-check.sh' ;;
     docker)
       (cd "$WORK/src" && docker build -q -f docker/Dockerfile -t monterrey:ci . >/dev/null &&
         docker run -d --name monterrey-ci-local -p 18081:8080 monterrey:ci >/dev/null &&

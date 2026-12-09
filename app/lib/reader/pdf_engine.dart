@@ -8,8 +8,10 @@ import '../data/api.dart';
 import '../data/models.dart';
 import '../data/reading_settings.dart';
 import '../theme/paper_theme.dart';
+import 'page_turns.dart';
 import 'pdf_position.dart';
 import 'reader_engine.dart';
+import 'tap_zones.dart';
 
 enum PdfPageLayout {
   paginated('Page turns', PDFLayout.paginated),
@@ -31,6 +33,7 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
     required this.failed,
     required this.layout,
     required this.layoutChanged,
+    this.pageTurn = slidingTurns,
   });
 
   final Book book;
@@ -38,6 +41,11 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
   final ValueChanged<Json> changed;
   final ValueChanged<Object> failed;
   final ValueChanged<PdfPageLayout> layoutChanged;
+
+  /// How a page turns on a tap (TAB-4). Readium's iOS PDF navigator never
+  /// slides, so this only changes Android.
+  final ValueGetter<PageTurn> pageTurn;
+  final _viewKey = GlobalKey();
   PdfPageLayout layout;
   final _readium = FlutterReadium();
   final _subscriptions = <StreamSubscription<Object?>>[];
@@ -70,6 +78,7 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
       _readium.onReaderStatusChanged.listen((status) {
         if (status != ReadiumReaderStatus.ready) return;
         _ready = true;
+        if (!_shown.isCompleted) _shown.complete();
         // As for EPUBs: the navigator takes preferences once it's ready.
         unawaited(_readium.setPDFPreferences(_preferences).catchError(failed));
       }),
@@ -101,13 +110,47 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
   @override
   int get pageCount => book.pageCount;
 
+  final _shown = Completer<void>();
+
   @override
-  Widget view() => ReadiumReaderWidget(
-    publication: _publication,
-    initialLocator: _initial,
-    shouldShowControls: controls,
-    loadingWidget: const Center(child: CircularProgressIndicator()),
-  );
+  Future<void> get shown => _shown.future;
+
+  @override
+  bool get rtl => book.rtl;
+
+  @override
+  bool get tapTurns => layout == PdfPageLayout.paginated;
+
+  @override
+  Widget view() {
+    final reader = ReadiumReaderWidget(
+      key: _viewKey,
+      publication: _publication,
+      initialLocator: _initial,
+      shouldShowControls: controls,
+      loadingWidget: const Center(child: CircularProgressIndicator()),
+    );
+    // Readium's Android PDF navigator doesn't turn pages on a tap, and on iOS
+    // flutter_readium 0.10.1 drops the adapter that would (PDFReaderView
+    // doesn't keep it, and it unbinds itself when freed). So the same rule is
+    // added here on both (TAB-1, TAB-4). Always wrapped, so changing the
+    // layout doesn't rebuild the native view.
+    return TapTurns(rtl: rtl, turn: _turn, child: reader);
+  }
+
+  void _turn(bool forward) {
+    if (!tapTurns) return; // scrolling: a tap only shows the controls
+    controls.value = false;
+    final view = _viewKey.currentContext;
+    unawaited(
+      turnReadium(
+        _readium,
+        view,
+        forward: forward,
+        animated: turnSlides(view, pageTurn()),
+      ).catchError((Object _) {}),
+    );
+  }
 
   @override
   Future<void> seek(int page) async {

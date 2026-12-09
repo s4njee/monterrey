@@ -1,10 +1,10 @@
 package httpapi
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"image"
 	"image/jpeg"
 	"io"
 	"math"
@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,20 +41,24 @@ type bookState struct {
 }
 
 type bookSummary struct {
-	ID               string    `json:"id"`
-	Format           string    `json:"format"`
-	Title            string    `json:"title"`
-	Subtitle         string    `json:"subtitle,omitempty"`
-	Authors          []string  `json:"authors"`
-	Series           string    `json:"series,omitempty"`
-	SeriesIndex      *float64  `json:"seriesIndex,omitempty"`
-	Year             *int64    `json:"year,omitempty"`
-	PageCount        int       `json:"pageCount"`
-	ReadingDirection string    `json:"readingDirection"`
-	Layout           string    `json:"layout,omitempty"` // "fixed" for a pre-paginated EPUB
-	LibraryID        int64     `json:"libraryId"`
-	Cover            *coverURL `json:"cover"` // null: draw a typographic placeholder
-	State            bookState `json:"state"`
+	ID               string             `json:"id"`
+	Format           string             `json:"format"`
+	Title            string             `json:"title"`
+	Subtitle         string             `json:"subtitle,omitempty"`
+	Authors          []string           `json:"authors"`
+	Series           string             `json:"series,omitempty"`
+	SeriesIndex      *float64           `json:"seriesIndex,omitempty"`
+	Year             *int64             `json:"year,omitempty"`
+	Month            *int64             `json:"month,omitempty"` // cover month (1-12), for comics
+	PageCount        int                `json:"pageCount"`
+	Fingerprint      string             `json:"fingerprint,omitempty"`
+	FileSize         int64              `json:"fileSize,omitempty"`
+	TextMatches      []store.PassageHit `json:"textMatches,omitempty"`
+	ReadingDirection string             `json:"readingDirection"`
+	Layout           string             `json:"layout,omitempty"` // "fixed" for a pre-paginated EPUB
+	LibraryID        int64              `json:"libraryId"`
+	Cover            *coverURL          `json:"cover"` // null: draw a typographic placeholder
+	State            bookState          `json:"state"`
 }
 
 type coverURL struct {
@@ -94,12 +99,16 @@ type fileInfo struct {
 func summarize(b *store.BookWithState) bookSummary {
 	s := bookSummary{
 		ID: b.ID, Format: b.Format, Title: b.Title, Subtitle: b.Subtitle, Series: b.Series, SeriesIndex: b.SeriesIndex,
-		Year: b.Year, PageCount: b.PageCount, ReadingDirection: b.ReadingDirection, LibraryID: b.LibraryID,
+		Year: b.Year, Month: b.Month, PageCount: b.PageCount, ReadingDirection: b.ReadingDirection, LibraryID: b.LibraryID,
 		Authors: make([]string, len(b.Authors)),
 		State:   bookState{Status: b.State.Status, TotalProgression: b.State.TotalProgression, LastOpenedAt: b.State.LastOpenedAt},
 	}
 	for i, a := range b.Authors {
 		s.Authors[i] = a.Name
+	}
+	// A virtual RAR issue is transmitted as a repacked CBZ, not the indexed original.
+	if b.Part == "" {
+		s.Fingerprint, s.FileSize = b.Fingerprint, b.Size
 	}
 	if b.Layout == "fixed" {
 		s.Layout = "fixed"
@@ -300,29 +309,75 @@ func (a *api) collections(w http.ResponseWriter, r *http.Request) {
 }
 
 var validStatus = map[string]bool{"": true, "reading": true, "want": true, "finished": true}
-var validSort = map[string]bool{"": true, "recent": true, "added": true, "title": true, "author": true, "progress": true}
+var validSort = map[string]bool{"": true, "recent": true, "added": true, "title": true, "author": true, "progress": true,
+	"published": true, "grouped": true}
 
-func (a *api) listBooks(w http.ResponseWriter, r *http.Request) {
+// listFilters reads the filters a listing and its decade counts share. It writes
+// the error and returns false when one is invalid.
+func listFilters(w http.ResponseWriter, r *http.Request, opts *store.ListOptions) bool {
 	q := r.URL.Query()
-	opts := store.ListOptions{
-		UserID: currentUser(r).ID, Status: q.Get("status"), Collection: q.Get("collection"),
-		Query: q.Get("q"), Sort: q.Get("sort"), Cursor: q.Get("cursor"),
-	}
+	opts.UserID, opts.Status, opts.Collection = currentUser(r).ID, q.Get("status"), q.Get("collection")
 	if !validStatus[opts.Status] {
 		writeError(w, http.StatusBadRequest, "status must be reading, want or finished")
-		return
-	}
-	if !validSort[opts.Sort] {
-		writeError(w, http.StatusBadRequest, "sort must be recent, added, title, author or progress")
-		return
+		return false
 	}
 	if v := q.Get("library"); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "library must be an id")
-			return
+			return false
 		}
 		opts.LibraryID = id
+	}
+	return true
+}
+
+// decades counts the comics in a listing by decade (backlog-comics C3.1).
+func (a *api) decades(w http.ResponseWriter, r *http.Request) {
+	var opts store.ListOptions
+	if !listFilters(w, r, &opts) {
+		return
+	}
+	decades, undated, err := a.Store.Decades(r.Context(), opts)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"decades": decades, "undated": undated})
+}
+
+func (a *api) listBooks(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	opts := store.ListOptions{Query: q.Get("q"), Sort: q.Get("sort"), Cursor: q.Get("cursor"), SearchText: q.Get("text") == "1"}
+	if !listFilters(w, r, &opts) {
+		return
+	}
+	if opts.SearchText && len(opts.Query) > 512 {
+		writeError(w, http.StatusBadRequest, "Search text must be at most 512 bytes")
+		return
+	}
+	if !validSort[opts.Sort] {
+		writeError(w, http.StatusBadRequest, "sort must be recent, added, title, author, progress, published or grouped")
+		return
+	}
+	switch v := q.Get("decade"); {
+	case v == "undated":
+		opts.Undated = true
+	case v != "":
+		decade, err := strconv.Atoi(v)
+		if err != nil || decade < 1000 || decade > 2990 || decade%10 != 0 {
+			writeError(w, http.StatusBadRequest, "decade must be a year ending in 0, such as 1960, or undated")
+			return
+		}
+		opts.Decade = decade
+	}
+	if v := q.Get("year"); v != "" {
+		year, err := strconv.Atoi(v)
+		if err != nil || year < 1000 || year > 2999 {
+			writeError(w, http.StatusBadRequest, "year must be a year, such as 1964")
+			return
+		}
+		opts.Year = year
 	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
@@ -340,6 +395,7 @@ func (a *api) listBooks(w http.ResponseWriter, r *http.Request) {
 	items := make([]bookSummary, len(res.Books))
 	for i := range res.Books {
 		items[i] = summarize(&res.Books[i])
+		items[i].TextMatches = res.Matches[items[i].ID]
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": res.Total, "nextCursor": res.NextCursor})
 }
@@ -416,7 +472,7 @@ func (a *api) bookDetail(w http.ResponseWriter, r *http.Request) {
 		bookSummary: summarize(b), Description: b.Description, Language: b.Language, Publisher: b.Publisher,
 		Identifiers: b.Identifiers, WordCount: b.WordCount, PrintPageCount: b.PrintPageCount,
 		Contents: contents(b), MinutesLeft: minutesLeft(b, a.readingSpeed(r)), Highlights: highlights,
-		File:  fileInfo{Name: path.Base(b.RelPath), Size: b.Size, Library: libName},
+		File:  fileInfo{Name: fileName(b.Book), Size: fileSize(b.Book), Library: libName},
 		Links: map[string]string{"file": "/api/books/" + b.ID + "/file"},
 	}
 	if d.Identifiers == nil {
@@ -425,7 +481,7 @@ func (a *api) bookDetail(w http.ResponseWriter, r *http.Request) {
 	switch b.Format {
 	case "epub":
 		d.Links["manifest"] = "/api/books/" + b.ID + "/pub/manifest.json"
-	case "cbz", "pdf":
+	case "cbz", "cbr", "pdf":
 		d.Links["pages"] = "/api/books/" + b.ID + "/pages"
 	}
 	writeJSON(w, http.StatusOK, d)
@@ -505,13 +561,29 @@ func (a *api) file(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
+	// An issue of an archive of several is always sent as a CBZ of its own pages.
+	if b.Part != "" || r.URL.Query().Get("as") == "cbz" && comicFormat(b.Format) && (b.Format != "cbz" || hasAVIF(b.Pages)) {
+		a.serveAsCBZ(w, r, b, p)
+		return
+	}
 	f, err := os.Open(p)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "file is not available")
 		return
 	}
 	defer f.Close()
-	ct := map[string]string{"epub": "application/epub+zip", "cbz": "application/vnd.comicbook+zip", "pdf": "application/pdf"}[b.Format]
+	// A client requesting an indexed PDF revision must not mix ranges from an
+	// updated file before the next scan has published its new revision.
+	if b.Format == "pdf" && r.Header.Get("If-Match") != "" {
+		stat, err := f.Stat()
+		if err != nil || !stat.Mode().IsRegular() || stat.Size() != b.Size || stat.ModTime().UnixNano() != b.MTime {
+			writeError(w, http.StatusPreconditionFailed, "the PDF changed; rescan the library and open it again")
+			return
+		}
+	}
+	ct := map[string]string{
+		"epub": "application/epub+zip", "cbz": "application/vnd.comicbook+zip", "cbr": "application/vnd.comicbook-rar", "pdf": "application/pdf",
+	}[b.Format]
 	w.Header().Set("Content-Type", ct)
 	w.Header().Set("ETag", `"`+b.Fingerprint+`"`)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(b.RelPath)}))
@@ -523,7 +595,7 @@ func (a *api) pages(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if b.Format != "cbz" && b.Format != "pdf" {
+	if !comicFormat(b.Format) && b.Format != "pdf" {
 		writeError(w, http.StatusBadRequest, "pages are only available for comics and PDFs")
 		return
 	}
@@ -539,11 +611,97 @@ func (a *api) pages(w http.ResponseWriter, r *http.Request) {
 	out := make([]page, len(b.Pages))
 	for i, p := range b.Pages {
 		out[i] = page{Index: i, Width: p.Width, Height: p.Height, Spread: p.Spread}
-		if b.Format == "cbz" {
+		if comicFormat(b.Format) {
 			out[i].Href, out[i].URL = p.Name, fmt.Sprintf("/api/books/%s/pages/%d", b.ID, i)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"readingDirection": b.ReadingDirection, "pages": out})
+}
+
+// fileName is the book's file name, or for an issue of an archive of several, its
+// folder's name.
+func fileName(b *store.Book) string {
+	if b.Part != "" {
+		return path.Base(strings.ReplaceAll(b.Part, `\`, "/")) + ".cbz"
+	}
+	return path.Base(b.RelPath)
+}
+
+// fileSize is the book file's size, or for an issue, the size of its pages.
+func fileSize(b *store.Book) int64 {
+	if b.Part == "" {
+		return b.Size
+	}
+	var n int64
+	for _, p := range b.Pages {
+		n += p.Size
+	}
+	return n
+}
+
+// comicFormat reports a comic archive: CBZ, or CBR (RAR).
+func comicFormat(format string) bool { return format == "cbz" || format == "cbr" }
+
+func hasAVIF(pages []store.Page) bool {
+	return slices.ContainsFunc(pages, func(p store.Page) bool { return comics.IsAVIF(p.Name) })
+}
+
+// serveAsCBZ sends a comic as a ZIP of its pages, for apps that read comics as
+// ZIPs and may not show AVIF: a CBR is repacked as it is sent, reading the
+// archive once, and AVIF pages become JPEG (about 250 ms a page). Other pages are
+// copied as they are.
+func (a *api) serveAsCBZ(w http.ResponseWriter, r *http.Request, b *store.BookWithState, src string) {
+	etag := `"` + b.Fingerprint + `-cbz"`
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	pages := map[string]bool{}
+	for _, p := range b.Pages {
+		pages[p.Name] = true
+	}
+	name := fileName(b.Book)
+	name = strings.TrimSuffix(name, path.Ext(name)) + ".cbz"
+	w.Header().Set("Content-Type", "application/vnd.comicbook+zip")
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	if r.Method == http.MethodHead {
+		return
+	}
+	zw := zip.NewWriter(w)
+	err := comics.Walk(src, func(name string, page io.Reader) error {
+		if !pages[name] {
+			return nil
+		}
+		if ctx := r.Context(); ctx.Err() != nil {
+			return ctx.Err()
+		}
+		avif := comics.IsAVIF(name)
+		if avif {
+			name = strings.TrimSuffix(name, path.Ext(name)) + ".jpg"
+		}
+		f, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store, Modified: time.Unix(0, b.MTime)})
+		if err != nil {
+			return err
+		}
+		if !avif {
+			_, err = io.Copy(f, page)
+			return err
+		}
+		img, err := comics.Decode(page)
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		return jpeg.Encode(f, img, &jpeg.Options{Quality: 85})
+	})
+	if err == nil {
+		err = zw.Close()
+	}
+	if err != nil {
+		// Headers are sent; a broken ZIP fails the download rather than saving it.
+		a.log.Warn("comic not repacked", "book", b.ID, "err", err)
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // pageWidthStep rounds requested widths up so the resize cache stays small.
@@ -551,24 +709,46 @@ const pageWidthStep = 160
 
 // page serves one comic page, optionally resized to ?w= (JPEG, cached on disk).
 func (a *api) page(w http.ResponseWriter, r *http.Request) {
+	a.comicPage(w, r, false)
+}
+
+func (a *api) opdsPage(w http.ResponseWriter, r *http.Request) {
+	a.comicPage(w, r, true)
+}
+
+func (a *api) comicPage(w http.ResponseWriter, r *http.Request, pse bool) {
 	b, ok := a.loadBook(w, r)
 	if !ok {
 		return
 	}
 	n, err := strconv.Atoi(r.PathValue("n"))
-	if b.Format != "cbz" || err != nil || n < 0 || n >= len(b.Pages) {
+	if !comicFormat(b.Format) || err != nil || n < 0 || n >= len(b.Pages) {
 		writeError(w, http.StatusNotFound, "no such page")
 		return
 	}
 	pg := b.Pages[n]
 	width := 0
-	if v := r.URL.Query().Get("w"); v != "" {
+	if pse {
+		width = 1600
+		if v := r.URL.Query().Get("maxWidth"); v != "" && v != "{maxWidth}" {
+			width, err = strconv.Atoi(v)
+			if err != nil || width < 1 {
+				writeError(w, http.StatusBadRequest, "maxWidth must be a positive integer")
+				return
+			}
+			// Unlike the app's target width, a PSE width is an upper bound.
+			width = min(width, 4096)
+			if width >= pageWidthStep {
+				width = (width / pageWidthStep) * pageWidthStep
+			}
+		}
+	} else if v := r.URL.Query().Get("w"); v != "" {
 		width, err = strconv.Atoi(v)
 		if err != nil || width < 1 {
 			writeError(w, http.StatusBadRequest, "w must be a positive integer")
 			return
 		}
-		width = min(((width+pageWidthStep-1)/pageWidthStep)*pageWidthStep, 4096)
+		width = min(((min(width, 4096)+pageWidthStep-1)/pageWidthStep)*pageWidthStep, 4096)
 	}
 	etag := fmt.Sprintf(`"%s-%d-%d"`, b.Fingerprint[:12], n, width)
 	w.Header().Set("Cache-Control", "private, max-age=86400")
@@ -584,8 +764,9 @@ func (a *api) page(w http.ResponseWriter, r *http.Request) {
 	}
 	modTime := time.Unix(0, b.MTime)
 
-	// Original bytes when no resize is needed (or the size is unknown).
-	if width == 0 || pg.Width == 0 || width >= pg.Width {
+	// Original bytes when no resize is needed (or the size is unknown). A resized
+	// AVIF page is JPEG even at full size, since not every app can show AVIF.
+	if !pse && (width == 0 || !comics.IsAVIF(pg.Name) && (pg.Width == 0 || width >= pg.Width)) {
 		rc, _, err := comics.ReadEntry(src, pg.Name)
 		if err != nil {
 			writeError(w, http.StatusNotFound, "page is not available")
@@ -617,7 +798,7 @@ func (a *api) page(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "page is not available")
 		return
 	}
-	img, _, err := image.Decode(rc)
+	img, err := comics.Decode(rc)
 	rc.Close()
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "page image cannot be decoded")

@@ -11,14 +11,25 @@ address and sign in. The Android emulator uses `10.0.2.2` for a server on the ho
 - Open a book or choose **Download** in Book Detail to keep a copy on the device. Use
   **Read online** for comic page streaming.
 - When the server is unreachable, pull to refresh to switch to the downloaded shelf.
+- Add an **Away address** (a Tailscale or tunnel URL) at sign-in or in Settings. The app
+  uses whichever of home and away answers first, and Settings marks the one in use.
+- Downloads join a queue that carries on in the background and after a restart. Pause,
+  resume or cancel them in Book Detail or Settings. Book Detail also offers **Download next
+  3 in series**; Settings has a storage limit (only finished books are removed, oldest first)
+  and **Remove finished books**.
 - Tap the middle of a page to show the reader controls. Use the scrubber or Contents
   to jump, and **Aa** for appearance and text size. The comic settings also include
   page layout and reading direction.
-- Device settings and downloads are scoped to your server and account. Reading progress,
-  shelf status, highlights, notes, and collection membership sync across signed-in devices.
-  Settings shows the last sync and any pending changes.
-- Select text in an EPUB to highlight it or attach a note. Tap a highlight to edit its
-  note, change its color, or delete it. Book Detail also lists saved notes.
+- Tap the bookmark icon to save or remove the current place. Open **Contents and reading
+  marks** (or **Reading marks** in Book Detail) to revisit **Bookmarks**, **Notes**, or
+  **Quotes**. In Notes, use **Add note to this page** while reading an EPUB, PDF, or comic.
+- Select text in an EPUB and choose **Quote** to save and highlight it, or **Note** to
+  add a comment to the passage. Saved quotes can be copied, recolored, or deleted.
+  Notes and quotes can be exported together as Markdown.
+- Bookmarks and page notes stay on this device, scoped to your server and account.
+  EPUB quotes and selected-text notes use the existing highlight sync and can also
+  be saved offline. Reading progress, shelf status, and collection membership sync
+  across signed-in devices. Settings shows the last sync and any pending changes.
 - When another device is more than a page ahead or behind, choose **Jump** to use its
   position or **Stay** to keep reading from your current page.
 

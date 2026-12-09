@@ -9,8 +9,10 @@ import '../data/models.dart';
 import '../data/reading_settings.dart';
 import '../theme/paper_theme.dart';
 import 'comic_source.dart';
+import 'page_turns.dart';
 import 'reader_engine.dart';
 import 'spreads.dart';
+import 'tap_zones.dart';
 
 export 'spreads.dart' show ComicLayout;
 
@@ -32,6 +34,7 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
     required this.layout,
     required this.direction,
     required this.streaming,
+    this.pageTurn = slidingTurns,
   });
 
   final Book book;
@@ -39,6 +42,9 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   final ValueChanged<Json> changed;
   final void Function(ComicLayout, ComicDirection) preferencesChanged;
   final bool streaming;
+
+  /// How a page turns on a tap (TAB-4).
+  final ValueGetter<PageTurn> pageTurn;
   ComicLayout layout;
   ComicDirection direction;
   late List<ComicPage> pages;
@@ -47,8 +53,20 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   int _index = 0;
   int _viewVersion = 0;
   final _images = <int, Future<ImageProvider>>{};
+
+  /// The pages whose images have arrived, so a page shows in the frame it's
+  /// built: a turn without the slide (TAB-4) doesn't flash an empty page.
+  final _loaded = <int, ImageProvider>{};
   static final _memoryLimit = 1600;
 
+  @override
+  bool get tapTurns => layout != ComicLayout.scroll;
+
+  /// Flutter draws the pages itself, so they show as soon as the view does.
+  @override
+  Future<void> get shown => Future.value();
+
+  @override
   bool get rtl => switch (direction) {
     ComicDirection.publication => book.rtl,
     ComicDirection.ltr => false,
@@ -111,7 +129,7 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
       _images.putIfAbsent(index, () async {
         try {
           final bytes = await _read(pages[index]);
-          return ResizeImage(
+          return _loaded[index] = ResizeImage(
             MemoryImage(bytes),
             width: _memoryLimit,
             allowUpscaling: false,
@@ -121,6 +139,9 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
           rethrow;
         }
       });
+
+  /// The page's image, if it has arrived.
+  ImageProvider? loaded(int index) => _loaded[index];
 
   Future<void> prefetch(BuildContext context, int index) async {
     final image = await this.image(index);
@@ -138,6 +159,7 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
 
   void report() {
     _images.removeWhere((index, _) => (index - _index).abs() > 7);
+    _loaded.removeWhere((index, _) => !_images.containsKey(index));
     final page = pages[_index];
     changed({
       'href': page.href,
@@ -210,6 +232,7 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   Future<void> close() async {
     _archive?.close();
     _images.clear();
+    _loaded.clear();
     dispose();
   }
 
@@ -301,19 +324,23 @@ class _ComicViewportState extends State<_ComicViewport> {
   }
 
   void _tap(TapUpDetails details, double width) {
-    final third = details.localPosition.dx / width;
-    if (_zoomed || third >= 1 / 3 && third <= 2 / 3) {
+    final zone = _zoomed
+        ? TapZone.controls
+        : tapZone(details.localPosition.dx, width, rtl: engine.rtl);
+    if (zone == TapZone.controls) {
       engine.controls.value = !engine.controls.value;
       return;
     }
-    final move = (third > 2 / 3) == !engine.rtl ? 1 : -1;
+    // As a turn in an EPUB does, a turn hides the controls.
+    engine.controls.value = false;
+    final move = zone == TapZone.forward ? 1 : -1;
     if (!_pageController.hasClients) return;
     final target = (_pageController.page!.round() + move).clamp(
       0,
       _spreads.length - 1,
     );
-    // Reduce Motion: turn pages without the slide.
-    if (MediaQuery.disableAnimationsOf(context)) {
+    // The reader's choice, and always under Reduce Motion: no slide.
+    if (!turnSlides(context, engine.pageTurn())) {
       _pageController.jumpToPage(target);
       return;
     }
@@ -482,6 +509,7 @@ class _ComicImageState extends State<ComicImage> {
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _image,
+    initialData: widget.engine.loaded(widget.index),
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return widget.thumbnail

@@ -34,6 +34,12 @@ type Info struct {
 	Sizes                  []Size // each page's size in points, as displayed (rotation applied)
 	Outline                []Entry
 	Cover                  []byte // JPEG of the first page; nil when it couldn't be drawn
+	Text                   []PageText
+}
+
+type PageText struct {
+	Page int // one-based
+	Text string
 }
 
 // Size is a page's width and height in points (1/72 inch).
@@ -89,6 +95,16 @@ var ErrEncrypted = errors.New("the PDF is password-protected")
 
 // Inspect opens file and reads its metadata, outline and first page.
 func Inspect(ctx context.Context, file string) (*Info, error) {
+	return inspectFile(ctx, file, false)
+}
+
+// InspectWithText includes the selectable text layer without opening the PDF a
+// second time. Image-only pages do not produce text and are not OCRed.
+func InspectWithText(ctx context.Context, file string) (*Info, error) {
+	return inspectFile(ctx, file, true)
+}
+
+func inspectFile(ctx context.Context, file string, text bool) (*Info, error) {
 	abs, err := filepath.Abs(file)
 	if err != nil {
 		return nil, err
@@ -113,7 +129,7 @@ func Inspect(ctx context.Context, file string) (*Info, error) {
 				done <- result{nil, fmt.Errorf("PDFium panic: %v", r)}
 			}
 		}()
-		info, err := inspect(inst, abs)
+		info, err := inspect(inst, abs, text)
 		done <- result{info, err}
 	}()
 	select {
@@ -126,7 +142,7 @@ func Inspect(ctx context.Context, file string) (*Info, error) {
 	}
 }
 
-func inspect(inst pdfium.Pdfium, file string) (*Info, error) {
+func inspect(inst pdfium.Pdfium, file string, text bool) (*Info, error) {
 	doc, err := inst.OpenDocument(&requests.OpenDocument{FilePath: &file})
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "password") {
@@ -171,7 +187,40 @@ func inspect(inst pdfium.Pdfium, file string) (*Info, error) {
 		info.Outline = outline(marks.Bookmarks, info.Pages, 0)
 	}
 	info.Cover = cover(inst, doc.Document)
+	if text {
+		// Don't spend the whole inspection deadline indexing one document.
+		until, remaining := time.Now().Add(30*time.Second), 8<<20
+		for i := 0; i < info.Pages && remaining > 0 && time.Now().Before(until); i++ {
+			plain := pdfPageText(inst, doc.Document, i, min(64<<10, remaining/4+1))
+			if plain != "" {
+				info.Text = append(info.Text, PageText{Page: i + 1, Text: plain})
+				remaining -= len(plain)
+			}
+		}
+	}
 	return info, nil
+}
+
+func pdfPageText(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT, index, limit int) string {
+	page, err := inst.FPDF_LoadPage(&requests.FPDF_LoadPage{Document: doc, Index: index})
+	if err != nil {
+		return ""
+	}
+	defer inst.FPDF_ClosePage(&requests.FPDF_ClosePage{Page: page.Page})
+	text, err := inst.FPDFText_LoadPage(&requests.FPDFText_LoadPage{Page: requests.Page{ByReference: &page.Page}})
+	if err != nil {
+		return ""
+	}
+	defer inst.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: text.TextPage})
+	count, err := inst.FPDFText_CountChars(&requests.FPDFText_CountChars{TextPage: text.TextPage})
+	if err != nil || count.Count < 1 {
+		return ""
+	}
+	result, err := inst.FPDFText_GetText(&requests.FPDFText_GetText{TextPage: text.TextPage, Count: min(count.Count, limit)})
+	if err != nil {
+		return ""
+	}
+	return result.Text
 }
 
 func cover(inst pdfium.Pdfium, doc references.FPDF_DOCUMENT) []byte {

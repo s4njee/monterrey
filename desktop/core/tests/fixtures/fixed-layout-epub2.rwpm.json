@@ -1,0 +1,45 @@
+{
+  "@context": "https://readium.org/webpub-manifest/context.jsonld",
+  "links": [
+    {
+      "href": "~readium/positions.json",
+      "type": "application/vnd.readium.position-list+json"
+    },
+    {
+      "href": "manifest.json",
+      "rel": "self",
+      "type": "application/webpub+json"
+    }
+  ],
+  "metadata": {
+    "conformsTo": "https://readium.org/webpub-manifest/profiles/epub",
+    "http://www.idpf.org/2007/opf#version": "2.0",
+    "identifier": "urn:uuid:57fa8a56-f03a-4aa4-b1ef-dcf3c4eb7d78",
+    "language": "en",
+    "layout": "fixed",
+    "numberOfPages": 2,
+    "title": "Legacy Fixed Layout"
+  },
+  "readingOrder": [
+    {
+      "href": "OEBPS/p1.xhtml",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/p2.xhtml",
+      "type": "application/xhtml+xml"
+    }
+  ],
+  "resources": [
+    {
+      "href": "OEBPS/toc.ncx",
+      "type": "application/x-dtbncx+xml"
+    }
+  ],
+  "toc": [
+    {
+      "href": "OEBPS/p1.xhtml",
+      "title": "Cover"
+    }
+  ]
+}

@@ -3,6 +3,8 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -14,8 +16,10 @@ import (
 // details with contents on their pages, the file as application/pdf, and a page
 // position that marks the current chapter.
 func TestPDFBooks(t *testing.T) {
-	app := newAppWithUploadDir(t, false, nil, t.TempDir())
+	uploads := t.TempDir()
+	app := newAppWithUploadDir(t, false, nil, uploads)
 	admin := app.setupAdmin()
+	device := app.device("ada", pw)
 	data, err := os.ReadFile(filepath.Join(sampleDir(t), "Books/Fixtures/field-guide.pdf"))
 	if err != nil {
 		t.Fatal(err)
@@ -30,15 +34,10 @@ func TestPDFBooks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var d struct {
-		summary
-		MinutesLeft int
-		Contents    []contentsEntry
-		Links       map[string]string
-	}
+	var d bookDetail
 	admin.json("GET", "/api/books/"+created.ID, nil, 200, &d)
 	if d.Format != "pdf" || d.Title != "A Small Field Guide" || d.PageCount != 12 || d.Cover == nil {
-		t.Fatalf("detail = %+v", d.summary)
+		t.Fatalf("detail = %+v", d.bookSummary)
 	}
 	starts := map[string]int{}
 	for _, c := range d.Contents {
@@ -64,6 +63,37 @@ func TestPDFBooks(t *testing.T) {
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/pdf" || !bytes.Equal(file, data) {
 		t.Fatalf("file: %d %s, %d bytes", res.StatusCode, res.Header.Get("Content-Type"), len(file))
 	}
+	if d.FileSize != int64(len(data)) || len(d.Fingerprint) != 32 {
+		t.Fatalf("PDF summary lacks byte size or revision: %+v", d.bookSummary)
+	}
+	for _, tc := range []struct {
+		token string
+		match string
+		want  int
+	}{
+		{"", res.Header.Get("ETag"), http.StatusUnauthorized},
+		{device.token, `"out-of-date"`, http.StatusPreconditionFailed},
+		{device.token, res.Header.Get("ETag"), http.StatusPartialContent},
+	} {
+		req, err := http.NewRequest("GET", app.srv.URL+d.Links["file"], nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.token != "" {
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+		}
+		req.Header.Set("Range", "bytes=0-7")
+		req.Header.Set("If-Match", tc.match)
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		part, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || response.StatusCode != tc.want || tc.want == http.StatusPartialContent && !bytes.Equal(part, data[:8]) {
+			t.Fatalf("conditional range: got %d, want %d, body length %d, error %v", response.StatusCode, tc.want, len(part), err)
+		}
+	}
 
 	// Page 6 is inside Chapter 2 (pages 5–7).
 	locator := map[string]any{"href": "publication.pdf", "type": "application/pdf",
@@ -83,4 +113,24 @@ func TestPDFBooks(t *testing.T) {
 
 	// The web publication routes are for EPUBs only.
 	admin.json("GET", "/api/books/"+created.ID+"/pub/manifest.json", nil, 400, nil)
+	filePath := filepath.Join(uploads, "Field Guide.pdf")
+	changedTime := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filePath, changedTime, changedTime); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest("GET", app.srv.URL+d.Links["file"], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+device.token)
+	req.Header.Set("Range", "bytes=0-7")
+	req.Header.Set("If-Match", `"`+d.Fingerprint+`"`)
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusPreconditionFailed {
+		t.Fatalf("range before reindex after a file change: %d", response.StatusCode)
+	}
 }

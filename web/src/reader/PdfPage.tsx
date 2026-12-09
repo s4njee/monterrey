@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { RenderingCancelledException, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
 import { pageAspect, type ComicPage } from './comicPages'
+import { PdfTextLayer } from './PdfTextLayer'
+import type { PdfHit } from './pdfText'
 import styles from './reader.module.css'
 
 /** Canvas pixels per page at most: enough for a sharp zoomed page, not enough to run out of memory. */
 const MAX_PIXELS = 16_000_000
 
 /** One PDF page drawn to a canvas. A new drawing replaces the old one only when it's done, so zooming doesn't flash. */
-export default function PdfPage({ doc, page, width, lazy, density }: {
+export default function PdfPage({ doc, page, width, lazy, density, match }: {
   doc: PDFDocumentProxy
   page: ComicPage
   width: number
   lazy: boolean
   density?: number
+  match?: PdfHit
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [failure, setFailure] = useState('')
@@ -53,12 +56,17 @@ export default function PdfPage({ doc, page, width, lazy, density }: {
     }
   }, [doc, number, width, lazy, density, retry])
 
-  return <div className={styles.comicPage} data-comic-page={number} role="img" aria-label={`Page ${number}`}
+  return <div className={`${styles.comicPage} ${styles.pdfPage}`} data-comic-page={number}
+    role={!lazy && density === undefined ? 'group' : undefined} aria-label={!lazy && density === undefined ? `PDF page ${number}` : undefined}
     style={{ width, aspectRatio: pageAspect(page) }}>
-    <div ref={box} className={styles.pdfCanvas} />
-    {failure && <button className={styles.control} type="button" onClick={() => {
-      setFailure('')
-      setRetry((n) => n + 1)
-    }}>Retry page {number}</button>}
+    <div ref={box} className={styles.pdfCanvas} data-pdf-canvas="" aria-hidden="true" />
+    {!lazy && !failure && density === undefined && <PdfTextLayer doc={doc} page={number} width={width} match={match} />}
+    {failure && <div className={styles.comicPageError}>
+      <p role="alert">Could not display PDF page {number}.</p>
+      <button className={styles.control} type="button" onClick={() => {
+        setFailure('')
+        setRetry((n) => n + 1)
+      }}>Retry page {number}</button>
+    </div>}
   </div>
 }

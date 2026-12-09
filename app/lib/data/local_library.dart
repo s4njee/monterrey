@@ -7,6 +7,7 @@ import 'package:drift/native.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
+import 'reading_marks.dart';
 
 String storageKey(String value) =>
     sha256.convert(utf8.encode(value)).toString();
@@ -25,7 +26,7 @@ class LocalLibrary extends GeneratedDatabase {
   final Directory directory;
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
   @override
   Iterable<TableInfo> get allTables => const [];
 
@@ -55,6 +56,7 @@ class LocalLibrary extends GeneratedDatabase {
       await customStatement(
         'ALTER TABLE reading_state ADD COLUMN progress_clock INTEGER',
       );
+      await _createReadingMarks();
     },
     onUpgrade: (_, from, to) async {
       if (from < 2) {
@@ -90,7 +92,118 @@ class LocalLibrary extends GeneratedDatabase {
           """);
         });
       }
+      if (from < 3) await _createReadingMarks();
     },
+  );
+
+  Future<void> _createReadingMarks() => customStatement('''
+    CREATE TABLE reading_marks (
+      account TEXT NOT NULL, book_id TEXT NOT NULL, kind TEXT NOT NULL,
+      id TEXT NOT NULL, locator TEXT NOT NULL, note TEXT NOT NULL,
+      created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+      PRIMARY KEY (account, book_id, kind, id)
+    )
+  ''');
+
+  Future<List<ReadingMark>> readingMarks(String account, String bookId) async =>
+      (await customSelect(
+            'SELECT * FROM reading_marks WHERE account = ? AND book_id = ? ORDER BY created_at, id',
+            variables: [Variable(account), Variable(bookId)],
+          ).get())
+          .map(
+            (row) => ReadingMark(
+              id: row.read<String>('id'),
+              kind: ReadingMarkKind.values.byName(row.read<String>('kind')),
+              locator: jsonDecode(row.read<String>('locator')) as Json,
+              note: row.read<String>('note'),
+              createdAt: row.read<int>('created_at'),
+              updatedAt: row.read<int>('updated_at'),
+            ),
+          )
+          .toList();
+
+  Future<bool> toggleBookmark(String account, Book book, Json locator) {
+    if (!hasReadingAnchor(locator)) {
+      throw ArgumentError('A bookmark needs a reading position.');
+    }
+    final id = storageKey(bookmarkAnchor(book, locator));
+    return transaction(() async {
+      final existing = await customSelect(
+        'SELECT id FROM reading_marks WHERE account = ? AND book_id = ? AND kind = ? AND id = ?',
+        variables: [
+          Variable(account),
+          Variable(book.id),
+          Variable(ReadingMarkKind.bookmark.name),
+          Variable(id),
+        ],
+      ).getSingleOrNull();
+      if (existing != null) {
+        await deleteReadingMark(account, book.id, ReadingMarkKind.bookmark, id);
+        return false;
+      }
+      await _writeReadingMark(
+        account,
+        book.id,
+        ReadingMarkKind.bookmark,
+        id,
+        locator,
+        '',
+      );
+      return true;
+    });
+  }
+
+  Future<void> savePageNote(
+    String account,
+    String bookId,
+    Json locator,
+    String text, {
+    String? id,
+  }) {
+    final note = text.trim();
+    if (!hasReadingAnchor(locator) || note.isEmpty || note.length > 3500) {
+      throw ArgumentError(
+        'A page note needs a reading position and note text.',
+      );
+    }
+    return _writeReadingMark(
+      account,
+      bookId,
+      ReadingMarkKind.pageNote,
+      id ?? newReadingMarkId(),
+      locator,
+      note,
+    );
+  }
+
+  Future<void> _writeReadingMark(
+    String account,
+    String bookId,
+    ReadingMarkKind kind,
+    String id,
+    Json locator,
+    String note,
+  ) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    return customStatement(
+      '''
+      INSERT INTO reading_marks (account, book_id, kind, id, locator, note, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (account, book_id, kind, id) DO UPDATE SET
+        locator = excluded.locator, note = excluded.note, updated_at = excluded.updated_at
+    ''',
+      [account, bookId, kind.name, id, jsonEncode(locator), note, now, now],
+    );
+  }
+
+  Future<void> deleteReadingMark(
+    String account,
+    String bookId,
+    ReadingMarkKind kind,
+    String id,
+  ) => customStatement(
+    'DELETE FROM reading_marks WHERE account = ? AND book_id = ? AND kind = ? AND id = ?',
+    [account, bookId, kind.name, id],
   );
 
   Future<void> _createSyncTables() async {
@@ -113,7 +226,10 @@ class LocalLibrary extends GeneratedDatabase {
   }
 
   String downloadDirectory(String account) => 'books/$account';
-  String filename(Book book) => '${storageKey(book.id)}.${book.format}';
+
+  /// Comics are kept as CBZ: a CBR is downloaded repacked as one.
+  String filename(Book book) =>
+      '${storageKey(book.id)}.${book.comic ? 'cbz' : book.format}';
   File download(String account, Book book) =>
       File('${directory.path}/${downloadDirectory(account)}/${filename(book)}');
 

@@ -1,10 +1,102 @@
 import { Fragment, useEffect, useId, useState, type FormEvent } from 'react'
-import { api, ApiError, type AdminLibrary, type Device, type ScanError, type ServerStatus, type User } from '../api'
+import {
+  api,
+  ApiError,
+  type AdminLibrary,
+  type Device,
+  type ScanError,
+  type ScanProgress,
+  type ServerStatus,
+  type UndatedComic,
+  type User,
+} from '../api'
 import { BookUploads } from './BookUploads'
+import { DevicesTable } from './DevicesTable'
 import { PasswordForm } from './PasswordForm'
 import styles from './pages.module.css'
 
+/** A library's comics with no cover date, loaded when opened (backlog-comics C2.2). */
+function UndatedComics({ library }: { library: AdminLibrary }) {
+  const [items, setItems] = useState<UndatedComic[] | null>(null)
+  const [error, setError] = useState('')
+  const load = () => {
+    if (items) return
+    api<{ items: UndatedComic[] }>('GET', `/api/admin/libraries/${library.id}/undated`)
+      .then((res) => setItems(res.items))
+      .catch((err) => setError(err instanceof Error ? err.message : String(err)))
+  }
+  return (
+    <details className={styles.details} onToggle={(event) => event.currentTarget.open && load()}>
+      <summary className="t-label">
+        {library.name}: {library.undated.toLocaleString()} {library.undated === 1 ? 'comic has' : 'comics have'} no date
+      </summary>
+      {error && <p className={styles.errorText}>{error}</p>}
+      {!items && !error && <p className="t-caption">Loading…</p>}
+      {items && (
+        <ul>
+          {items.map((c) => (
+            <li key={c.id}>
+              {c.title} — <span className={styles.mono}>{c.part ? `${c.path} › ${c.part}` : c.path}</span>
+            </li>
+          ))}
+          {items.length < library.undated && <li className="t-caption">and {library.undated - items.length} more</li>}
+        </ul>
+      )}
+    </details>
+  )
+}
+
 const when = (unix?: number) => (unix ? new Date(unix * 1000).toLocaleString() : '—')
+
+function CatalogAccess({ onCreate }: { onCreate: () => void }) {
+  const [name, setName] = useState('')
+  const [token, setToken] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function create(event: FormEvent) {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    try {
+      const created = await api<{ token: string }>('POST', '/api/me/opds-tokens', { name: name.trim() })
+      setToken(created.token)
+      setName('')
+      onCreate()
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <section>
+    <h2 className="t-section-title">Catalog access (OPDS)</h2>
+    <p>Add <code>{location.origin}/opds</code> in your reader. Use your Monterrey username and password, or create a catalog token to use as the password instead.</p>
+    <p>Catalog tokens can download books but cannot change your account or reading history. Revoke them under Your devices.</p>
+    {token ? <div className={styles.notice}>
+      <label className={styles.field}>Copy this token. It won’t be shown again.
+        <input className={styles.mono} type="text" readOnly autoComplete="off" spellCheck={false} value={token}
+          onFocus={(event) => event.currentTarget.select()} />
+      </label>
+      <button type="button" className={styles.secondaryButton} onClick={() => setToken('')}>Hide token</button>
+    </div> : <form className={styles.inlineForm} onSubmit={(event) => { void create(event) }}>
+      <label className={styles.field}>Token name
+        <input value={name} maxLength={64} onChange={(event) => setName(event.target.value)}
+          placeholder="For example, my e-reader" required />
+      </label>
+      <button type="submit" className={styles.secondaryButton} disabled={saving || !name.trim()}>Create catalog token</button>
+      {error && <p className={styles.errorText} role="alert">{error}</p>}
+    </form>}
+  </section>
+}
+
+/** "Scanning: 12,000 found", then "Scanning: read 300 of 23,000". */
+function scanning(p: ScanProgress) {
+  return p.phase === 'finding'
+    ? `Scanning: ${p.found.toLocaleString()} found`
+    : `Scanning: read ${p.read.toLocaleString()} of ${p.total.toLocaleString()}`
+}
 
 /** 1.2 GB, 850 MB: sizes as people read them (powers of 1000, like the server's messages). */
 function bytes(n: number) {
@@ -39,6 +131,19 @@ export function AdminPage({ me }: { me: User }) {
 
   const [version, setVersion] = useState(0)
   const reload = () => setVersion((v) => v + 1)
+
+  // While a library is being scanned, its progress is refreshed every few seconds, and
+  // everything else once it finishes.
+  const scanRunning = libs.some((l) => l.scan)
+  useEffect(() => {
+    if (!scanRunning) return
+    const timer = setInterval(() => {
+      api<AdminLibrary[]>('GET', '/api/admin/libraries')
+        .then((l) => (l.some((lib) => lib.scan) ? setLibs(l) : setVersion((v) => v + 1)))
+        .catch(() => {})
+    }, 3000)
+    return () => clearInterval(timer)
+  }, [scanRunning])
 
   useEffect(() => {
     let cancelled = false
@@ -106,7 +211,7 @@ export function AdminPage({ me }: { me: User }) {
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Folder</th>
+                <th>Folders</th>
                 <th>Books</th>
                 <th>Missing</th>
                 <th>Unreadable</th>
@@ -118,15 +223,29 @@ export function AdminPage({ me }: { me: User }) {
                 <tr key={l.id}>
                   <td>{l.name}</td>
                   <td className={styles.mono}>{l.root}</td>
-                  <td>{l.books}</td>
+                  <td>
+                    {l.books}
+                    {l.duplicates > 0 && <div className="t-caption">{l.duplicates} copies listed once</div>}
+                  </td>
                   <td>{l.missing}</td>
                   <td>{l.errors}</td>
-                  <td>{l.scanError ? <span className={styles.errorText}>{l.scanError}</span> : when(l.scanFinishedAt)}</td>
+                  <td>
+                    {l.scan ? (
+                      <span role="status">{scanning(l.scan)}</span>
+                    ) : l.scanError ? (
+                      <span className={styles.errorText}>{l.scanError}</span>
+                    ) : (
+                      when(l.scanFinishedAt)
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
           {libs.some((lib) => lib.writable) && <BookUploads onComplete={reload} />}
+          {libs.filter((lib) => lib.undated > 0).map((lib) => (
+            <UndatedComics key={lib.id} library={lib} />
+          ))}
           {errors.length > 0 && (
             <details className={styles.details}>
               <summary className="t-label">{errors.length} file(s) could not be read</summary>
@@ -235,42 +354,18 @@ export function AdminPage({ me }: { me: User }) {
 
       <section>
         <h2 className="t-section-title">Password</h2>
-        <PasswordForm me={me} onChanged={(text) => {
+        <PasswordForm username={me.username} onChanged={(text) => {
           setMessage(text)
           reload()
         }} />
       </section>
 
+      <CatalogAccess onCreate={reload} />
       <section>
         <h2 className="t-section-title">Your devices</h2>
-        <table className={styles.table}>
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Type</th>
-              <th>Last used</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {devices.map((d) => (
-              <tr key={d.id}>
-                <td>
-                  {d.name || 'Unnamed'} {d.current && <span className={styles.badge}>this browser</span>}
-                </td>
-                <td>{d.kind === 'device' ? `App (${d.platform || 'unknown'})` : 'Web session'}</td>
-                <td>{when(d.lastUsedAt)}</td>
-                <td className={styles.rowActions}>
-                  {!d.current && (
-                    <button className={styles.linkButton} onClick={() => act(() => api('DELETE', `/api/me/devices/${d.id}`), 'Signed out.')}>
-                      Sign out
-                    </button>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <DevicesTable devices={devices} here="this browser" onSignOut={(d) => {
+          void act(() => api('DELETE', `/api/me/devices/${d.id}`), d.scope === 'opds' ? 'Catalog token revoked.' : 'Signed out.')
+        }} />
       </section>
     </div>
   )

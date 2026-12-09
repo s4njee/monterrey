@@ -20,6 +20,8 @@ import (
 	"github.com/readium/go-toolkit/pkg/util/url"
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp" // cover format
+
+	"monterrey/server/internal/comics"
 )
 
 // Cover sizes, by width in pixels. Grid covers render ~121pt wide (×2 for
@@ -89,7 +91,7 @@ func writeCovers(dataDir, bookID string, original []byte) (err error) {
 			err = fmt.Errorf("cover parser panic: %v", r)
 		}
 	}()
-	img, _, err := image.Decode(bytes.NewReader(original))
+	img, err := comics.Decode(bytes.NewReader(original))
 	if err != nil {
 		return fmt.Errorf("decode cover: %w", err)
 	}
@@ -120,7 +122,7 @@ func resize(img image.Image, width int) image.Image {
 	if b.Dx() <= width {
 		return img
 	}
-	h := b.Dy() * width / b.Dx()
+	h := max(1, b.Dy()*width/b.Dx())
 	dst := image.NewRGBA(image.Rect(0, 0, width, h))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), img, b, draw.Over, nil)
 	return dst
@@ -136,12 +138,17 @@ func removeCovers(dataDir, bookID string) {
 }
 
 // formatOf decides by extension.
+// comicFormats are the formats a comics-only library indexes.
+var comicFormats = map[string]bool{"cbz": true, "cbr": true}
+
 func formatOf(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".epub":
 		return "epub"
 	case ".cbz":
 		return "cbz"
+	case ".cbr":
+		return "cbr"
 	case ".pdf":
 		return "pdf"
 	}

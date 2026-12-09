@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +8,7 @@ import '../data/session.dart';
 import '../reader/comic_engine.dart';
 import '../reader/epub_engine.dart';
 import '../reader/pdf_engine.dart';
+import '../reader/reader_brightness.dart';
 import '../reader/spreads.dart';
 import '../theme/paper_theme.dart';
 
@@ -44,6 +46,16 @@ class ReadingSettingsSheet extends StatelessWidget {
 
   bool get _sidebar => onClose != null;
 
+  /// Whether the page-turn style applies to the open book (TAB-4): comics,
+  /// and PDFs on Android, when their pages turn. EPUBs turn without the slide
+  /// (Readium's taps in the text do), and so do iOS PDFs whatever Readium is
+  /// asked (checked on the iPad Air simulator).
+  bool get _turnsOnTap => switch ((comic, pdf)) {
+    (final ComicEngine c, _) => c.tapTurns,
+    (_, final PdfEngine p) => p.tapTurns && Platform.isAndroid,
+    _ => false,
+  };
+
   void _set(ReadingSettings s) => unawaited(session.setReading(s));
 
   @override
@@ -58,6 +70,38 @@ class ReadingSettingsSheet extends StatelessWidget {
       child: Builder(builder: _panel),
     ),
   );
+
+  /// Slide or None (TAB-4). Reduce Motion always turns without the slide.
+  /// Brightness, the clock: settings of this phone or tablet's screen.
+  bool get _device => Platform.isAndroid || Platform.isIOS;
+
+  /// The reader's brightness for the page theme in use (TAB-7).
+  Widget _brightness(PageTheme theme) => _Brightness(
+    value: session.readerBrightness[theme],
+    onChanged: (v) => unawaited(session.setReaderBrightness(theme, v)),
+  );
+
+  List<Widget> _pageTurn(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    return [
+      _Choice<PageTurn>(
+        label: 'Page turn',
+        value: still ? PageTurn.none : session.pageTurn,
+        values: PageTurn.values,
+        name: (t) => t.label,
+        onChanged: still ? null : (t) => unawaited(session.setPageTurn(t)),
+      ),
+      if (still)
+        Text(
+          Platform.isIOS
+              ? 'Pages turn without the slide while Reduce Motion is on.'
+              : 'Pages turn without the slide while Remove animations is on.',
+          style: PaperText.caption.copyWith(
+            color: context.colors.textSecondary,
+          ),
+        ),
+    ];
+  }
 
   Widget _panel(BuildContext context) {
     final c = context.colors;
@@ -130,6 +174,10 @@ class ReadingSettingsSheet extends StatelessWidget {
           kelvin: s.kelvin,
           onChanged: (v) => _set(s.copyWith(warmth: v)),
         ),
+        if (_device) ...[
+          const SizedBox(height: PaperSpace.s8),
+          _brightness(s.shownTheme(night: appNight)),
+        ],
         const SizedBox(height: PaperSpace.s16),
         if (comic case final ComicEngine engine) ...[
           _Choice<ComicLayout>(
@@ -146,6 +194,7 @@ class ReadingSettingsSheet extends StatelessWidget {
             name: (d) => d.label,
             onChanged: engine.setDirection,
           ),
+          if (_turnsOnTap) ..._pageTurn(context),
         ] else if (pdf case final PdfEngine engine) ...[
           _Choice<PdfPageLayout>(
             label: 'Layout',
@@ -154,6 +203,7 @@ class ReadingSettingsSheet extends StatelessWidget {
             name: (l) => l.label,
             onChanged: engine.setLayout,
           ),
+          if (_turnsOnTap) ..._pageTurn(context),
         ] else if (epub case final EpubEngine engine when fixed) ...[
           _Choice<PageChoice>(
             label: 'Pages',
@@ -196,6 +246,21 @@ class ReadingSettingsSheet extends StatelessWidget {
           ],
           _Advanced(settings: s, onChanged: _set),
         ],
+        if (_device)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(
+              'Clock and battery',
+              style: PaperText.body.copyWith(color: c.ink),
+            ),
+            subtitle: Text(
+              'In a corner of the page, with the controls hidden too.',
+              style: PaperText.caption.copyWith(color: c.textSecondary),
+            ),
+            value: session.readerClock,
+            onChanged: (v) => unawaited(session.setReaderClock(v)),
+          ),
         const SizedBox(height: PaperSpace.s8),
         Align(
           alignment: AlignmentDirectional.centerStart,
@@ -434,6 +499,73 @@ class _Warmth extends StatelessWidget {
 }
 
 /// Text size: small A · dots · large A. Tapping either side steps the size.
+/// The reader's brightness: the screen's own, then a dark layer below its
+/// lowest. Unset, it follows the system and sits where the system is.
+class _Brightness extends StatelessWidget {
+  const _Brightness({required this.value, required this.onChanged});
+
+  final double? value;
+  final ValueChanged<double?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final label = PaperText.label.copyWith(color: c.textSecondary);
+    final set = value;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('Brightness', style: label)),
+            if (set != null)
+              TextButton(
+                onPressed: () => onChanged(null),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('Use system'),
+              ),
+            Text(set == null ? 'System' : brightnessLabel(set), style: label),
+          ],
+        ),
+        ValueListenableBuilder(
+          valueListenable: ReaderBrightness.system,
+          builder: (context, system, _) => Row(
+            children: [
+              Icon(Icons.brightness_low, size: 18, color: c.textTertiary),
+              Expanded(
+                child: SliderTheme(
+                  // The unfilled part shows on every page theme.
+                  data: SliderTheme.of(context).copyWith(
+                    activeTrackColor: c.accent,
+                    inactiveTrackColor: c.line,
+                    thumbColor: c.accent,
+                  ),
+                  child: Slider(
+                    value: set ?? system ?? 1,
+                    semanticFormatterCallback: brightnessLabel,
+                    onChanged: onChanged,
+                  ),
+                ),
+              ),
+              Icon(Icons.brightness_high, size: 18, color: c.textTertiary),
+            ],
+          ),
+        ),
+        if (set != null && set < dimBelow)
+          Text(
+            'Dimmer than the screen goes on its own. Leaving the book puts it '
+            'back.',
+            style: PaperText.caption.copyWith(color: c.textSecondary),
+          ),
+      ],
+    );
+  }
+}
+
 class _SizeStepper extends StatelessWidget {
   const _SizeStepper({required this.size, required this.onChanged});
 
@@ -794,12 +926,14 @@ class _Choice<T> extends StatelessWidget {
   final T value;
   final List<T> values;
   final String Function(T) name;
-  final ValueChanged<T> onChanged;
+  final ValueChanged<T>? onChanged;
 
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    final changed = onChanged;
     return ListTile(
+      enabled: changed != null,
       contentPadding: EdgeInsets.zero,
       title: Text(label, style: PaperText.body.copyWith(color: c.ink)),
       trailing: DropdownButton<T>(
@@ -809,9 +943,11 @@ class _Choice<T> extends StatelessWidget {
           for (final v in values)
             DropdownMenuItem(value: v, child: Text(name(v))),
         ],
-        onChanged: (v) {
-          if (v != null) onChanged(v);
-        },
+        onChanged: changed == null
+            ? null
+            : (v) {
+                if (v != null) changed(v);
+              },
       ),
     );
   }

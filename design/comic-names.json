@@ -1,0 +1,40 @@
+{
+  "about": "How comic file and folder names are read (backlog-comics.md C2.2): cover date, series with its volume, issue number and title. folders: the date a folder name gives the comics inside it, such as the chronology's weekly release folders. Release-group tags are dropped; edition tags are kept in the title. yearTag marks a date that is only a year in brackets, which other sources can improve on. Used by server/internal/comics/names_test.go and desktop/core/src/comic_names.rs.",
+  "cases": [
+    { "name": "a chronology issue", "input": "197406 Amazing Spider-Man v1 133.cbr", "year": 1974, "month": 6, "series": "Amazing Spider-Man v1", "number": "133", "title": "Amazing Spider-Man v1 #133" },
+    { "name": "an issue folder inside a volume archive", "input": "200408 Amazing Spider-Man v1 050 (Sony Pictures Edition)", "year": 2004, "month": 8, "series": "Amazing Spider-Man v1", "number": "50", "title": "Amazing Spider-Man v1 #50 (Sony Pictures Edition)" },
+    { "name": "month 00 is the year only", "input": "199400 Midnight Sons Ashcan Edition", "year": 1994, "month": 0, "series": "", "number": "", "title": "Midnight Sons Ashcan Edition" },
+    { "name": "notes and a scan date in brackets", "input": "194708 * Willie Comics 009 [19470601] fc only [not yet scanned]", "year": 1947, "month": 8, "series": "Willie Comics", "number": "9", "title": "Willie Comics #9" },
+    { "name": "release tags dropped, year kept", "input": "Star Wars - Doctor Aphra 025 (2018) (Digital) (Kileko-Empire).cbr", "year": 2018, "month": 0, "series": "Star Wars - Doctor Aphra", "number": "25", "title": "Star Wars - Doctor Aphra #25", "yearTag": true },
+    { "name": "a decimal issue", "input": "Amazing Spider-Man 700.4 (2014) (digital-Empire).cbz", "year": 2014, "month": 0, "series": "Amazing Spider-Man", "number": "700.4", "title": "Amazing Spider-Man #700.4", "yearTag": true },
+    { "name": "a date in square brackets", "input": "Kid Colt 001 [20090304] (webrip by AJ).cbz", "year": 2009, "month": 3, "series": "Kid Colt", "number": "1", "title": "Kid Colt #1" },
+    { "name": "of 12 is dropped", "input": "Dead Man Logan 06 (of 12) (2019) (Digital) (Zone-Empire).cbr", "year": 2019, "month": 0, "series": "Dead Man Logan", "number": "6", "title": "Dead Man Logan #6", "yearTag": true },
+    { "name": "a covers gallery", "input": "201201 Brilliant v1 002 03 of 03 covers.cbr", "year": 2012, "month": 1, "series": "Brilliant v1", "number": "2", "title": "Brilliant v1 #2 (Covers)" },
+    { "name": "a number after a hash and tags in between", "input": "Captain America - A Little Help (MDCE)(2010) #1 (webrip NameWithheld).cbz", "year": 2010, "month": 0, "series": "Captain America - A Little Help", "number": "1", "title": "Captain America - A Little Help #1 (MDCE)", "yearTag": true },
+    { "name": "an edition kept", "input": "House of M 001 (Directors Cut).cbz", "year": 0, "month": 0, "series": "House of M", "number": "1", "title": "House of M #1 (Directors Cut)" },
+    { "name": "a collection without a number", "input": "200500 Marvel Team-Up v2 (TPB) fc only", "year": 2005, "month": 0, "series": "", "number": "", "title": "Marvel Team-Up v2 (TPB)" },
+    { "name": "a year in a series name isn't an issue", "input": "X-Men 2099.cbz", "year": 0, "month": 0, "series": "", "number": "", "title": "X-Men 2099" },
+    { "name": "but an issue after it is", "input": "199504 X-Men 2099 v1 019.cbz", "year": 1995, "month": 4, "series": "X-Men 2099 v1", "number": "19", "title": "X-Men 2099 v1 #19" },
+    { "name": "issue zero", "input": "199707 Uncanny X-Men v1 -01.cbz", "year": 1997, "month": 7, "series": "Uncanny X-Men v1", "number": "-1", "title": "Uncanny X-Men v1 #-1" },
+    { "name": "vol written out", "input": "Muscle & Fitness vol66 08.cbz", "year": 0, "month": 0, "series": "Muscle & Fitness v66", "number": "8", "title": "Muscle & Fitness v66 #8" },
+    { "name": "a half issue", "input": "X-Men 0.5 [Wizard].cbz", "year": 0, "month": 0, "series": "X-Men", "number": "0.5", "title": "X-Men #0.5" },
+    { "name": "a season tag", "input": "Blonde Phantom Comics v1 014 [Summer].cbz", "year": 0, "month": 0, "series": "Blonde Phantom Comics v1", "number": "14", "title": "Blonde Phantom Comics v1 #14" },
+    { "name": "a mismatched bracket", "input": "199500 X-Men - Twilight of the Age of Apocalypse [TPB } fc only", "year": 1995, "month": 0, "series": "", "number": "", "title": "X-Men - Twilight of the Age of Apocalypse" },
+    { "name": "a plain name", "input": "Hot Shots - X-Men.cbz", "year": 0, "month": 0, "series": "", "number": "", "title": "Hot Shots - X-Men" },
+    { "name": "a month past 12 is no month", "input": "195613 Gunsmoke Western v1 037.cbz", "year": 1956, "month": 0, "series": "Gunsmoke Western v1", "number": "37", "title": "Gunsmoke Western v1 #37" },
+    { "name": "an inline date and the number in a tag", "input": "Ironheart, 2019-11-27 (#12) (digital) (Glorith-HD).cbz", "year": 2019, "month": 11, "series": "Ironheart", "number": "12", "title": "Ironheart #12" },
+    { "name": "a number in a tag without a hash", "input": "Marauders, 2019-11-20 (02) (digital) (Glorith-HD).cbz", "year": 2019, "month": 11, "series": "Marauders", "number": "2", "title": "Marauders #2" },
+    { "name": "a newspaper strip's date range", "input": "Amazing Spider-Man newspaper strip 19781101-19781130.cbz", "year": 1978, "month": 11, "series": "", "number": "", "title": "Amazing Spider-Man newspaper strip" }
+  ],
+  "folders": [
+    { "name": "a release day", "input": "20180124", "year": 2018, "month": 1 },
+    { "name": "a release day with dots and words", "input": "2019.02.20 Marvel Week+", "year": 2019, "month": 2 },
+    { "name": "a year and month", "input": "CMC 2012 02", "year": 2012, "month": 2 },
+    { "name": "a year at the end of a scrambled name", "input": "79ghthtyhtyhy5h2014", "year": 2014, "month": 0 },
+    { "name": "a year before a part", "input": "73ghythjnythry2010-Pt2", "year": 2010, "month": 0 },
+    { "name": "a year in brackets", "input": "Complete Marvel Comics Chronology Part 12 (2014)", "year": 2014, "month": 0 },
+    { "name": "a range of years is no date", "input": "Complete Marvel Comics Chronology Part 05 (1980-1989)", "year": 0, "month": 0 },
+    { "name": "a series folder is no date", "input": "X-Men 2099", "year": 0, "month": 0 },
+    { "name": "an issue folder is dated by its prefix", "input": "198304 Thor v1 330", "year": 1983, "month": 4 }
+  ]
+}

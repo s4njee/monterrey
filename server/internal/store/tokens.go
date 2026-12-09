@@ -12,6 +12,7 @@ type Token struct {
 	Kind       string `json:"kind"` // device | session
 	Name       string `json:"name"`
 	Platform   string `json:"platform"`
+	Scope      string `json:"scope,omitempty"` // empty for regular sessions and devices
 	CreatedAt  int64  `json:"createdAt"`
 	LastUsedAt *int64 `json:"lastUsedAt,omitempty"`
 	ExpiresAt  *int64 `json:"expiresAt,omitempty"`
@@ -19,24 +20,33 @@ type Token struct {
 
 // CreateToken stores the hash of a new secret.
 func (s *Store) CreateToken(ctx context.Context, userID int64, kind, hash, name, platform string, expiresAt *int64) (*Token, error) {
+	return s.createToken(ctx, userID, kind, hash, name, platform, "", expiresAt)
+}
+
+// CreateOPDSToken issues a catalog-only token. It is revocable as a device.
+func (s *Store) CreateOPDSToken(ctx context.Context, userID int64, hash, name string) (*Token, error) {
+	return s.createToken(ctx, userID, "device", hash, name, "opds", "opds", nil)
+}
+
+func (s *Store) createToken(ctx context.Context, userID int64, kind, hash, name, platform, scope string, expiresAt *int64) (*Token, error) {
 	now := s.nowUnix()
-	res, err := s.DB.ExecContext(ctx, `INSERT INTO tokens (user_id, kind, token_hash, name, platform, created_at, last_used_at, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, userID, kind, hash, name, platform, now, now, expiresAt)
+	res, err := s.DB.ExecContext(ctx, `INSERT INTO tokens (user_id, kind, token_hash, name, platform, scope, created_at, last_used_at, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, userID, kind, hash, name, platform, scope, now, now, expiresAt)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	return &Token{ID: id, UserID: userID, Kind: kind, Name: name, Platform: platform, CreatedAt: now, LastUsedAt: &now, ExpiresAt: expiresAt}, nil
+	return &Token{ID: id, UserID: userID, Kind: kind, Name: name, Platform: platform, Scope: scope, CreatedAt: now, LastUsedAt: &now, ExpiresAt: expiresAt}, nil
 }
 
 // Authenticate resolves a token hash to its (enabled) user and token, and bumps last_used_at.
 func (s *Store) Authenticate(ctx context.Context, hash string) (*User, *Token, error) {
 	now := s.nowUnix()
 	var t Token
-	err := s.DB.QueryRowContext(ctx, `SELECT t.id, t.user_id, t.kind, t.name, t.platform, t.created_at, t.last_used_at, t.expires_at
+	err := s.DB.QueryRowContext(ctx, `SELECT t.id, t.user_id, t.kind, t.name, t.platform, t.scope, t.created_at, t.last_used_at, t.expires_at
 		FROM tokens t JOIN users u ON u.id = t.user_id
 		WHERE t.token_hash = ? AND t.revoked_at IS NULL AND (t.expires_at IS NULL OR t.expires_at > ?) AND u.disabled = 0`,
-		hash, now).Scan(&t.ID, &t.UserID, &t.Kind, &t.Name, &t.Platform, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt)
+		hash, now).Scan(&t.ID, &t.UserID, &t.Kind, &t.Name, &t.Platform, &t.Scope, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, ErrNotFound
 	}
@@ -57,7 +67,7 @@ func (s *Store) Authenticate(ctx context.Context, hash string) (*User, *Token, e
 
 // Tokens lists a user's active tokens.
 func (s *Store) Tokens(ctx context.Context, userID int64) ([]Token, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, user_id, kind, name, platform, created_at, last_used_at, expires_at FROM tokens
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, user_id, kind, name, platform, scope, created_at, last_used_at, expires_at FROM tokens
 		WHERE user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?) ORDER BY COALESCE(last_used_at, created_at) DESC`,
 		userID, s.nowUnix())
 	if err != nil {
@@ -67,7 +77,7 @@ func (s *Store) Tokens(ctx context.Context, userID int64) ([]Token, error) {
 	out := []Token{}
 	for rows.Next() {
 		var t Token
-		if err := rows.Scan(&t.ID, &t.UserID, &t.Kind, &t.Name, &t.Platform, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.UserID, &t.Kind, &t.Name, &t.Platform, &t.Scope, &t.CreatedAt, &t.LastUsedAt, &t.ExpiresAt); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

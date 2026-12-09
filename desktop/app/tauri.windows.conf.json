@@ -1,0 +1,23 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["msi"],
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "../../LICENSE": "LICENSE.txt",
+      "../packaging/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt",
+      "../packaging/UnRAR-license.txt": "UnRAR-license.txt"
+    },
+    "fileAssociations": [
+      { "ext": ["epub"], "mimeType": "application/epub+zip", "name": "EPUB book", "role": "Viewer" },
+      { "ext": ["pdf"], "mimeType": "application/pdf", "name": "PDF document", "role": "Viewer" },
+      { "ext": ["cbz"], "mimeType": "application/vnd.comicbook+zip", "name": "Comic book (CBZ)", "role": "Viewer" },
+      { "ext": ["cbr"], "mimeType": "application/vnd.comicbook-rar", "name": "Comic book (CBR)", "role": "Viewer" },
+      { "ext": ["cb7"], "mimeType": "application/x-cb7", "name": "Comic book (CB7)", "role": "Viewer" },
+      { "ext": ["cbt"], "mimeType": "application/x-cbt", "name": "Comic book (CBT)", "role": "Viewer" }
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true }
+    }
+  }
+}

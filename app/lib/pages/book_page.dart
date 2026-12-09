@@ -8,10 +8,20 @@ import '../theme/paper_theme.dart';
 import '../ui/book_cover.dart';
 import '../ui/paper_widgets.dart';
 import 'common.dart';
-import 'highlight_editor.dart';
+import 'download_widgets.dart';
 import 'reader_page.dart';
+import 'reading_marks_sheet.dart';
 
-enum _BookAction { want, reading, finished, collection, download, remove, info }
+enum _BookAction {
+  want,
+  reading,
+  finished,
+  collection,
+  download,
+  next,
+  remove,
+  info,
+}
 
 class BookPage extends StatefulWidget {
   const BookPage({
@@ -82,7 +92,21 @@ class _BookPageState extends State<BookPage> {
         case _BookAction.finished:
           await session.setStatus(book, action.name);
         case _BookAction.download:
-          await session.downloadBook(book);
+          // Joins the download queue; the row under the title shows how it goes.
+          await session.queueDownload(book);
+        case _BookAction.next:
+          final queued = await session.downloadNext(book);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(switch (queued) {
+                  0 => 'The next books are already downloaded, or finished.',
+                  1 => '1 book added to your downloads.',
+                  _ => '$queued books added to your downloads.',
+                }),
+              ),
+            );
+          }
         case _BookAction.remove:
           await session.removeDownload(book);
         case _BookAction.info:
@@ -136,11 +160,11 @@ class _BookPageState extends State<BookPage> {
     await session.setCollection(book, name, remove: remove);
   }
 
-  void _notes(Book book) => showModalBottomSheet<void>(
+  void _readingMarks(Book book) => showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
-    builder: (context) => BookNotes(
+    builder: (context) => ReadingMarksSheet(
       session: session,
       book: book,
       onOpen: (locator) {
@@ -201,10 +225,20 @@ class _BookPageState extends State<BookPage> {
                                 value: _BookAction.remove,
                                 child: Text('Remove download'),
                               )
-                            else
+                            else if (session.downloads.item(
+                                  session.account,
+                                  book,
+                                ) ==
+                                null)
                               const PopupMenuItem(
                                 value: _BookAction.download,
                                 child: Text('Download'),
+                              ),
+                            if (book.series.isNotEmpty &&
+                                book.seriesIndex != null)
+                              const PopupMenuItem(
+                                value: _BookAction.next,
+                                child: Text('Download next 3 in series'),
                               ),
                             const PopupMenuItem(
                               value: _BookAction.info,
@@ -237,25 +271,23 @@ class _BookPageState extends State<BookPage> {
                       padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 32),
                       children: [
                         _hero(book),
-                        if (_busy)
-                          ListenableBuilder(
-                            listenable: session.downloads,
-                            builder: (context, _) {
-                              final progress = session.downloads.progress(
-                                session.account,
-                                book,
-                              );
-                              return Padding(
-                                padding: const EdgeInsets.only(top: 16),
-                                child: LinearProgressIndicator(
-                                  value: progress != null && progress >= 0
-                                      ? progress
-                                      : null,
-                                  semanticsLabel: 'Book download progress',
-                                ),
-                              );
-                            },
-                          ),
+                        ListenableBuilder(
+                          listenable: session.downloads,
+                          builder: (context, _) {
+                            final item = session.downloads.item(
+                              session.account,
+                              book,
+                            );
+                            if (item == null) return const SizedBox.shrink();
+                            return Padding(
+                              padding: const EdgeInsets.only(top: 16),
+                              child: DownloadControls(
+                                session: session,
+                                item: item,
+                              ),
+                            );
+                          },
+                        ),
                         if (_error != null) ...[
                           const SizedBox(height: 16),
                           InlineError(message: _error!, onRetry: _retryAction),
@@ -359,7 +391,7 @@ class _BookPageState extends State<BookPage> {
                   'left',
                 ),
               if (!book.paged)
-                _stat('${session.highlights(book.id).length}', 'highlights'),
+                _stat('${session.highlights(book.id).length}', 'quotes'),
             ],
           ),
           const SizedBox(height: 16),
@@ -375,11 +407,10 @@ class _BookPageState extends State<BookPage> {
                     : 'Start reading',
                 onPressed: _busy ? null : () => _read(book),
               ),
-              if (!book.paged)
-                PillButton.secondary(
-                  label: 'Notes',
-                  onPressed: () => _notes(book),
-                ),
+              PillButton.secondary(
+                label: 'Reading marks',
+                onPressed: () => _readingMarks(book),
+              ),
               if (book.comic && !session.downloaded(book))
                 PillButton.secondary(
                   label: 'Read online',

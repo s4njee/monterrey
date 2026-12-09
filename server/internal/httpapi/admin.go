@@ -213,6 +213,8 @@ func (a *api) adminLibraries(w http.ResponseWriter, r *http.Request) {
 	type adminLibrary struct {
 		store.Library
 		Writable bool `json:"writable,omitempty"`
+		// Scan is the running scan's progress, if one is running.
+		Scan *library.Progress `json:"scan,omitempty"`
 	}
 	var upload library.Root
 	if a.Scanner != nil {
@@ -220,9 +222,32 @@ func (a *api) adminLibraries(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]adminLibrary, 0, len(libs))
 	for _, lib := range libs {
-		out = append(out, adminLibrary{lib, upload.Writable && upload.ID == lib.ID})
+		l := adminLibrary{Library: lib, Writable: upload.Writable && upload.ID == lib.ID}
+		if a.Scanner != nil {
+			if p, ok := a.Scanner.Progress(lib.ID); ok {
+				l.Scan = &p
+			}
+		}
+		out = append(out, l)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// adminUndated lists a library's comics that have no cover date (backlog-comics C2.2).
+func (a *api) adminUndated(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || !a.knownLibraries(w, r, []int64{id}) {
+		if err != nil {
+			writeError(w, http.StatusNotFound, "no such library")
+		}
+		return
+	}
+	comics, err := a.Store.UndatedComics(r.Context(), id, 1000)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": comics})
 }
 
 const maxUploadBytes = 512 << 20

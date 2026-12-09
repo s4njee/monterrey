@@ -11,12 +11,11 @@
 pkgname=monterrey-desktop-git
 pkgver=0.1.0.r0.g0000000
 pkgrel=1
-pkgdesc='A small EPUB and comic reader'
+pkgdesc='A small EPUB, PDF and comic reader'
 arch=('x86_64' 'aarch64')
 url='https://github.com/s4njee/monterrey'
-# The project has no licence yet (choose one before publishing to the AUR).
 # CBR support compiles in UnRAR's source, under its own licence (installed below).
-license=('LicenseRef-proprietary' 'LicenseRef-UnRAR')
+license=('MIT' 'LicenseRef-UnRAR')
 depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'gdk-pixbuf2' 'libsoup3' 'dbus'
          'hicolor-icon-theme' 'libgcc' 'libstdc++' 'glibc')
 makedepends=('git' 'cargo' 'npm')
@@ -65,5 +64,6 @@ package() {
     case $size in 512) file=icon.png ;; *) file=${size}x${size}.png ;; esac
     install -Dm644 "desktop/app/icons/$file" "$pkgdir/usr/share/icons/hicolor/${size}x${size}/apps/monterrey.png"
   done
-  install -Dm644 desktop/packaging/UnRAR-license.txt -t "$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 LICENSE desktop/packaging/{THIRD_PARTY_NOTICES.txt,UnRAR-license.txt} \
+    -t "$pkgdir/usr/share/licenses/$pkgname"
 }

@@ -1,0 +1,4 @@
+[target.x86_64-pc-windows-msvc]
+# Keep the C/C++ runtime (including UnRAR's C++ runtime) in the executable so
+# an offline Windows install doesn't depend on the Visual C++ Redistributable.
+rustflags = ["-C", "target-feature=+crt-static"]

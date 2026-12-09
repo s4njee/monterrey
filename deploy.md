@@ -26,11 +26,12 @@ There are also `make deploy-server`, `make deploy-ios` and `make deploy-status` 
 | Admin | `root`, created on first start from `MONTERREY_ADMIN_USER`/`MONTERREY_ADMIN_PASSWORD` in `.env` |
 | Discovery | Advertised on the LAN as **"Monterrey on freya"** (`_monterrey._tcp`, host `monterrey-freya.local`) |
 | Books | `/mnt/raid6/ebooks` as the library "Library", and `~/ebooks` as "Home ebooks", both mounted read-only |
+| Comics | `/mnt/raid6/comics` mounted read-only at `/comics`. "Marvel" is `Marvel/` plus chronology parts 01–04 (1939–1979), comics only (see below) |
 | Data | `./data` (SQLite database, covers, cache) |
 | Mac | `192.168.50.248`, which builds and installs the app on the iPad Air (M2) |
 
-The server indexes **EPUB, CBZ and PDF** files only. Everything else in the books folder is
-ignored, including audiobooks and CBR comics. Since PDF support (backlog F1.1) the piano
+The server indexes **EPUB, CBZ, CBR and PDF** files only. Everything else in the books folder
+is ignored, including audiobooks and CB7 comics. Since PDF support (backlog F1.1) the piano
 scores and other PDFs in these folders are indexed as books too. A book that is in both
 folders appears twice, once in each library.
 
@@ -71,6 +72,37 @@ folders appears twice, once in each library.
 
    `tools/deploy.sh server` checks that every mounted folder exists before it starts the
    server, and `tools/deploy.sh status` shows the book count for each library.
+
+   **A library from several folders.** Separate the folders with `;`. Book paths are kept
+   relative to the folder that holds them all. `MONTERREY_COMIC_LIBRARIES` lists the
+   libraries that show only comics (CBZ and CBR), so the PDFs, pictures and audio among
+   them aren't listed as books. For the Marvel comics on freya (see
+   [backlog-comics.md](backlog-comics.md)):
+
+   ```yaml
+   # compose.override.yaml
+   services:
+     monterrey:
+       volumes:
+         - /mnt/raid6/comics:/comics:ro
+   ```
+
+   ```bash
+   # .env (one line)
+   MONTERREY_LIBRARIES=Library=/books,Home ebooks=/ebooks,Marvel=/comics/Marvel;/comics/Complete Marvel Comics Chronology Part 01 (1939-1949);/comics/Complete Marvel Comics Chronology Part 02 (1950-1959);/comics/Complete Marvel Comics Chronology Part 03 (1960-1969);/comics/Complete Marvel Comics Chronology Part 04 (1970-1979);/comics/Complete Marvel Comics Chronology Part 05 (1980-1989);/comics/Complete Marvel Comics Chronology Part 06 (1990-1999);/comics/Complete Marvel Comics Chronology Part 07 (2000-2009);/comics/Complete Marvel Comics Chronology Part 08 (2010);/comics/Complete Marvel Comics Chronology Part 09 (2011);/comics/Complete Marvel Comics Chronology Part 10 (2012);/comics/Complete Marvel Comics Chronology Part 11 (2013);/comics/Complete Marvel Comics Chronology Part 12 (2014);/comics/Complete Marvel Comics Chronology Part 13 (2015);/comics/Complete Marvel Comics Chronology Part 14 (2016);/comics/Complete Marvel Comics Chronology Part 15 (2017);/comics/Complete Marvel Comics Chronology Part 16 (2018);/comics/Complete Marvel Comics Chronology Part 17 (2019)
+   MONTERREY_COMIC_LIBRARIES=Marvel
+   ```
+
+   Parts 05–17 hold only empty placeholders for the comics that were moved into
+   `Marvel/`, but their names and folders carry each comic's date, so they're in the
+   library too: comics whose own names have no date take it from them. Empty files are
+   never listed as books.
+
+   The first scan of a big comics library reads every page's size (for two-page
+   spreads) and makes covers. On freya, 1,538 of the Marvel comics (58 GB) took 3 minutes,
+   with a 16 MB database and 242 MB of covers, so the whole set (about 23,000 comics) should
+   take under an hour, with about 250 MB of database and 4 GB of covers in `./data`. Comics
+   appear as they're read, and the admin page shows how far the scan has got.
 
 2. Start it:
 

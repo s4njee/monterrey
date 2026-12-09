@@ -1,0 +1,50 @@
+.screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.card,
+.notice {
+  color: var(--color-text-body);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-strong);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.card {
+  width: min(100%, 600px);
+  padding: clamp(16px, 4vw, 32px);
+}
+
+.card h1 { font-size: 1.45rem; }
+.files h2 { font-size: 1rem; margin: 0; }
+.files { list-style: none; margin: 1.25em 0; padding: 0; }
+.files li + li { margin-top: 1em; }
+.detail { color: var(--color-text-secondary); font-size: 0.875em; }
+
+.startup {
+  padding: 12px 16px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 10px;
+  background: var(--color-surface);
+  color: var(--color-text-body);
+  margin: 0 0 18px;
+}
+
+.notice {
+  position: fixed;
+  z-index: 10000;
+  inset: 12px 16px auto;
+  width: fit-content;
+  max-width: min(680px, calc(100% - 32px));
+  margin: 0 auto;
+  padding: 10px 16px;
+  box-shadow: 0 4px 24px #0003;
+  font-size: 0.875rem;
+}
+
+.notice ul { margin: 4px 0; padding-left: 20px; }
+.notice p { margin: 0; }

@@ -45,7 +45,7 @@ def _write_epub(path, files, *, mimetype_first=True):
         if mimetype_first:
             z.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip", compress_type=zipfile.ZIP_STORED)
         for name, data in files:
-            z.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
+            z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
 
 
 CONTAINER = """<?xml version="1.0" encoding="UTF-8"?>

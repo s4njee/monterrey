@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,7 @@ func TestDefaults(t *testing.T) {
 	if c.Listen != ":8080" || c.DataDir != "/data" || c.ScanInterval != 6*time.Hour || !c.Watch || c.AllowRegistration {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
-	if len(c.Libraries) != 1 || c.Libraries[0] != (Library{"Library", "/books"}) {
+	if len(c.Libraries) != 1 || c.Libraries[0].Name != "Library" || c.Libraries[0].Path != "/books" || c.Libraries[0].Folders != nil {
 		t.Fatalf("libraries = %+v", c.Libraries)
 	}
 }
@@ -33,9 +34,42 @@ func TestLibraries(t *testing.T) {
 	}
 }
 
+func TestLibraryFolders(t *testing.T) {
+	c, err := Load(env(map[string]string{
+		"MONTERREY_LIBRARIES":       "Books=/books, Marvel=/comics/Marvel; /comics/Chronology 01 (1939-1949)/ ;/comics/old/Chronology 02",
+		"MONTERREY_COMIC_LIBRARIES": "marvel",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := c.Libraries[1]
+	want := []string{"/comics/Marvel", "/comics/Chronology 01 (1939-1949)", "/comics/old/Chronology 02"}
+	if m.Name != "Marvel" || m.Path != "/comics" || !slices.Equal(m.Folders, want) || !slices.Equal(m.Dirs(), want) || !m.ComicsOnly {
+		t.Fatalf("Marvel = %+v", m)
+	}
+	if b := c.Libraries[0]; b.ComicsOnly || !slices.Equal(b.Dirs(), []string{"/books"}) {
+		t.Fatalf("Books = %+v", b)
+	}
+	if one, _ := Load(env(map[string]string{"MONTERREY_LIBRARIES": "A=/x/y;"})); one.Libraries[0].Path != "/x/y" || one.Libraries[0].Folders != nil {
+		t.Fatalf("one folder = %+v", one.Libraries[0])
+	}
+	for key, spec := range map[string][2]string{
+		"overlapping":   {"A=/comics;/comics/Marvel", ""},
+		"duplicate":     {"A=/comics/x;/comics/x/", ""},
+		"relative":      {"A=/comics/x;comics/y", ""},
+		"unknown comic": {"A=/a", "B"},
+	} {
+		_, err := Load(env(map[string]string{"MONTERREY_LIBRARIES": spec[0], "MONTERREY_COMIC_LIBRARIES": spec[1]}))
+		var ce *Error
+		if !errors.As(err, &ce) {
+			t.Errorf("%s: got %v", key, err)
+		}
+	}
+}
+
 func TestUploadsDirectory(t *testing.T) {
 	c, err := Load(env(map[string]string{"MONTERREY_UPLOADS_DIR": "/data/uploads/"}))
-	if err != nil || len(c.Libraries) != 2 || c.Libraries[1] != (Library{UploadsLibrary, c.UploadsDir}) ||
+	if err != nil || len(c.Libraries) != 2 || c.Libraries[1].Name != UploadsLibrary || c.Libraries[1].Path != c.UploadsDir ||
 		c.UploadsDir != "/data/uploads" {
 		t.Fatalf("upload configuration: %+v, %v", c, err)
 	}

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -16,10 +17,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/gen2brain/avif"
 
 	"monterrey/server/internal/library"
 	"monterrey/server/internal/store"
@@ -797,4 +801,139 @@ func TestSearchBook(t *testing.T) {
 	var comics struct{ Items []summary }
 	dev.json("GET", "/api/books?q=sample", nil, 200, &comics)
 	dev.json("GET", "/api/books/"+comics.Items[0].ID+"/search?q=page", nil, 400, nil)
+}
+
+// A CBR's pages are served like a CBZ's, and apps that read comics as ZIPs can
+// download it as one.
+func TestCBR(t *testing.T) {
+	app := newApp(t, true, nil)
+	app.setupAdmin()
+	dev := app.device("ada", pw)
+	root := app.sc.Roots()[0]
+	data, err := os.ReadFile("../comics/testdata/rar5-solid.cbr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root.Path, "Comics", "Tales 008.cbr"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.sc.Scan(context.Background(), root.ID); err != nil {
+		t.Fatal(err)
+	}
+	var list struct{ Items []summary }
+	dev.json("GET", "/api/books?q=Tales", nil, 200, &list)
+	if len(list.Items) != 1 || list.Items[0].Format != "cbr" {
+		t.Fatalf("list = %+v", list.Items)
+	}
+	id := list.Items[0].ID
+	var pages struct {
+		Pages []struct {
+			Href  string
+			Width int
+			URL   string
+		}
+	}
+	dev.json("GET", "/api/books/"+id+"/pages", nil, 200, &pages)
+	if len(pages.Pages) != 2 || pages.Pages[1].Href != "Issue/10.png" || pages.Pages[1].Width != 40 {
+		t.Fatalf("pages = %+v", pages)
+	}
+	if res, body := dev.do("GET", pages.Pages[1].URL, nil); res.StatusCode != 200 || !bytes.HasPrefix(body, []byte("\x89PNG")) {
+		t.Fatalf("page: %d", res.StatusCode)
+	}
+
+	res, original := dev.do("GET", "/api/books/"+id+"/file", nil)
+	if res.StatusCode != 200 || !bytes.Equal(original, data) || res.Header.Get("Content-Type") != "application/vnd.comicbook-rar" {
+		t.Fatalf("original: %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	res, packed := dev.do("GET", "/api/books/"+id+"/file?as=cbz", nil)
+	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Content-Disposition"), "Tales 008.cbz") {
+		t.Fatalf("as cbz: %d %s", res.StatusCode, res.Header.Get("Content-Disposition"))
+	}
+	zr, err := zip.NewReader(bytes.NewReader(packed), int64(len(packed)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, f := range zr.File {
+		names = append(names, f.Name)
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, []string{"Issue/10.png", "Issue/2.png"}) {
+		t.Fatalf("zip entries = %v", names)
+	}
+}
+
+// AVIF comics (the Marvel collection) get page sizes and covers, and apps get
+// their pages as JPEG.
+func TestAVIFComic(t *testing.T) {
+	app := newApp(t, true, nil)
+	app.setupAdmin()
+	dev := app.device("ada", pw)
+	root := app.sc.Roots()[0]
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for i, size := range [][2]int{{60, 90}, {120, 90}} {
+		img := image.NewRGBA(image.Rect(0, 0, size[0], size[1]))
+		for p := range img.Pix {
+			img.Pix[p] = byte(p * 7)
+		}
+		f, _ := zw.Create(fmt.Sprintf("200408 Amazing Spider-Man v1 050/%02d.avif", i))
+		if err := avif.Encode(f, img); err != nil {
+			t.Fatal(err)
+		}
+	}
+	zw.Close()
+	if err := os.WriteFile(filepath.Join(root.Path, "Comics", "Amazing Spider-Man v1.cbz"), buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.sc.Scan(context.Background(), root.ID); err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Items []struct {
+			ID    string
+			Cover map[string]any
+		}
+	}
+	dev.json("GET", "/api/books?q=Amazing", nil, 200, &list)
+	if len(list.Items) != 1 || list.Items[0].Cover == nil {
+		t.Fatalf("list = %+v", list.Items)
+	}
+	id := list.Items[0].ID
+	var pages struct {
+		Pages []struct {
+			Width, Height int
+			Spread        bool
+			URL           string
+		}
+	}
+	dev.json("GET", "/api/books/"+id+"/pages", nil, 200, &pages)
+	if len(pages.Pages) != 2 || pages.Pages[0].Width != 60 || pages.Pages[0].Height != 90 || !pages.Pages[1].Spread {
+		t.Fatalf("pages = %+v", pages)
+	}
+	// Resized for an app: JPEG, even when it asks for more than the page's width.
+	for _, w := range []string{"40", "1600"} {
+		res, body := dev.do("GET", pages.Pages[0].URL+"?w="+w, nil)
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(body))
+		if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/jpeg" || format != "jpeg" || err != nil ||
+			cfg.Width > 60 {
+			t.Fatalf("w=%s: %d %s %s %v", w, res.StatusCode, res.Header.Get("Content-Type"), format, err)
+		}
+	}
+	// The original, for the web.
+	if res, _ := dev.do("GET", pages.Pages[0].URL, nil); res.Header.Get("Content-Type") != "image/avif" {
+		t.Fatalf("original: %s", res.Header.Get("Content-Type"))
+	}
+	res, packed := dev.do("GET", "/api/books/"+id+"/file?as=cbz", nil)
+	zr, err := zip.NewReader(bytes.NewReader(packed), int64(len(packed)))
+	if res.StatusCode != 200 || err != nil || len(zr.File) != 2 || zr.File[1].Name != "200408 Amazing Spider-Man v1 050/01.jpg" {
+		t.Fatalf("as cbz: %d %v", res.StatusCode, err)
+	}
+	rc, _ := zr.File[1].Open()
+	cfg, format, err := image.DecodeConfig(rc)
+	rc.Close()
+	if err != nil || format != "jpeg" || cfg.Width != 120 {
+		t.Fatalf("downloaded page: %s %v %v", format, cfg, err)
+	}
 }

@@ -2,13 +2,14 @@ package rwpm
 
 import (
 	"context"
-	"html"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/readium/go-toolkit/pkg/fetcher"
 	"github.com/readium/go-toolkit/pkg/pub"
+	"golang.org/x/net/html"
 )
 
 // Hit is one search match: the reading-order resource, how far into its text
@@ -23,16 +24,45 @@ type Hit struct {
 	After       string
 }
 
-var (
-	searchHead   = regexp.MustCompile(`(?is)<(head|script|style)\b.*?</(head|script|style)>`)
-	searchTags   = regexp.MustCompile(`(?s)<[^>]*>`)
-	searchSpaces = regexp.MustCompile(`\s+`)
-)
+// VisibleText collapses whitespace while preserving words split by inline
+// markup. Resource headers, executable text and alternate templates aren't read.
+func VisibleText(markup string) string {
+	tokens := html.NewTokenizer(strings.NewReader(markup))
+	var text strings.Builder
+	skip := ""
+	for {
+		kind := tokens.Next()
+		switch kind {
+		case html.ErrorToken:
+			return NormalizeText(text.String())
+		case html.TextToken:
+			if skip == "" {
+				text.Write(tokens.Text())
+			}
+		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
+			name, _ := tokens.TagName()
+			tag := string(name)
+			if skip != "" {
+				if kind == html.EndTagToken && tag == skip {
+					skip = ""
+				}
+				continue
+			}
+			switch tag {
+			case "head", "script", "style", "template", "noscript":
+				if kind == html.StartTagToken {
+					skip = tag
+				}
+			case "address", "article", "aside", "blockquote", "br", "caption", "dd", "div", "dt", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "li", "p", "pre", "section", "td", "th", "tr":
+				text.WriteByte(' ')
+			}
+		}
+	}
+}
 
-// resourceText is the visible text of an XHTML resource, whitespace-collapsed.
-func resourceText(markup string) string {
-	text := searchTags.ReplaceAllString(searchHead.ReplaceAllString(markup, " "), " ")
-	return strings.TrimSpace(searchSpaces.ReplaceAllString(html.UnescapeString(text), " "))
+// NormalizeText also makes the snippet marker bytes unavailable to source text.
+func NormalizeText(text string) string {
+	return strings.Join(strings.FieldsFunc(text, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }), " ")
 }
 
 // contextChars is how much text to keep either side of a match (Readium
@@ -46,7 +76,11 @@ func Search(ctx context.Context, p *pub.Publication, query string, limit int) ([
 	if utf8.RuneCountInString(query) < 2 {
 		return nil, 0
 	}
-	re := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(searchSpaces.ReplaceAllString(query, " ")))
+	query = NormalizeText(query)
+	if query == "" {
+		return nil, 0
+	}
+	re := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(query))
 	var hits []Hit
 	total := 0
 	for i, link := range p.Manifest.ReadingOrder {
@@ -59,7 +93,7 @@ func Search(ctx context.Context, p *pub.Publication, query string, limit int) ([
 		if err != nil {
 			continue
 		}
-		text := resourceText(markup)
+		text := VisibleText(markup)
 		for _, m := range re.FindAllStringIndex(text, -1) {
 			total++
 			if len(hits) >= limit {

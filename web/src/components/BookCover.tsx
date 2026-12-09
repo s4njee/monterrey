@@ -17,7 +17,9 @@ export function BookCover({
   size?: Size
 }) {
   const [failedSource, setFailedSource] = useState<string>()
+  const [loadedSource, setLoadedSource] = useState<string>()
   const [bg, fg] = placeholderColors(title)
+  const showArt = src && failedSource !== src
   return (
     <div
       className={`${styles.cover} ${styles[size]}`}
@@ -25,10 +27,12 @@ export function BookCover({
       role="img"
       aria-label={author ? `Cover of ${title} by ${author}` : `Cover of ${title}`}
     >
-      {src && failedSource !== src ? (
+      {showArt && (
         <img className={styles.art} src={src} alt="" loading={size === 'grid' ? 'lazy' : 'eager'}
+          data-loaded={loadedSource === src || undefined} onLoad={() => setLoadedSource(src)}
           onError={() => setFailedSource(src)} />
-      ) : (
+      )}
+      {(!showArt || loadedSource !== src) && (
         <>
           <div className={styles.title}>{title}</div>
           {author && (

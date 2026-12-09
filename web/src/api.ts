@@ -24,6 +24,9 @@ export async function api<T>(method: string, path: string, body?: unknown, optio
   if (res.status === 204) return undefined as T
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
+    if ((res.status === 423 || res.status === 507) && window.__MONTERREY_DESKTOP__ && !path.startsWith('/api/local/profile')) {
+      window.dispatchEvent(new Event('monterrey:profile-check'))
+    }
     if (res.status === 401 && !path.startsWith('/api/auth/')) {
       window.dispatchEvent(new Event('monterrey:session-expired'))
     }
@@ -88,18 +91,29 @@ export type User = {
 
 export type BookSummary = {
   id: string
-  format: 'epub' | 'cbz' | 'pdf'
+  pdfLocked?: boolean
+  format: 'epub' | 'cbz' | 'cbr' | 'pdf'
   title: string
   subtitle?: string
   authors: string[]
   series?: string
+  seriesIndex?: number
+  tags?: string[]
+  metadataEdited?: boolean
   pageCount: number
   year?: number
+  /** A comic's cover month (1–12), when known. */
+  month?: number
   readingDirection: 'ltr' | 'rtl'
   /** "fixed" for a pre-paginated EPUB: pages, not text that reflows. */
   layout?: 'fixed'
   cover: { small: string; medium: string } | null
   state: BookState
+  textMatches?: TextMatch[]
+  /** Present while Monterrey Desktop inspects a local PDF or after an import error. */
+  pdfImport?: { state: 'pending' } | { state: 'failed'; message: string }
+  /** The book is listed here, but can't be read in this client. */
+  readingUnavailable?: string
 }
 
 export type ShelfStatus = 'reading' | 'want' | 'finished'
@@ -109,6 +123,12 @@ export type ReadingLocator = {
   type: string
   title?: string
   locations?: { position?: number; progression?: number; totalProgression?: number; fragments?: string[] }
+  text?: { before?: string; highlight?: string; after?: string }
+}
+
+export type TextMatch = {
+  snippet: { before?: string; highlight: string; after?: string }
+  locator: ReadingLocator
 }
 
 export type RemoteProgress = {
@@ -141,13 +161,15 @@ export type BookDetail = BookSummary & {
   wordCount: number
   highlights: number
   contents: Chapter[] | null
-  file: { name: string; size: number; library: string }
+  file: { name: string; size: number; library: string; path?: string }
   /** Monterrey Desktop only: where the book is (this computer, the server, or both). */
   desktop?: { local: boolean; server: boolean; downloaded: boolean; serverName: string }
 }
 
 export type BookList = { items: BookSummary[]; total: number; nextCursor: string }
 export type CollectionSummary = { name: string; books: number }
+/** How many comics a listing holds in each decade (1960 = 1960–1969), and how many are undated. */
+export type Decades = { decades: { decade: number; count: number }[]; undated: number }
 
 export function bookPath(id: string) {
   return `/api/books/${encodeURIComponent(id)}`
@@ -157,7 +179,7 @@ export function detailHref(id: string) {
   return `/books/${encodeURIComponent(id)}`
 }
 
-export function readerHref(id: string, options?: { chapter?: Chapter; restart?: boolean; notes?: boolean }) {
+export function readerHref(id: string, options?: { chapter?: Chapter; restart?: boolean; notes?: boolean; locator?: ReadingLocator }) {
   const query = new URLSearchParams()
   if (options?.chapter) {
     query.set('chapter', options.chapter.href)
@@ -165,7 +187,8 @@ export function readerHref(id: string, options?: { chapter?: Chapter; restart?: 
   }
   if (options?.restart) query.set('restart', '1')
   if (options?.notes) query.set('notes', '1')
-  return `/read/${encodeURIComponent(id)}${query.size ? `?${query}` : ''}`
+  const anchor = options?.locator ? `#${new URLSearchParams({ loc: JSON.stringify(options.locator) })}` : ''
+  return `/read/${encodeURIComponent(id)}${query.size ? `?${query}` : ''}${anchor}`
 }
 
 export type Home = {
@@ -185,8 +208,20 @@ export type AdminLibrary = {
   books: number
   missing: number
   errors: number
+  /** Comics with no cover date. */
+  undated: number
+  /** Copies of a comic issue listed once, under another copy. */
+  duplicates: number
   writable?: boolean
+  /** Present while the library is being scanned. */
+  scan?: ScanProgress
 }
+
+/** How far a running scan has got: finding files, then reading new and changed ones. */
+export type ScanProgress = { phase: 'finding' | 'reading'; found: number; read: number; total: number }
+
+/** GET /api/admin/libraries/{id}/undated */
+export type UndatedComic = { id: string; title: string; path: string; part?: string }
 
 export type ScanError = { library: string; path: string; error: string; seenAt: number }
 
@@ -218,6 +253,7 @@ export type Device = {
   kind: 'device' | 'session'
   name: string
   platform: string
+  scope?: 'opds'
   createdAt: number
   lastUsedAt?: number
   current: boolean

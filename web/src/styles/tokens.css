@@ -50,14 +50,14 @@
   --color-surface: #EDE3D1;
   --color-ink: #3B2A1E;
   --color-text-body: #4D3A2C;
-  --color-text-secondary: #7A6553;
-  --color-text-tertiary: #9A8571;
-  --color-text-faint: #A8957F;
+  --color-text-secondary: #715D4C;
+  --color-text-tertiary: #715D4C;
+  --color-text-faint: #74604E;
   --color-line: #E6DAC6;
   --color-line-strong: #E0D4BF;
   --color-line-button: #D8C8AD;
   --color-track: #DCCDB4;
-  --color-accent: #B4532A;
+  --color-accent: #9E4721;
   --color-on-accent: #FFF8EE;
   --color-progress-soft: #C98A5C;
   --color-highlight: #F0D9B8;
@@ -68,6 +68,11 @@
   --color-fill-subtle: rgba(59, 42, 30, 0.06);
   --color-accent-soft: rgba(180, 83, 42, 0.12);
   --color-glow: rgba(180, 83, 42, 0);
+  --color-focus-ring: #34251C;
+  --color-focus-offset: #FFFFFF;
+  --color-disabled-ink: #756453;
+  --color-disabled-bg: #E7DECD;
+  --color-highlight-ink: #3B2A1E;
   --shadow-cover-grid: inset 3px 0px 0px rgba(0, 0, 0, 0.15), 0px 4px 10px rgba(60, 30, 10, 0.15);
   --shadow-cover-card: inset 4px 0px 0px rgba(0, 0, 0, 0.18), 0px 8px 18px rgba(60, 30, 10, 0.25);
   --shadow-cover-hero: inset 6px 0px 0px rgba(0, 0, 0, 0.18), 0px 18px 36px rgba(60, 30, 10, 0.3);
@@ -82,8 +87,8 @@
   --color-ink: #ECDCC0;
   --color-text-body: #D9C4A0;
   --color-text-secondary: #A08A6C;
-  --color-text-tertiary: #8A7458;
-  --color-text-faint: #6E5C46;
+  --color-text-tertiary: #A08A6C;
+  --color-text-faint: #9B866A;
   --color-line: #2A2019;
   --color-line-strong: rgba(236, 220, 192, 0.18);
   --color-line-button: #3A2D22;
@@ -99,6 +104,47 @@
   --color-fill-subtle: rgba(236, 220, 192, 0.06);
   --color-accent-soft: rgba(224, 160, 74, 0.16);
   --color-glow: rgba(224, 160, 74, 0.2);
+  --color-focus-ring: #FFCF8C;
+  --color-focus-offset: #110C09;
+  --color-disabled-ink: #AA9375;
+  --color-disabled-bg: #2B211A;
+  --color-highlight-ink: #ECDCC0;
+  --shadow-cover-grid: inset 3px 0px 0px rgba(0, 0, 0, 0.15), 0px 4px 10px rgba(60, 30, 10, 0.15);
+  --shadow-cover-card: inset 4px 0px 0px rgba(0, 0, 0, 0.25), 0px 0px 40px rgba(224, 160, 74, 0.2), 0px 8px 18px rgba(0, 0, 0, 0.5);
+  --shadow-cover-hero: inset 6px 0px 0px rgba(0, 0, 0, 0.18), 0px 18px 36px rgba(0, 0, 0, 0.55);
+  --shadow-sheet: 0px -10px 40px rgba(0, 0, 0, 0.5);
+  --shadow-thumb: 0px 2px 6px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+
+[data-theme="slate"] {
+  --color-bg: #171E29;
+  --color-surface: #212D3D;
+  --color-ink: #EFF5FF;
+  --color-text-body: #DAE6F5;
+  --color-text-secondary: #B1C5DE;
+  --color-text-tertiary: #9DB3D0;
+  --color-text-faint: #93AAC8;
+  --color-line: #384B63;
+  --color-line-strong: #607C9E;
+  --color-line-button: #597493;
+  --color-track: #455B76;
+  --color-accent: #9BC9FF;
+  --color-on-accent: #142238;
+  --color-progress-soft: #80AFE8;
+  --color-highlight: #34577C;
+  --color-drop-cap: #C3DFFF;
+  --color-sheet: #212D3D;
+  --color-sheet-border: #526C89;
+  --color-handle: #8DA9C7;
+  --color-fill-subtle: #28374C;
+  --color-accent-soft: #304864;
+  --color-glow: rgba(129, 176, 244, 0.16);
+  --color-focus-ring: #A7D3FF;
+  --color-focus-offset: #171E29;
+  --color-disabled-ink: #A4B6CE;
+  --color-disabled-bg: #2E3D51;
+  --color-highlight-ink: #EFF5FF;
   --shadow-cover-grid: inset 3px 0px 0px rgba(0, 0, 0, 0.15), 0px 4px 10px rgba(60, 30, 10, 0.15);
   --shadow-cover-card: inset 4px 0px 0px rgba(0, 0, 0, 0.25), 0px 0px 40px rgba(224, 160, 74, 0.2), 0px 8px 18px rgba(0, 0, 0, 0.5);
   --shadow-cover-hero: inset 6px 0px 0px rgba(0, 0, 0, 0.18), 0px 18px 36px rgba(0, 0, 0, 0.55);
@@ -114,8 +160,8 @@
     --color-ink: #ECDCC0;
     --color-text-body: #D9C4A0;
     --color-text-secondary: #A08A6C;
-    --color-text-tertiary: #8A7458;
-    --color-text-faint: #6E5C46;
+    --color-text-tertiary: #A08A6C;
+    --color-text-faint: #9B866A;
     --color-line: #2A2019;
     --color-line-strong: rgba(236, 220, 192, 0.18);
     --color-line-button: #3A2D22;
@@ -131,6 +177,11 @@
     --color-fill-subtle: rgba(236, 220, 192, 0.06);
     --color-accent-soft: rgba(224, 160, 74, 0.16);
     --color-glow: rgba(224, 160, 74, 0.2);
+    --color-focus-ring: #FFCF8C;
+    --color-focus-offset: #110C09;
+    --color-disabled-ink: #AA9375;
+    --color-disabled-bg: #2B211A;
+    --color-highlight-ink: #ECDCC0;
     --shadow-cover-grid: inset 3px 0px 0px rgba(0, 0, 0, 0.15), 0px 4px 10px rgba(60, 30, 10, 0.15);
     --shadow-cover-card: inset 4px 0px 0px rgba(0, 0, 0, 0.25), 0px 0px 40px rgba(224, 160, 74, 0.2), 0px 8px 18px rgba(0, 0, 0, 0.5);
     --shadow-cover-hero: inset 6px 0px 0px rgba(0, 0, 0, 0.18), 0px 18px 36px rgba(0, 0, 0, 0.55);
@@ -141,22 +192,52 @@
 }
 
 @media (prefers-contrast: more) {
-  :root,
   [data-theme="paper"] {
-    --color-text-secondary: #76614F;
-    --color-text-tertiary: #746150;
-    --color-text-faint: #73614F;
-    --color-accent: #A24B26;
+    --color-text-secondary: #524131;
+    --color-text-tertiary: #554434;
+    --color-text-faint: #554434;
+    --color-line: #8F7961;
+    --color-line-strong: #79624D;
+    --color-line-button: #79624D;
+    --color-accent: #763719;
   }
   [data-theme="paper-night"] {
-    --color-text-tertiary: #9C876B;
-    --color-text-faint: #99886F;
+    --color-text-secondary: #BCA887;
+    --color-text-tertiary: #B9A582;
+    --color-text-faint: #B9A582;
+    --color-line: #836D55;
+    --color-line-strong: #A89072;
+    --color-line-button: #A89072;
+  }
+  [data-theme="slate"] {
+    --color-text-secondary: #D2E5FF;
+    --color-text-tertiary: #D2E5FF;
+    --color-text-faint: #D2E5FF;
+    --color-line: #738FC0;
+    --color-line-strong: #A2BCED;
+    --color-line-button: #A2BCED;
+    --color-accent: #BFE0FF;
+  }
+}
+@media (prefers-contrast: more) and (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    --color-text-secondary: #524131;
+    --color-text-tertiary: #554434;
+    --color-text-faint: #554434;
+    --color-line: #8F7961;
+    --color-line-strong: #79624D;
+    --color-line-button: #79624D;
+    --color-accent: #763719;
   }
 }
 @media (prefers-contrast: more) and (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --color-text-tertiary: #9C876B;
-    --color-text-faint: #99886F;
+    --color-text-secondary: #BCA887;
+    --color-text-tertiary: #B9A582;
+    --color-text-faint: #B9A582;
+    --color-line: #836D55;
+    --color-line-strong: #A89072;
+    --color-line-button: #A89072;
   }
 }
 

@@ -8,19 +8,27 @@ import 'package:path_provider/path_provider.dart';
 
 import '../data/api.dart';
 import '../data/models.dart';
+import '../data/reading_marks.dart';
 import '../data/reading_settings.dart';
 import '../data/reading_sync.dart';
 import '../data/sync_journal.dart';
 import '../data/session.dart';
 import '../reader/comic_engine.dart';
 import '../reader/epub_engine.dart';
+import '../reader/lookup.dart';
 import '../reader/pdf_engine.dart';
+import '../reader/reader_brightness.dart';
+import '../reader/reader_clock.dart';
 import '../reader/reader_engine.dart';
+import '../reader/rotation_lock.dart';
+import '../reader/screen_awake.dart';
 import '../reader/spreads.dart';
+import '../reader/tap_zones.dart';
 import '../theme/paper_theme.dart';
 import 'common.dart';
 import 'book_search_sheet.dart';
 import 'highlight_editor.dart';
+import 'reading_marks_sheet.dart';
 import 'reading_settings_sheet.dart';
 
 class ReaderPage extends StatefulWidget {
@@ -91,6 +99,33 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   ReadingSettings? _appliedReading;
   bool _sidebarOpen = false;
 
+  /// Whether the tap zones are showing, the first time a book opens on a
+  /// tablet (TAB-1).
+  bool _tapHint = false;
+  static const _tapHintKey = 'tapZonesShown';
+
+  /// Keeps the screen on while reading, in every format (TAB-5).
+  final _awake = ScreenAwake();
+
+  /// The orientation this book is held in, if locked (TAB-6), and the one
+  /// asked of the system now (null: free).
+  HeldOrientation? _held;
+  HeldOrientation? _heldApplied;
+
+  /// Whether the system would honour a lock here; asked once.
+  static Future<bool>? _lockWorks;
+  bool _canHold = false;
+
+  /// The reader's own brightness (TAB-7).
+  final _brightness = ReaderBrightness();
+
+  /// What the reader shows from the device settings, to rebuild when one
+  /// changes (TAB-7, TAB-8).
+  (bool, double?)? _deviceLooks;
+  bool _bookmarkBusy = false;
+  Set<String> _bookmarkAnchors = {};
+  int _marksRequest = 0;
+
   // Reading-speed sampling: the page and time of the last forward page turn.
   int? _samplePosition;
   DateTime? _sampleAt;
@@ -101,14 +136,65 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     _controls.addListener(_updateSystemBars);
     session.syncUpdates.addListener(_refreshHighlights);
+    session.readingMarksUpdates.addListener(_refreshBookmarks);
     session.addListener(_sessionChanged);
+    unawaited(_refreshBookmarks());
+    unawaited(
+      (_lockWorks ??= rotationLockWorks()).then((works) {
+        if (mounted && works) setState(() => _canHold = true);
+      }),
+    );
   }
 
   // Settings can change from the sheet or arrive from another device.
   void _sessionChanged() {
-    if (!mounted || _closing || session.reading == _appliedReading) return;
+    if (!mounted || _closing) return;
+    if (session.reading == _appliedReading) {
+      if ((session.readerClock, _brightnessValue) != _deviceLooks) {
+        setState(() {});
+      }
+      return;
+    }
     setState(() {});
     _applyPreferences();
+  }
+
+  /// The brightness set for the page theme in use, or null for the system's.
+  double? get _brightnessValue =>
+      session.readerBrightness[session.reading.shownTheme(night: _appNight)];
+
+  /// Locks or unlocks the rotation for this book, in the orientation the
+  /// tablet is in now (TAB-6).
+  Future<void> _toggleRotation() async {
+    final held = _held == null
+        ? HeldOrientation.of(MediaQuery.orientationOf(_ctx))
+        : null;
+    setState(() => _held = held);
+    try {
+      await session.local.setSetting(
+        _account,
+        'book.${_book.id}.rotation',
+        held?.name ?? '',
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _notice = 'Could not save the rotation lock.');
+      }
+    }
+  }
+
+  /// Asks the system for the held orientation while the app has the whole
+  /// screen; in a window the window decides.
+  void _applyRotation(bool canLock, Orientation now) {
+    final want = orientationToAsk(
+      _held,
+      now,
+      canLock: canLock,
+      keepsCurrentOnly: Platform.isIOS,
+    );
+    if (want == _heldApplied) return;
+    _heldApplied = want;
+    unawaited(holdOrientation(want).catchError((Object _) {}));
   }
 
   @override
@@ -160,6 +246,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           controls: _controls,
           changed: _changed,
           streaming: streaming,
+          pageTurn: () => session.pageTurn,
           preferencesChanged: (layout, direction) async {
             try {
               await session.local.setSetting(
@@ -203,6 +290,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             (value) => value.name == layout,
             orElse: () => PdfPageLayout.paginated,
           ),
+          pageTurn: () => session.pageTurn,
           layoutChanged: (layout) async {
             try {
               await session.local.setSetting(_account, key, layout.name);
@@ -249,11 +337,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         );
         await engine.setHighlights(session.highlights(ready.id), _readerColors);
       }
+      final held = HeldOrientation.saved(
+        await session.local.setting(_account, 'book.${ready.id}.rotation'),
+      );
       if (!mounted || _closing) {
         await opening.close();
         return;
       }
       setState(() {
+        _held = held;
         _book = ready;
         _locator = widget.restart || widget.chapter != null
             ? null
@@ -261,6 +353,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         _engine = opening;
       });
       if (opening is ComicEngine) opening.report();
+      _awake.activity();
+      unawaited(_brightness.open());
+      unawaited(_showTapHint(opening));
       final openedBook = ready;
       unawaited(
         session.markOpened(openedBook).catchError((Object _) {
@@ -273,6 +368,28 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       await opening?.close().catchError((Object _) {});
       _readerFailed(error, stack);
     }
+  }
+
+  /// Shows where taps go once on this device, on a tablet, in a book whose
+  /// pages turn on a tap.
+  Future<void> _showTapHint(ReaderEngine engine) async {
+    if (!engine.tapTurns ||
+        MediaQuery.sizeOf(context).shortestSide <
+            PaperLayout.compactBreakpoint) {
+      return;
+    }
+    final shown = await session.local
+        .setting('', _tapHintKey)
+        .catchError((Object _) => 'true');
+    if (shown == 'true') return;
+    // Not over Readium's loading spinner: once the page is there.
+    await engine.shown.timeout(const Duration(seconds: 30), onTimeout: () {});
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (!mounted || _closing || _engine != engine || _failure != null) return;
+    setState(() => _tapHint = true);
+    unawaited(
+      session.local.setSetting('', _tapHintKey, 'true').catchError((_) {}),
+    );
   }
 
   void _readerFailed(Object error, [StackTrace? stack]) {
@@ -317,6 +434,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   }
 
   Future<void> _selection(String action, Json locator, String? text) async {
+    if (!mounted || _closing || session.account != _account) return;
     final quote = highlightQuote(locator);
     final selected = quote.isEmpty ? text ?? '' : quote;
     if (selected.trim().isEmpty) return;
@@ -324,14 +442,39 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       await Clipboard.setData(ClipboardData(text: selected));
       return;
     }
-    final anchor = {
-      ...locator,
-      'text': {...?(locator['text'] as Json?), 'highlight': selected},
-    };
-    await _saveHighlight(anchor, edit: action == 'note');
+    if (_engine case final EpubEngine engine when action == 'search') {
+      final query = selected.replaceAll(RegExp(r'\s+'), ' ').trim();
+      await _search(
+        engine,
+        query.length > 100 ? query.substring(0, 100) : query,
+      );
+      return;
+    }
+    if (action == 'lookup') {
+      await _lookUp(selected);
+      return;
+    }
+    if (action != 'quote' && action != 'note') return;
+    final anchor = passageLocator(locator, selected);
+    final existing = session.highlights(_book.id).where((item) {
+      final saved = item.value['locator'];
+      return saved is Json && samePassage(saved, anchor);
+    }).firstOrNull;
+    if (action == 'quote' && existing != null) {
+      ScaffoldMessenger.of(_ctx)
+          .showSnackBar(const SnackBar(content: Text('Quote already saved.')));
+      return;
+    }
+    await _saveHighlight(
+      anchor,
+      edit: action == 'note',
+      noteOnly: action == 'note',
+      record: existing,
+    );
   }
 
   Future<void> _highlightTapped(String id) async {
+    if (!mounted || _closing || session.account != _account) return;
     final record = session
         .highlights(_book.id)
         .where((item) => item.id == id)
@@ -348,24 +491,37 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Future<void> _saveHighlight(
     Json locator, {
     required bool edit,
+    bool noteOnly = false,
     SyncRecord? record,
   }) async {
     if (!mounted || _closing) return;
     try {
       final data = edit
-          ? await editHighlight(context, locator: locator, record: record)
+          ? await editHighlight(
+              _ctx,
+              locator: locator,
+              record: record,
+              noteOnly: noteOnly,
+            )
           : {'locator': locator, 'color': 'paper', 'note': ''};
       if (data != null && mounted && !_closing) {
         await session.saveHighlight(
           _book,
-          record?.id ?? newHighlightId(),
+          record?.id ?? newReadingMarkId(),
           data,
           after: record?.updatedAt ?? 0,
+          accountKey: _account,
         );
+        if (!edit && mounted) {
+          ScaffoldMessenger.of(_ctx)
+              .showSnackBar(const SnackBar(content: Text('Quote saved.')));
+        }
       }
     } catch (_) {
       if (mounted && !_closing) {
-        setState(() => _notice = 'Could not save this highlight.');
+        setState(
+          () => _notice = 'Could not save this ${noteOnly ? 'note' : 'quote'}.',
+        );
       }
     }
   }
@@ -378,6 +534,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         !sameReadingPage(before, locator) ||
         (before?['locations'] as Json?)?['progression'] !=
             (locator['locations'] as Json?)?['progression'];
+    if (moved) _awake.activity();
     setState(() {
       _locator = locator;
       if (moved &&
@@ -520,13 +677,25 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         state == AppLifecycleState.inactive) {
       _flushAndSync();
     }
+    // In the background the screen may sleep at once; back in front, the
+    // timeout starts again.
+    if (state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused) {
+      _awake.release();
+    } else if (state == AppLifecycleState.resumed && _engine != null) {
+      _awake.activity();
+    }
   }
 
   @override
   void dispose() {
     _closing = true;
+    _awake.close();
+    _brightness.close();
+    if (_heldApplied != null) unawaited(holdOrientation(null));
     _flushAndSync();
     session.syncUpdates.removeListener(_refreshHighlights);
+    session.readingMarksUpdates.removeListener(_refreshBookmarks);
     session.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
     _controls.removeListener(_updateSystemBars);
@@ -598,42 +767,89 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   static String _clip(String text, int max) =>
       text.length <= max ? text : '${text.substring(0, max)}…';
 
-  void _contents() {
+  Future<void> _refreshBookmarks() async {
+    final request = ++_marksRequest;
+    final book = _book;
+    try {
+      final marks = await session.readingMarks(_account, book.id);
+      if (!mounted || _closing || request != _marksRequest) return;
+      final bookmarks = marks.where((m) => m.kind == ReadingMarkKind.bookmark);
+      setState(
+        () => _bookmarkAnchors = {
+          for (final mark in bookmarks) bookmarkAnchor(book, mark.locator),
+        },
+      );
+    } catch (_) {
+      // The marks sheet shows loading errors and offers a retry.
+    }
+  }
+
+  Future<void> _toggleBookmark(Json locator) async {
+    if (_bookmarkBusy) return;
+    setState(() => _bookmarkBusy = true);
+    try {
+      await session.toggleBookmark(_account, _book, locator);
+      await _refreshBookmarks();
+    } catch (_) {
+      if (mounted) setState(() => _notice = 'Could not update this bookmark.');
+    } finally {
+      if (mounted) setState(() => _bookmarkBusy = false);
+    }
+  }
+
+  void _readingMarks() {
     final engine = _engine;
     if (engine == null) return;
     showModalBottomSheet<void>(
       context: _ctx,
       showDragHandle: true,
       isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.64,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
-            children: [
-              Text('Contents', style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 10),
-              ChapterRows(
-                chapters: _book.contents,
-                position: _position,
-                onSelected: (chapter) {
-                  Navigator.pop(context);
-                  unawaited(_navigate(() => engine.jump(chapter)));
-                },
-              ),
-            ],
-          ),
-        ),
+      builder: (context) => ReadingMarksSheet(
+        session: session,
+        book: _book,
+        current: hasReadingAnchor(_locator) ? _locator : null,
+        initialTab: _book.contents.isEmpty
+            ? ReadingMarksTab.bookmarks
+            : ReadingMarksTab.contents,
+        onOpen: (locator) {
+          Navigator.pop(context);
+          unawaited(_navigate(() => engine.goTo(locator)));
+        },
+        onChapter: (chapter) {
+          Navigator.pop(context);
+          unawaited(_navigate(() => engine.jump(chapter)));
+        },
       ),
     );
   }
 
-  Future<void> _search(EpubEngine engine) async {
+  /// Look up (backlog F6.2): Android's apps for selected text, or Wiktionary.
+  Future<void> _lookUp(String selected) async {
+    final term = lookupTerm(selected);
+    if (term == null) {
+      setState(() => _notice = 'Select a word or a short phrase to look up.');
+      return;
+    }
+    final engine = _engine;
+    try {
+      await lookUpOnAndroid(
+        term,
+        engine is EpubEngine ? engine.language : null,
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _notice = 'Nothing on this device can look that up.');
+      }
+    }
+  }
+
+  Future<void> _search(EpubEngine engine, [String query = '']) async {
     final target = await showModalBottomSheet<Locator>(
       context: _ctx,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (context) => BookSearchSheet(search: engine.search),
+      builder: (context) =>
+          BookSearchSheet(search: engine.search, initial: query),
     );
     if (target == null || !mounted) return;
     try {
@@ -725,7 +941,21 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     final c = context.colors;
     final inset = MediaQuery.viewPaddingOf(context);
     final gutter = pageGutter(context);
-    return _withSidebar(
+    final current = _locator;
+    final bookmarked =
+        current != null &&
+        _bookmarkAnchors.contains(bookmarkAnchor(_book, current));
+    // The rotation lock is for tablets with the whole screen (TAB-6).
+    final canLock =
+        _canHold &&
+        MediaQuery.sizeOf(context).shortestSide >= 600 &&
+        fillsScreen(context);
+    _applyRotation(canLock, MediaQuery.orientationOf(context));
+    final brightness = _brightnessValue;
+    _deviceLooks = (session.readerClock, brightness);
+    if (!_closing) _brightness.apply(brightness);
+    final dim = brightness == null ? 0.0 : dimming(brightness);
+    final page = _withSidebar(
       context,
       Scaffold(
         body: Stack(
@@ -739,7 +969,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         top: inset.top + 48,
                         bottom: inset.bottom + 72,
                       ),
-                child: engine.view(),
+                // Every touch counts as reading: zooming a comic page or
+                // scrolling keeps the screen on, as a page turn does.
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerDown: (_) => _awake.activity(),
+                  child: engine.view(),
+                ),
               )
             else
               Center(
@@ -791,6 +1027,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               Positioned.fill(
                 child: IgnorePointer(child: ColoredBox(color: tint)),
               ),
+            if (_tapHint && engine != null && failure == null)
+              Positioned.fill(
+                child: TapZonesHint(
+                  rtl: engine.rtl,
+                  closed: () => setState(() => _tapHint = false),
+                ),
+              ),
             Positioned(
               left: 0,
               top: 0,
@@ -832,11 +1075,38 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                             tooltip: 'Search in book',
                             onPressed: () => _search(engine),
                           ),
-                        if (engine != null && _book.contents.isNotEmpty)
+                        if (engine != null && canLock)
+                          IconButton(
+                            icon: const Icon(Icons.screen_rotation),
+                            selectedIcon: const Icon(
+                              Icons.screen_lock_rotation,
+                            ),
+                            isSelected: _held != null,
+                            tooltip: _held == null
+                                ? 'Lock rotation'
+                                : 'Unlock rotation',
+                            onPressed: _toggleRotation,
+                          ),
+                        if (engine != null)
+                          IconButton(
+                            icon: const Icon(Icons.bookmark_add_outlined),
+                            selectedIcon: const Icon(Icons.bookmark),
+                            isSelected: bookmarked,
+                            tooltip: bookmarked
+                                ? 'Remove bookmark'
+                                : 'Bookmark this page',
+                            onPressed:
+                                current == null ||
+                                    !hasReadingAnchor(current) ||
+                                    _bookmarkBusy
+                                ? null
+                                : () => _toggleBookmark(current),
+                          ),
+                        if (engine != null)
                           IconButton(
                             icon: const Icon(Icons.list),
-                            tooltip: 'Contents',
-                            onPressed: _contents,
+                            tooltip: 'Contents and reading marks',
+                            onPressed: _readingMarks,
                           ),
                         if (engine != null)
                           TextButton(
@@ -876,6 +1146,32 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         inset.bottom + 12,
                       ),
                       child: _footer(engine),
+                    ),
+                  ),
+                ),
+              ),
+            // The time while the chrome is hidden (TAB-8); the footer shows
+            // it while the chrome is up.
+            if (session.readerClock && engine != null && failure == null)
+              Positioned(
+                right: gutter,
+                bottom: inset.bottom + (_book.paged ? 8 : 24),
+                child: _withoutChrome(
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: _book.paged
+                          ? c.bg.withValues(alpha: 0.8)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: ReaderClock(
+                        style: PaperText.status.copyWith(color: c.textTertiary),
+                      ),
                     ),
                   ),
                 ),
@@ -927,6 +1223,20 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         ),
       ),
     );
+    // Below the screen's lowest brightness: a dark layer over everything,
+    // added last so the reader under it is kept.
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        page,
+        if (dim > 0)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ColoredBox(color: Colors.black.withValues(alpha: dim)),
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _readerPrompt(
@@ -960,6 +1270,24 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _notice = null;
     _retryNotice = null;
   });
+
+  /// Shown while the chrome is hidden, out of the way of touches.
+  Widget _withoutChrome(Widget child) => IgnorePointer(
+    child: ValueListenableBuilder(
+      valueListenable: _controls,
+      child: child,
+      builder: (context, visible, child) => ExcludeSemantics(
+        excluding: visible,
+        child: AnimatedOpacity(
+          opacity: visible ? 0 : 1,
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : PaperMotion.chromeFade,
+          child: child,
+        ),
+      ),
+    ),
+  );
 
   Widget _chrome(Widget child) => ValueListenableBuilder(
     valueListenable: _controls,
@@ -1039,18 +1367,28 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 style: PaperText.status.copyWith(color: c.textTertiary),
               ),
             ),
-            if (_book.countsPages)
-              Text(
-                total - page == 1
-                    ? '1 page left'
-                    : '${total - page} pages left',
-                style: PaperText.status.copyWith(color: c.textTertiary),
-              )
-            else if (minutes != null)
-              Text(
-                '$minutes min left in chapter',
+            if (session.readerClock)
+              ReaderClock(
                 style: PaperText.status.copyWith(color: c.textTertiary),
               ),
+            Expanded(
+              child: Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: _book.countsPages
+                    ? Text(
+                        total - page == 1
+                            ? '1 page left'
+                            : '${total - page} pages left',
+                        style: PaperText.status.copyWith(color: c.textTertiary),
+                      )
+                    : minutes != null
+                    ? Text(
+                        '$minutes min left in chapter',
+                        style: PaperText.status.copyWith(color: c.textTertiary),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
           ],
         ),
       ],

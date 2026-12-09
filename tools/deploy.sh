@@ -77,7 +77,8 @@ cmd_status() {
     echo "Setup:    done (sign in at $url)"
   fi
   # Latest scan per library: "<name>: <seen> books, <failed> unreadable".
-  docker logs "$id" 2>&1 | grep '"msg":"scan finished"' |
+  # (No scan has finished yet right after a restart; that's not an error.)
+  { docker logs "$id" 2>&1 | grep '"msg":"scan finished"' || true; } |
     sed -E 's/.*"library":"([^"]*)".*"seen":([0-9]+).*"failed":([0-9]+).*/\1\t\2\t\3/' |
     awk -F'\t' '{ last[$1] = $0; if (!($1 in order)) { order[$1] = ++n; names[n] = $1 } }
       END { for (i = 1; i <= n; i++) { split(last[names[i]], f, "\t")

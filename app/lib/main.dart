@@ -118,6 +118,8 @@ class _MonterreyAppState extends State<_MonterreyApp>
         state == AppLifecycleState.paused) {
       unawaited(_session.syncNow());
     }
+    // Back from the background, perhaps on another network: home or away?
+    if (state == AppLifecycleState.resumed) unawaited(_session.checkNetwork());
   }
 
   @override

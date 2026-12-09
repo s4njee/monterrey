@@ -57,6 +57,10 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	device, err := s.CreateToken(ctx, u.ID, "device", "test-digest", "Reader", "ios", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, q := range []string{
 		`INSERT INTO user_books (user_id, book_id, status, total_progression) VALUES (?, ?, 'reading', 0.5)`,
 		`INSERT INTO sync_items (user_id, book_id, kind, item_id, updated_at, payload) VALUES (?, ?, 'highlight', 'h1', 1, '{}')`,
@@ -65,8 +69,11 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Apply 0005 again on the next open.
-	if _, err := s.DB.ExecContext(ctx, `DELETE FROM schema_migrations WHERE version >= 5`); err != nil {
+	// Restore the old token schema too, then apply 0005 and later migrations.
+	if _, err := s.DB.ExecContext(ctx, `ALTER TABLE tokens DROP COLUMN scope;
+		DROP TABLE book_passages;
+		DROP TABLE book_text_fts;
+		DELETE FROM schema_migrations WHERE version >= 5`); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
@@ -74,6 +81,10 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	_, saved, err := s.Authenticate(ctx, "test-digest")
+	if err != nil || saved.ID != device.ID || saved.Scope != "" {
+		t.Fatalf("device token changed during migration: %v", err)
+	}
 	var n int
 	for table, want := range map[string]int{"user_books": 1, "sync_items": 1, "books": 1} {
 		_ = s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+table).Scan(&n)

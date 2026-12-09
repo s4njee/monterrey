@@ -273,8 +273,9 @@ As a reader, I never want to lose my place because I rotated the device or chang
   their parent, and shows each chapter's page number for the current layout.
 
 **R4.7 — Look up words (P2, M)**
-- [ ] The selection menu offers the system **Look Up** or **Define** on iOS, Android and macOS,
-  plus **Search in book** and **Copy**.
+- [x] The selection menu offers the system **Look Up** or **Define** on iOS, Android and macOS,
+  plus **Search in book** and **Copy**. Done in backlogv2 F6.2, which lists what's left (the
+  desktop app; Android and the web use Wiktionary).
 
 ### R5 Comics and manga
 
@@ -293,8 +294,8 @@ As a reader, I never want to lose my place because I rotated the device or chang
 
 **R5.4 — CBR and CB7 support (P0, M)**
 - [ ] The server reads RAR and 7z comic archives as well as ZIP, including solid RAR5 archives.
-  Pages are extracted on demand and cached like CBZ pages. Today only CBZ is indexed, so for
-  example the 38-volume Akira collection doesn't appear.
+  Pages are extracted on demand and cached like CBZ pages. RAR is done (backlogv2 V1.4); 7z
+  isn't yet.
 
 **R5.5 — Background and borders (P1, S)**
 - [ ] Background: Auto (black in dark mode, the paper colour in light), Black, White, or Paper.

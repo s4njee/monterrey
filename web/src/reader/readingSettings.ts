@@ -3,6 +3,7 @@
 // app/lib/data/reading_settings.dart.
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { mixColor } from '../colors'
 import { readerThemes } from '../styles/tokens'
 import { basePx, designPx, readingChoices, readingDefaults, readingRanges, readingVersion, textSizePx, v1 } from './readingDefaults'
 
@@ -94,9 +95,12 @@ export const kelvin = (warmth: number) => Math.round(6500 - warmth * 4300)
 export const warmthTint = (warmth: number) => warmth > 0 ? `rgba(224, 138, 58, ${(0.24 * warmth).toFixed(3)})` : undefined
 
 /** Resolves the page palette. Auto follows the app's light/dark theme. */
-export function pagePalette(theme: PageTheme, appDark: boolean) {
+export function pagePalette(theme: PageTheme, appDark: boolean, warmth = 0) {
   const name = theme === 'auto' ? (appDark ? 'night' : 'paper') : theme
-  return { name, ...readerThemes[name] }
+  const { bg, ...palette } = readerThemes[name]
+  // Tint the paper, not the book's artwork. The desktop reader passes the
+  // saved warmth here instead of placing a colour wash over the publication.
+  return { name, ...palette, bg: warmth > 0 ? mixColor(bg, '#E08A3A', 0.24 * warmth) : bg }
 }
 
 const within = (n: unknown, [lo, hi]: readonly [number, number]) =>

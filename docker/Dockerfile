@@ -7,18 +7,25 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
+# The type check covers tests, which read the cases shared with the app from design/.
+COPY design/*.json /design/
 RUN npm run build
 
 FROM golang:1.27-alpine AS server
 WORKDIR /src
-# readium_nocloud drops go-toolkit's S3/GCS support and its cloud SDKs.
-ENV GOFLAGS=-tags=readium_nocloud
+# readium_nocloud drops go-toolkit's S3/GCS support and its cloud SDKs. nodynamic: AVIF
+# pages are decoded by libavif built to WASM (the image has no libavif to load).
+ENV GOFLAGS=-tags=readium_nocloud,nodynamic
 COPY server/go.mod ./
 COPY server/go.su[m] ./
-RUN go mod download
+# Modules are kept between builds. The download is retried, keeping what it already has,
+# since some networks reset its many parallel requests to the module proxy.
+RUN --mount=type=cache,target=/go/pkg/mod \
+    for try in 1 2 3 4 5; do go mod download && exit 0; sleep 5; done; exit 1
 COPY server/ ./
 ARG VERSION=dev
-RUN CGO_ENABLED=0 go build -trimpath \
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 go build -trimpath \
     -ldflags "-s -w -X monterrey/server/internal/httpapi.Version=${VERSION}" \
     -o /out/monterrey ./cmd/monterrey \
  && mkdir -p /out/data /out/books

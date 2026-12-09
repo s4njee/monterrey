@@ -1,12 +1,17 @@
-// Monterrey Desktop's Server page (desktop D2): find and sign in to a Monterrey
-// server, see whether it's syncing, sync now and sign out. The desktop core does
-// the work (desktop/core/src/server.rs); this page only shows it.
-import { useEffect, useState, type FormEvent } from 'react'
-import { ApiError } from '../api'
+// Monterrey Desktop's Server page (desktop D2, PAR-2, PAR-3): find and sign in to a
+// Monterrey server, see whether it's syncing, sync now and sign out, change the password,
+// sign the account's other devices out, set an away address, and manage the download
+// queue and the space downloads take. The desktop core does the work
+// (desktop/core/src/server.rs); this page only shows it.
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { ApiError, type Device } from '../api'
 import {
-  discoverServers, libraryChanged, serverStatus, signIn, signOut, syncNow,
-  type FoundServer, type ServerStatus,
+  cancelDownload, changeServerPassword, discoverServers, libraryChanged, pauseDownload, removeFinished,
+  resumeDownload, serverDevices, serverDownloads, serverStatus, setServerAddresses, setStorageLimit, signIn,
+  signOut, signOutDevice, syncNow, type DownloadProgress, type DownloadQueue, type FoundServer, type ServerStatus,
 } from '../platform'
+import { DevicesTable } from './DevicesTable'
+import { PasswordForm } from './PasswordForm'
 import styles from './pages.module.css'
 
 function navigate(path: string) {
@@ -61,8 +66,8 @@ export function ServerPage({ back, onChange }: { back: string; onChange?: (statu
       {error && <p className={styles.error} role="alert">{error}</p>}
       {!status ? <p className={styles.shelfStatus} role="status">Loading…</p>
         : status.state === 'signed-out' || status.state === 'expired'
-          ? <Connect status={status} onSignedIn={(s) => { update(s); libraryChanged() }} />
-          : <Account status={status} onChange={update} />}
+          ? <Connect status={status} onSignedIn={(s) => { setError(''); update(s); libraryChanged() }} />
+          : <Account status={status} onChange={update} onSignedOut={setError} />}
     </section>
   </>
 }
@@ -72,6 +77,7 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
   const [found, setFound] = useState<FoundServer[]>([])
   const [browseError, setBrowseError] = useState('')
   const [address, setAddress] = useState(again?.address ?? '')
+  const [away, setAway] = useState(again?.away ?? '')
   const [name, setName] = useState(again?.name ?? '')
   const [username, setUsername] = useState(again?.username ?? '')
   const [password, setPassword] = useState('')
@@ -96,7 +102,7 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
     setBusy(true)
     setError('')
     try {
-      onSignedIn(await signIn({ address, name, username, password }))
+      onSignedIn(await signIn({ address, away: away.trim() || undefined, name, username, password }))
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Monterrey couldn’t sign in.')
     } finally {
@@ -131,6 +137,14 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
         autoComplete="url" spellCheck={false} readOnly={Boolean(again)}
         onChange={(e) => { setAddress(e.target.value); setName('') }} />
     </label>
+    {!again && <label className={styles.field}>
+      <span className="t-label">Away address <span className={styles.tertiary}>(optional)</span></span>
+      <input value={away} placeholder="A Tailscale or tunnel address, e.g. books.tail1234.ts.net:8080"
+        autoComplete="off" spellCheck={false} onChange={(e) => setAway(e.target.value)} />
+      <span className={`t-caption ${styles.tertiary}`}>
+        Used when the first address doesn’t answer, such as away from home.
+      </span>
+    </label>}
     <label className={styles.field}>
       <span className="t-label">Username</span>
       <input value={username} required autoComplete="username" spellCheck={false}
@@ -149,7 +163,12 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
   </form>
 }
 
-function Account({ status, onChange }: { status: ServerStatus; onChange: (s: ServerStatus) => void }) {
+function Account({ status, onChange, onSignedOut }: {
+  status: ServerStatus
+  onChange: (s: ServerStatus) => void
+  /** The server signed this computer out while it was being used: why, for above the sign-in. */
+  onSignedOut: (message: string) => void
+}) {
   const account = status.account!
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -174,7 +193,9 @@ function Account({ status, onChange }: { status: ServerStatus; onChange: (s: Ser
   return <div className={styles.serverForm}>
     <div>
       <h2 className="t-section-title">{account.name}</h2>
-      <p className={`t-body ${styles.secondary}`}>{account.label} · signed in as {account.username}</p>
+      <p className={`t-body ${styles.secondary}`}>
+        {account.using === 'away' ? `${account.awayLabel} (away)` : account.label} · signed in as {account.username}
+      </p>
     </div>
     <dl className={styles.bookStats}>
       <div><dt>Books on the server</dt><dd>{status.books.toLocaleString()}</dd></div>
@@ -206,5 +227,254 @@ function Account({ status, onChange }: { status: ServerStatus; onChange: (s: Ser
     <p className={`t-caption ${styles.tertiary}`}>
       Signing out keeps downloaded books and your reading on this computer.
     </p>
+    <Addresses status={status} onChange={onChange} />
+    <Downloads />
+    {status.state === 'online' && <AccountSecurity username={account.username} onChange={onChange}
+      onSignedOut={onSignedOut} />}
   </div>
+}
+
+/** Home and away addresses (PAR-3): the desktop uses whichever answers first. */
+function Addresses({ status, onChange }: { status: ServerStatus; onChange: (s: ServerStatus) => void }) {
+  const account = status.account!
+  const [editing, setEditing] = useState(false)
+  const [away, setAway] = useState(account.away ?? '')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      onChange(await setServerAddresses(away.trim()))
+      setEditing(false)
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const inUse = (which: 'home' | 'away') => account.using === which && status.state === 'online'
+    ? <span className={styles.accent}> · in use</span> : null
+  return <section className={styles.serverSection} aria-labelledby="server-addresses">
+    <h3 id="server-addresses" className="t-section-title">Addresses</h3>
+    <dl className={styles.serverAddresses}>
+      <div><dt>Home</dt><dd>{account.label}{inUse('home')}</dd></div>
+      <div><dt>Away</dt><dd>{account.awayLabel ?? 'None'}{account.away ? inUse('away') : null}</dd></div>
+    </dl>
+    <p className={`t-caption ${styles.tertiary}`}>
+      Monterrey tries both and uses whichever answers first, and checks again when this computer changes network.
+    </p>
+    {editing ? <form className={styles.serverForm} onSubmit={save}>
+      <label className={styles.field}>
+        <span className="t-label">Away address</span>
+        <input value={away} autoFocus spellCheck={false} autoComplete="off"
+          placeholder="A Tailscale or tunnel address. Leave empty for none."
+          onChange={(e) => setAway(e.target.value)} />
+      </label>
+      {error && <p className={styles.error} role="alert">{error}</p>}
+      <div className={styles.serverActions}>
+        <button className={styles.primaryButton} disabled={busy}>{busy ? 'Checking…' : 'Save'}</button>
+        <button type="button" className={styles.secondaryButton}
+          onClick={() => { setEditing(false); setAway(account.away ?? ''); setError('') }}>Cancel</button>
+      </div>
+    </form> : <div className={styles.serverActions}>
+      <button type="button" className={styles.secondaryButton} onClick={() => setEditing(true)}>
+        {account.away ? 'Change away address…' : 'Add an away address…'}
+      </button>
+    </div>}
+  </section>
+}
+
+function size(bytes: number) {
+  if (bytes < 1e6) return `${Math.ceil(bytes / 1e3).toLocaleString()} kB`
+  if (bytes < 1e9) return `${(bytes / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`
+  return `${(bytes / 1e9).toLocaleString(undefined, { maximumFractionDigits: 1 })} GB`
+}
+
+const limits = [0, 1e9, 2e9, 5e9, 10e9, 20e9, 50e9, 100e9]
+
+function itemState(d: DownloadProgress) {
+  const got = d.received != null && d.total ? ` · ${size(d.received)} of ${size(d.total)}` : ''
+  switch (d.state) {
+    case 'downloading': return d.pausing ? 'Pausing…' : d.cancelling ? 'Cancelling…' : d.finishing ? 'Finishing…' : `Downloading${got}`
+    case 'paused': return `Paused${got}`
+    case 'failed': return `Stopped: ${d.error}`
+    default: return 'Waiting'
+  }
+}
+
+/** The download queue, the space downloads take, the storage limit, and Remove finished books. */
+function Downloads() {
+  const [queue, setQueue] = useState<DownloadQueue>()
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const moving = queue?.items.some((d) => d.state === 'downloading' || d.state === 'queued') ?? false
+
+  const load = useCallback(() => serverDownloads().then(setQueue).catch((e: Error) => setError(e.message)), [])
+  useEffect(() => {
+    void load()
+    const timer = window.setInterval(() => { void load() }, moving ? 700 : 4000)
+    return () => window.clearInterval(timer)
+  }, [load, moving])
+  // A finished download changes the library; tell the other pages.
+  const count = useRef(0)
+  useEffect(() => {
+    const n = queue?.items.length ?? 0
+    if (n < count.current) libraryChanged()
+    count.current = n
+  }, [queue])
+
+  async function act(action: () => Promise<unknown>) {
+    setError('')
+    setMessage('')
+    try {
+      await action()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+    await load()
+  }
+
+  if (!queue) return null
+  const limit = queue.limit
+  return <section className={styles.serverSection} aria-labelledby="server-downloads">
+    <h3 id="server-downloads" className="t-section-title">Downloads</h3>
+    {queue.error && <p className={`t-caption ${styles.accent}`} role="status">
+      Downloads are waiting for the server: {queue.error}
+    </p>}
+    {queue.items.length > 0 ? <ul className={styles.downloadQueue}>
+      {queue.items.map((d) => <li key={d.id}>
+        <div>
+          <span className="t-body">{d.title ?? d.id}</span>
+          <span className={`t-caption ${d.state === 'failed' ? styles.accent : styles.tertiary}`}>{itemState(d)}</span>
+          {d.state === 'downloading' && <progress aria-label={`Downloading ${d.title ?? ''}`} max={d.total || 1}
+            value={d.total && d.received != null ? d.received : undefined} />}
+        </div>
+        {d.state === 'paused' || d.state === 'failed'
+          ? <button type="button" className={styles.secondaryButton} onClick={() => { void act(() => resumeDownload(d.id)) }}>
+            {d.state === 'failed' ? 'Try again' : 'Resume'}</button>
+          : <button type="button" className={styles.secondaryButton} disabled={d.pausing || d.finishing || d.cancelling}
+            onClick={() => { void act(() => pauseDownload(d.id)) }}>Pause</button>}
+        <button type="button" className={styles.secondaryButton} disabled={d.cancelling || d.finishing}
+          onClick={() => { void act(() => cancelDownload(d.id)) }}>Cancel</button>
+      </li>)}
+    </ul> : <p className={`t-body ${styles.secondary}`}>Nothing is downloading. Download books from their pages.</p>}
+    <p className="t-body">
+      Downloaded books take {size(queue.used)}{limit ? ` of the ${size(limit)} limit` : ''}.
+    </p>
+    <label className={styles.field}>
+      <span className="t-label">Storage limit</span>
+      <select value={limit} onChange={(e) => {
+        const next = Number(e.target.value)
+        void act(() => setStorageLimit(next).then((q) => {
+          setQueue(q)
+          libraryChanged()
+        }))
+      }}>
+        {(limits.includes(limit) ? limits : [...limits, limit].sort((a, b) => a - b)).map((n) =>
+          <option key={n} value={n}>{n ? size(n) : 'No limit'}</option>)}
+      </select>
+      <span className={`t-caption ${styles.tertiary}`}>
+        Over the limit, Monterrey removes the downloads of books you’ve finished, oldest finished first.
+        Books you haven’t finished are kept.
+      </span>
+    </label>
+    {message && <p className="t-body" role="status">{message}</p>}
+    {error && <p className={styles.error} role="alert">{error}</p>}
+    {confirming ? <div className={styles.serverActions}>
+      <p className="t-body">Delete the downloaded copies of the books you’ve finished? They stay on the server.</p>
+      <button type="button" className={styles.primaryButton} onClick={() => {
+        setConfirming(false)
+        void act(() => removeFinished().then(({ removed }) => {
+          setMessage(removed === 0 ? 'No finished books were downloaded.'
+            : removed === 1 ? 'Removed 1 finished book.' : `Removed ${removed} finished books.`)
+          libraryChanged()
+        }))
+      }}>Remove finished books</button>
+      <button type="button" className={styles.secondaryButton} onClick={() => setConfirming(false)}>Cancel</button>
+    </div> : <div className={styles.serverActions}>
+      <button type="button" className={styles.secondaryButton} onClick={() => setConfirming(true)}>
+        Remove finished books…
+      </button>
+    </div>}
+  </section>
+}
+
+/** Password and devices, which need the server. */
+function AccountSecurity({ username, onChange, onSignedOut }: {
+  username: string
+  onChange: (s: ServerStatus) => void
+  onSignedOut: (message: string) => void
+}) {
+  const [devices, setDevices] = useState<Device[]>()
+  const [changing, setChanging] = useState(false)
+  const [message, setMessage] = useState('')
+  const [deviceMessage, setDeviceMessage] = useState('')
+  const [error, setError] = useState('')
+
+  /** A 401 means the server signed this computer out: show the sign-in again, with why. */
+  const failed = useCallback((e: unknown) => {
+    if (e instanceof ApiError && e.status === 401) {
+      onSignedOut(e.message)
+      void serverStatus().then(onChange)
+    }
+    return e instanceof ApiError ? e.message : 'Monterrey couldn’t reach the server.'
+  }, [onChange, onSignedOut])
+
+  const load = useCallback(() => serverDevices().then(setDevices).catch((e) => setError(failed(e))), [failed])
+  useEffect(() => { void load() }, [load])
+
+  async function change(current: string, next: string) {
+    try {
+      onChange(await changeServerPassword(current, next))
+      return true
+    } catch (e) {
+      failed(e)
+      throw e
+    }
+  }
+
+  async function signOutOther(d: Device) {
+    setDeviceMessage('')
+    setError('')
+    try {
+      setDevices(await signOutDevice(d.id))
+      setDeviceMessage(d.scope === 'opds' ? 'Catalog token revoked.' : `${d.name || 'The device'} was signed out.`)
+    } catch (e) {
+      setError(failed(e))
+    }
+  }
+
+  return <>
+    <section className={styles.serverSection} aria-labelledby="server-password">
+      <h3 id="server-password" className="t-section-title">Password</h3>
+      {message && <p className="t-body" role="status">{message}</p>}
+      {changing
+        ? <PasswordForm username={username} change={change} onChanged={(text) => {
+          setChanging(false)
+          setMessage(text)
+          void load()
+        }} />
+        : <div className={styles.serverActions}>
+          <button type="button" className={styles.secondaryButton} onClick={() => setChanging(true)}>
+            Change password…
+          </button>
+        </div>}
+    </section>
+    <section className={styles.serverSection} aria-labelledby="server-devices">
+      <h3 id="server-devices" className="t-section-title">Your devices</h3>
+      <p className={`t-caption ${styles.tertiary}`}>
+        Everything signed in to this account. Signing a device out keeps its downloaded books; it
+        needs the password to sync again.
+      </p>
+      {deviceMessage && <p className="t-body" role="status">{deviceMessage}</p>}
+      {error && <p className={styles.error} role="alert">{error}</p>}
+      {devices ? <DevicesTable devices={devices} here="this computer" onSignOut={(d) => { void signOutOther(d) }} />
+        : !error && <p className={`t-body ${styles.secondary}`} role="status">Loading…</p>}
+    </section>
+  </>
 }

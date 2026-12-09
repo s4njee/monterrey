@@ -41,7 +41,7 @@ modules:
     build-commands:
       - npm --prefix web ci --no-audit --no-fund
       - npm --prefix web run build
-      - cargo build --locked --release --manifest-path desktop/Cargo.toml -p monterrey-desktop
+      - cargo build --locked --release --manifest-path desktop/Cargo.toml -p monterrey-desktop --no-default-features --features flatpak
       - install -Dm755 desktop/target/release/monterrey /app/bin/monterrey
       - install -Dm644 desktop/packaging/linux/monterrey.desktop /app/share/applications/dev.monterrey.Monterrey.desktop
       - desktop-file-edit --set-icon=dev.monterrey.Monterrey /app/share/applications/dev.monterrey.Monterrey.desktop
@@ -50,7 +50,7 @@ modules:
       - install -Dm644 desktop/app/icons/128x128.png /app/share/icons/hicolor/128x128/apps/dev.monterrey.Monterrey.png
       - install -Dm644 desktop/app/icons/256x256.png /app/share/icons/hicolor/256x256/apps/dev.monterrey.Monterrey.png
       - install -Dm644 desktop/app/icons/icon.png /app/share/icons/hicolor/512x512/apps/dev.monterrey.Monterrey.png
-      - install -Dm644 desktop/packaging/UnRAR-license.txt -t /app/share/licenses/dev.monterrey.Monterrey
+      - install -Dm644 LICENSE desktop/packaging/THIRD_PARTY_NOTICES.txt desktop/packaging/UnRAR-license.txt -t /app/share/licenses/dev.monterrey.Monterrey
     sources:
       # The repository this manifest is in (desktop/tools/flatpak.sh builds the
       # current branch instead of main).

@@ -11,6 +11,15 @@ abstract interface class ReaderEngine {
   Future<void> goTo(Json locator);
   Future<void> jump(Chapter chapter);
 
+  /// Whether pages run right to left, so a tap on the left turns forward.
+  bool get rtl;
+
+  /// Whether a tap at a side of the page turns it (paged, not scrolling).
+  bool get tapTurns;
+
+  /// Completes once the first page is on screen.
+  Future<void> get shown;
+
   /// Applies the reading settings; [textScale] is the system text scale, which
   /// sets the text size until the reader picks one.
   Future<void> preferences(

@@ -377,6 +377,61 @@ class _LibraryPageState extends State<LibraryPage> {
     ),
   );
 
+  Widget _textResult(Book book) {
+    final c = context.colors;
+    return Column(
+      key: ValueKey(book.id),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        PaperListRow(
+          title: book.title,
+          onTap: () => _open(
+            BookPage(session: session, summary: book, offline: _offline),
+          ),
+        ),
+        if (book.author.isNotEmpty)
+          Text(
+            book.author,
+            style: PaperText.caption.copyWith(color: c.textSecondary),
+          ),
+        for (final match in book.textMatches)
+          if (match.highlight.isNotEmpty && match.locator.isNotEmpty)
+            InkWell(
+              onTap: () => _open(
+                ReaderPage(
+                  session: session,
+                  book: book,
+                  startAt: match.locator,
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 10,
+                ),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      if (book.pdf && locatorPosition(match.locator) != null)
+                        TextSpan(
+                          text: 'Page ${locatorPosition(match.locator)} · ',
+                        ),
+                      TextSpan(text: match.before),
+                      TextSpan(
+                        text: match.highlight,
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      TextSpan(text: match.after),
+                    ],
+                  ),
+                  style: PaperText.body.copyWith(color: c.ink),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final gutter = pageGutter(context);
@@ -384,6 +439,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final book = _continue;
     final c = context.colors;
     final tablet = MediaQuery.sizeOf(context).width >= 600;
+    final textSearch = _searching && _query.isNotEmpty && !_offline;
     return Scaffold(
       body: SafeArea(
         child: RefreshIndicator(
@@ -438,6 +494,7 @@ class _LibraryPageState extends State<LibraryPage> {
                         autofocus: true,
                         decoration: const InputDecoration(
                           labelText: 'Search library',
+                          hintText: 'Title, author, series or book text',
                           prefixIcon: Icon(Icons.search),
                         ),
                         onChanged: (_) {
@@ -481,10 +538,11 @@ class _LibraryPageState extends State<LibraryPage> {
                             style: Theme.of(context).textTheme.titleLarge,
                           ),
                         ),
-                        Semantics(
-                          label: 'Cover size',
-                          child: _coverSize(tablet),
-                        ),
+                        if (!textSearch)
+                          Semantics(
+                            label: 'Cover size',
+                            child: _coverSize(tablet),
+                          ),
                         if (_tab >= 0 && !_searching)
                           TextButton(
                             onPressed: () => _select(-1),
@@ -576,7 +634,15 @@ class _LibraryPageState extends State<LibraryPage> {
                   ],
                 ),
               ),
-              if (!_loading)
+              if (!_loading && textSearch)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 28),
+                  sliver: SliverList.builder(
+                    itemCount: books.length,
+                    itemBuilder: (context, index) => _textResult(books[index]),
+                  ),
+                )
+              else if (!_loading)
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 28),
                   sliver: SliverGrid.builder(

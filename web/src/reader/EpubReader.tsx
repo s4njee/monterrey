@@ -3,20 +3,32 @@ import { DecorationStyleType, EpubNavigator, EpubPreferences, TextAlignment, typ
 import { HttpFetcher, Locator, LocatorLocations, Manifest, Publication } from '@readium/shared'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { api, bookPath, type Chapter, type ReadingLocator } from '../api'
+import { desktop } from '../platform'
 import { readerThemes, type ReaderThemeName } from '../styles/tokens'
 import demo from '../spike/SpikeReader.module.css'
 import { loadForMeasuring, proseRatio, zerosFor } from './lineLength'
 import { pageAnchor } from './pageAnchor'
-import { selectionAnchor } from './selectionAnchor'
+import { desktopPublication } from './desktopPublication'
+import { webPublication } from './webPublication'
+import { rangeAnchor, selectionAnchor } from './selectionAnchor'
+import { keyboardPassage, type KeyboardPassage } from './keyboardPassage'
 import { BookSearch } from './BookSearch'
 import { NotesPanel } from './NotesPanel'
+import { PassageDialog, type PassageAction } from './PassageDialog'
 import { ReaderDialog } from './ReaderDialog'
-import { ResumeNotice } from './ReaderOptions'
+import { FinishNotice, ResumeNotice, finishPrompt, resumePrompt } from './ReaderOptions'
 import { ReadingSettingsPanel } from './ReadingSettingsPanel'
+import { localFontId, presentationCapabilities, typeMeasure, type DesktopTypography } from './typography'
+import { installFontRule, useLocalFont } from './localFonts'
 import { fontFamily, fontScale, pagePalette, recordReading, resolve, warmthTint, type ReadingSettings } from './readingSettings'
 import { marginChars } from './readingDefaults'
 import { useMedia } from './useMedia'
 import { epubColumns, SPREAD_QUERY } from './spreads'
+import { lookupTerm } from './lookup'
+import { useWordLookup } from './useWordLookup'
+import { watchEpubWords } from './wordLookup'
+import { useQuotes } from './useQuotes'
+import { useBookNotes } from './useBookNotes'
 import { applyView, defaultView, saveView, savedView, setPages, zoomStep, type FixedFit, type FixedView } from './fixedLayout'
 import { ReaderShell } from './ReaderShell'
 import type { BookReaderView } from './types'
@@ -28,6 +40,8 @@ type Draft = { id: string; updatedAt: number; locator: Locator; note: string; co
 type PublicationPosition = { positions: unknown[] }
 
 const highlightGroup = 'monterrey-highlights'
+const quoteGroup = 'monterrey-quotes'
+const noteJumpGroup = 'monterrey-note-jump'
 const searchGroup = 'monterrey-search'
 const tints: Record<string, [string, string]> = {
   paper: ['#F0D9B8', '#523720'], rose: ['#F2CBC0', '#69423D'],
@@ -58,21 +72,38 @@ function saveNumber(key: string, value: number) {
 // switch for all publisher styles; that option is mobile-only.)
 const demoSettings = resolve({})
 
-function preferencesFor(palette: { bg: string; ink: string; isDark: boolean }, s: ReadingSettings, columns?: number, fontSize?: number, fixed = false) {
+function preferencesFor(
+  palette: { bg: string; ink: string; isDark: boolean }, s: ReadingSettings,
+  columns?: number, fontSize?: number, fixed = false, typography?: DesktopTypography, managedFamily?: string,
+) {
+  // The surround is themed by ReaderShell. Do not inject palette or text
+  // variables into a fixed-layout desktop page.
+  if (desktop && fixed) return new EpubPreferences({ scroll: false, ...(columns ? { columnCount: columns } : {}) })
+  const publisher = typography?.mode === 'publisher'
+  const requested = typography?.font ?? s.font
+  const family = managedFamily ?? (localFontId(requested) ? 'Literata' : fontFamily(requested as typeof s.font))
+  const measure = typography ? typeMeasure(typography) : marginChars[s.margins]
+  const length = zerosFor(measure, publisher ? 'Literata' : family ?? 'Literata')
   return new EpubPreferences({
     backgroundColor: palette.bg,
     textColor: palette.ink,
-    fontFamily: fontFamily(s.font) ?? null,
-    fontSize: fontSize ?? fontScale(s.textSize),
-    lineHeight: s.lineHeight,
+    fontFamily: publisher ? null : localFontId(requested)
+      ? `"${family}", "Literata", "Noto Sans Arabic", "Noto Sans CJK JP", "Noto Color Emoji", system-ui, sans-serif`
+      : family ?? null,
+    fontSize: typography ? typography.size / 16 : fontSize ?? fontScale(s.textSize),
+    lineHeight: publisher ? null : typography?.lineHeight ?? s.lineHeight,
+    paragraphSpacing: publisher ? null : typography?.paragraph ?? null,
+    letterSpacing: publisher ? null : typography?.letter ?? null,
+    wordSpacing: publisher ? null : typography?.word ?? null,
     // Margins are a line length (backlog R2.3): ts-toolkit measures characters in
     // the chosen font and narrows the column to fit; the gutter is only the edge.
-    pageGutter: 24,
-    optimalLineLength: zerosFor(marginChars[s.margins], fontFamily(s.font) ?? 'Literata'),
-    maximalLineLength: zerosFor(marginChars[s.margins], fontFamily(s.font) ?? 'Literata'),
-    minimalLineLength: 40, // two columns fall back to one below this
-    textAlign: s.justify ? TextAlignment.justify : TextAlignment.start,
-    hyphens: s.hyphens,
+    pageGutter: typography?.padding ?? 24,
+    ...(typography ? { scrollPaddingLeft: typography.padding, scrollPaddingRight: typography.padding } : {}),
+    optimalLineLength: length,
+    maximalLineLength: length,
+    minimalLineLength: Math.min(40, length), // two columns fall back to one below this
+    textAlign: publisher ? null : (typography?.justify ?? s.justify) ? TextAlignment.justify : TextAlignment.start,
+    hyphens: publisher ? null : typography?.hyphens ?? s.hyphens,
     scroll: !fixed && s.layout === 'scroll', // fixed-layout pages always turn
     ...(columns ? { columnCount: columns } : {}),
     selectionBackgroundColor: palette.isDark ? 'rgba(224,160,74,0.35)' : '#F0D9B8',
@@ -128,6 +159,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const saved = reader?.initial
   const startChapter = reader?.start.chapter
   const startPage = reader?.start.page
+  const startLocator = reader?.start.locator
   const [id, setId] = useState(() => bookId ?? new URLSearchParams(location.search).get('id') ?? '')
   const [entries, setEntries] = useState<Entry[]>([])
   const [title, setTitle] = useState('')
@@ -149,6 +181,26 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const [annotationError, setAnnotationError] = useState('')
   const [highlights, setHighlights] = useState<Highlight[]>([])
   const [selection, setSelection] = useState<Locator>()
+  const [passages, setPassages] = useState<KeyboardPassage[]>()
+  // Search from the selection menu: the words, and a count that opens the panel.
+  const [searchFor, setSearchFor] = useState({ text: '', request: 0 })
+  const [language, setLanguage] = useState<string>()
+  const quotes = useQuotes(bookId)
+  const bookNotes = useBookNotes(bookId)
+  const wordLookup = useWordLookup(language)
+  const onWordMenu = useEffectEvent((event: MouseEvent, root: Element) => wordLookup.context(event, root, (range) => {
+    const frame = root.ownerDocument.defaultView?.frameElement as HTMLIFrameElement | null
+    const href = frame?.dataset.originalHref
+    const here = nav.current?.currentLocator
+    const anchor = href && (!here || normalizeHref(here.href) !== normalizeHref(href))
+      ? allPositions.current.find((position) => normalizeHref(position.href) === normalizeHref(href)) : here
+    if (!anchor) return
+    const target = rangeAnchor(anchor, range, true)
+    if (!target?.text?.highlight?.trim()) return
+    return { quote: () => { void saveQuote(target) }, note: () => beginTextNote(target) }
+  }))
+  const onWordDouble = useEffectEvent((event: MouseEvent, root: Element) => wordLookup.double(event, root))
+  const dismissWordMenu = wordLookup.dismiss
   const [draft, setDraft] = useState<Draft>()
   const [saving, setSaving] = useState(false)
   const [finish, setFinish] = useState(false)
@@ -157,32 +209,61 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const nav = useRef<EpubNavigator | null>(null)
   const allPositions = useRef<Locator[]>([])
   const appliedPreferences = useRef('')
+  const pendingPreferences = useRef(Promise.resolve())
+  const preferencesRevision = useRef(0)
   // The place to return to after a reflow (backlog R3.3): the first words on the
   // page when the reader last turned to it. Positions reported while the layout
   // changes, or while returning to it, don't move it, so a run of setting
   // changes keeps the same passage in view.
   const stableLocator = useRef<Locator | undefined>(undefined)
   const resizing = useRef(false)
+  const jumpingToText = useRef(false)
+  const navigationRevision = useRef(0)
   const release = useRef<number | undefined>(undefined)
   /** Returns to the anchor, then tracks the reader's position again. */
   const returnToPlace = useCallback((navigator: EpubNavigator | null) => {
+    if (!resizing.current || jumpingToText.current) return
     const anchor = stableLocator.current
+    const revision = preferencesRevision.current
     const done = () => {
+      if (revision !== preferencesRevision.current) return
       window.clearTimeout(release.current)
       release.current = window.setTimeout(() => { resizing.current = false }, 300)
     }
-    if (anchor && navigator && nav.current === navigator) navigator.go(anchor, false, done)
+    if (anchor && navigator && nav.current === navigator) {
+      navigator.go(anchor, false, (found) => {
+        if (revision !== preferencesRevision.current || !resizing.current) return
+        if (!found && anchor.text) navigator.go(new Locator({
+          href: anchor.href, type: anchor.type, locations: anchor.locations,
+        }), false, done)
+        else done()
+      })
+    }
     else done()
+  }, [])
+  const userNavigation = useCallback(() => {
+    navigationRevision.current++
+    jumpingToText.current = false
+    resizing.current = false
+    window.clearTimeout(release.current)
   }, [])
   const rtl = reader?.book.readingDirection === 'rtl'
   const landscape = useMedia(SPREAD_QUERY)
   const columns = epubColumns(pageChoice, landscape, !fixed && reader?.reading.layout === 'scroll')
   const settings = reader?.reading ?? demoSettings
-  const palette = reader ? pagePalette(settings.pageTheme, reader.appDark) : readerThemes[demoTheme]
+  const palette = reader ? pagePalette(settings.pageTheme, reader.appDark, desktop ? settings.warmth : 0) : readerThemes[demoTheme]
   const fontSize = reader ? undefined : demoSize
+  const typography = reader?.typography?.type
+  const localFont = useLocalFont(fixed || typography?.mode !== 'reader' ? undefined : typography.font)
+  const fontReady = useEffectEvent((doc: Document) => installFontRule(doc, localFont?.rule))
+  useEffect(() => {
+    for (const iframe of container.current?.querySelectorAll('iframe') ?? []) {
+      if (iframe.contentDocument) installFontRule(iframe.contentDocument, localFont?.rule)
+    }
+  }, [localFont])
 
   // Line lengths are measured in the reading font; re-apply once it has loaded.
-  const family = fontFamily(settings.font) ?? 'Literata'
+  const family = localFont?.family ?? fontFamily((typography?.font ?? settings.font) as typeof settings.font) ?? 'Literata'
   const [measured, setMeasured] = useState(() => proseRatio(family) !== undefined)
   useEffect(() => {
     if (proseRatio(family) !== undefined) return
@@ -190,11 +271,14 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     void loadForMeasuring(family).then(() => { if (live) setMeasured((m) => !m) })
     return () => { live = false }
   }, [family])
-  const preferencesKey = JSON.stringify([palette.bg, palette.ink, settings, fontSize, bookId ? columns : null, measured])
+  const preferencesKey = JSON.stringify(desktop && fixed ? [columns] : [
+    palette.bg, palette.ink, settings.font, settings.textSize, settings.margins, settings.layout,
+    settings.lineHeight, settings.justify, settings.hyphens, fontSize, bookId ? columns : null, measured, typography, localFont?.family,
+  ])
   const columnsNow = useEffectEvent(() => columns)
   const initialPreferences = useEffectEvent(() => {
     appliedPreferences.current = preferencesKey
-    return preferencesFor(palette, settings, bookId ? columns : undefined, fontSize, fixed)
+    return preferencesFor(palette, settings, bookId ? columns : undefined, fontSize, fixed, typography, localFont?.family)
   })
   /**
    * Sizes a fixed-layout book's pages for the reader's fit and zoom, and after a page turn
@@ -241,6 +325,47 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     }
   }
 
+  function selectPassage() {
+    const current = nav.current?.currentLocator
+    if (!current) return
+    const frames = Array.from(container.current?.querySelectorAll<HTMLIFrameElement>('iframe:not([aria-hidden=true])') ?? [])
+    setPassages(frames.flatMap((frame, i) => {
+      const doc = frame.contentDocument
+      const href = frame.dataset.originalHref
+      const anchor = href ? allPositions.current.find((position) => position.href === href) ?? current : current
+      const excerpt = doc && keyboardPassage(doc, anchor, `Page ${anchor.locations.position ?? i + 1}`)
+      return excerpt ? [excerpt] : []
+    }))
+  }
+
+  function applyPassage(action: PassageAction, target: Locator) {
+    setPassages(undefined)
+    const quote = target.text?.highlight ?? ''
+    if (action === 'highlight') {
+      if (desktop) void saveQuote(target)
+      else void saveHighlight(newNote(target))
+    }
+    else if (action === 'note') {
+      if (desktop) beginTextNote(target)
+      else { setAnnotationError(''); setDraft(newNote(target)) }
+    }
+    else if (action === 'search') {
+      setSearchFor((current) => ({ text: quote.replace(/\s+/g, ' ').trim().slice(0, 100), request: current.request + 1 }))
+    } else wordLookup.lookup(quote)
+  }
+
+  async function saveQuote(target: Locator) {
+    const text = target.text?.highlight
+    if (text && await quotes.add({ text, anchor: { format: 'epub', locator: target.serialize() as ReadingLocator } })) clearSelection()
+  }
+
+  function beginTextNote(target: Locator) {
+    const text = target.text?.highlight?.trim() ? target.text.highlight : undefined
+    if (!text) return
+    bookNotes.begin({ kind: 'text', text, anchor: { format: 'epub', locator: target.serialize() as ReadingLocator } }, true)
+    clearSelection()
+  }
+
   async function saveHighlight(note: Draft, deleted = false) {
     if (!apiPath || saving) return
     setSaving(true)
@@ -274,6 +399,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     const controller = new AbortController()
     const signal = controller.signal
     let navigator: EpubNavigator | undefined
+    let webAssets: ReturnType<typeof webPublication> | undefined
     let previousPosition: number | undefined
     let turnedAt = 0
     let finishOffered = false
@@ -282,6 +408,27 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     const host = document.createElement('div')
     host.className = apiPath ? styles.epubHost : demo.host
     container.current.appendChild(host)
+    const stopWordLookup = desktop && apiPath ? watchEpubWords(host,
+      (event, root) => onWordMenu(event, root), (event, root) => onWordDouble(event, root), dismissWordMenu) : undefined
+    let pendingAnchor = 0
+    const remember = (l: Locator) => {
+      if (fixed) {
+        stableLocator.current = l
+        if (active) progress?.observe(l.serialize() as ReadingLocator)
+        return
+      }
+      if (resizing.current) return
+      window.cancelAnimationFrame(pendingAnchor)
+      stableLocator.current = l
+      // Save a textual anchor after the new page has painted. Pagination is
+      // different on an iPad, so chapter progression alone cannot resume it.
+      pendingAnchor = window.requestAnimationFrame(() => {
+        if (signal.aborted || resizing.current || stableLocator.current !== l) return
+        const anchor = l.text?.highlight ? l : pageAnchor(l, host) ?? l
+        stableLocator.current = anchor
+        if (active) progress?.observe(anchor.serialize() as ReadingLocator)
+      })
+    }
     const refresh = () => { void loadHighlights(signal).catch(() => {}) }
     const visibility = () => { if (!document.hidden) refresh() }
     if (apiPath) {
@@ -300,12 +447,17 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       const manifest = Manifest.deserialize(rawManifest)
       if (!manifest) throw new Error('The EPUB manifest could not be opened.')
       manifest.setSelfLink(manifestUrl)
-      const publication = new Publication({ manifest, fetcher: new HttpFetcher(undefined, manifestUrl) })
+      const isolated = desktop && apiPath ? desktopPublication(manifestUrl) : undefined
+      const fonts = isolated?.fonts ?? `${location.origin}/fonts/`
+      webAssets = !desktop && apiPath ? webPublication(manifestUrl, signal) : undefined
+      const publication = new Publication({ manifest, fetcher: isolated?.fetcher ?? webAssets ?? new HttpFetcher(undefined, manifestUrl) })
       const positions = rawPositions.positions.map(Locator.deserialize).filter((p): p is Locator => !!p)
       allPositions.current = positions
       const manual = new URLSearchParams(location.search).get('loc')
+      const resource = startLocator && positions.find((p) => normalizeHref(p.href) === normalizeHref(startLocator.href))
+      const searchTarget = resource && Locator.deserialize({ ...startLocator, href: resource.href, type: resource.type })
       let initial = apiPath
-        ? atChapter(positions, startChapter, startPage) ?? Locator.deserialize(saved)
+        ? searchTarget || atChapter(positions, startChapter, startPage) || Locator.deserialize(saved)
         : manual ? Locator.deserialize(JSON.parse(manual)) : undefined
 
       // The SDK accepts the initial Locator as-is. Use the reading-order href for
@@ -318,18 +470,25 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       }
 
       const listeners: EpubNavigatorListeners = {
-        frameLoaded: noop,
-        positionChanged: (l) => {
-          if (signal.aborted) return
-          setLocator(l)
-          if (!resizing.current) {
-            stableLocator.current = l
-            // The words at the top of the page, once it has painted.
-            requestAnimationFrame(() => {
-              if (!resizing.current && stableLocator.current === l) stableLocator.current = pageAnchor(l, host) ?? l
-            })
+        frameLoaded: (view) => {
+          const frame = view.frameElement
+          if (frame) frame.setAttribute('title', view.document.title || 'Book text')
+          if (desktop && !fixed) {
+            fontReady(view.document)
+            // Keep long prose and table cell content usable at large text
+            // sizes without flattening authored tables, code, ruby or notes.
+            if (!view.document.head.querySelector('[data-monterrey-overflow]')) {
+              const style = view.document.createElementNS('http://www.w3.org/1999/xhtml', 'style')
+              style.setAttribute('data-monterrey-overflow', '')
+              style.textContent = ':where(p, li, blockquote, dd, td, th){overflow-wrap:anywhere} :where(pre){max-inline-size:100%;overflow:auto}'
+              view.document.head.append(style)
+            }
           }
-          if (active) progress?.observe(l.serialize() as ReadingLocator)
+        },
+        positionChanged: (l) => {
+          if (signal.aborted || (!fixed && resizing.current)) return
+          setLocator(l)
+          remember(l)
           const page = l.locations.position
           // A forward turn of 1–3 pages is reading time; jumps and back turns aren't.
           if (active && page && previousPosition && page > previousPosition && page - previousPosition <= 3 && turnedAt) {
@@ -350,6 +509,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           const width = apiPath ? host.clientWidth : window.innerWidth
           const region = width * (apiPath ? 0.12 : 1 / 3)
           if (e.x < region || e.x > width - region) {
+            userNavigation()
             if ((e.x > width - region) !== rtl) navigator?.goForward(animatedTurns(), noop)
             else navigator?.goBackward(animatedTurns(), noop)
             return true
@@ -357,10 +517,10 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           return false
         },
         click: () => false, zoom: noop, miscPointer: noop, scroll: noop,
-        customEvent: noop, handleLocator: () => false,
+        customEvent: noop, handleLocator: () => Boolean(isolated),
         textSelected: (selected) => {
-          if (apiPath && !signal.aborted) {
-            setSelection(selected.locator && selected.text ? selectionAnchor(selected.locator, selected.text, host) : undefined)
+          if (apiPath && !signal.aborted && !resizing.current) {
+            setSelection(selected.locator && selected.text ? selectionAnchor(selected.locator, selected.text, host, desktop) : undefined)
           }
         },
         contentProtection: noop, contextMenu: noop, peripheral: noop,
@@ -368,19 +528,35 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
 
       navigator = new EpubNavigator(host, publication, listeners, positions, initial, {
         preferences: initialPreferences(), defaults: {},
+        // A publication served over HTTP (including the Windows desktop
+        // origin) must be able to load its own stylesheet and artwork there.
+        // The toolkit still upgrades insecure resources for HTTPS books.
+        upgradeInsecureRequests: 'auto',
         injectables: {
           rules: [
             {
               resources: [/\.x?html$/i, /.*/],
-              append: [{ as: 'link', rel: 'stylesheet', url: `${location.origin}/fonts/reader-fonts.css` }],
+              append: [{ as: 'link', rel: 'stylesheet', url: `${fonts}reader-fonts.css`, condition: isolated?.protectFrame }],
             },
           ],
-          allowedDomains: [location.origin],
+          allowedDomains: [isolated ? fonts : location.origin],
         },
       })
       nav.current = navigator
       await navigator.load()
       if (signal.aborted) return
+      if (fixed) {
+        const anchor = navigator.currentLocator
+        setPages(navigator, columnsNow())
+        showView(navigator)
+        // The pool initially uses auto spreads, even if preferences say one
+        // page. Its displayed slide can then differ from the saved locator.
+        if (anchor && !navigator.viewport.readingOrder.includes(anchor.href)) {
+          await new Promise<boolean>((resolve) => navigator?.go(anchor, false, resolve))
+        }
+        if (signal.aborted) return
+        showView(navigator)
+      }
       active = Boolean(apiPath)
       if (apiPath) {
         navigator.registerDecorationObserver(highlightGroup, {
@@ -390,27 +566,39 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
             return !!item
           },
         })
-        if (navigator.currentLocator) progress?.observe(navigator.currentLocator.serialize() as ReadingLocator)
+        const current = navigator.currentLocator
+        if (current) {
+          // Initialize synchronously so an immediate page turn cannot replace
+          // this first observation before BrowserProgress sees it.
+          const anchor = initial?.text?.highlight ? initial : fixed ? current : pageAnchor(current, host) ?? current
+          stableLocator.current = anchor
+          progress?.observe(anchor.serialize() as ReadingLocator)
+        }
         progress?.opened()
       } else {
         ;(window as unknown as { __nav?: EpubNavigator }).__nav = navigator
       }
       setTitle(manifest.metadata.title.getTranslation() ?? '')
+      setLanguage(manifest.metadata.languages?.[0])
       setTotal(positions.length)
       setReady(true)
-      if (fixed) setPages(navigator, columnsNow())
-      showView(navigator)
     })().catch((e) => { if (!signal.aborted) setError((e as Error).message) })
 
     return () => {
       controller.abort()
+      stopWordLookup?.()
+      window.cancelAnimationFrame(pendingAnchor)
+      window.clearTimeout(release.current)
+      jumpingToText.current = false
+      resizing.current = false
       if (poll !== undefined) window.clearInterval(poll)
       document.removeEventListener('visibilitychange', visibility)
       if (nav.current === navigator) nav.current = null
+      webAssets?.close()
       void navigator?.destroy().catch(() => {})
       host.remove()
     }
-  }, [id, apiPath, loadHighlights, progress, saved, startChapter, startPage, revision, rtl, showView, fixed])
+  }, [id, apiPath, loadHighlights, progress, saved, startChapter, startPage, startLocator, revision, rtl, showView, fixed, userNavigation, dismissWordMenu])
 
   // Width changes (the settings sidebar, rotation, window resizes) reflow the
   // book; once the size settles, go back to where the reader was.
@@ -444,12 +632,27 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     // Keep the reader's place through the reflow (backlog R3.3).
     const navigator = nav.current
     if (!navigator) return
-    stableLocator.current ??= navigator.currentLocator
-    resizing.current = true
-    void navigator.submitPreferences(preferencesFor(palette, settings, bookId ? columns : undefined, fontSize, fixed))
-      .then(() => fixed ? showView(navigator) : returnToPlace(navigator))
-      .catch(() => { resizing.current = false })
-  }, [ready, palette, settings, fontSize, columns, bookId, preferencesKey, returnToPlace, fixed, showView])
+    const current = navigator.currentLocator
+    if (!resizing.current && current && !stableLocator.current?.text?.highlight) {
+      stableLocator.current = pageAnchor(current, container.current) ?? current
+    }
+    const revision = ++preferencesRevision.current
+    window.clearTimeout(release.current)
+    if (!fixed) resizing.current = true
+    const next = preferencesFor(palette, settings, bookId ? columns : undefined, fontSize, fixed, typography, localFont?.family)
+    pendingPreferences.current = pendingPreferences.current.catch(() => {}).then(async () => {
+      if (revision !== preferencesRevision.current || nav.current !== navigator) return
+      try {
+        await navigator.submitPreferences(next)
+        if (revision === preferencesRevision.current && nav.current === navigator) {
+          if (fixed) showView(navigator)
+          else returnToPlace(navigator)
+        }
+      } catch {
+        if (revision === preferencesRevision.current) resizing.current = false
+      }
+    })
+  }, [ready, palette, settings, fontSize, typography, localFont, columns, bookId, preferencesKey, returnToPlace, fixed, showView])
 
   useEffect(() => {
     selections.current = highlights
@@ -457,6 +660,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     nav.current?.applyDecorations(highlights.flatMap((record) => {
       const location = Locator.deserialize(record.value.locator)
       if (!location || record.value.deleted) return []
+      if (desktop && quotes.items && !String(record.value.note ?? '').trim()) return []
       return [{
         id: record.id, locator: location,
         style: {
@@ -465,7 +669,18 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         },
       }]
     }), highlightGroup)
-  }, [apiPath, highlights, palette.isDark, ready])
+  }, [apiPath, highlights, palette.isDark, ready, quotes.items])
+
+  useEffect(() => {
+    if (!desktop || !ready) return
+    nav.current?.applyDecorations((quotes.items ?? []).flatMap((quote) => {
+      const location = quote.anchor.format === 'epub' ? Locator.deserialize(quote.anchor.locator) : undefined
+      return location ? [{
+        id: quote.id, locator: location,
+        style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: palette.isDark ? '#80582c' : '#f1ca61', expand: 2 },
+      }] : []
+    }), quoteGroup)
+  }, [quotes.items, palette.isDark, ready])
 
   useEffect(() => {
     if (bookId) return
@@ -480,13 +695,45 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
 
   function turn(step: number) {
     clearSelection()
+    userNavigation()
     if (step > 0) nav.current?.goForward(animatedTurns(), noop)
     else nav.current?.goBackward(animatedTurns(), noop)
   }
 
+  /** Keep an explicitly chosen quote, not an earlier line that shares its page. */
+  function goTo(destination: Locator, record = true) {
+    const navigator = nav.current
+    if (!navigator) return Promise.resolve(false)
+    userNavigation()
+    const revision = navigationRevision.current
+    const exact = !fixed && !!destination.text?.highlight
+    if (exact) {
+      jumpingToText.current = true
+      resizing.current = true
+    }
+    return new Promise<boolean>((resolve) => navigator.go(destination, false, (ok) => {
+      if (nav.current !== navigator || revision !== navigationRevision.current) {
+        resolve(false)
+        return
+      }
+      if (exact) {
+        jumpingToText.current = false
+        if (ok) {
+          stableLocator.current = destination
+          setLocator(destination)
+          if (record) progress?.observe(destination.serialize() as ReadingLocator)
+        }
+        // The SDK attaches its page listeners after invoking this callback.
+        // Ignore the first viewport update so it cannot replace the quote.
+        release.current = window.setTimeout(() => { resizing.current = false }, 300)
+      }
+      resolve(ok)
+    }))
+  }
+
   function jumpChapter(chapter: Chapter) {
     const target = atChapter(allPositions.current, chapter.href, chapter.startPosition)
-    if (target) nav.current?.go(target, false, noop)
+    if (target) void goTo(target)
   }
 
   async function markFinished() {
@@ -504,50 +751,109 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   if (reader) {
     const chapters = reader.book.contents ?? []
     const offer = reader.offer
-    const notes = highlights.filter((item) => !item.value.deleted)
+    const notes = highlights.filter((item) => !item.value.deleted && (!desktop || String(item.value.note ?? '').trim()))
     return <ReaderShell title={reader.book.title || title} back={reader.back} page={page} total={total}
       rememberKey={reader.book.id}
       ready={ready} rtl={rtl} wheelTurns={fixed ? !fixedScrolls : settings.layout !== 'scroll'} turn={turn}
+      selectPassage={ready && apiPath ? selectPassage : undefined}
+      selectionActive={Boolean(selection || draft)}
+      bookSidebar={desktop ? {
+        reflow: !fixed,
+        pageLabel: (next) => chapters.findLast((chapter) => chapter.startPosition > 0 && chapter.startPosition <= next)?.title,
+        quotesAvailable: true, quotes: quotes.items, quoteError: quotes.error, quoteSaved: quotes.saved, removing: quotes.removing,
+        removeQuote: (quote) => void quotes.remove(quote),
+        openQuote: (quote) => {
+          const target = quote.anchor.format === 'epub' ? Locator.deserialize(quote.anchor.locator) : undefined
+          if (target) void goTo(target).then((ok) => { if (!ok) setAnnotationError('Could not find this quote in the current edition.') })
+        },
+        notes: {
+          state: bookNotes, title: reader.book.title || title,
+          pageTarget: (page) => ({
+            kind: 'page', page, locator: allPositions.current[page - 1]?.serialize() as ReadingLocator | undefined,
+          }),
+          go: ({ target }) => {
+            const destination = target.kind === 'page'
+              ? Locator.deserialize(target.locator) ?? allPositions.current[target.page - 1]
+              : target.anchor.format === 'epub' ? Locator.deserialize(target.anchor.locator) : undefined
+            if (!destination) return
+            void goTo(destination).then((ok) => {
+              if (!ok) { setAnnotationError('Could not find the note’s location in this edition.'); return }
+              setAnnotationError('')
+              nav.current?.applyDecorations(target.kind === 'text' ? [{
+                id: 'note-location', locator: destination,
+                style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(100, 165, 213, 0.40)', expand: 2 },
+              }] : [], noteJumpGroup)
+            })
+          },
+        },
+      } : undefined}
+      bookmarks={desktop ? {
+        bookId: reader.book.id,
+        current: locator?.serialize() as ReadingLocator | undefined,
+        jump: async (target) => {
+          const destination = Locator.deserialize(target)
+          if (!destination) return false
+          const ok = await goTo(destination)
+          if (ok && reader.offer) reader.resolve(false)
+          return ok
+        },
+      } : undefined}
       palette={palette} warmth={warmthTint(settings.warmth)}
       seek={(next) => {
         const target = allPositions.current[next - 1]
-        if (target) nav.current?.go(target, false, noop)
+        if (target) void goTo(target)
       }}
       seekPreview={(next) => chapters.findLast((chapter) => chapter.startPosition > 0 && chapter.startPosition <= next)?.title}
       contents={chapters.length ? { chapters, jump: jumpChapter } : undefined}
       openNotes={reader.start.notes}
-      search={apiPath ? (close) => <BookSearch path={apiPath} open={(result) => {
+      searchRequest={searchFor.request}
+      search={apiPath ? (close) => <BookSearch key={searchFor.request} initial={searchFor.text} path={apiPath} open={(result) => {
         const target = Locator.deserialize(result.locator)
         if (!target) return
         close()
-        nav.current?.go(target, false, noop)
-        // Mark the match until the next search (decorations re-anchor on the text context).
-        nav.current?.applyDecorations([{
-          id: 'search-hit', locator: target,
-          style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(224, 160, 74, 0.55)', expand: 2 },
-        }], searchGroup)
+        void goTo(target).then((ok) => {
+          // Mark the match until the next search (decorations re-anchor on the text context).
+          if (ok) nav.current?.applyDecorations([{
+            id: 'search-hit', locator: target,
+            style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(224, 160, 74, 0.55)', expand: 2 },
+          }], searchGroup)
+        })
       }} /> : undefined}
-      notes={(close) => <NotesPanel records={notes} chapters={chapters} pageCount={reader.book.pageCount}
+      notes={!desktop || notes.length || reader.start.notes ? (close) => <NotesPanel records={notes} chapters={chapters} pageCount={reader.book.pageCount}
         title={reader.book.title} authors={reader.book.authors}
         go={(item) => {
           const anchor = Locator.deserialize(item.value.locator)
-          if (anchor) nav.current?.go(anchor, false, noop)
+          if (anchor) void goTo(anchor)
           close()
         }}
-        edit={(item) => openNote(item as Highlight)} />}
-      selection={selection && !draft && <div className={styles.selectionActions}>
-        <button className={styles.control} type="button" disabled={saving}
-          onClick={() => { void saveHighlight(newNote(selection)) }}>Highlight</button>
+        edit={(item) => openNote(item as Highlight)} /> : undefined}
+      selection={selection && !draft ? <div className={styles.selectionActions}>
+        <button className={styles.control} type="button" disabled={saving || quotes.loading}
+          onClick={() => { if (desktop) void saveQuote(selection); else void saveHighlight(newNote(selection)) }}>{desktop ? 'Quote' : 'Highlight'}</button>
         <button className={styles.control} type="button" onClick={() => {
           setAnnotationError('')
-          setDraft(newNote(selection))
+          if (desktop) beginTextNote(selection)
+          else setDraft(newNote(selection))
         }}>Note</button>
+        {lookupTerm(selection.text?.highlight ?? '') && <button className={styles.control} type="button" disabled={wordLookup.busy}
+          title={desktop ? 'Look up in Wiktionary (opens your browser)' : 'Look up in Wiktionary (opens a new tab)'}
+          onClick={() => wordLookup.lookup(selection.text?.highlight ?? '')}>Look up</button>}
+        {apiPath && <button className={styles.control} type="button" onClick={() => {
+          const text = (selection.text?.highlight ?? '').replace(/\s+/g, ' ').trim().slice(0, 100)
+          clearSelection()
+          setSearchFor((current) => ({ text, request: current.request + 1 }))
+        }}>Search</button>}
         <button className={styles.control} type="button" aria-label="Clear selection" onClick={clearSelection}>×</button>
-      </div>}
+      </div> : ready && apiPath && <button className={styles.control} type="button" title="Select passage (S)"
+        onClick={selectPassage}>Select passage</button>}
       settings={<ReadingSettingsPanel settings={settings} update={reader.setReading} appDark={reader.appDark}
+        typography={!fixed ? reader.typography : undefined}
+        managed={reader.typography?.managed} applyPreset={reader.applyReadingPreset}
+        formatNote={desktop ? presentationCapabilities[fixed ? 'fixed' : 'epub'].note : undefined}
+        pageScope={reader.pageThemeScope}
         reset={reader.resetReading} isDefault={reader.readingIsDefault} type={!fixed}>
         <label className={styles.option}>Pages
-          <select value={pageChoice} onChange={(e) => {
+          <select data-setting="epub-pages" value={pageChoice} onChange={(e) => {
             const next = Number(e.target.value)
             setPageChoice(next)
             saveNumber('monterrey.epub.columns', next)
@@ -559,6 +865,10 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         </label>
         {pageChoice === 0 && (fixed || settings.layout !== 'scroll') &&
           <p className="t-caption">Two pages side by side in landscape, on wide enough screens.</p>}
+        {!fixed && settings.layout === 'scroll' &&
+          <p className="t-caption">Two pages is available in Page turns, not Scroll.</p>}
+        {!fixed && pageChoice === 2 && settings.layout !== 'scroll' &&
+          <p className="t-caption">Falls back to one page if two don’t fit at this width and text size.</p>}
         {fixed && pageChoice === 2 &&
           <p className="t-caption">This book shows two pages only when the reader is wider than it is tall.</p>}
         {fixed && <>
@@ -582,6 +892,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           <p className="t-caption">Scroll to see the rest of a page that’s bigger than the screen.</p>
         </>}
       </ReadingSettingsPanel>}
+      announcement={ready && offer ? resumePrompt(offer) : finish ? finishPrompt : undefined}
       notice={ready && offer ? <><ResumeNotice offer={offer}
         jump={() => {
           setAnnotationError('')
@@ -590,7 +901,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
             setAnnotationError('Could not jump to this position.')
             return
           }
-          nav.current?.go(location, false, (ok) => {
+          void goTo(location, false).then((ok) => {
             if (ok) reader.resolve(true)
             else setAnnotationError('Could not jump to this position.')
           })
@@ -599,16 +910,11 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           reader.resolve(false)
         }} />
         {annotationError && <p role="alert">{annotationError}</p>}
-      </> : finish ? <>
-        <p>You reached the last page.</p>
-        {annotationError && <p role="alert">{annotationError}</p>}
-        <div className={styles.noticeActions}>
-          <button type="button" className={styles.control} onClick={() => { void markFinished() }}>Mark as finished</button>
-          <button type="button" className={styles.control} onClick={() => setFinish(false)}>Later</button>
-        </div>
-      </> : annotationError && !draft ? <p role="alert">{annotationError}</p> : undefined}
+      </> : finish ? <FinishNotice finish={() => { void markFinished() }} later={() => setFinish(false)} error={annotationError} />
+        : annotationError && !draft ? <p role="alert">{annotationError}</p> : undefined}
     >
-      <div ref={container} className={styles.epub} data-columns={columns} data-layout={fixed ? 'fixed' : undefined} />
+      <div ref={container} className={styles.epub} data-columns={columns} data-layout={fixed ? 'fixed' : undefined}
+        role="region" aria-label="Book text" tabIndex={fixedScrolls ? 0 : undefined} data-reader-pan={fixedScrolls ? '' : undefined} />
       {error && <div className={styles.readerError} role="alert">
         <p>{error}</p>
         <button type="button" className={styles.control} onClick={() => {
@@ -617,7 +923,10 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           setRevision((n) => n + 1)
         }}>Retry</button>
       </div>}
-      {draft && <ReaderDialog title={draft.updatedAt ? 'Edit highlight' : 'Add note'} close={() => setDraft(undefined)}>
+      {passages && <PassageDialog passages={passages} close={() => setPassages(undefined)} apply={applyPassage} />}
+      {quotes.error && <span className="visually-hidden" role="alert">{quotes.error}</span>}
+      {wordLookup.overlay}
+      {draft && <ReaderDialog title={draft.updatedAt ? 'Edit highlight' : 'Add note'} close={() => setDraft(undefined)} initialFocus="textarea">
         <form className={styles.noteForm} onSubmit={(event) => {
           event.preventDefault()
           void saveHighlight(draft)

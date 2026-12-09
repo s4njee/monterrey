@@ -1,0 +1,27 @@
+{
+  "build": {
+    "beforeBuildCommand": "npm --prefix ../web run build -- --mode macos",
+    "frontendDist": null
+  },
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "icon": ["icons/icon.icns", "icons/32x32.png", "icons/icon.png"],
+    "fileAssociations": [
+      { "ext": ["epub"], "contentTypes": ["org.idpf.epub-container"], "name": "EPUB book", "role": "Viewer", "rank": "Alternate" },
+      { "ext": ["pdf"], "contentTypes": ["com.adobe.pdf"], "name": "PDF document", "role": "Viewer", "rank": "Alternate" },
+      { "ext": ["cbz"], "mimeType": "application/vnd.comicbook+zip", "name": "Comic book (CBZ)", "role": "Viewer", "rank": "Alternate" },
+      { "ext": ["cbr"], "mimeType": "application/vnd.comicbook-rar", "name": "Comic book (CBR)", "role": "Viewer", "rank": "Alternate" },
+      { "ext": ["cb7"], "mimeType": "application/x-cb7", "name": "Comic book (CB7)", "role": "Viewer", "rank": "Alternate" },
+      { "ext": ["cbt"], "mimeType": "application/x-cbt", "name": "Comic book (CBT)", "role": "Viewer", "rank": "Alternate" }
+    ],
+    "macOS": {
+      "minimumSystemVersion": "15.0",
+      "files": {
+        "Resources/web": "../../web/dist",
+        "Resources/LICENSE": "../../LICENSE",
+        "Resources/THIRD_PARTY_NOTICES.txt": "../packaging/THIRD_PARTY_NOTICES.txt",
+        "Resources/UnRAR-license.txt": "../packaging/UnRAR-license.txt"
+      }
+    }
+  }
+}

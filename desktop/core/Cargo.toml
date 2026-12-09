@@ -3,17 +3,35 @@ name = "monterrey-core"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
+base64 = "0.23"
+csv = "1.4"
 # Comic pages and covers: decode, downscale, re-encode as JPEG.
-image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 imagesize = "0.14"
+sevenz-rust2 = { path = "../vendor/sevenz-rust2", default-features = false }
+tar = { version = "0.4.46", default-features = false }
 quick-xml = "0.38"
+# Comic file and folder names (comic_names.rs), as the server reads them.
+regex = { version = "1.13", default-features = false, features = ["std", "unicode-perl", "unicode-case"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-unrar = "0.5"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+tempfile = "3.27"
+unrar_sys = "0.5.8"
+widestring = "1"
+zip = { version = "=9.2.3", default-features = false, features = ["deflate"] }
 # The Monterrey server: HTTP(S) client and mDNS discovery (D2). No async runtime.
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 mdns-sd = { version = "0.22", default-features = false }
+# OPDS catalog links (SA-1): relative addresses and origins.
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+unrar = "0.5"

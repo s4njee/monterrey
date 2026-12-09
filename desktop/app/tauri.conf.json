@@ -16,24 +16,36 @@
     "active": true,
     "targets": ["deb", "rpm"],
     "category": "Productivity",
-    "shortDescription": "A small EPUB and comic reader",
-    "longDescription": "Monterrey reads EPUB, CBZ and CBR files from your disk, in a calm coffee-and-paper design. It can also read and sync the library on a Monterrey server.",
+    "license": "MIT",
+    "shortDescription": "A small EPUB, PDF and comic reader",
+    "longDescription": "Monterrey reads EPUB, PDF, comic archives and image folders from your disk. It can also read and sync the library on a Monterrey server.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/256x256.png", "icons/icon.png"],
     "fileAssociations": [
       { "ext": ["epub"], "mimeType": "application/epub+zip", "name": "EPUB book", "role": "Viewer" },
+      { "ext": ["pdf"], "mimeType": "application/pdf", "name": "PDF document", "role": "Viewer" },
       { "ext": ["cbz"], "mimeType": "application/vnd.comicbook+zip", "name": "Comic book (CBZ)", "role": "Viewer" },
-      { "ext": ["cbr"], "mimeType": "application/vnd.comicbook-rar", "name": "Comic book (CBR)", "role": "Viewer" }
+      { "ext": ["cbr"], "mimeType": "application/vnd.comicbook-rar", "name": "Comic book (CBR)", "role": "Viewer" },
+      { "ext": ["cb7"], "mimeType": "application/x-cb7", "name": "Comic book (CB7)", "role": "Viewer" },
+      { "ext": ["cbt"], "mimeType": "application/x-cbt", "name": "Comic book (CBT)", "role": "Viewer" }
     ],
     "linux": {
       "deb": {
         "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libdbus-1-3"],
         "desktopTemplate": "../packaging/linux/monterrey.desktop",
-        "files": { "/usr/share/doc/monterrey/UnRAR-license.txt": "../packaging/UnRAR-license.txt" }
+        "files": {
+          "/usr/share/doc/monterrey/LICENSE": "../../LICENSE",
+          "/usr/share/doc/monterrey/THIRD_PARTY_NOTICES.txt": "../packaging/THIRD_PARTY_NOTICES.txt",
+          "/usr/share/doc/monterrey/UnRAR-license.txt": "../packaging/UnRAR-license.txt"
+        }
       },
       "rpm": {
         "depends": ["webkit2gtk4.1", "gtk3", "dbus-libs"],
         "desktopTemplate": "../packaging/linux/monterrey.desktop",
-        "files": { "/usr/share/doc/monterrey/UnRAR-license.txt": "../packaging/UnRAR-license.txt" }
+        "files": {
+          "/usr/share/doc/monterrey/LICENSE": "../../LICENSE",
+          "/usr/share/doc/monterrey/THIRD_PARTY_NOTICES.txt": "../packaging/THIRD_PARTY_NOTICES.txt",
+          "/usr/share/doc/monterrey/UnRAR-license.txt": "../packaging/UnRAR-license.txt"
+        }
       }
     }
   }

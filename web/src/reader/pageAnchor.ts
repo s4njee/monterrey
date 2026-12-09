@@ -2,6 +2,20 @@ import { Locator } from '@readium/shared'
 
 const highlightLength = 40
 const contextLength = 60
+const unspaced = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u
+
+/** UTF-16 offsets for the DOM Range API, measured at whole code points. */
+export function* anchorOffsets(text: string) {
+  let start = 0
+  let afterSpace = true
+  for (const character of text) {
+    const end = start + character.length
+    const space = /\s/.test(character)
+    if (!space && (afterSpace || unspaced.test(character))) yield { start, end }
+    afterSpace = space
+    start = end
+  }
+}
 
 /**
  * A locator for the first words on the visible page, with the text around them.
@@ -13,7 +27,9 @@ export function pageAnchor(locator: Locator, host: HTMLElement | null): Locator 
   for (const frame of host?.querySelectorAll('iframe') ?? []) {
     const doc = frame.contentDocument
     const win = frame.contentWindow
-    if (frame.style.visibility === 'hidden' || !doc?.body || !win) continue
+    const href = frame.dataset.originalHref
+    if (frame.style.visibility === 'hidden' || frame.getAttribute('aria-hidden') === 'true' ||
+      !doc?.body || !win || (href && href.replace(/^\/+/, '') !== locator.href.replace(/^\/+/, ''))) continue
     const inView = (r: DOMRect | undefined) => !!r && r.width > 0 &&
       r.left >= 0 && r.right <= win.innerWidth && r.top >= 0 && r.bottom <= win.innerHeight
     const overlaps = (r: DOMRect) => r.right > 0 && r.left < win.innerWidth && r.bottom > 0 && r.top < win.innerHeight
@@ -24,11 +40,11 @@ export function pageAnchor(locator: Locator, host: HTMLElement | null): Locator 
       if (!text.trim()) continue
       range.selectNodeContents(node)
       if (!overlaps(range.getBoundingClientRect())) continue
-      for (let i = 0; i < text.length; i++) {
-        // Start at a word, so the highlight reads naturally and matches reliably.
-        if (/\s/.test(text[i]) || (i > 0 && !/\s/.test(text[i - 1]))) continue
+      // Start at a word when the script uses spaces. Japanese and Thai need
+      // to be able to anchor on a visible line in the middle of a text node.
+      for (const { start: i, end } of anchorOffsets(text)) {
         range.setStart(node, i)
-        range.setEnd(node, i + 1)
+        range.setEnd(node, end)
         if (!inView(range.getClientRects()[0])) continue
         const highlight = text.slice(i, i + highlightLength)
         if (highlight.trim().length < 8) break

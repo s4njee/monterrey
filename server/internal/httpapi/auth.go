@@ -62,6 +62,10 @@ func (a *api) requireUser(next http.Handler, adminOnly bool) http.Handler {
 			a.internal(w, r, err)
 			return
 		}
+		if tok.Scope != "" {
+			writeError(w, http.StatusForbidden, "This token can only read the OPDS catalog")
+			return
+		}
 		if viaCookie && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(csrfHeader) == "" {
 			writeError(w, http.StatusForbidden, "missing "+csrfHeader+" header")
 			return

@@ -39,6 +39,16 @@ enum ReadingFont {
 
 enum ReadingLayout { paged, scroll }
 
+/// How a page turns on a tap (backlog-tablet TAB-4). Kept on each device, not
+/// synced: a slow tablet may want *None* while a phone keeps the slide.
+enum PageTurn {
+  slide('Slide'),
+  none('None');
+
+  const PageTurn(this.label);
+  final String label;
+}
+
 /// Margins as a target line length (backlog R2.3): the text column is sized so a
 /// line holds about this many characters, within the screen.
 enum MarginChoice {
@@ -89,6 +99,12 @@ class ReadingSettings {
 
   PageTheme get pageTheme =>
       _pageTheme ?? PageTheme.values.byName(ReadingDefaults.pageTheme);
+
+  /// The page theme in use: Auto follows the app, as Paper or Night.
+  PageTheme shownTheme({required bool night}) => switch (pageTheme) {
+    PageTheme.auto => night ? PageTheme.night : PageTheme.paper,
+    final theme => theme,
+  };
 
   /// 0 (off) … 1 (warmest, ≈2200 K).
   double get warmth => _warmth ?? ReadingDefaults.warmth;

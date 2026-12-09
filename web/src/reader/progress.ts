@@ -23,7 +23,7 @@ export function chooseResume(local: Position | undefined, remote: RemoteProgress
 }
 
 function identity(locator: ReadingLocator) {
-  return JSON.stringify([locator.href, locator.locations?.position, locator.locations?.progression])
+  return JSON.stringify([locator.href, locator.locations?.position, locator.locations?.progression, locator.text?.highlight])
 }
 
 /** Throttles writes without losing the last page when the tab closes. */

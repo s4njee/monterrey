@@ -12,10 +12,16 @@ use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
 use crate::windows::Windows;
-use monterrey_core::Response;
+use monterrey_core::{Core, Response};
+use std::sync::Arc;
 
 pub fn script() -> Option<String> {
     let mode = std::env::var("MONTERREY_PERF").ok()?;
+    if matches!(mode.as_str(), "paged" | "cycles") {
+        let files = std::env::var("MONTERREY_PERF_FILES").ok().and_then(|raw| serde_json::from_str::<Value>(&raw).ok());
+        let config = json!({"mode": mode, "files": files});
+        return Some(format!("window.__MONTERREY_PAGED_PERF__ = {config};\n{}", include_str!("perf-paged.js")));
+    }
     Some(format!("window.__MONTERREY_PERF__ = {};\n{SCRIPT}", json!(mode)))
 }
 
@@ -125,13 +131,25 @@ pub fn handle(app: &AppHandle, path: &str, body: &[u8]) -> Response {
                 "frames": intervals.len(),
                 "memoryMb": tree_rss_mb().round(),
             });
-            if let Ok(out) = std::env::var("MONTERREY_PERF_OUT") {
-                let _ = std::fs::write(out, serde_json::to_vec_pretty(&result).unwrap_or_default());
-            }
-            println!("{result}");
-            app.state::<Windows>().remember_session(app);
-            app.exit(0);
-            Response::no_content()
+            report(app, &result)
+        }
+        "/api/local/perf/paged-result" => report(app, &body),
+        "/api/local/perf/sample" => {
+            let core = app.state::<Arc<Core>>();
+            let (used, cap, writing) = core.store.cache_usage();
+            let rar = core.store.cache_dir().join("rar");
+            // Independently verify the logical lengths on disk, including
+            // staging files. Do not count covers or state outside the budget.
+            let disk: u64 =
+                ["rar", "pages", "server-covers"].iter().map(|dir| disk_bytes(&core.store.cache_dir().join(dir))).sum();
+            let solid_caches = std::fs::read_dir(rar)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|entry| entry.path().join("complete-v2").is_file())
+                .count();
+            Response::json(&json!({"memoryMiB": tree_rss_mb().round(), "cacheBytes": used,
+                "cacheDiskBytes": disk, "cacheCapBytes": cap, "rarWriting": writing, "solidCaches": solid_caches}))
         }
         "/api/local/perf/quit" => {
             app.state::<Windows>().remember_session(app);
@@ -140,6 +158,30 @@ pub fn handle(app: &AppHandle, path: &str, body: &[u8]) -> Response {
         }
         _ => Response::error(404, "not found"),
     }
+}
+
+fn disk_bytes(path: &std::path::Path) -> u64 {
+    match path.symlink_metadata() {
+        Ok(meta) if meta.is_file() => meta.len(),
+        Ok(meta) if meta.is_dir() => {
+            std::fs::read_dir(path).into_iter().flatten().flatten().map(|child| disk_bytes(&child.path())).sum()
+        }
+        _ => 0,
+    }
+}
+
+fn report(app: &AppHandle, result: &Value) -> Response {
+    if let Some(out) = std::env::var_os("MONTERREY_PERF_OUT")
+        && let Err(error) = std::fs::write(out, serde_json::to_vec_pretty(result).expect("JSON benchmark result"))
+    {
+        eprintln!("Could not write the benchmark result: {error}");
+        app.exit(1);
+        return Response::error(500, &error.to_string());
+    }
+    println!("{result}");
+    app.state::<Windows>().remember_session(app);
+    app.exit(i32::from(result.get("error").is_some()));
+    Response::no_content()
 }
 
 #[derive(Default)]

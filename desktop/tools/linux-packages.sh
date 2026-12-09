@@ -39,8 +39,7 @@ echo "== packages (Ubuntu 22.04)"
 mkdir -p "$CACHE/cargo" "$CACHE/target"
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cache/cargo \
   -e CARGO_TARGET_DIR=/cache/target -v "$CACHE:/cache" -v "$ROOT:/src" -w /src/desktop/app "$IMAGE" \
-  sh -ec 'PATH=/usr/local/cargo/bin:$PATH cargo tauri build --ci --config "{\"build\":{\"beforeBuildCommand\":\"\"}}" 2>&1 |
-          grep -E "Finished|Bundling|Error|error\[" || true'
+  /usr/local/cargo/bin/cargo tauri build --ci --config '{"build":{"beforeBuildCommand":""}}' -- --locked
 
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp "$CACHE"/target/release/bundle/deb/*.deb "$CACHE"/target/release/bundle/rpm/*.rpm "$OUT/"

@@ -27,6 +27,95 @@ fn now() -> i64 {
 }
 
 #[test]
+fn a_server_pdf_is_discoverable_offline_but_cannot_be_read_or_downloaded() {
+    let profile = tempfile::tempdir().unwrap();
+    let data = profile.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::write(
+        data.join("server.json"),
+        serde_json::to_vec(&json!({
+            "schemaVersion": 1,
+            "books": {
+                "server-pdf": {
+                    "summary": {"id": "server-pdf", "format": "pdf", "title": "A server PDF", "pageCount": 2},
+                    "addedAt": 1,
+                    "detail": {
+                        "description": "A cached description",
+                        "links": {"pages": "/upstream/pages", "file": "/upstream/file"},
+                        "file": {"name": "Guide.pdf", "size": 100}
+                    },
+                },
+                "server-epub": {
+                    "summary": {"id": "server-epub", "format": "epub", "title": "An EPUB"},
+                    "addedAt": 1
+                },
+                "server-cbr": {
+                    "summary": {"id": "server-cbr", "format": "cbr", "title": "A comic"},
+                    "addedAt": 1
+                }
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let core = Core::new(Store::open(data.clone(), profile.path().join("cache")));
+    let details = |id| json(&call(&core, "GET", &format!("/api/books/{id}"), Value::Null));
+    let pdf = details("server-pdf");
+    assert_eq!(pdf["format"], "pdf");
+    assert_eq!(pdf["description"], "A cached description");
+    assert_eq!(pdf["file"]["name"], "Guide.pdf");
+    assert_eq!(pdf["desktop"]["local"], false);
+    assert_eq!(pdf["links"], json!({}));
+    let reason = pdf["readingUnavailable"].as_str().unwrap();
+    assert!(reason.contains("can’t open or download server PDFs"));
+    let list = json(&call(&core, "GET", "/api/books?source=server", Value::Null));
+    assert_eq!(list["total"], 3);
+    assert!(
+        list["items"].as_array().unwrap().iter().any(|b| b["id"] == "server-pdf" && b["readingUnavailable"] == reason)
+    );
+
+    for resource in ["pages", "pages/0", "file", "file/status", "pub/manifest.json", "search?q=test"] {
+        let reply = call(&core, "GET", &format!("/api/books/server-pdf/{resource}"), Value::Null);
+        assert_eq!(reply.status, 422, "{resource}");
+        assert_eq!(json(&reply)["error"], reason, "{resource}");
+        assert_eq!(reply.cache, Some("no-store"));
+    }
+    let reject = call(&core, "POST", "/api/local/server/downloads", json!({"id": "server-pdf"}));
+    assert_eq!(reject.status, 422);
+    assert_eq!(json(&reject)["error"], reason);
+    assert!(!data.join("downloads").exists(), "PDF rejection reached download staging");
+
+    for (id, millis) in [("server-epub", 1000), ("server-pdf", 2000)] {
+        let state = call(
+            &core,
+            "PUT",
+            &format!("/api/books/{id}/state"),
+            json!({"opened": true, "status": "reading", "updatedAt": millis}),
+        );
+        assert_eq!(state.status, 200);
+    }
+    let home = json(&call(&core, "GET", "/api/home", Value::Null));
+    assert_eq!(home["continueReading"]["book"]["id"], "server-epub");
+    assert_eq!(home["counts"]["reading"], 2, "the remote PDF keeps its reading state");
+    assert!(details("server-cbr")["readingUnavailable"].is_null());
+
+    // Linking a local file under the server's ID must not disable its reader.
+    let source = profile.path().join("Local.pdf");
+    std::fs::write(&source, include_bytes!("fixtures/field-guide.pdf")).unwrap();
+    let local = core.store.add_file(&source, None).unwrap();
+    core.store.link_server_id(&local, "server-pdf").unwrap();
+    let linked = details("server-pdf");
+    assert!(linked["readingUnavailable"].is_null());
+    assert_eq!(linked["desktop"]["local"], true);
+    let range = core.handle_with_range(
+        &Request { method: "GET", path: "/api/books/server-pdf/file", query: "", body: b"" },
+        Some("bytes=0-7"),
+    );
+    assert_eq!(range.status, 206);
+    assert!(range.body.starts_with(b"%PDF-"));
+}
+
+#[test]
 fn syncs_with_a_server() {
     let (Ok(address), Ok(user), Ok(password)) = (
         std::env::var("MONTERREY_TEST_SERVER"),
@@ -93,11 +182,11 @@ fn syncs_with_a_server() {
     assert_eq!(chapter.status, 200, "{first}");
     assert!(chapter.mime.contains("html"), "{}", chapter.mime);
     let cover = call(&core, "GET", &format!("/api/books/{id}/cover?size=sm"), Value::Null);
-    assert_eq!(cover.status, 200);
+    assert_eq!(cover.status, if book["cover"].is_null() { 404 } else { 200 });
 
     // A position here reaches the server (and the other device).
     let t = now();
-    let locator = json!({"href": first, "type": "application/xhtml+xml", "locations": {"position": 3, "progression": 0.5, "totalProgression": 0.01}});
+    let locator = json!({"href": first, "type": "application/xhtml+xml", "locations": {"position": 3, "progression": 0.5, "totalProgression": 0.01}, "text": {"before": "First paragraph. ", "highlight": "A sentence saved on desktop.", "after": " The rest of the page."}});
     let r = call(
         &core,
         "PUT",
@@ -109,12 +198,12 @@ fn syncs_with_a_server() {
     core.sync_now(true).unwrap();
     let there = other.json("GET", &format!("/api/books/{id}/progress"), None).unwrap();
     assert_eq!(there["progressUpdatedAt"], t);
-    assert_eq!(there["locator"]["locations"]["position"], 3);
+    assert_eq!(there["locator"], locator);
     assert_eq!(json(&call(&core, "GET", "/api/local/server", Value::Null))["pending"], 0);
 
     // A newer position and a highlight from the other device arrive here.
     let t2 = t + 1000;
-    let locator2 = json!({"href": first, "type": "application/xhtml+xml", "locations": {"position": 5, "progression": 0.9, "totalProgression": 0.02}});
+    let locator2 = json!({"href": first, "type": "application/xhtml+xml", "locations": {"position": 5, "progression": 0.9, "totalProgression": 0.02}, "text": {"before": "The opening sentence. ", "highlight": "A sentence saved on iPad.", "after": " The next sentence."}});
     other
         .json(
             "PUT",
@@ -128,6 +217,7 @@ fn syncs_with_a_server() {
     let here = json(&call(&core, "GET", &format!("/api/books/{id}/progress"), Value::Null));
     assert_eq!(here["progressUpdatedAt"], t2);
     assert_eq!(here["deviceName"], "Test iPad");
+    assert_eq!(here["locator"], locator2);
     let highlights = json(&call(&core, "GET", &format!("/api/books/{id}/highlights"), Value::Null));
     assert!(
         highlights.as_array().unwrap().iter().any(|h| h["id"] == "d2-test" && h["value"]["note"] == "from the iPad")
@@ -157,9 +247,14 @@ fn syncs_with_a_server() {
 
     // Download, read locally, remove.
     let r = call(&core, "POST", "/api/local/server/downloads", json!({"id": id}));
-    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-    assert_eq!(json(&r)["id"], id.as_str(), "the local fingerprint matches the server's id");
+    assert_eq!(r.status, 202, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(json(&r)["state"], "queued");
+    core.run_downloads();
+    let queue = json(&call(&core, "GET", "/api/local/server/downloads", Value::Null));
+    assert_eq!(queue["items"], json!([]), "a finished download leaves the queue");
+    assert!(queue["used"].as_u64().unwrap() > 0);
     let detail = json(&call(&core, "GET", &format!("/api/books/{id}"), Value::Null));
+    assert_eq!(detail["id"], id.as_str(), "the local fingerprint matches the server's id");
     assert_eq!(
         detail["desktop"],
         json!({"local": true, "server": true, "downloaded": true, "serverName": "Test server"})
@@ -167,30 +262,91 @@ fn syncs_with_a_server() {
     assert_eq!(detail["state"]["locator"]["locations"]["position"], 5, "the downloaded copy keeps the synced place");
     let local = json(&call(&core, "GET", "/api/books?source=computer", Value::Null));
     assert_eq!(local["total"], 1);
-    assert_eq!(call(&core, "DELETE", &format!("/api/local/server/downloads/{id}"), Value::Null).status, 204);
+    let download_path = detail["file"]["path"].as_str().unwrap().to_owned();
+    let owned = format!("/api/local/server/downloads/{id}");
+    assert_eq!(call(&core, "DELETE", &owned, Value::Null).status, 409);
+    assert_eq!(call(&core, "DELETE", &owned, json!({"confirmPath": "/a/different/file"})).status, 409);
+    assert!(std::path::Path::new(&download_path).is_file());
+    assert_eq!(call(&core, "DELETE", &owned, json!({"confirmPath": download_path})).status, 204);
     let detail = json(&call(&core, "GET", &format!("/api/books/{id}"), Value::Null));
     assert_eq!(detail["desktop"]["local"], false);
 
-    // The same file in a library folder: until linked it's listed twice (the
-    // server's JSON has no fingerprint to match on); Download links the copy.
-    let books = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/sample-library/books/Books");
-    let r = call(&core, "POST", "/api/local/folders", json!({"path": books}));
-    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
-    let before = json(&call(&core, "GET", "/api/books?limit=500", Value::Null))["total"].as_u64().unwrap();
-    let r = call(&core, "POST", "/api/local/server/downloads", json!({"id": id}));
-    assert_eq!(json(&r)["id"], id.as_str());
-    let after = json(&call(&core, "GET", "/api/books?limit=500", Value::Null))["total"].as_u64().unwrap();
-    assert_eq!(after, before - 1);
-    let detail = json(&call(&core, "GET", &format!("/api/books/{id}"), Value::Null));
-    assert_eq!(detail["desktop"]["local"], true);
-    assert_eq!(detail["desktop"]["downloaded"], false);
-    assert_eq!(detail["state"]["locator"]["locations"]["position"], 5);
-    assert!(
-        !dir.join("data/downloads")
-            .read_dir()
-            .map(|mut d| d.any(|e| e.is_ok_and(|e| e.path().extension().is_some_and(|x| x == "epub"))))
-            .unwrap_or(false)
+    if let Some(pdf) = list["items"].as_array().unwrap().iter().find(|book| book["format"] == "pdf") {
+        let pdf_id = pdf["id"].as_str().unwrap();
+        let base = format!("/api/books/{pdf_id}");
+        let pages = json(&call(&core, "GET", &format!("{base}/pages"), Value::Null));
+        assert!(pages["remotePdf"]["size"].as_u64().unwrap() > 8);
+        let file = format!("{base}/file");
+        assert_eq!(call(&core, "GET", &file, Value::Null).status, 416);
+        let first =
+            core.handle_with_range(&Request { method: "GET", path: &file, query: "", body: b"" }, Some("bytes=0-7"));
+        assert_eq!(first.status, 206, "{:?}", String::from_utf8_lossy(&first.body));
+        assert_eq!(first.body.len(), 8);
+        assert!(first.body.starts_with(b"%PDF-"));
+        let page_count = pages["pages"].as_array().unwrap().len();
+        let percent = |page| (page as f64) / (page_count as f64);
+        let position = |page| {
+            json!({
+                "href": "publication.pdf", "type": "application/pdf",
+                "locations": {"position": page, "fragments": [format!("page={page}")],
+                    "progression": 0, "totalProgression": percent(page)}
+            })
+        };
+        call(
+            &core,
+            "PUT",
+            &format!("{base}/progress"),
+            json!({"locator": position(1), "totalProgression": percent(1), "updatedAt": t2}),
+        );
+        core.sync_now(false).unwrap();
+        assert_eq!(other.json("GET", &format!("{base}/progress"), None).unwrap()["locator"], position(1));
+        other
+            .json(
+                "PUT",
+                &format!("{base}/progress"),
+                Some(&json!({
+                    "locator": position(2), "totalProgression": percent(2), "updatedAt": t2+5, "deviceId": other_device
+                })),
+            )
+            .unwrap();
+        core.sync_now(false).unwrap();
+        assert_eq!(json(&call(&core, "GET", &format!("{base}/progress"), Value::Null))["locator"], position(2));
+        let downloaded = call(&core, "POST", "/api/local/server/downloads", json!({"id": pdf_id}));
+        assert_eq!(downloaded.status, 202, "{}", String::from_utf8_lossy(&downloaded.body));
+        core.run_downloads();
+        let detail = json(&call(&core, "GET", &base, Value::Null));
+        let pdf_path = detail["file"]["path"].clone();
+        assert!(pdf_path.as_str().unwrap().ends_with(".pdf"));
+        assert_eq!(detail["pdfImport"]["state"], "pending");
+        assert_eq!(detail["state"]["locator"], position(2));
+        assert_eq!(
+            call(&core, "DELETE", &format!("/api/local/server/downloads/{pdf_id}"), json!({"confirmPath": pdf_path}))
+                .status,
+            204
+        );
+    }
+
+    // Import a renamed but byte-identical EPUB before sign-in. The catalog
+    // links it to the server without downloading or replacing the file.
+    let source = dir.join("Different Filename.epub");
+    std::fs::write(&source, other.get(&format!("/api/books/{id}/file")).unwrap().body).unwrap();
+    let linked = Core::new(Store::open(dir.join("linked-data"), dir.join("linked-cache")));
+    let old_id = linked.store.add_file(&source, None).unwrap();
+    call(&linked, "PUT", &format!("/api/books/{old_id}/state"), json!({"status":"want", "updatedAt":t2+10}));
+    let login = call(
+        &linked,
+        "POST",
+        "/api/local/server/sign-in",
+        json!({"address":address, "username":user, "password":password}),
     );
+    assert_eq!(login.status, 200, "{}", String::from_utf8_lossy(&login.body));
+    let copies = json(&call(&linked, "GET", "/api/books?source=computer", Value::Null));
+    assert_eq!(copies["total"], 1);
+    assert_eq!(copies["items"][0]["id"], id.as_str());
+    assert_eq!(copies["items"][0]["state"]["status"], "want");
+    assert_eq!(call(&linked, "DELETE", &owned, json!({"confirmPath":source})).status, 400);
+    assert!(source.is_file());
+    call(&linked, "POST", "/api/local/server/sign-out", Value::Null);
 
     // Sign out revokes this computer's token.
     let token = core.server.client().unwrap();
@@ -201,4 +357,173 @@ fn syncs_with_a_server() {
     assert_eq!(local["total"], 0, "no server books after signing out");
     let _ = other.json("POST", "/api/auth/logout", None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cancelling_a_transfer_discards_staging_without_importing() {
+    use monterrey_core::{MemorySecrets, Secrets};
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    const TRANSFER_BYTES: usize = 256 * 1024;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    std::fs::write(data.join("server.json"), serde_json::to_vec(&json!({
+        "schemaVersion":1,
+        "account":{"url":address,"name":"Slow fixture","username":"fixture","userId":1,"deviceId":2,"deviceName":"desktop"},
+        "books":{"slow-book":{"summary":{"id":"slow-book","format":"epub","title":"Slow fixture","fileSize":TRANSFER_BYTES},"addedAt":1}}
+    })).unwrap()).unwrap();
+    let secrets = MemorySecrets::default();
+    secrets.set(&format!("fixture@{address}"), "synthetic-credential").unwrap();
+    let core = Core::with_secrets(Store::open(data.join("."), dir.path().join("cache")), Box::new(secrets));
+
+    let (release, proceed) = mpsc::channel();
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut input = BufReader::new(&mut socket);
+        let mut request = String::new();
+        input.read_line(&mut request).unwrap();
+        assert!(request.starts_with("GET /api/books/slow-book/file "));
+        let mut auth = false;
+        loop {
+            request.clear();
+            if input.read_line(&mut request).unwrap() == 0 || request == "\r\n" {
+                break;
+            }
+            auth |= request.trim().to_lowercase() == "authorization: bearer synthetic-credential";
+        }
+        assert!(auth);
+        write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/epub+zip\r\nContent-Length: {TRANSFER_BYTES}\r\nConnection: close\r\n\r\n").unwrap();
+        socket.write_all(&vec![0x41; TRANSFER_BYTES / 2]).unwrap();
+        if proceed.recv_timeout(Duration::from_secs(10)).is_ok() {
+            let _ = socket.write_all(&vec![0x42; TRANSFER_BYTES / 2]);
+        }
+    });
+
+    let queued = call(&core, "POST", "/api/local/server/downloads", json!({"id":"slow-book"}));
+    assert_eq!(queued.status, 202);
+    std::thread::scope(|scope| {
+        let download = scope.spawn(|| core.run_downloads());
+        let progress = "/api/local/server/downloads/slow-book/progress";
+        let mut seen = Value::Null;
+        for _ in 0..100 {
+            seen = json(&call(&core, "GET", progress, Value::Null));
+            if seen["received"].as_u64().is_some_and(|n| n > 0) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let cancel = call(&core, "POST", "/api/local/server/downloads/slow-book/cancel", Value::Null);
+        let _ = release.send(());
+        download.join().unwrap();
+        assert_eq!(seen["active"], true);
+        assert_eq!(seen["state"], "downloading");
+        assert_eq!(seen["total"], TRANSFER_BYTES);
+        assert!(seen["received"].as_u64().unwrap() < TRANSFER_BYTES as u64);
+        assert_eq!(json(&cancel)["cancelling"], true);
+        let after = json(&call(&core, "GET", progress, Value::Null));
+        assert_eq!(after["active"], false);
+        assert_eq!(after["state"], "none", "a cancelled book leaves the queue");
+    });
+    server.join().unwrap();
+    assert!(core.store.book("slow-book").is_none());
+    assert_eq!(std::fs::read_dir(data.join("downloads")).unwrap().count(), 0);
+}
+
+/// PAR-2: the account's password and devices from the Server page, and a sign-in the
+/// server revokes. The test admin creates a user for it, so the other tests' sign-ins
+/// aren't touched, and removes it afterwards.
+#[test]
+fn account_password_and_devices_on_the_server() {
+    let (Ok(address), Ok(admin), Ok(admin_password)) = (
+        std::env::var("MONTERREY_TEST_SERVER"),
+        std::env::var("MONTERREY_TEST_USER"),
+        std::env::var("MONTERREY_TEST_PASSWORD"),
+    ) else {
+        eprintln!("skipped: set MONTERREY_TEST_SERVER, MONTERREY_TEST_USER and MONTERREY_TEST_PASSWORD");
+        return;
+    };
+    let login = json!({"username": admin, "password": admin_password, "client": "device", "deviceName": "PAR-2 test"});
+    let reply = Client::new(&address, None).json("POST", "/api/auth/login", Some(&login)).unwrap();
+    let admin = Client::new(&address, reply["token"].as_str().map(String::from));
+    let user = format!("par2-{}", std::process::id());
+    let password = format!("{user}-first-password");
+    let created = admin
+        .json("POST", "/api/admin/users", Some(&json!({"username": user, "password": password, "isAdmin": false})))
+        .unwrap();
+    let user_id = created["id"].as_i64().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Store::open(dir.path().join("data"), dir.path().join("cache")));
+    let sign_in = |password: &str| {
+        call(
+            &core,
+            "POST",
+            "/api/local/server/sign-in",
+            json!({"address": address, "username": user, "password": password}),
+        )
+    };
+    assert_eq!(sign_in(&password).status, 200);
+    let device = |name: &str, password: &str| {
+        let login =
+            json!({"username": user, "password": password, "client": "device", "deviceName": name, "platform": "ios"});
+        let reply = Client::new(&address, None).json("POST", "/api/auth/login", Some(&login)).unwrap();
+        (reply["device"]["id"].as_i64().unwrap(), Client::new(&address, reply["token"].as_str().map(String::from)))
+    };
+
+    // Devices: this computer is marked, and another device can be signed out.
+    let (ipad_id, ipad) = device("Test iPad", &password);
+    let list = json(&call(&core, "GET", "/api/local/server/devices", Value::Null));
+    let here = list.as_array().unwrap().iter().find(|d| d["current"] == true).expect("this computer").clone();
+    assert!(list.as_array().unwrap().iter().any(|d| d["id"] == ipad_id && d["current"] == false), "{list}");
+    let r = call(&core, "DELETE", &format!("/api/local/server/devices/{}", here["id"]), Value::Null);
+    assert_eq!(r.status, 409, "this computer signs out with Sign out");
+    let r = call(&core, "DELETE", &format!("/api/local/server/devices/{ipad_id}"), Value::Null);
+    assert_eq!(r.status, 200);
+    assert!(!json(&r).as_array().unwrap().iter().any(|d| d["id"] == ipad_id));
+    assert!(ipad.json("GET", "/api/me", None).unwrap_err().signed_out());
+
+    // Password: the current one is checked, other devices are signed out, this one stays in.
+    let (_, ipad) = device("Test iPad", &password);
+    let changed = format!("{password}-changed");
+    let r = call(&core, "POST", "/api/local/server/password", json!({"current": "nope-nope-nope", "new": changed}));
+    assert_eq!(r.status, 403);
+    assert_eq!(json(&r)["error"], "The current password isn't right.");
+    let r = call(&core, "POST", "/api/local/server/password", json!({"current": password, "new": changed}));
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(json(&r)["state"], "online");
+    assert!(ipad.json("GET", "/api/me", None).unwrap_err().signed_out());
+    assert_eq!(call(&core, "GET", "/api/local/server/devices", Value::Null).status, 200);
+    let r = call(&core, "POST", "/api/local/server/password", json!({"current": changed, "new": password}));
+    assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+
+    // Revoked from elsewhere: the sign-in expires, the server's books stay listed, and
+    // signing in again carries on.
+    let books = json(&call(&core, "GET", "/api/local/server", Value::Null))["books"].clone();
+    let here = json(&call(&core, "GET", "/api/local/server/devices", Value::Null))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["current"] == true)
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let (_, ipad) = device("Test iPad", &password);
+    ipad.json("DELETE", &format!("/api/me/devices/{here}"), None).unwrap();
+    let r = call(&core, "GET", "/api/local/server/devices", Value::Null);
+    assert_eq!(r.status, 401);
+    let status = json(&call(&core, "GET", "/api/local/server", Value::Null));
+    assert_eq!(status["state"], "expired", "{status}");
+    assert_eq!(status["account"]["username"], user.as_str());
+    assert_eq!(status["books"], books);
+    assert_eq!(json(&sign_in(&password))["state"], "online");
+    call(&core, "POST", "/api/local/server/sign-out", Value::Null);
+    admin.json("DELETE", &format!("/api/admin/users/{user_id}"), None).unwrap();
+    let _ = ipad.json("POST", "/api/auth/logout", None);
+    let _ = admin.json("POST", "/api/auth/logout", None);
 }

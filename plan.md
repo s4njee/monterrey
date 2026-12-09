@@ -722,7 +722,7 @@ As a reader, I want to reach my library when I'm not at home.
 
 **S6.4.1 — OPDS 2.0 catalog**
 As a reader, I want to browse my server from other reading apps such as Thorium.
-- [ ] `/opds/v2/` provides a navigation feed, a "recent" feed, search and acquisition links, with basic auth or token auth.
+- [x] `/opds/v2/` provides navigation, recently added books, search and acquisition links, with Basic or token authentication. `/opds/v1/` also serves Atom and comic page streams. [Reader setup](README.md#read-with-another-app-using-opds)
 
 ### E6.5 Observability
 

@@ -15,10 +15,10 @@
 //! State lives in `server.json` in the data folder: the account (no secret), the
 //! server's book list, the queue and the feed cursor.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use crate::api::{Core, Response};
 use crate::discovery::Discovery;
 use crate::model::{Book, Kind};
+use crate::profile::{BLOCKED, Profile, ProfileFile};
 use crate::remote::{Client, Error, address_label, device_name, platform, server_address};
 use crate::util::{fingerprint, now_ms, sort_title};
 
@@ -67,6 +68,10 @@ pub struct Account {
     /// The server's id for this device's token (sent with positions).
     pub device_id: i64,
     pub device_name: String,
+    /// A second address for the same server, used when `url` (home) doesn't answer:
+    /// a Tailscale or tunnel address for away from home (PAR-3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub away_url: Option<String>,
 }
 
 impl Account {
@@ -114,7 +119,7 @@ impl Change {
     }
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ServerFile {
     #[serde(default)]
@@ -129,6 +134,46 @@ struct ServerFile {
     books: BTreeMap<String, RemoteBook>,
     #[serde(default)]
     outbox: Vec<Change>,
+    /// Books waiting to download, in order (PAR-3).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    queue: Vec<Queued>,
+    /// Most space downloads may take, in bytes; 0 for no limit.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    storage_limit: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// A book in the download queue. The one downloading stays queued until it's done,
+/// so a restart picks it up again, from the part already on disk.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Queued {
+    id: String,
+    #[serde(default)]
+    paused: bool,
+    /// Why it failed; it waits for Retry.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    error: String,
+    added_at: i64,
+}
+
+/// Why a download stopped.
+enum Fail {
+    Paused,
+    Cancelled,
+    /// The server can't be reached or the sign-in expired: tried again later.
+    Offline(String),
+    Error(String),
+}
+
+fn response_message(r: &Response) -> String {
+    serde_json::from_slice::<Value>(&r.body)
+        .ok()
+        .and_then(|v| v["error"].as_str().map(String::from))
+        .unwrap_or_default()
 }
 
 /// Runtime state that isn't saved.
@@ -145,7 +190,18 @@ struct Live {
     wake: bool,
     flush: bool,
     keychain_error: String,
+    /// Why the download queue is waiting (offline, signed out).
+    download_error: String,
+    download_wake: bool,
+    /// The address in use: home or away (PAR-3).
+    active: Option<String>,
+    /// When the addresses were last tried, and on which network.
+    probed: Option<Instant>,
+    network: String,
 }
+
+/// Home and away are tried again this often, or when the network changes.
+const PROBE_EVERY: Duration = Duration::from_secs(5 * 60);
 
 /// Positions are sent at most this often per book (unless flushed).
 const PROGRESS_INTERVAL: i64 = 10_000;
@@ -155,33 +211,72 @@ const POLL: Duration = Duration::from_secs(30);
 const LIBRARY_MAX_AGE: i64 = 5 * 60_000;
 
 pub struct Server {
-    path: PathBuf,
+    transfers: Mutex<HashMap<String, Arc<Mutex<Transfer>>>>,
+    profile: Arc<Profile>,
     downloads: PathBuf,
     file: Mutex<ServerFile>,
     live: Mutex<Live>,
     wake: Condvar,
-    secrets: Box<dyn Secrets>,
+    downloads_wake: Condvar,
+    secrets: Arc<dyn Secrets>,
     sync_lock: Mutex<()>,
     notify: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     pub discovery: Discovery,
+}
+
+#[derive(Default)]
+struct Transfer {
+    active: bool,
+    cancelled: bool,
+    pausing: bool,
+    publishing: bool,
+    received: u64,
+    total: Option<u64>,
+}
+
+struct TransferGuard(Arc<Mutex<Transfer>>);
+
+impl Drop for TransferGuard {
+    fn drop(&mut self) {
+        lock(&self.0).active = false;
+    }
+}
+
+/// The first of `addresses` to answer `/healthz`, tried at once.
+fn first_healthy(addresses: &[String]) -> Option<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    for address in addresses {
+        let (tx, address) = (tx.clone(), address.clone());
+        std::thread::spawn(move || {
+            let ok = crate::remote::healthy(&address);
+            let _ = tx.send(ok.then_some(address));
+        });
+    }
+    drop(tx);
+    rx.iter().flatten().next()
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn local_write(error: String) -> Error {
+    Error::Status(507, error)
+}
+
 impl Server {
-    pub fn open(data_dir: &Path, secrets: Box<dyn Secrets>) -> Self {
-        let path = data_dir.join("server.json");
-        let file: ServerFile = fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    pub fn open(profile: Arc<Profile>, secrets: Arc<dyn Secrets>) -> Self {
+        let file: ServerFile = profile.load(ProfileFile::Server);
         let token = file.account.as_ref().and_then(|a| secrets.get(&a.key()));
         let expired = file.account.is_some() && token.is_none();
         Self {
-            path,
-            downloads: data_dir.join("downloads"),
+            transfers: Mutex::default(),
+            downloads: profile.dir().join("downloads"),
+            profile,
             file: Mutex::new(file),
             live: Mutex::new(Live { token, expired, ..Live::default() }),
             wake: Condvar::new(),
+            downloads_wake: Condvar::new(),
             secrets,
             sync_lock: Mutex::new(()),
             notify: Mutex::new(None),
@@ -200,16 +295,17 @@ impl Server {
         }
     }
 
-    fn update<R>(&self, f: impl FnOnce(&mut ServerFile) -> R) -> R {
+    fn update<R>(&self, f: impl FnOnce(&mut ServerFile) -> R) -> Result<R, String> {
         let mut file = lock(&self.file);
-        let out = f(&mut file);
-        if let Ok(bytes) = serde_json::to_vec(&*file) {
-            let tmp = self.path.with_extension("json.tmp");
-            if fs::write(&tmp, bytes).is_ok() {
-                let _ = fs::rename(&tmp, &self.path);
-            }
-        }
-        out
+        let mut next = file.clone();
+        let out = f(&mut next);
+        self.profile.save(ProfileFile::Server, &next)?;
+        *file = next;
+        Ok(out)
+    }
+
+    pub fn restore_profile(&self) -> Result<(), String> {
+        self.profile.restore::<ServerFile>(ProfileFile::Server)
     }
 
     pub fn account(&self) -> Option<Account> {
@@ -225,7 +321,43 @@ impl Server {
         let account = self.account()?;
         let live = lock(&self.live);
         let token = live.token.clone().filter(|_| !live.expired)?;
-        Some(Client::new(&account.url, Some(token)))
+        Some(Client::new(live.active.as_deref().unwrap_or(&account.url), Some(token)))
+    }
+
+    /// Picks home or away: whichever answers `/healthz` first. Tried again after
+    /// [`PROBE_EVERY`], after a network error, or when the network changes; `force`
+    /// tries now. With no away address, home is used.
+    pub(crate) fn choose_address(&self, force: bool) {
+        let Some(account) = self.account() else { return };
+        let Some(away) = account.away_url.clone() else {
+            lock(&self.live).active = None;
+            return;
+        };
+        let network = crate::remote::network_signature();
+        {
+            let live = lock(&self.live);
+            if !force
+                && live.probed.is_some_and(|at| at.elapsed() < PROBE_EVERY)
+                && live.network == network
+                && live.active.is_some()
+            {
+                return;
+            }
+        }
+        let chosen = first_healthy(&[account.url.clone(), away]);
+        let changed = {
+            let mut live = lock(&self.live);
+            live.probed = Some(Instant::now());
+            live.network = network;
+            let changed = chosen.is_some() && live.active != chosen;
+            if chosen.is_some() {
+                live.active = chosen;
+            }
+            changed
+        };
+        if changed {
+            self.notify();
+        }
     }
 
     pub fn remote_book(&self, id: &str) -> Option<RemoteBook> {
@@ -236,26 +368,31 @@ impl Server {
         lock(&self.file).books.clone()
     }
 
+    pub(crate) fn remote_ids(&self) -> HashSet<String> {
+        lock(&self.file).books.keys().cloned().collect()
+    }
+
     pub fn on_server(&self, id: &str) -> bool {
         lock(&self.file).books.contains_key(id)
     }
 
     /// Queues a change for a book the server has (others stay on this computer).
-    pub fn enqueue(&self, change: Change) {
-        let queued = self.update(|f| {
-            if f.account.is_none() || !f.books.contains_key(&change.book_id) {
-                return false;
-            }
-            match f.outbox.iter_mut().find(|c| c.same_key(&change)) {
-                Some(old) if old.updated_at >= change.updated_at => return false,
-                Some(old) => *old = change,
-                None => f.outbox.push(change),
-            }
-            true
-        });
-        if queued {
-            self.wake(false);
+    pub fn enqueue(&self, change: Change) -> Result<(), String> {
+        let mut file = lock(&self.file);
+        if file.account.is_none()
+            || !file.books.contains_key(&change.book_id)
+            || file.outbox.iter().any(|old| old.same_key(&change) && old.updated_at >= change.updated_at)
+        {
+            return Ok(());
         }
+        let mut next = file.clone();
+        next.outbox.retain(|old| !old.same_key(&change));
+        next.outbox.push(change);
+        self.profile.save(ProfileFile::Server, &next)?;
+        *file = next;
+        drop(file);
+        self.wake(false);
+        Ok(())
     }
 
     /// Reading speed samples go along with the next sync (best effort).
@@ -271,6 +408,21 @@ impl Server {
         live.wake = true;
         live.flush |= flush;
         self.wake.notify_all();
+    }
+
+    /// Tells the download thread there's something to do.
+    fn wake_downloads(&self) {
+        lock(&self.live).download_wake = true;
+        self.downloads_wake.notify_all();
+    }
+
+    /// Waits for [`Self::wake_downloads`] or the timeout.
+    fn wait_downloads(&self, timeout: Duration) {
+        let mut live = lock(&self.live);
+        if !live.download_wake {
+            live = self.downloads_wake.wait_timeout(live, timeout).map(|(g, _)| g).unwrap_or_else(|e| e.into_inner().0);
+        }
+        live.download_wake = false;
     }
 
     /// Waits for a wake-up or the timeout; returns whether to flush.
@@ -295,8 +447,9 @@ impl Server {
             return Duration::from_secs((2u64 << failures.min(8)).min(300));
         }
         let now = now_ms();
+        let file = lock(&self.file);
         let live = lock(&self.live);
-        let soonest = lock(&self.file)
+        let soonest = file
             .outbox
             .iter()
             .map(|c| {
@@ -332,6 +485,9 @@ impl Server {
                 live.online = Some(matches!(e, Error::Status(..)));
                 live.error = e.message();
                 live.failures += 1;
+                if !live.online.unwrap_or(false) {
+                    live.probed = None; // try home and away again
+                }
             }
         }
     }
@@ -347,11 +503,14 @@ impl Server {
             (Some(_), false, Some(false)) => "offline",
             (Some(_), false, None) => "connecting",
         };
+        let active = file.account.as_ref().map(|a| live.active.clone().unwrap_or_else(|| a.url.clone()));
         json!({
             "state": state,
             "account": file.account.as_ref().map(|a| json!({
                 "address": a.url, "label": address_label(&a.url), "name": a.name,
                 "username": a.username, "deviceName": a.device_name,
+                "away": a.away_url, "awayLabel": a.away_url.as_deref().map(address_label),
+                "using": if a.away_url.is_some() && active.as_deref() == a.away_url.as_deref() { "away" } else { "home" },
             })),
             "lastSyncedAt": file.synced_at,
             "pending": file.outbox.len(),
@@ -376,13 +535,23 @@ pub fn remote_as_book(id: &str, rb: &RemoteBook) -> Book {
     Book {
         id: id.to_string(),
         path: PathBuf::new(),
-        kind: if s["format"] == "epub" { Kind::Epub } else { Kind::Cbz },
-        fingerprint: String::new(),
-        size: 0,
+        kind: match s["format"].as_str() {
+            Some("epub") => Kind::Epub,
+            Some("pdf") => Kind::Pdf,
+            Some("cbr") => Kind::Cbr,
+            _ => Kind::Cbz,
+        },
+        fingerprint: s["fingerprint"]
+            .as_str()
+            .filter(|f| f.len() == 32 && f.bytes().all(|b| b.is_ascii_hexdigit()))
+            .unwrap_or("")
+            .into(),
+        size: s["fileSize"].as_u64().unwrap_or_default(),
         mtime: 0,
         added_at: rb.added_at,
         updated_at: cover_version,
         extract_version: 0,
+        part: String::new(),
         folder: None,
         sort_title: sort_title(&title),
         title,
@@ -394,17 +563,24 @@ pub fn remote_as_book(id: &str, rb: &RemoteBook) -> Book {
         series: text("series"),
         series_index: s["seriesIndex"].as_f64(),
         year: s["year"].as_i64(),
+        month: s["month"].as_i64().filter(|m| (1..=12).contains(m)),
+        date_source: String::new(),
         language: String::new(),
         publisher: String::new(),
         description: String::new(),
         identifiers: Vec::new(),
         reading_direction: if s["readingDirection"] == "rtl" { "rtl".into() } else { "ltr".into() },
+        fixed_layout: s["layout"] == "fixed",
         page_count: s["pageCount"].as_u64().unwrap_or(0) as usize,
         word_count: 0,
         has_cover: !s["cover"].is_null(),
         spine: Vec::new(),
         toc: Vec::new(),
         pages: Vec::new(),
+        pdf_error: None,
+        pdf_locked: false,
+        pdf_cover_checked: false,
+        pdf_title: None,
         remote: true,
         server_id: Some(id.to_string()),
         local_id: id.to_string(),
@@ -446,6 +622,14 @@ fn retry_delay(attempts: u32) -> i64 {
 impl Core {
     /// Starts the background sync (runs for the life of the app).
     pub fn start_sync(self: &std::sync::Arc<Self>) {
+        // Downloads (PAR-3): what's queued, now and after a restart; offline, every half minute.
+        let downloads = self.clone();
+        std::thread::spawn(move || {
+            loop {
+                downloads.run_downloads();
+                downloads.server.wait_downloads(Duration::from_secs(30));
+            }
+        });
         let core = self.clone();
         std::thread::spawn(move || {
             let mut delay = Duration::from_millis(500);
@@ -460,7 +644,11 @@ impl Core {
     /// One sync: refresh the book list if stale, send the queue, apply the feed,
     /// and reconcile reading settings. Errors leave the queue for next time.
     pub fn sync_now(&self, flush: bool) -> Result<(), String> {
+        if self.store.profile().blocked() {
+            return Err(BLOCKED.into());
+        }
         let _one = lock(&self.server.sync_lock);
+        self.server.choose_address(false);
         let Some(client) = self.server.client() else { return Ok(()) };
         let result = self.sync_with(&client, flush);
         self.server.record(&result);
@@ -485,7 +673,7 @@ impl Core {
         for samples in speed {
             let _ = c.json("POST", "/api/me/reading-speed", Some(&samples));
         }
-        self.server.update(|f| f.synced_at = now_ms());
+        self.server.update(|f| f.synced_at = now_ms()).map_err(local_write)?;
         if changed {
             self.server.notify();
         }
@@ -509,37 +697,74 @@ impl Core {
             }
             cursor = next;
         }
-        // PDFs are read in the web and the app; this reader doesn't open them.
-        items.retain(|item| matches!(item["format"].as_str(), Some("epub" | "cbz")));
+        // Keep PDFs discoverable, even though the desktop can only open local
+        // PDFs. Reading and downloading enforce that distinction separately.
+        items.retain(|item| matches!(item["format"].as_str(), Some("epub" | "cbz" | "cbr" | "pdf")));
         let now = now_ms();
-        Ok(self.server.update(|f| {
-            let changed = items.len() != f.books.len()
-                || items.iter().any(|item| {
-                    let id = item["id"].as_str().unwrap_or("");
-                    f.books.get(id).is_none_or(|o| {
-                        let mut s = item.clone();
-                        if let Some(o) = s.as_object_mut() {
-                            o.remove("state");
-                        }
-                        o.summary != s
-                    })
-                });
-            let mut books = BTreeMap::new();
-            for (i, mut item) in items.into_iter().enumerate() {
-                let Some(id) = item["id"].as_str().map(String::from) else { continue };
-                if let Some(o) = item.as_object_mut() {
-                    o.remove("state");
+        let changed = self
+            .server
+            .update(|f| {
+                let changed = items.len() != f.books.len()
+                    || items.iter().any(|item| {
+                        let id = item["id"].as_str().unwrap_or("");
+                        f.books.get(id).is_none_or(|o| {
+                            let mut s = item.clone();
+                            if let Some(o) = s.as_object_mut() {
+                                o.remove("state");
+                            }
+                            o.summary != s
+                        })
+                    });
+                let mut books = BTreeMap::new();
+                for (i, mut item) in items.into_iter().enumerate() {
+                    let Some(id) = item["id"].as_str().map(String::from) else { continue };
+                    if let Some(o) = item.as_object_mut() {
+                        o.remove("state");
+                    }
+                    let old = f.books.remove(&id);
+                    // Newest first: keep the server's order for books seen together.
+                    let added_at = old.as_ref().map_or(now - i as i64, |o| o.added_at);
+                    let detail = old.as_ref().filter(|o| o.summary == item).and_then(|o| o.detail.clone());
+                    books.insert(id, RemoteBook { summary: item, added_at, detail });
                 }
-                let old = f.books.remove(&id);
-                // Newest first: keep the server's order for books seen together.
-                let added_at = old.as_ref().map_or(now - i as i64, |o| o.added_at);
-                let detail = old.as_ref().filter(|o| o.summary == item).and_then(|o| o.detail.clone());
-                books.insert(id, RemoteBook { summary: item, added_at, detail });
+                f.books = books;
+                f.library_at = now;
+                changed
+            })
+            .map_err(local_write)?;
+        if changed {
+            self.store.cache.keep_remote(self.server.remote_ids());
+        }
+        let linked = self.link_fingerprints().map_err(local_write)?;
+        if linked {
+            self.reconcile().map_err(local_write)?;
+        }
+        Ok(changed || linked)
+    }
+
+    pub(crate) fn link_fingerprints(&self) -> Result<bool, String> {
+        let mut candidates = HashMap::new();
+        for (id, remote) in self.server.remote_books() {
+            let b = remote_as_book(&id, &remote);
+            if b.fingerprint.is_empty() {
+                continue;
             }
-            f.books = books;
-            f.library_at = now;
-            changed
-        }))
+            candidates
+                .entry((b.kind.format(), b.fingerprint, b.size))
+                .and_modify(|entry| *entry = None)
+                .or_insert(Some(id));
+        }
+        let mut changed = false;
+        for b in self.store.books() {
+            if b.server_id.is_none()
+                && b.kind != Kind::ImageFolder
+                && let Some(Some(id)) = candidates.get(&(b.kind.format(), b.fingerprint, b.size))
+            {
+                self.store.link_server_id(&b.id, id)?;
+                changed = true;
+            }
+        }
+        Ok(changed)
     }
 
     fn push(&self, c: &Client, flush: bool) -> Result<(), Error> {
@@ -566,18 +791,21 @@ impl Core {
                         lock(&self.server.live).progress_sent.insert(change.book_id.clone(), now_ms());
                     }
                     self.server
-                        .update(|f| f.outbox.retain(|q| !(q.same_key(&change) && q.updated_at == change.updated_at)));
+                        .update(|f| f.outbox.retain(|q| !(q.same_key(&change) && q.updated_at == change.updated_at)))
+                        .map_err(local_write)?;
                 }
                 Err(Error::Status(s, _)) if s != 401 && s < 500 && s != 429 => {
                     // Refused (bad data, no access): retry later, less and less often.
-                    self.server.update(|f| {
-                        if let Some(q) =
-                            f.outbox.iter_mut().find(|q| q.same_key(&change) && q.updated_at == change.updated_at)
-                        {
-                            q.attempts += 1;
-                            q.retry_at = now_ms() + retry_delay(q.attempts);
-                        }
-                    });
+                    self.server
+                        .update(|f| {
+                            if let Some(q) =
+                                f.outbox.iter_mut().find(|q| q.same_key(&change) && q.updated_at == change.updated_at)
+                            {
+                                q.attempts += 1;
+                                q.retry_at = now_ms() + retry_delay(q.attempts);
+                            }
+                        })
+                        .map_err(local_write)?;
                 }
                 Err(e) => return Err(e),
             }
@@ -592,11 +820,11 @@ impl Core {
         loop {
             let page = c.json("GET", &format!("/api/sync?since={cursor}"), None)?;
             for item in page["changes"].as_array().map(Vec::as_slice).unwrap_or_default() {
-                changed |= self.apply_change(item);
+                changed |= self.apply_change(item).map_err(local_write)?;
             }
             let next = page["nextCursor"].as_i64().unwrap_or(cursor);
             if next > cursor {
-                self.server.update(|f| f.cursor = next);
+                self.server.update(|f| f.cursor = next).map_err(local_write)?;
             }
             if page["hasMore"] != true || next <= cursor {
                 break;
@@ -606,8 +834,8 @@ impl Core {
         Ok(changed)
     }
 
-    fn apply_change(&self, item: &Value) -> bool {
-        let (Some(book), Some(kind)) = (item["bookId"].as_str(), item["kind"].as_str()) else { return false };
+    fn apply_change(&self, item: &Value) -> Result<bool, String> {
+        let (Some(book), Some(kind)) = (item["bookId"].as_str(), item["kind"].as_str()) else { return Ok(false) };
         let id = item["id"].as_str().unwrap_or("");
         let at = item["updatedAt"].as_i64().unwrap_or(0);
         let value = &item["value"];
@@ -616,17 +844,17 @@ impl Core {
             "highlight" if !id.is_empty() => {
                 let before = self.store.highlights(book).iter().find(|h| h.id == id).map(|h| h.updated_at);
                 if before.is_some_and(|b| b >= at) {
-                    return false;
+                    return Ok(false);
                 }
-                self.store.put_highlight(book, id, at, value.clone());
-                true
+                self.store.put_highlight(book, id, at, value.clone())?;
+                Ok(true)
             }
             "collection" if !id.is_empty() => {
                 let deleted = value["deleted"].as_bool().unwrap_or(false);
-                self.store.set_collection(book, id, deleted, at);
-                true
+                self.store.set_collection(book, id, deleted, at)?;
+                Ok(true)
             }
-            _ => false,
+            _ => Ok(false),
         }
     }
 
@@ -637,7 +865,7 @@ impl Core {
         let local = self.store.settings();
         let local_at = local.as_ref().map_or(0, |s| s.updated_at);
         if remote_at > local_at && remote["settings"].is_object() {
-            self.store.put_settings(remote["settings"].clone(), remote_at);
+            self.store.put_settings(remote["settings"].clone(), remote_at).map_err(local_write)?;
             return Ok(true);
         }
         if let Some(s) = local.filter(|_| local_at > remote_at) {
@@ -652,7 +880,7 @@ impl Core {
 
     /// After signing in: queue this computer's reading of books the server also
     /// has, so both sides end up with the newer values.
-    fn reconcile(&self) {
+    fn reconcile(&self) -> Result<(), String> {
         let books = self.server.remote_books();
         for (id, st) in self.store.states() {
             if !books.contains_key(&id) {
@@ -665,25 +893,32 @@ impl Core {
                     "",
                     p.progress_updated_at,
                     json!({"locator": p.locator, "totalProgression": p.total_progression}),
-                ));
+                ))?;
             }
             if st.status_updated_at > 0 {
-                self.server.enqueue(Change::new("status", &id, "", st.status_updated_at, json!({"status": st.status})));
+                self.server.enqueue(Change::new(
+                    "status",
+                    &id,
+                    "",
+                    st.status_updated_at,
+                    json!({"status": st.status}),
+                ))?;
             }
             if let Some(at) = st.last_opened_at {
-                self.server.enqueue(Change::new("opened", &id, "", at, json!({"opened": true})));
+                self.server.enqueue(Change::new("opened", &id, "", at, json!({"opened": true})))?;
             }
             for h in st.highlights.values() {
-                self.server.enqueue(Change::new("highlight", &id, &h.id, h.updated_at, h.value.clone()));
+                self.server.enqueue(Change::new("highlight", &id, &h.id, h.updated_at, h.value.clone()))?;
             }
         }
         for (name, members) in self.store.collections() {
             for (id, at) in members {
                 if books.contains_key(&id) {
-                    self.server.enqueue(Change::new("collection", &id, &name, at, json!({"deleted": false})));
+                    self.server.enqueue(Change::new("collection", &id, &name, at, json!({"deleted": false})))?;
                 }
             }
         }
+        Ok(())
     }
 
     fn forget_token(&self) {
@@ -711,6 +946,14 @@ impl Core {
             Ok(a) => a,
             Err(e) => return Response::error(400, &e),
         };
+        let away = match body["away"].as_str().map(str::trim).filter(|a| !a.is_empty()) {
+            Some(a) => match server_address(a) {
+                Ok(a) if a != address => Some(a),
+                Ok(_) => None,
+                Err(e) => return Response::error(400, &format!("Away address: {e}")),
+            },
+            None => None,
+        };
         let username = body["username"].as_str().unwrap_or("").trim().to_string();
         let password = body["password"].as_str().unwrap_or("");
         if username.is_empty() || password.is_empty() {
@@ -721,7 +964,14 @@ impl Core {
             "username": username, "password": password, "client": "device",
             "deviceName": device, "platform": platform(),
         });
-        let reply = match Client::new(&address, None).json("POST", "/api/auth/login", Some(&login)) {
+        // Home first; away when home can't be reached (signing in away from home).
+        let mut used = address.clone();
+        let mut attempt = Client::new(&address, None).json("POST", "/api/auth/login", Some(&login));
+        if let (Err(Error::Network(_)), Some(away)) = (&attempt, &away) {
+            used = away.clone();
+            attempt = Client::new(away, None).json("POST", "/api/auth/login", Some(&login));
+        }
+        let reply = match attempt {
             Ok(r) => r,
             Err(Error::Status(401, _)) => return Response::error(401, "The username or password isn't right."),
             Err(Error::Status(404 | 405, _)) => return Response::error(422, "That address isn't a Monterrey server."),
@@ -739,51 +989,165 @@ impl Core {
             user_id: reply["user"]["id"].as_i64().unwrap_or(0),
             device_id: reply["device"]["id"].as_i64().unwrap_or(0),
             device_name: device,
+            away_url: away,
         };
         // Another server or user: start afresh. The same account keeps its queue.
+        let _sync = lock(&self.server.sync_lock);
+        let previous_queue: Vec<String> = lock(&self.server.file).queue.iter().map(|q| q.id.clone()).collect();
         let previous = self.server.account();
-        if let Some(p) = &previous {
-            self.server.secrets.delete(&p.key());
-        }
         let same = previous.as_ref().is_some_and(|p| p.url == account.url && p.user_id == account.user_id);
-        let keychain = self.server.secrets.set(&account.key(), &token);
-        self.server.update(|f| {
+        if let Err(error) = self.server.update(|f| {
             if !same {
                 *f = ServerFile::default();
             }
             f.account = Some(account.clone());
             f.library_at = 0;
-        });
+        }) {
+            let _ = Client::new(&used, Some(token)).json("POST", "/api/auth/logout", None);
+            return Response::error(507, &error);
+        }
+        if !same {
+            self.store.cache.keep_remote(HashSet::new());
+            for id in previous_queue {
+                let _ = fs::remove_file(self.part_path(&id));
+            }
+        }
+        if let Some(p) = &previous {
+            self.server.secrets.delete(&p.key());
+        }
+        let keychain = self.server.secrets.set(&account.key(), &token);
         {
             let mut live = lock(&self.server.live);
-            *live = Live { token: Some(token.clone()), ..Live::default() };
+            let active = account.away_url.is_some().then(|| used.clone());
+            *live = Live { token: Some(token.clone()), active, probed: Some(Instant::now()), ..Live::default() };
             if let Err(e) = keychain {
                 live.keychain_error =
                     format!("Signed in for this session only: the system keychain couldn't store the sign-in ({e}).");
             }
         }
-        let client = Client::new(&account.url, Some(token));
-        let _sync = lock(&self.server.sync_lock);
+        let client = Client::new(&used, Some(token));
         let loaded = self.refresh_library(&client);
         self.server.record(&loaded.as_ref().map(|_| ()).map_err(Clone::clone));
-        drop(_sync);
-        if loaded.is_ok() {
-            self.reconcile();
+        if loaded.is_ok()
+            && let Err(error) = self.reconcile()
+        {
+            return Response::error(507, &error);
         }
         self.server.wake(true);
         self.server_status()
     }
 
     pub(crate) fn sign_out(&self) -> Response {
-        if let Some(c) = self.server.client() {
+        let _sync = lock(&self.server.sync_lock);
+        let previous = self.server.account();
+        let client = self.server.client();
+        self.discard_queue();
+        if let Err(error) = self.server.update(|f| *f = ServerFile::default()) {
+            return Response::error(507, &error);
+        }
+        self.store.cache.keep_remote(HashSet::new());
+        if let Some(a) = previous {
+            self.server.secrets.delete(&a.key());
+        }
+        *lock(&self.server.live) = Live::default();
+        if let Some(c) = client {
             // Revoke the token on the server when it's reachable (best effort).
             let _ = c.json("POST", "/api/auth/logout", None);
         }
-        self.forget_token();
-        self.server.update(|f| *f = ServerFile::default());
-        *lock(&self.server.live) = Live::default();
         self.server.notify();
         self.server_status()
+    }
+
+    /// A request to the account's own endpoints. A refused token marks the sign-in expired.
+    fn account_call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, Response> {
+        let Some(client) = self.server.client() else { return Err(Response::error(409, "Sign in to a server first.")) };
+        client.json(method, path, body).map_err(|e| {
+            if e.signed_out() {
+                self.server.record(&Err(e));
+                self.forget_token();
+                self.server.notify();
+                return Response::error(401, "The server signed this computer out. Sign in again.");
+            }
+            match e {
+                Error::Status(s, m) => Response::error(s, &m),
+                e => Response::error(502, &e.message()),
+            }
+        })
+    }
+
+    /// Changes the account's password. The server signs out every device, this
+    /// one too, so it signs straight back in with the new password, as the app does.
+    pub(crate) fn change_password(&self, body: Value) -> Response {
+        let current = body["current"].as_str().unwrap_or("");
+        let new = body["new"].as_str().unwrap_or("");
+        if current.is_empty() || new.is_empty() {
+            return Response::error(400, "Enter your current and new passwords.");
+        }
+        let Some(account) = self.server.account() else { return Response::error(409, "Sign in to a server first.") };
+        {
+            // No sync with the old token while it's being revoked.
+            let _sync = lock(&self.server.sync_lock);
+            let change = json!({"current": current, "new": new});
+            match self.account_call("POST", "/api/me/password", Some(&change)) {
+                Ok(_) => {}
+                Err(r) if r.status == 403 => return Response::error(403, "The current password isn't right."),
+                Err(r) => return r,
+            }
+            self.forget_token();
+        }
+        let again = self.sign_in(json!({
+            "address": account.url, "away": account.away_url, "name": account.name,
+            "username": account.username, "password": new,
+        }));
+        if again.status != 200 {
+            lock(&self.server.live).expired = true;
+            self.server.notify();
+            return Response::error(401, "Your password was changed. Sign in again with the new password.");
+        }
+        again
+    }
+
+    /// Sets or clears the away address, then picks the address to use.
+    pub(crate) fn set_addresses(&self, body: Value) -> Response {
+        let Some(account) = self.server.account() else { return Response::error(409, "Sign in to a server first.") };
+        let away = match body["away"].as_str().map(str::trim).filter(|a| !a.is_empty()) {
+            Some(a) => match server_address(a) {
+                Ok(a) if a == account.url => return Response::error(400, "The away address is the same as home."),
+                Ok(a) => Some(a),
+                Err(e) => return Response::error(400, &e),
+            },
+            None => None,
+        };
+        if let Err(error) = self.server.update(|f| {
+            if let Some(a) = f.account.as_mut() {
+                a.away_url = away;
+            }
+        }) {
+            return Response::error(507, &error);
+        }
+        self.server.choose_address(true);
+        self.server.wake(false);
+        self.server_status()
+    }
+
+    /// The account's devices and browsers, as the server lists them.
+    pub(crate) fn devices(&self) -> Response {
+        match self.account_call("GET", "/api/me/devices", None) {
+            Ok(list) => Response::json(&list).no_store(),
+            Err(r) => r.no_store(),
+        }
+    }
+
+    /// Signs one of the account's other devices out. This computer signs out with Sign out.
+    pub(crate) fn revoke_device(&self, id: &str) -> Response {
+        let Ok(id) = id.parse::<i64>() else { return Response::error(400, "bad device id") };
+        if self.server.account().is_some_and(|a| a.device_id == id) {
+            return Response::error(409, "Use Sign out to sign this computer out.");
+        }
+        match self.account_call("DELETE", &format!("/api/me/devices/{id}"), None) {
+            Ok(_) => self.devices(),
+            Err(r) => r,
+        }
     }
 
     pub(crate) fn sync_request(&self) -> Response {
@@ -795,84 +1159,437 @@ impl Core {
         self.server_status()
     }
 
-    /// Downloads a server book to read offline. It joins the library as a local
-    /// book linked to the server's id, so its reading state keeps syncing.
+    /// Why a server book can't be downloaded, or its file extension.
+    fn downloadable(&self, id: &str) -> Result<(RemoteBook, &'static str), Response> {
+        let Some(rb) = self.server.remote_book(id) else { return Err(Response::error(404, "book not found")) };
+        let ext = match rb.summary["format"].as_str() {
+            Some("epub") => "epub",
+            Some("cbz") => "cbz",
+            Some("cbr") => "cbr",
+            Some("pdf") => "pdf",
+            _ => {
+                return Err(Response::error(422, "This server book format can’t be downloaded by Monterrey Desktop.")
+                    .no_store());
+            }
+        };
+        if let Some(message) = remote_as_book(id, &rb).reading_unavailable() {
+            return Err(Response::error(422, message).no_store());
+        }
+        Ok((rb, ext))
+    }
+
+    /// Queues a server book to download for offline reading (PAR-3). The queue is
+    /// kept with the account, so it carries on after a restart; [`Core::run_downloads`]
+    /// works through it.
     pub(crate) fn download(&self, body: Value) -> Response {
-        let Some(id) = body["id"].as_str() else { return Response::error(400, "id is required") };
-        if self.store.book(id).is_some() {
-            return Response::json(&json!({"id": id}));
-        }
-        let Some(client) = self.server.client() else { return Response::error(409, "Sign in to the server first.") };
-        let Some(rb) = self.server.remote_book(id) else { return Response::error(404, "book not found") };
-        let dir = self.server.downloads_dir().to_path_buf();
-        if let Err(e) = fs::create_dir_all(&dir) {
-            return Response::error(500, &e.to_string());
-        }
-        let part = dir.join(format!(".{id}.part"));
-        let (suggested, etag) = match client.download(&format!("/api/books/{id}/file"), &part) {
-            Ok(n) => n,
-            Err(e) if e.signed_out() => {
-                self.server.record(&Err(e));
-                self.forget_token();
-                return Response::error(401, "The server signed this computer out. Sign in again.");
-            }
-            Err(e) => return Response::error(502, &e.message()),
+        let Some(id) = body["id"].as_str().filter(|id| crate::cache::component(id)) else {
+            return Response::error(400, "id is required");
         };
-        let fingerprint = match fingerprint(&part) {
-            Ok(f) => f,
-            Err(e) => {
+        match self.queue_downloads(&[id.to_string()]) {
+            Ok(_) => {
+                let mut r = Response::json(&self.download_state(id)).no_store();
+                r.status = 202;
+                r
+            }
+            Err(r) => r,
+        }
+    }
+
+    /// Adds books to the download queue (a paused or failed one is queued again);
+    /// the ones already downloaded are left out. Returns the ids queued.
+    fn queue_downloads(&self, ids: &[String]) -> Result<Vec<String>, Response> {
+        let mut queued = Vec::new();
+        for id in ids {
+            if self.store.book(id).is_some() {
+                continue;
+            }
+            self.downloadable(id)?;
+            queued.push(id.clone());
+        }
+        if self.server.client().is_none() {
+            return Err(Response::error(409, "Sign in to the server first."));
+        }
+        self.server
+            .update(|f| {
+                for id in &queued {
+                    match f.queue.iter_mut().find(|q| &q.id == id) {
+                        Some(q) => {
+                            q.paused = false;
+                            q.error.clear();
+                        }
+                        None => f.queue.push(Queued {
+                            id: id.clone(),
+                            paused: false,
+                            error: String::new(),
+                            added_at: now_ms(),
+                        }),
+                    }
+                }
+            })
+            .map_err(|e| Response::error(507, &e))?;
+        self.server.wake_downloads();
+        Ok(queued)
+    }
+
+    /// Downloads what's queued, one book at a time, until nothing is ready: the
+    /// queue is empty, paused, failed, or the server can't be reached. The download
+    /// thread runs this; tests call it directly.
+    pub fn run_downloads(&self) {
+        loop {
+            let next =
+                lock(&self.server.file).queue.iter().find(|q| !q.paused && q.error.is_empty()).map(|q| q.id.clone());
+            let Some(id) = next else { return };
+            let part = self.part_path(&id);
+            let outcome = self.fetch(&id, &part);
+            if matches!(outcome, Err(Fail::Cancelled | Fail::Error(_))) {
                 let _ = fs::remove_file(&part);
-                return Response::error(500, &e.to_string());
+            }
+            let _ = self.server.update(|f| match &outcome {
+                Ok(()) | Err(Fail::Cancelled) => f.queue.retain(|q| q.id != id),
+                Err(Fail::Paused) => f.queue.iter_mut().filter(|q| q.id == id).for_each(|q| q.paused = true),
+                Err(Fail::Error(e)) => f.queue.iter_mut().filter(|q| q.id == id).for_each(|q| q.error = e.clone()),
+                Err(Fail::Offline(_)) => {}
+            });
+            lock(&self.server.transfers).remove(&id);
+            self.server.notify();
+            match outcome {
+                Ok(()) => {
+                    let _ = self.keep_under_limit();
+                }
+                Err(Fail::Offline(e)) => {
+                    lock(&self.server.live).download_error = e;
+                    return;
+                }
+                _ => {}
+            }
+            lock(&self.server.live).download_error.clear();
+        }
+    }
+
+    /// Stops the download queue and deletes its partial files (signing out).
+    fn discard_queue(&self) {
+        for t in lock(&self.server.transfers).values() {
+            lock(t).cancelled = true;
+        }
+        for q in lock(&self.server.file).queue.clone() {
+            let _ = fs::remove_file(self.part_path(&q.id));
+        }
+    }
+
+    fn part_path(&self, id: &str) -> PathBuf {
+        self.server.downloads_dir().join(format!(".monterrey-{id}.part"))
+    }
+
+    /// Downloads one book into `part`, resuming what's there, then adds it to the
+    /// library linked to the server's id, so its reading state keeps syncing.
+    fn fetch(&self, id: &str, part: &Path) -> Result<(), Fail> {
+        if self.store.book(id).is_some() {
+            return Ok(());
+        }
+        let (rb, ext) = self.downloadable(id).map_err(|r| Fail::Error(response_message(&r)))?;
+        let Some(client) = self.server.client() else {
+            return Err(Fail::Offline("Sign in to the server first.".into()));
+        };
+        let account = self.server.account().map(|account| (account.key(), account.device_id));
+        let transfer = {
+            let mut active = lock(&self.server.transfers);
+            let transfer = Arc::new(Mutex::new(Transfer { active: true, ..Default::default() }));
+            active.insert(id.to_owned(), transfer.clone());
+            TransferGuard(transfer)
+        };
+        let dir = self.server.downloads_dir().to_path_buf();
+        fs::create_dir_all(&dir).map_err(|e| Fail::Error(e.to_string()))?;
+        let stopped = || {
+            let state = lock(&transfer.0);
+            if state.cancelled {
+                Some(Fail::Cancelled)
+            } else if state.pausing {
+                Some(Fail::Paused)
+            } else {
+                None
             }
         };
+        let downloaded = match client.download(&format!("/api/books/{id}/file"), part, |received, total| {
+            let mut state = lock(&transfer.0);
+            state.received = received;
+            state.total = total.or((rb.summary["fileSize"].as_u64()).filter(|size| *size > 0));
+            !state.cancelled && !state.pausing
+        }) {
+            Ok(n) => n,
+            Err(e) => {
+                if let Some(stop) = stopped() {
+                    return Err(stop);
+                }
+                if e.signed_out() {
+                    self.server.record(&Err(e));
+                    self.forget_token();
+                    return Err(Fail::Offline("The server signed this computer out. Sign in again.".into()));
+                }
+                if matches!(e, Error::Network(_)) || matches!(e, Error::Status(s, _) if s >= 500) {
+                    self.server.record(&Err(e.clone()));
+                    return Err(Fail::Offline(e.message()));
+                }
+                return Err(Fail::Error(e.message()));
+            }
+        };
+        let fingerprint = fingerprint(part).map_err(|e| Fail::Error(e.to_string()))?;
+        let _sync = lock(&self.server.sync_lock);
+        {
+            let mut state = lock(&transfer.0);
+            if state.cancelled || self.server.account().map(|account| (account.key(), account.device_id)) != account {
+                return Err(Fail::Cancelled);
+            }
+            state.publishing = true;
+        }
         // The server's ETag is its fingerprint of the file: a mismatch is a broken download.
-        if etag.as_ref().is_some_and(|t| t.len() == 32 && *t != fingerprint) {
-            let _ = fs::remove_file(&part);
-            return Response::error(502, "The download didn't arrive complete. Try again.");
+        if downloaded.etag.as_ref().is_some_and(|t| t.len() == 32 && *t != fingerprint) {
+            return Err(Fail::Error("The download didn't arrive complete. Try again.".into()));
         }
         let local_id = &fingerprint[..20];
         // The same file is already in a library folder: link that copy instead.
-        if self.store.book(local_id).is_some() {
-            let _ = fs::remove_file(&part);
-            self.store.link_server_id(local_id, id);
-            self.server.notify();
-            return Response::json(&json!({"id": id}));
+        if self.store.book(local_id).is_some_and(|book| {
+            book.fingerprint == fingerprint
+                && book.server_id.as_deref().is_none_or(|target| target == id)
+                && book.source_available()
+        }) {
+            let _ = fs::remove_file(part);
+            return self.store.link_server_id(local_id, id).map_err(Fail::Error);
         }
-        let ext = if rb.summary["format"] == "epub" { "epub" } else { "cbz" };
         let title = rb.summary["title"].as_str().unwrap_or(id);
-        let mut name = suggested.unwrap_or_else(|| format!("{}.{ext}", safe_name(title)));
+        let ext = download_extension(ext, downloaded.mime.as_deref());
+        let mut name = downloaded.name.unwrap_or_else(|| format!("{}.{ext}", safe_name(title)));
         if !name.to_lowercase().ends_with(&format!(".{ext}")) {
             name.push('.');
             name.push_str(ext);
         }
         let dest = unique_path(&dir.join(name));
-        if let Err(e) = fs::rename(&part, &dest) {
-            let _ = fs::remove_file(&part);
-            return Response::error(500, &e.to_string());
-        }
+        fs::rename(part, &dest).map_err(|e| Fail::Error(e.to_string()))?;
         match self.store.add_file(&dest, Some(&dir)) {
-            Ok(new_id) => {
-                self.store.link_server_id(&new_id, id);
-                self.server.notify();
-                Response::json(&json!({"id": id, "path": dest}))
-            }
+            Ok(new_id) => self.store.link_server_id(&new_id, id).map_err(Fail::Error),
             Err(e) => {
                 let _ = fs::remove_file(&dest);
-                Response::error(422, &format!("The downloaded file couldn't be read: {e}"))
+                Err(Fail::Error(format!("The downloaded file couldn't be read: {e}")))
             }
         }
     }
 
+    /// Where a book is in the queue: "downloading", "queued", "paused", "failed", or
+    /// "none" (not queued: downloaded, or never asked for).
+    fn download_state(&self, id: &str) -> Value {
+        let transfer = lock(&self.server.transfers).get(id).cloned();
+        let queued = lock(&self.server.file).queue.iter().find(|q| q.id == id).cloned();
+        let part = fs::metadata(self.part_path(id)).map(|m| m.len()).ok();
+        let total = self.server.remote_book(id).and_then(|rb| rb.summary["fileSize"].as_u64()).filter(|n| *n > 0);
+        if let Some(t) = transfer.filter(|t| lock(t).active) {
+            let t = lock(&t);
+            return json!({"id": id, "state": "downloading", "active": true, "cancelling": t.cancelled,
+                "pausing": t.pausing, "finishing": t.publishing, "received": t.received, "total": t.total.or(total)});
+        }
+        let state = match &queued {
+            None => "none",
+            Some(q) if !q.error.is_empty() => "failed",
+            Some(q) if q.paused => "paused",
+            Some(_) => "queued",
+        };
+        json!({"id": id, "state": state, "active": false, "received": part, "total": total,
+            "error": queued.map(|q| q.error).unwrap_or_default()})
+    }
+
+    /// A download's state; `action` cancels, pauses or resumes it.
+    pub(crate) fn download_progress(&self, id: &str, action: &str) -> Response {
+        let transfer = lock(&self.server.transfers).get(id).cloned().filter(|t| lock(t).active);
+        match action {
+            "cancel" => {
+                if let Some(t) = &transfer {
+                    let mut t = lock(t);
+                    if !t.publishing {
+                        t.cancelled = true;
+                    }
+                } else {
+                    let _ = fs::remove_file(self.part_path(id));
+                    if let Err(e) = self.server.update(|f| f.queue.retain(|q| q.id != id)) {
+                        return Response::error(507, &e);
+                    }
+                }
+            }
+            "pause" => {
+                if let Some(t) = &transfer {
+                    lock(t).pausing = true;
+                }
+                if let Err(e) =
+                    self.server.update(|f| f.queue.iter_mut().filter(|q| q.id == id).for_each(|q| q.paused = true))
+                {
+                    return Response::error(507, &e);
+                }
+            }
+            "resume" => {
+                if let Err(e) = self.server.update(|f| {
+                    f.queue.iter_mut().filter(|q| q.id == id).for_each(|q| {
+                        q.paused = false;
+                        q.error.clear();
+                    })
+                }) {
+                    return Response::error(507, &e);
+                }
+                self.server.wake_downloads();
+            }
+            _ => {}
+        }
+        self.server.notify();
+        Response::json(&self.download_state(id)).no_store()
+    }
+
+    /// The queue and the space downloads take, for the Server page.
+    pub(crate) fn downloads(&self) -> Response {
+        let queue = lock(&self.server.file).queue.clone();
+        let items: Vec<Value> = queue
+            .iter()
+            .map(|q| {
+                let mut v = self.download_state(&q.id);
+                v["title"] =
+                    self.server.remote_book(&q.id).map(|rb| rb.summary["title"].clone()).unwrap_or(Value::Null);
+                v
+            })
+            .collect();
+        Response::json(&json!({
+            "items": items,
+            "used": self.downloaded_books().iter().map(|b| b.size).sum::<u64>(),
+            "limit": lock(&self.server.file).storage_limit,
+            "error": lock(&self.server.live).download_error,
+        }))
+        .no_store()
+    }
+
+    /// Books downloaded from the server, in the managed downloads folder.
+    fn downloaded_books(&self) -> Vec<Book> {
+        let dir = self.server.downloads_dir();
+        self.store
+            .books()
+            .into_iter()
+            .filter(|b| b.folder.as_deref() == Some(dir) && b.path.parent() == Some(dir))
+            .collect()
+    }
+
+    /// Deletes a downloaded copy; the book stays listed from the server, with its state.
+    fn delete_download(&self, b: &Book) -> Result<(), String> {
+        self.store.remove_book(&b.id)?;
+        match fs::remove_file(&b.path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                Err(format!("Removed from the library, but the downloaded file remains. {e}"))
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Finished books, oldest finished first.
+    fn finished_downloads(&self) -> Vec<Book> {
+        let mut done: Vec<(i64, Book)> = self
+            .downloaded_books()
+            .into_iter()
+            .filter_map(|b| {
+                // A downloaded copy keeps its reading state under the server's id.
+                let st = self.store.state(b.server_id.as_deref().unwrap_or(&b.id));
+                (st.status == "finished").then_some((st.status_updated_at, b))
+            })
+            .collect();
+        done.sort_by_key(|(at, _)| *at);
+        done.into_iter().map(|(_, b)| b).collect()
+    }
+
+    /// "Remove finished books": deletes the downloaded copies of finished books.
+    pub(crate) fn remove_finished(&self) -> Response {
+        let mut removed = 0;
+        for b in self.finished_downloads() {
+            if let Err(e) = self.delete_download(&b) {
+                return Response::error(500, &e);
+            }
+            removed += 1;
+        }
+        self.server.notify();
+        Response::json(&json!({"removed": removed}))
+    }
+
+    /// Keeps downloads under the storage limit by deleting finished books, oldest
+    /// finished first. Unfinished books are never removed. Returns how many went.
+    fn keep_under_limit(&self) -> Result<usize, String> {
+        let limit = lock(&self.server.file).storage_limit;
+        if limit == 0 {
+            return Ok(0);
+        }
+        let mut used: u64 = self.downloaded_books().iter().map(|b| b.size).sum();
+        let mut removed = 0;
+        for b in self.finished_downloads() {
+            if used <= limit {
+                break;
+            }
+            self.delete_download(&b)?;
+            used = used.saturating_sub(b.size);
+            removed += 1;
+        }
+        if removed > 0 {
+            self.server.notify();
+        }
+        Ok(removed)
+    }
+
+    /// Sets the storage limit for downloads, in bytes (0: none), and applies it.
+    pub(crate) fn set_storage_limit(&self, body: Value) -> Response {
+        let Some(limit) = body["limit"].as_u64() else { return Response::error(400, "limit is a number of bytes") };
+        if let Err(e) = self.server.update(|f| f.storage_limit = limit) {
+            return Response::error(507, &e);
+        }
+        match self.keep_under_limit() {
+            Ok(_) => self.downloads(),
+            Err(e) => Response::error(500, &e),
+        }
+    }
+
+    /// "Download next 3 in series": queues the next `count` books in a server book's
+    /// series, after it by series number, leaving out finished ones.
+    pub(crate) fn download_next(&self, body: Value) -> Response {
+        let Some(id) = body["id"].as_str() else { return Response::error(400, "id is required") };
+        let count = body["count"].as_u64().unwrap_or(3).clamp(1, 20) as usize;
+        let Some(rb) = self.server.remote_book(id) else { return Response::error(404, "book not found") };
+        let this = remote_as_book(id, &rb);
+        let (Some(index), false) = (this.series_index, this.series.is_empty()) else {
+            return Response::error(422, "This book isn't numbered in a series.");
+        };
+        let mut next: Vec<(f64, String)> = self
+            .server
+            .remote_books()
+            .iter()
+            .map(|(other, rb)| (other, remote_as_book(other, rb)))
+            .filter(|(other, b)| {
+                b.series.eq_ignore_ascii_case(&this.series)
+                    && b.series_index.is_some_and(|i| i > index)
+                    && self.store.state(other).status != "finished"
+                    && self.downloadable(other).is_ok()
+            })
+            .map(|(other, b)| (b.series_index.unwrap_or(0.0), other.clone()))
+            .collect();
+        next.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let ids: Vec<String> = next.into_iter().take(count).map(|(_, id)| id).collect();
+        match self.queue_downloads(&ids) {
+            Ok(queued) => Response::json(&json!({"queued": queued})),
+            Err(r) => r,
+        }
+    }
+
     /// Deletes a downloaded copy (the book stays on the server, with its state).
-    pub(crate) fn remove_download(&self, id: &str) -> Response {
+    pub(crate) fn remove_download(&self, id: &str, body: Value) -> Response {
         let Some(b) = self.store.book(id) else { return Response::error(404, "book not found") };
-        if b.folder.as_deref() != Some(self.server.downloads_dir()) {
+        if b.folder.as_deref() != Some(self.server.downloads_dir())
+            || b.path.parent() != Some(self.server.downloads_dir())
+        {
             return Response::error(400, "Only downloaded books can be removed here.");
         }
-        let _ = fs::remove_file(&b.path);
-        self.store.remove_book(&b.id);
-        let _ = fs::remove_dir_all(self.store.cache_dir().join("pages").join(id));
-        let _ = fs::remove_dir_all(self.store.cache_dir().join("pages").join(&b.id));
+        if !b.path.to_str().is_some_and(|path| body["confirmPath"].as_str() == Some(path)) {
+            return Response::error(409, "Confirm the path of the downloaded copy first.").no_store();
+        }
+        if let Err(error) = self.delete_download(&b) {
+            return Response::error(500, &error);
+        }
+        self.server.notify();
         Response::no_content()
     }
 
@@ -888,6 +1605,7 @@ impl Core {
                 mime: r.mime,
                 body: r.body,
                 cache: r.cache.filter(|c| c.contains("max-age")).map(|_| "max-age=86400"),
+                headers: Vec::new(),
             },
             Err(e) => {
                 self.server.record(&Err(e.clone()));
@@ -901,16 +1619,12 @@ impl Core {
 
     /// A server book's cover, kept on disk so the library shows it offline.
     pub(crate) fn remote_cover(&self, b: &Book, size: &str) -> Response {
-        let path = self.store.cache_dir().join("server-covers").join(format!("{}-{size}-{}.jpg", b.id, b.updated_at));
-        if let Ok(body) = fs::read(&path) {
+        if let Some(body) = self.store.cache.remote_cover(&b.id, size, b.updated_at) {
             return Response::bytes("image/jpeg", body).cached("max-age=31536000, immutable");
         }
         let r = self.proxy(&format!("/api/books/{}/cover", b.id), &format!("size={size}"));
-        if r.status == 200 && fs::create_dir_all(path.parent().unwrap_or(Path::new("."))).is_ok() {
-            let tmp = path.with_extension("tmp");
-            if fs::write(&tmp, &r.body).is_ok() {
-                let _ = fs::rename(&tmp, &path);
-            }
+        if r.status == 200 {
+            self.store.cache.put_remote_cover(&b.id, size, b.updated_at, &r.body);
         }
         r
     }
@@ -921,7 +1635,7 @@ impl Core {
         let fresh = self.server.client().map(|c| c.json("GET", &format!("/api/books/{}", b.id), None));
         let mut d = match fresh {
             Some(Ok(d)) => {
-                self.server.update(|f| {
+                let _ = self.server.update(|f| {
                     if let Some(rb) = f.books.get_mut(&b.id) {
                         rb.detail = Some(d.clone());
                     }
@@ -972,11 +1686,22 @@ impl Core {
             json!(st.highlights.values().filter(|h| !h.value["deleted"].as_bool().unwrap_or(false)).count());
         let server = self.server.account().map(|a| a.name).unwrap_or_default();
         d["file"]["library"] = json!(server);
-        if let Some(links) = d["links"].as_object_mut() {
+        if b.reading_unavailable().is_some() {
+            d["links"] = json!({});
+        } else if let Some(links) = d["links"].as_object_mut() {
             links.remove("file");
         }
         d["desktop"] = json!({"local": false, "server": true, "downloaded": false, "serverName": server});
         Response::json(&d).no_store()
+    }
+}
+
+fn download_extension(indexed: &'static str, mime: Option<&str>) -> &'static str {
+    // A virtual issue of a multi-issue RAR is delivered as its own CBZ.
+    match (indexed, mime) {
+        ("cbz" | "cbr", Some("application/vnd.comicbook+zip")) => "cbz",
+        ("cbz" | "cbr", Some("application/vnd.comicbook-rar")) => "cbr",
+        _ => indexed,
     }
 }
 
@@ -1023,9 +1748,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("monterrey-queue-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let s = Server::open(&dir, Box::new(MemorySecrets::default()));
+        let s = Server::open(Arc::new(Profile::new(dir.clone())), Arc::new(MemorySecrets::default()));
         // Not signed in: nothing is queued.
-        s.enqueue(Change::new("status", "b1", "", 1, json!({"status": "reading"})));
+        s.enqueue(Change::new("status", "b1", "", 1, json!({"status": "reading"}))).unwrap();
         assert!(lock(&s.file).outbox.is_empty());
         s.update(|f| {
             f.account = Some(Account {
@@ -1035,18 +1760,20 @@ mod tests {
                 user_id: 1,
                 device_id: 2,
                 device_name: "d".into(),
+                away_url: None,
             });
             f.books.insert("b1".into(), RemoteBook { summary: json!({"id": "b1"}), added_at: 0, detail: None });
-        });
-        s.enqueue(Change::new("status", "b1", "", 2, json!({"status": "reading"})));
-        s.enqueue(Change::new("status", "b1", "", 1, json!({"status": "want"})));
-        s.enqueue(Change::new("status", "local-only", "", 3, json!({"status": "want"})));
-        s.enqueue(Change::new("status", "b1", "", 4, json!({"status": "finished"})));
+        })
+        .unwrap();
+        s.enqueue(Change::new("status", "b1", "", 2, json!({"status": "reading"}))).unwrap();
+        s.enqueue(Change::new("status", "b1", "", 1, json!({"status": "want"}))).unwrap();
+        s.enqueue(Change::new("status", "local-only", "", 3, json!({"status": "want"}))).unwrap();
+        s.enqueue(Change::new("status", "b1", "", 4, json!({"status": "finished"}))).unwrap();
         let outbox = lock(&s.file).outbox.clone();
         assert_eq!(outbox.len(), 1);
         assert_eq!(outbox[0].value["status"], "finished");
         // The queue survives a restart.
-        let again = Server::open(&dir, Box::new(MemorySecrets::default()));
+        let again = Server::open(Arc::new(Profile::new(dir.clone())), Arc::new(MemorySecrets::default()));
         assert_eq!(lock(&again.file).outbox.len(), 1);
         assert_eq!(again.status(0)["state"], "expired");
         let _ = fs::remove_dir_all(&dir);
@@ -1072,6 +1799,9 @@ mod tests {
 
     #[test]
     fn file_names() {
+        assert_eq!(download_extension("cbr", Some("application/vnd.comicbook+zip")), "cbz");
+        assert_eq!(download_extension("cbr", Some("application/vnd.comicbook-rar")), "cbr");
+        assert_eq!(download_extension("epub", None), "epub");
         assert_eq!(safe_name("A/B: C?"), "A_B_ C_");
         assert_eq!(safe_name("..."), "book");
     }

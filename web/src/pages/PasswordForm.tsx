@@ -1,13 +1,32 @@
-// Change your own password (Account/Admin page). The server signs out every session and
-// device when the password changes, so this browser signs straight back in with the new
-// one; only the user's other devices and browsers have to sign in again.
+// Change your own password (Account/Admin page, and the desktop's Server page). The
+// server signs out every session and device when the password changes, so this browser
+// signs straight back in with the new one; only the user's other devices and browsers have
+// to sign in again. The desktop passes `change`, which does both through its core.
 import { useId, useState, type FormEvent } from 'react'
-import { api, ApiError, type User } from '../api'
+import { api, ApiError } from '../api'
 import styles from './pages.module.css'
 
 export const minPasswordLength = 10
 
-export function PasswordForm({ me, onChanged }: { me: User; onChanged: (message: string) => void }) {
+/** The browser's way: change it, then sign this browser back in. */
+async function changeHere(username: string, current: string, next: string) {
+  await api('POST', '/api/me/password', { current, new: next })
+  try {
+    await api('POST', '/api/auth/login', { username, password: next, client: 'web' })
+  } catch {
+    // Changed, but this browser is signed out too: show the sign-in page.
+    window.dispatchEvent(new Event('monterrey:session-expired'))
+    return false
+  }
+  return true
+}
+
+export function PasswordForm({ username, change, onChanged }: {
+  username: string
+  /** Changes the password and signs back in; false when it couldn't sign back in. */
+  change?: (current: string, next: string) => Promise<boolean>
+  onChanged: (message: string) => void
+}) {
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -28,17 +47,10 @@ export function PasswordForm({ me, onChanged }: { me: User; onChanged: (message:
     setBusy(true)
     setError('')
     try {
-      await api('POST', '/api/me/password', { current, new: next })
+      if (!await (change ?? ((c, n) => changeHere(username, c, n)))(current, next)) return
     } catch (err) {
       setError(err instanceof ApiError ? sentence(err.message) : 'Can’t reach the server.')
       setBusy(false)
-      return
-    }
-    try {
-      await api('POST', '/api/auth/login', { username: me.username, password: next, client: 'web' })
-    } catch {
-      // Changed, but this browser is signed out too: show the sign-in page.
-      window.dispatchEvent(new Event('monterrey:session-expired'))
       return
     }
     setCurrent('')
@@ -51,7 +63,7 @@ export function PasswordForm({ me, onChanged }: { me: User; onChanged: (message:
   return (
     <form className={styles.passwordForm} onSubmit={submit} aria-label="Change password">
       {/* Lets password managers file the new password under the right account. */}
-      <input type="text" autoComplete="username" value={me.username} readOnly hidden />
+      <input type="text" autoComplete="username" value={username} readOnly hidden />
       <label className={styles.field}>
         <span className="t-label">Current password</span>
         <input type="password" autoComplete="current-password" value={current} required

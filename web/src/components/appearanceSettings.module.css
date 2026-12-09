@@ -1,0 +1,82 @@
+.preview {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-card);
+  color: var(--color-ink);
+  background: var(--color-bg);
+  overflow-wrap: anywhere;
+}
+
+.preview figcaption {
+  margin-bottom: 8px;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+.mockPanel {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--color-surface);
+  border-radius: 9px;
+}
+
+.mockButton {
+  padding: 4px 10px;
+  margin-top: 4px;
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  border-radius: var(--radius-control);
+  font-size: 0.85rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.editor {
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+}
+
+.editor h4 {
+  margin: 0;
+}
+
+.name {
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--color-line-button);
+  color: var(--color-ink);
+  background: var(--color-bg);
+  font: inherit;
+}
+
+.colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 68px), 1fr));
+  gap: 8px;
+}
+
+.colors label {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 4px;
+}
+
+.colors input {
+  inline-size: min(100%, 64px);
+  block-size: 34px;
+}
+
+.colors code {
+  font-size: 0.75rem;
+}

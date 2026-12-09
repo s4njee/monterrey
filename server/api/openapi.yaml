@@ -141,6 +141,33 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Device" } }
         "401": { $ref: "#/components/responses/Error" }
+  /api/me/opds-tokens:
+    post:
+      operationId: createCatalogToken
+      summary: Issue a named, read-only OPDS token for the signed-in account
+      description: The secret is shown once. Revoke it through the devices endpoint. It cannot authorize `/api` requests.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties: { name: { type: string, minLength: 1, maxLength: 64 } }
+      responses:
+        "201":
+          description: Catalog token and its revocable device record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, device]
+                properties:
+                  token: { type: string }
+                  device: { $ref: "#/components/schemas/Device" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/me/devices/{id}:
     delete:
       operationId: revokeDevice
@@ -296,7 +323,10 @@ paths:
         - { name: status, in: query, schema: { type: string, enum: [reading, want, finished] } }
         - { name: library, in: query, schema: { type: integer } }
         - { name: q, in: query, description: "Prefix search over title, author and series", schema: { type: string } }
-        - { name: sort, in: query, schema: { type: string, enum: [recent, added, title, author, progress], default: recent } }
+        - { name: text, in: query, description: "Set to 1 to also search indexed EPUB and PDF text and return up to three passages per book", schema: { type: string, enum: ["1"] } }
+        - { name: sort, in: query, description: "published: by cover date, then series and issue (the chronology's reading order). grouped: by series, each in issue order.", schema: { type: string, enum: [recent, added, title, author, progress, published, grouped], default: recent } }
+        - { name: decade, in: query, description: "Comics from one decade (1960 for 1960–1969), or undated comics", schema: { type: string, example: "1960" } }
+        - { name: year, in: query, description: "Comics from one year", schema: { type: integer, example: 1964 } }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 500 } }
       responses:
@@ -310,6 +340,33 @@ paths:
                   items: { type: array, items: { $ref: "#/components/schemas/BookSummary" } }
                   total: { type: integer }
                   nextCursor: { type: string, description: Empty on the last page }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/books/decades:
+    get:
+      operationId: listDecades
+      summary: How many comics a listing holds in each decade, and how many are undated
+      parameters:
+        - { name: collection, in: query, schema: { type: string }, description: Exact collection name }
+        - { name: status, in: query, schema: { type: string, enum: [reading, want, finished] } }
+        - { name: library, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: Decades with comics in them, earliest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [decades, undated]
+                properties:
+                  decades:
+                    type: array
+                    items:
+                      type: object
+                      required: [decade, count]
+                      properties:
+                        decade: { type: integer, example: 1960 }
+                        count: { type: integer }
+                  undated: { type: integer }
         "400": { $ref: "#/components/responses/Error" }
   /api/books/{id}:
     get:
@@ -442,9 +499,19 @@ paths:
     get:
       operationId: getFile
       summary: Original file, with Range support for resumable downloads
-      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+        - name: as
+          in: query
+          description: >-
+            "cbz" sends a comic as a ZIP of its pages, for apps that read comics as ZIPs. A CBR is
+            repacked as it is sent (no Range support or length); a CBZ is sent as it is. An issue of
+            an archive that holds several is always sent this way, with only its own pages.
+          schema: { type: string, enum: [cbz] }
       responses:
-        "200": { description: File, content: { application/epub+zip: {}, application/vnd.comicbook+zip: {}, application/pdf: {} } }
+        "200":
+          description: File
+          content: { application/epub+zip: {}, application/vnd.comicbook+zip: {}, application/vnd.comicbook-rar: {}, application/pdf: {} }
         "206": { description: Partial content }
         "401": { $ref: "#/components/responses/Error" }
   /api/books/{id}/pages:
@@ -603,14 +670,49 @@ paths:
                   properties:
                     id: { type: integer }
                     name: { type: string }
-                    root: { type: string }
+                    root: { type: string, description: "The library's folders, separated by \"; \"" }
                     scanStartedAt: { type: integer }
                     scanFinishedAt: { type: integer }
                     scanError: { type: string }
-                    books: { type: integer }
+                    books: { type: integer, description: Present books, not counting duplicates }
                     missing: { type: integer }
                     errors: { type: integer }
+                    undated: { type: integer, description: Comics with no cover date }
+                    duplicates: { type: integer, description: "Copies of a comic issue that's listed once, under another copy" }
                     writable: { type: boolean, description: Present for the configured Uploads library }
+                    scan:
+                      type: object
+                      description: Present while the library is being scanned
+                      properties:
+                        phase: { type: string, enum: [finding, reading], description: Finding files, then reading new and changed ones }
+                        found: { type: integer, description: Books found so far }
+                        read: { type: integer, description: New and changed books read so far }
+                        total: { type: integer, description: New and changed books to read, once found }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/admin/libraries/{id}/undated:
+    get:
+      operationId: adminUndatedComics
+      summary: A library's comics with no cover date (admin), up to 1,000
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: Undated comics, by path
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        title: { type: string }
+                        path: { type: string }
+                        part: { type: string, description: The issue's folder in an archive of several }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
   /api/admin/uploads:
     post:
@@ -713,13 +815,92 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
 
+  /opds:
+    get:
+      operationId: getCatalog
+      summary: OPDS root, defaulting to Atom unless the client requests OPDS JSON
+      security: [{ opdsBasic: [] }, { bearer: [] }]
+      responses:
+        "200": { $ref: "#/components/responses/OPDSFeed" }
+        "401": { $ref: "#/components/responses/Error" }
+  /opds/{version}:
+    get:
+      operationId: getVersionedCatalog
+      summary: Explicit OPDS version root, also available with a trailing slash
+      security: [{ opdsBasic: [] }, { bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/OPDSVersion" }]
+      responses:
+        "200": { $ref: "#/components/responses/OPDSFeed" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /opds/{version}/{section}:
+    get:
+      operationId: getCatalogSection
+      summary: Browse libraries, series, collections, recently added books, or search
+      security: [{ opdsBasic: [] }, { bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/OPDSVersion"
+        - name: section
+          in: path
+          required: true
+          schema: { type: string, enum: [libraries, library, series, collections, recent, all, search, search.xml] }
+        - { name: id, in: query, description: Library ID for the library section, schema: { type: integer, minimum: 1 } }
+        - { name: name, in: query, description: Exact series or collection name, schema: { type: string } }
+        - { name: q, in: query, description: OPDS 1.2 search query, schema: { type: string } }
+        - { name: query, in: query, description: OPDS 2.0 search query, schema: { type: string } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+      responses:
+        "200": { $ref: "#/components/responses/OPDSFeed" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /opds/books/{id}/file:
+    get:
+      operationId: downloadCatalogBook
+      summary: Download an accessible EPUB, PDF, CBZ or CBR
+      security: [{ opdsBasic: [] }, { bearer: [] }]
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200": { description: Publication file }
+        "206": { description: A range of the original file, when not repacking a comic issue }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /opds/books/{id}/cover:
+    get:
+      operationId: getCatalogCover
+      summary: JPEG cover for an accessible book
+      security: [{ opdsBasic: [] }, { bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/BookID"
+        - { name: size, in: query, schema: { type: string, enum: [sm, md], default: sm } }
+      responses:
+        "200": { description: JPEG cover, content: { image/jpeg: {} } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /opds/books/{id}/page/{n}:
+    get:
+      operationId: streamCatalogComicPage
+      summary: OPDS-PSE page stream for an accessible comic, in indexed page order
+      security: [{ opdsBasic: [] }, { bearer: [] }]
+      parameters:
+        - $ref: "#/components/parameters/BookID"
+        - { name: n, in: path, required: true, description: Zero-based page index, schema: { type: integer, minimum: 0 } }
+        - { name: maxWidth, in: query, description: Maximum image width in pixels, schema: { type: integer, minimum: 1, default: 1600 } }
+      responses:
+        "200": { description: One unsplit JPEG page, content: { image/jpeg: {} } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
-    bearer: { type: http, scheme: bearer, description: Device token from login with client=device }
+    bearer: { type: http, scheme: bearer, description: A device token or an OPDS-only token on OPDS routes }
     session: { type: apiKey, in: cookie, name: monterrey_session }
+    opdsBasic: { type: http, scheme: basic, description: Account username and account password or catalog token }
   parameters:
     BookID: { name: id, in: path, required: true, schema: { type: string } }
     IntID: { name: id, in: path, required: true, schema: { type: integer } }
+    OPDSVersion: { name: version, in: path, required: true, schema: { type: string, enum: [v1, v2] } }
   requestBodies:
     Login:
       content:
@@ -734,6 +915,13 @@ components:
               deviceName: { type: string }
               platform: { type: string }
   responses:
+    OPDSFeed:
+      description: OPDS navigation, acquisitions, or the OpenSearch description for OPDS 1.2
+      content:
+        "application/atom+xml;profile=opds-catalog;kind=navigation": { schema: { type: string } }
+        "application/atom+xml;profile=opds-catalog;kind=acquisition": { schema: { type: string } }
+        application/opensearchdescription+xml: { schema: { type: string } }
+        application/opds+json: { schema: { type: object } }
     SyncItem:
       description: Stored revision of a book state, highlight, or collection membership
       content:
@@ -796,6 +984,7 @@ components:
         kind: { type: string, enum: [device, session] }
         name: { type: string }
         platform: { type: string }
+        scope: { type: string, enum: [opds] }
         createdAt: { type: integer }
         lastUsedAt: { type: integer }
         expiresAt: { type: integer }
@@ -858,14 +1047,17 @@ components:
       type: object
       properties:
         id: { type: string }
-        format: { type: string, enum: [epub, cbz, pdf] }
+        format: { type: string, enum: [epub, cbz, cbr, pdf] }
+        fingerprint: { type: string, pattern: '^[0-9a-f]{32}$', description: "Revision of the original bytes, when served as-is" }
+        fileSize: { type: integer, format: int64, minimum: 1, description: "Original file size in bytes when a fingerprint is present" }
         title: { type: string }
         subtitle: { type: string }
         authors: { type: array, items: { type: string } }
         series: { type: string }
         seriesIndex: { type: number }
-        year: { type: integer }
-        pageCount: { type: integer, description: Readium positions (EPUB) or pages (CBZ) }
+        year: { type: integer, description: "Publication year; a comic's cover year" }
+        month: { type: integer, minimum: 1, maximum: 12, description: "A comic's cover month, when known" }
+        pageCount: { type: integer, description: Readium positions for EPUB or pages for PDF and comics }
         readingDirection: { type: string, enum: [ltr, rtl] }
         layout:
           type: string
@@ -881,6 +1073,22 @@ components:
             - type: object
               properties: { small: { type: string }, medium: { type: string } }
         state: { $ref: "#/components/schemas/BookState" }
+        textMatches:
+          description: Populated only when a Library text search finds passages in this book
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            required: [snippet, locator]
+            properties:
+              snippet:
+                type: object
+                required: [highlight]
+                properties:
+                  before: { type: string }
+                  highlight: { type: string }
+                  after: { type: string }
+              locator: { type: object, description: Readium Locator for the EPUB passage or PDF page }
     BookDetail:
       allOf:
         - $ref: "#/components/schemas/BookSummary"
@@ -905,5 +1113,10 @@ components:
                   startPosition: { type: integer }
                   pages: { type: integer }
                   state: { type: string, enum: [read, current, unread] }
-            file: { type: object, properties: { name: { type: string }, size: { type: integer }, library: { type: string } } }
+            file:
+              type: object
+              description: >-
+                The book's file. For an issue of a comic archive that holds several, the issue's
+                folder name (as a .cbz) and the size of its pages.
+              properties: { name: { type: string }, size: { type: integer }, library: { type: string } }
             links: { type: object, additionalProperties: { type: string }, description: "file, manifest (EPUB) or pages (CBZ)" }

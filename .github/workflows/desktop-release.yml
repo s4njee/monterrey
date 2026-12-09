@@ -1,0 +1,197 @@
+name: Desktop release
+
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux x86_64
+            runner: ubuntu-24.04
+            artifact: desktop-linux-x86_64
+            packages: |
+              desktop/target/packages/*.deb
+              desktop/target/packages/*.rpm
+              desktop/target/packages/*.pkg.tar.zst
+              desktop/target/packages/*.flatpak
+          - platform: macOS universal
+            runner: macos-15
+            artifact: desktop-macos-universal
+            packages: desktop/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check desktop version
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import tomllib
+          from pathlib import Path
+
+          desktop = Path("desktop")
+          cargo = tomllib.loads((desktop / "Cargo.toml").read_text())["workspace"]["package"]["version"]
+          bundle = json.loads((desktop / "app/tauri.conf.json").read_text())["version"]
+          if cargo != bundle:
+              raise SystemExit(f"Desktop Cargo version {cargo} differs from Tauri version {bundle}.")
+          if os.environ["GITHUB_EVENT_NAME"] == "push":
+              tag = os.environ["GITHUB_REF_NAME"]
+              if tag != f"desktop-v{bundle}":
+                  raise SystemExit(f"Tag {tag} must match desktop-v{bundle}.")
+          PY
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install Linux frontend dependencies
+        if: runner.os == 'Linux'
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: Build and check the Linux installers
+        if: runner.os == 'Linux'
+        env:
+          LINUX_PACKAGES_CACHE: ${{ runner.temp }}/monterrey-linux
+        run: |
+          bash desktop/tools/linux-packages.sh
+          # flatpak-builder reads a named branch. This temporary branch is still
+          # exactly the release commit, including for a detached tag checkout.
+          git switch -c monterrey-release-build
+          bash desktop/tools/arch-package.sh
+          bash desktop/tools/flatpak.sh
+          CARGO_TARGET_DIR="$LINUX_PACKAGES_CACHE/target" bash desktop/tools/size-check.sh
+          shopt -s nullglob
+          debs=(desktop/target/packages/*.deb)
+          rpms=(desktop/target/packages/*.rpm)
+          archs=(desktop/target/packages/*.pkg.tar.zst)
+          flatpaks=(desktop/target/packages/*.flatpak)
+          test "${#debs[@]} ${#rpms[@]} ${#archs[@]} ${#flatpaks[@]}" = "1 1 1 1"
+          desktop/tools/release-smoke-linux.sh "${debs[0]}"
+      - uses: dtolnay/rust-toolchain@stable
+        if: runner.os == 'macOS'
+      - name: Build and check the universal macOS installer
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.DESKTOP_APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.DESKTOP_APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.DESKTOP_APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.DESKTOP_APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.DESKTOP_APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.DESKTOP_APPLE_TEAM_ID }}
+        run: |
+          signing_vars=(APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID)
+          configured=0
+          for name in "${signing_vars[@]}"; do
+            if [[ -n ${!name} ]]; then
+              configured=$((configured + 1))
+            fi
+          done
+          if (( configured == 0 )); then
+            unset "${signing_vars[@]}"
+            echo "Building an ad-hoc signed macOS package for local testing."
+          elif (( configured != ${#signing_vars[@]} )); then
+            echo "::error::Set all six DESKTOP_APPLE_* secrets to sign and notarize the macOS app."
+            exit 1
+          fi
+
+          bash desktop/tools/macos-package.sh
+          bundle=desktop/target/universal-apple-darwin/release/bundle
+          app="$bundle/macos/Monterrey.app"
+          codesign --verify --deep --strict "$app"
+          architectures=$(lipo -archs "$app/Contents/MacOS/monterrey")
+          [[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]]
+          hdiutil verify "$bundle"/dmg/*.dmg
+          if (( configured > 0 )); then
+            xcrun stapler validate "$app"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.packages }}
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    name: Sign and attach Linux installers to a draft release
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: desktop-linux-x86_64
+          path: release-packages
+      - name: Sign Linux release packages
+        env:
+          DESKTOP_RELEASE_GPG_PRIVATE_KEY: ${{ secrets.DESKTOP_RELEASE_GPG_PRIVATE_KEY }}
+          DESKTOP_RELEASE_GPG_PASSPHRASE: ${{ secrets.DESKTOP_RELEASE_GPG_PASSPHRASE }}
+          DESKTOP_RELEASE_GPG_FINGERPRINT: ${{ vars.DESKTOP_RELEASE_GPG_FINGERPRINT }}
+        run: |
+          test -n "$DESKTOP_RELEASE_GPG_PRIVATE_KEY" && test -n "$DESKTOP_RELEASE_GPG_FINGERPRINT" || {
+            echo '::error::Configure the desktop release signing key and its full public fingerprint.'
+            exit 1
+          }
+          sudo apt-get update -qq
+          sudo apt-get install -y rpm gnupg
+          export GNUPGHOME=$(mktemp -d)
+          trap 'gpgconf --kill gpg-agent; rm -r -- "$GNUPGHOME"' EXIT
+          printf '%s\n' "$DESKTOP_RELEASE_GPG_PRIVATE_KEY" | gpg --batch --import
+          unset DESKTOP_RELEASE_GPG_PRIVATE_KEY
+          shopt -s failglob
+          desktop/tools/sign-release.sh signed-packages release-packages/*.{deb,rpm,pkg.tar.zst,flatpak}
+      - name: Create or update the draft release
+        working-directory: signed-packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          shopt -s failglob
+          files=(*.{deb,rpm,pkg.tar.zst,flatpak} *.asc SHA256SUMS)
+
+          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | [.tag_name, .draft] | @tsv' |
+            awk -F '\t' -v tag="$TAG" '$1 == tag { print $2 }')
+          if [[ -z $existing ]]; then
+            gh release create "$TAG" "${files[@]}" --verify-tag --draft \
+              --notes-file "$GITHUB_WORKSPACE/desktop/RELEASE_NOTES.md" --title "Monterrey Desktop ${TAG#desktop-v}"
+          elif [[ $existing == true ]]; then
+            attached_assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+            while IFS= read -r attached; do
+              [[ -z $attached || -f $attached ]] || {
+                echo "::error::The draft already contains an unexpected asset: $attached"
+                exit 1
+              }
+            done <<< "$attached_assets"
+            gh release edit "$TAG" --notes-file "$GITHUB_WORKSPACE/desktop/RELEASE_NOTES.md"
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            echo "::error::A published or ambiguous release already exists for $TAG."
+            exit 1
+          fi

@@ -1,0 +1,84 @@
+.lead {
+  margin-block-start: 20px;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px 28px;
+  margin-block: 18px 8px;
+}
+
+.controls > div {
+  display: grid;
+  gap: 6px;
+  min-inline-size: min(100%, 260px);
+  max-inline-size: 420px;
+}
+
+.controls label {
+  font-weight: 600;
+}
+
+.controls input,
+.controls select {
+  padding: 10px 12px;
+  font: inherit;
+  color: var(--color-ink);
+  background: var(--color-surface);
+  border: 1px solid var(--color-line-button);
+  border-radius: var(--radius-control);
+}
+
+.controls p,
+.about,
+.credit {
+  margin: 0;
+  max-inline-size: 60ch;
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.about {
+  margin-block-start: 4px;
+}
+
+.credit {
+  margin-block: 8px 24px;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.follow {
+  padding: 2px 0;
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.follow[aria-pressed="true"] {
+  color: var(--color-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.follow[aria-pressed="true"]::before {
+  content: "✓ ";
+}
+
+.follow[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.7;
+}

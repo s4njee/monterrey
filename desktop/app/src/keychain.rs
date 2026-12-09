@@ -27,6 +27,10 @@ impl Keychain {
         }
     }
 
+    pub fn available(&self) -> bool {
+        self.unavailable.is_none()
+    }
+
     fn entry(&self, key: &str) -> Result<Entry, String> {
         if let Some(e) = &self.unavailable {
             return Err(e.clone());

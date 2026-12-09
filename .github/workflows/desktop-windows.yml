@@ -1,0 +1,55 @@
+name: Desktop Windows build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/desktop-windows.yml
+      - desktop/**
+      - web/**
+      - design/*.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Build and test Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build and check the executable and MSI
+        shell: pwsh
+        run: ./desktop/tools/windows-package.ps1
+      - name: Test the Windows reader and shell
+        shell: pwsh
+        working-directory: desktop
+        run: cargo test --locked --target x86_64-pc-windows-msvc -p monterrey-core -p monterrey-desktop
+      - name: Stage checksummed artifacts
+        shell: pwsh
+        run: |
+          $release = 'desktop/target/x86_64-pc-windows-msvc/release'
+          $dist = New-Item -ItemType Directory -Path windows-dist
+          Copy-Item -LiteralPath "$release/monterrey.exe", 'LICENSE', 'desktop/packaging/THIRD_PARTY_NOTICES.txt', 'desktop/packaging/UnRAR-license.txt' -Destination $dist.FullName
+          Copy-Item "$release/bundle/msi/*.msi" -Destination $dist.FullName
+          Get-ChildItem -LiteralPath $dist.FullName -File | Sort-Object Name | ForEach-Object {
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
+            "$hash  $($_.Name)"
+          } | Set-Content -Encoding ascii -LiteralPath (Join-Path $dist.FullName 'SHA256SUMS')
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-windows-x64
+          path: windows-dist/
+          if-no-files-found: error

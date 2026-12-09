@@ -4,12 +4,13 @@
 resolver = "2"
 members = ["core", "app"]
 # The D0 prototypes are their own workspaces.
-exclude = ["spike"]
+exclude = ["spike", "vendor/sevenz-rust2"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 publish = false
+license = "MIT"
 
 # Small by construction (plan §3). Checked by tools/size-check.sh against the
 # 20 MB bundle budget.

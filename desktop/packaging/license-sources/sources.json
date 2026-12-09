@@ -1,0 +1,9 @@
+{
+  "readium-toolkit.txt": "https://raw.githubusercontent.com/readium/ts-toolkit/561ced5b56d4eed9fdf0bc5e7f226d0f87afe15a/LICENSE",
+  "readium-css.txt": "https://raw.githubusercontent.com/readium/css/ffd817b73601818c4775c14c1f21fc18e8c75e69/LICENSE",
+  "path-browserify.txt": "https://raw.githubusercontent.com/browserify/path-browserify/872fec31a8bac7b9b43be0e54ef3037e0202c5fb/LICENSE",
+  "css-selector-generator.txt": "https://raw.githubusercontent.com/fczbkk/css-selector-generator/25d2047cf332e8dd085201a5affb4f97b5ed2132/LICENSE",
+  "hypothesis-client.txt": "https://raw.githubusercontent.com/hypothesis/client/529a0f8e2242d07736d751715974a4356c0a69f1/LICENSE",
+  "sml.txt": "https://raw.githubusercontent.com/satorumurmur/sML/e41371faeeb7df30de35a378c5378fc90c033f10/LICENSE",
+  "core-js.txt": "https://raw.githubusercontent.com/zloirock/core-js/v3.51.0/LICENSE"
+}

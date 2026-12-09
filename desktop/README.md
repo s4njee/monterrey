@@ -1,52 +1,103 @@
 # Monterrey Desktop
 
-A small EPUB and comic (CBZ, CBR) reader for Linux, then macOS and Windows: the web reader
-(`web/`) in the system webview, with a Rust core that reads books from your disk. See
+A small EPUB, PDF and comic reader for Linux, with macOS and Windows previews. Open files from
+your disk and keep reading offline without an account. A Monterrey server is optional for sharing
+and sync. Monterrey can open a PDF if you know its password. It asks again when you reopen
+the PDF and does not save the password. DRM removal and encrypted comic archives are not supported. See
 [plan.md](plan.md) for goals and milestones, and [ADR 0005](../docs/adr/0005-desktop-toolkit.md)
 for why it's Tauri.
 
 **Size budget: 20 MB** for the binary and every installer bundle (`make desktop-size`).
-With D3 the binary is 9.9 MB and every Linux package is 5.4–6.1 MB (see "Linux packages").
+The tested Linux release candidate was 12.9 MB before packaging, with installers of 8.1–8.9 MB.
 
 ## Layout
 
 | Folder | What it is |
 |---|---|
-| `core/` | `monterrey-core`: the library (EPUB, CBZ, CBR), local state, the local API, and the server client and sync (`server.rs`, `remote.rs`, `discovery.rs`) |
+| `core/` | `monterrey-core`: the library (EPUB, PDF, CBZ, CBR), local state, the local API, and the server client and sync (`server.rs`, `remote.rs`, `discovery.rs`) |
 | `app/` | `monterrey-desktop`: the Tauri shell (`monterrey://` protocol, dialogs, drag and drop, the keychain, the menu bar, windows and their state, single instance) |
 | `tools/size-check.sh` | Fails if the binary or a bundle is over budget |
-| `tools/perf-check.sh` | Measures start-up, page turns and memory against the D3 budgets |
+| `tools/perf-check.sh` | Benchmarks EPUB resume, PDF and comic first pages, memory and cleanup across repeated opens |
 | `tools/linux-packages.sh`, `tools/flatpak.sh` | Build the release `.deb`, `.rpm` and Flatpak in Docker |
-| `packaging/` | The `.desktop` file, AppStream metadata, UnRAR's licence, the Arch `PKGBUILD` and the Flatpak manifest |
+| `packaging/` | The `.desktop` file, AppStream metadata, third-party notices, the Arch `PKGBUILD` and the Flatpak manifest |
 | `spike/` | The D0 prototypes (Tauri and gpui), kept for reference |
 
-The web app runs **unchanged**. The core answers the same `/api/...` requests as the Go server,
-with the same response shapes (`server/internal/httpapi`), over `monterrey://localhost`. The few
-desktop differences in `web/` are in `src/platform.ts` and `src/components/DesktopActions.tsx`.
-Desktop-only endpoints are under `/api/local/`:
+The desktop app shares the web reader and serves the library API over `monterrey://localhost`.
+Local PDFs are indexed by the bundled PDF.js worker and opened through bounded reads from the
+Rust core. The worker and its rendering assets ship with the app.
+
+Desktop EPUB pages run with scripting disabled. They can load assets from the open book and the
+bundled reader fonts, and links within the publication stay usable offline. The shell handles library
+operations separately. [Linux publication smoke test](spike/pdf/README.md#publication-isolation-smoke-test)
+
+For local EPUB, CBZ, CBR, CB7 and CBT files, the reader allows up to 8,192 entries, 64 MiB per entry
+and 2 GiB of expanded data per archive. Image folders have the same page count and byte limits.
+EPUB and comic metadata reads are limited to 8 MiB per document. CBR and CB7 require unencrypted
+archives with a decompression dictionary no larger than 64 MiB. CBR must be a single volume. Raster images can
+contain up to 24 megapixels, with no side longer than 16,384 pixels. If an archive exceeds a limit,
+open a smaller volume or a copy with smaller images.
+
+Desktop-only endpoints are under `/api/local/`.
 
 | Endpoint | Does |
 |---|---|
-| `POST /api/local/pick-files` | Native Open dialog; adds and returns `{ids, failed}` (app) |
-| `POST /api/local/pick-folder` | Native folder dialog; adds the folder and scans it (app) |
-| `GET /api/local` | Library folders and counts |
+| `POST /api/local/pick-files` | Native Open dialog, with results published to the desktop Opened panel |
+| `POST /api/local/pick-folder` | Native folder dialog, with the scan outcome published to the Opened panel |
+| `GET /api/local/open-events` | Retained open results and any pending navigation for this window |
+| `POST /api/local/open-events` / `DELETE /api/local/open-events` | Acknowledges navigation or dismisses results through a batch number, respectively |
+| `GET /api/local` | Library folders, book counts, and source availability |
+| `GET /api/books`, `GET /api/home`, `GET /api/collections` with `?folder=<id>` | Limits the desktop view to a library folder and its nested books. Book results also support format, tag, series and status filters. |
 | `POST /api/local/files` `{paths}` | Adds files by path |
 | `POST /api/local/folders` `{path}` | Adds a folder and scans it |
-| `DELETE /api/local/folders?path=` | Removes a folder's books from the library (state is kept) |
-| `POST /api/local/rescan` | Rescans every folder |
+| `DELETE /api/local/folders?folder=<id>` | Removes a folder from the library without deleting files or reading state |
+| `POST /api/local/rescan?folder=<id>` | Rescans one registered folder, or all folders if the id is omitted |
+| `PUT` / `DELETE /api/local/books/<id>/metadata` | Edits or resets the local metadata and cover overlay without changing the source |
+| `POST /api/local/books/<id>/hide` | Hides a local book without deleting the file or its reading state |
+| `GET /api/local/catalog/facets`, `GET` / `PUT /api/local/catalog/searches` | Lists available tags and series, and reads or updates saved searches |
+| `POST /api/local/library/backup`, `/restore`, `/reveal` | Opens the native save or open dialog, or shows the book in the file manager |
+| `GET /api/local/books/<id>/bookmarks` | Lists the book's bookmarks saved on this computer |
+| `POST /api/local/books/<id>/bookmarks` `{locator}` / `DELETE /api/local/books/<id>/bookmarks/<bookmark-id>` | Saves or removes a bookmark without changing reading progress |
 | `GET /api/local/server` | Server account, connection state, last sync, changes waiting |
 | `GET /api/local/server/discover` | Servers found on the network (mDNS) |
-| `POST /api/local/server/sign-in` `{address, name?, username, password}` | Signs in with the device flow; the token goes to the keychain |
+| `POST /api/local/server/sign-in` `{address, away?, name?, username, password}` | Signs in with the device flow, trying home then away; the token goes to the keychain |
+| `PUT /api/local/server/addresses` `{away}` | Sets or clears the away address (Tailscale, a tunnel), then picks whichever answers `/healthz` first |
 | `POST /api/local/server/sign-out` | Revokes the token and forgets the server's books (downloads stay) |
 | `POST /api/local/server/sync` | Syncs now |
-| `POST /api/local/server/downloads` `{id}` | Downloads a server book and links it to the server's id |
-| `DELETE /api/local/server/downloads/{id}` | Deletes a downloaded copy |
+| `POST /api/local/server/password` `{current, new}` | Changes the account's password, then signs this computer back in (the server signs out every device) |
+| `GET /api/local/server/devices`, `DELETE .../devices/{id}` | The account's devices and browsers; signs another one out |
+| `POST /api/local/server/downloads` `{id}` | Queues a server book (202); the download thread fetches it and links it to the server's id |
+| `GET /api/local/server/downloads` | The queue, the bytes downloads take, the storage limit, and why the queue is waiting |
+| `GET /api/local/server/downloads/{id}/progress`, `POST .../{id}/cancel`, `/pause`, `/resume` | A book's place in the queue (`downloading`, `queued`, `paused`, `failed`, `none`), or changes it |
+| `POST /api/local/server/downloads/next` `{id, count?}` | Queues the next books (3) in the book's series that aren't finished |
+| `POST /api/local/server/downloads/remove-finished` | Deletes the downloaded copies of finished books |
+| `PUT /api/local/server/downloads/limit` `{limit}` | Sets the storage limit in bytes (0: none); finished books go first, oldest finished first |
+| `DELETE /api/local/server/downloads/{id}` `{confirmPath}` | Deletes only the managed downloaded copy at the confirmed path |
 
 Data lives in the app data folder (`~/.local/share/dev.monterrey.desktop/` on Linux):
 `library.json`, `state.json`, `covers/`, and for a server `server.json` (account without the
 token, the server's book list, the sync queue) and `downloads/`. The token is in the system
 keychain (Secret Service on Linux, so GNOME Keyring or KWallet). Extracted CBR pages and scaled comic pages are in the
 cache folder (`~/.cache/dev.monterrey.desktop/`).
+
+### Library folders and backups
+
+While Monterrey is open, registered folders are checked every two seconds. Missing mounts keep
+their book references until the source reconnects. **Book actions** lets you edit metadata or a
+cover, reveal the original, or hide the book. Explicitly opening a hidden source makes it visible again.
+
+Comics are dated and named as a Monterrey server does it: from ComicInfo.xml, a `197406 ` date at
+the start of the name, a year in brackets, or the date of another issue in the same series. An
+archive holding several dated issue folders, such as `198602 X-Factor v1 001/`, is listed as one
+book per issue. Empty comic files, like the placeholders the Marvel chronology keeps, aren't
+listed, but the dates in their names and folders date the comics they stand for. A library with
+dated comics shows a row of decades above the shelf.
+
+Choose **Back up library…** on the Library screen to export or restore a ZIP. It contains the
+catalog, reading records, edits, saved searches, and covers. It refers to original files by path
+and does not contain the books themselves, server credentials, or the sync queue. Back up the
+book files separately and reconnect them at the saved paths when restoring. Import merges records
+using their timestamps rather than replacing the whole profile. It reads archive versions 1 and 2
+and writes version 2.
 
 ## Build and run
 
@@ -60,6 +111,16 @@ make desktop-run ARGS=path/to/book.epub
 make desktop-test
 ```
 
+The core tests include a checked-in [offline reader fixture set](core/tests/fixtures/README.md).
+CI also requires the larger `make sample-library` corpus. To smoke-test a different directory with
+a small selection of EPUBs and comics, set `MONTERREY_SAMPLE_LIBRARY` to that directory and run
+`cargo test -p monterrey-core --test sample_library reads_the_sample_library` from `desktop/`.
+
+`make desktop-perf` runs the Linux reader performance suite. It uses the Middlemarch sample EPUB
+and generated PDF and comic fixtures. Fixture generation needs Python, Pillow and `rar`. Use
+`desktop/tools/perf-check.sh --case epub` to run just the EPUB benchmark, or set `PERF_RESULTS` to write
+the raw samples to a JSON file. See [Performance checks](PERFORMANCE.md) for the measurements and limits.
+
 ```bash
 make desktop-bundle
 ```
@@ -69,44 +130,382 @@ make desktop-size
 ```
 
 `make desktop-run` builds `web/dist` first, because the app embeds it at compile time. With no
-arguments it reopens the windows that were open at the last quit (or the library). Files and
-folders on the command line are added and the first book opens; if the app is already running,
-it opens them instead. Window sizes, the zoom level and the open windows are kept in
+arguments it opens Project Gutenberg by default or restores an existing session. Files and
+folders on the command line are added and the first readable book opens. If the app is already
+running, it opens them instead. The library’s **Opened** panel lists successes and failures from
+the command line, native picker, menu and drag and drop. The reader links back to the panel, which
+keeps results in every window until you dismiss them or quit. [Packaged open smoke test](tools/open-smoke-linux.sh)
+
+### Project Gutenberg gallery
+
+Choose **Project Gutenberg** from your library or the **Go** menu. The featured shelf is built
+in. Title search downloads the [official machine-readable catalog](https://www.gutenberg.org/ebooks/offline_catalogs.html)
+on first use and searches it on your computer. Later searches can use the saved catalog without a connection.
+
+Gallery covers load as they come into view from the [Project Gutenberg generated-files mirror](https://www.gutenberg.org/MIRRORS.ALL)
+and share Monterrey’s image cache. Missing covers and covers that haven’t been cached when offline
+use a title-and-author placeholder. Downloaded books can use the cover embedded in the EPUB.
+
+Choose **Read** to download a title’s EPUB and open it in the usual reader. Monterrey keeps the
+EPUB in its desktop profile and adds it to **My library**, so it can reopen it without downloading
+again. Like other original book files, these EPUBs are not included in the library backup ZIP.
+
+The reader works with Tab, Shift+Tab, Enter and Escape. In **Select passage**, choose an EPUB
+paragraph or select words with Shift and the arrow keys, then Tab to Highlight, Note or Search.
+With Orca in browse mode, use the paragraph picker and the labelled controls. In **Reading settings**,
+comics and PDFs have Zoom in, Zoom out and Reset zoom. Tab to the page area and use the arrow keys
+to pan after zooming. [Installed Orca smoke test](tools/orca-smoke-linux.sh)
+
+Open **Settings** from the library header, **Edit → Settings** on Linux and Windows,
+or **Monterrey → Settings** on macOS. Use Ctrl+, (Cmd+, on macOS) from any screen.
+The Aa panel links directly to Reading. Search for a setting such as “font size,”
+then select a result to focus its control. Escape closes Settings and returns focus.
+
+In **Appearance**, choose Follow system, Paper, Paper Night, or Slate. You can build
+a named palette from any built-in theme, preview it before applying, and import
+or export a palette as JSON. **Use Paper** restores the built-in light theme.
+Custom app palettes stay on this device.
+
+**Reading** sets the default page colour independently of the app theme. Choose
+**Follow app** to switch between light and dark pages with the app, or pick an
+explicit page palette. In **Aa**, picking a page colour saves it for that book on
+this device. **Use reading default** clears the override. For comics, PDFs, and
+fixed-layout EPUBs, colour and warmth affect the surround without tinting the
+original artwork. PDF **Page text** uses the chosen page colours.
+
+### Manga
+
+Choose **Manga** from your library or the **Go** menu. It shows popular series that can be read
+free and legally, grouped by the service that offers them. **Read free on …** opens the series on
+that service, in your browser. Monterrey doesn't download or show any chapter itself.
+
+The list is built in, from [`design/manga-free.json`](../design/manga-free.json). Covers come from
+[AniList](https://anilist.co), load as they come into view, and share the image cache with the
+Gutenberg gallery. Missing covers and covers not yet cached when offline show the title instead.
+Pick your country on the page to hide services that don't offer free chapters there. Monterrey
+never looks it up from your address. **Follow** pins a series to the top. Nothing is checked for
+new chapters, since that would mean scraping the publisher's site.
+
+**Sources and their terms (checked 7 December 2026).** A source is offered in one of three ways:
+**Read here** (public domain or openly licensed, with an API that allows it), **Link** (opens on
+the publisher's site), or **Not offered**.
+
+| Source | Official | Free reading | Regions | API for other apps | Mode |
+| --- | --- | --- | --- | --- | --- |
+| [MANGA Plus](https://mangaplus.shueisha.co.jp/terms/eng/) (Shueisha) | Yes | First and latest few chapters | Most countries; check the service for yours | Undocumented; the terms neither allow nor forbid other apps | Link |
+| [VIZ Shonen Jump](https://www.viz.com/shonenjump) | Yes | Latest three chapters of current series | 10 countries: US, CA, GB, IE, AU, NZ, ZA, PH, SG, IN | None | Link |
+| [K MANGA](https://kmanga.kodansha.com/) (Kodansha) | Yes | First chapters, plus a daily free ticket per series | US, Japan and others since 2024–2025; no current official list | None | Link |
+| [WEBTOON](https://www.webtoons.com/en/terms) | Yes | Most episodes; the newest cost coins | Worldwide (English site) | None; the terms license content for personal use on your own devices | Link |
+| [Tapas](https://tapas.io/) | Yes | Free episodes; the newest may cost ink | Worldwide | None | Link |
+| Comikey | Yes | Some free chapters | Not checked | Not checked | Not offered yet |
+| [MangaDex](https://api.mangadex.org/docs/2-limitations) | No: mostly fan translations | Everything | Worldwide | Documented, non-profit only | Not offered: official chapters there are links to the services above |
+| [Internet Archive](https://archive.org/developers/) | Uploads by anyone | Varies | Worldwide | Documented | Not offered yet: only collections checked by hand (MNG-3), since uploaders set the rights metadata |
+| Digital Comic Museum, Comic Book Plus | Public domain archives | Golden and Silver Age comics, after a free sign-up | Worldwide | None | Not offered yet: mostly Western comics, and downloads need an account |
+| Manga Library Z | — | — | — | — | Not offered: closed November 2024 |
+
+VIZ's regions come from its FAQ as reported elsewhere; VIZ's own page wasn't reachable. Shonen
+Sunday is assumed to match. Until a series has its own `url` in the list, its card opens the
+service's search for the title where that search works (VIZ, WEBTOON, Tapas), or the service's
+front page (MANGA Plus, K MANGA). Run [`tools/manga-covers.py`](../tools/manga-covers.py) after
+adding series to fill in their AniList ids and cover addresses. Publishers' pages are never
+scraped, and their APIs are never used without a written yes.
+
+### Desktop typography
+
+The desktop controls keep the existing text sizes and add large print up to
+64 px. Text size is separate from **View** zoom and fixed-page fit and zoom.
+In **Aa → Customize**, preview spacing, line width, or padding and use
+**Apply adjustments** to change the book. An individual reset restores the
+inherited value. **Publisher typography** keeps the supported author properties
+and still lets you scale the text. Readium can limit overrides in vertical
+layouts and for some scripts. It does not remove all publisher styles.
+
+The **Reading** settings set device defaults. **Aa** changes the current book.
+**Reading presets** preview which fields will be copied before you apply them.
+For PDFs, the supported text controls change **Page text** only. Scans do not
+gain searchable text from these controls, and comic artwork stays unchanged.
+
+Under **Reading → Local fonts**, import a single-face `.ttf` or `.otf` file up to
+12 MiB. Fonts are copied to the desktop profile without a system installation.
+These fonts, desktop typography settings, and presets stay on the device.
+Missing families use bundled or system fallback fonts.
+
+Choose **Search Google Fonts** beside the EPUB font picker in **Aa** or
+**Settings → Reading**. Search works offline and needs no API key. Download a
+family once to use it offline on this device. Aa changes the current book,
+while Settings changes the reading default. Downloaded families can be removed
+under **Local fonts**.
+
+The shipped family index matches the public Google Fonts catalog against pinned
+[Google Fonts source files](https://github.com/google/fonts). To refresh it, run
+`python3 desktop/tools/update-google-fonts.py`. It includes matching open-source
+single-face files that fit the 12 MiB local font limit.
+The [desktop Google Fonts smoke](tools/google-fonts-smoke.js) checks a real
+download, book and default scopes, and reuse after a network-disabled restart
+with the [isolated typography probe](TYPOGRAPHY-QA.md).
+
+The reader controls fade after a short idle pause without moving the page. Move the pointer or
+press a key to bring them back. In comics and PDFs, Home and End go to the first and last page.
+Press G or click the page number to jump to a page. Use `+` or `=`, `−`, and `0` to zoom the page
+in, zoom out, or reset. The modified View menu shortcuts still zoom the whole window.
+
+In any format, press **B**, choose the bookmark icon, or open **Sidebar → Bookmarks**.
+Choose **Add bookmark** to save the current place. Move to another place and add another
+bookmark for the same book. Click a bookmark to return to it, or remove it from the list.
+Bookmarks stay on this computer in `state.json` and are included in library backups.
+
+Right-click a word in an EPUB or a PDF with selectable text and choose **Look up** to open
+Wiktionary in your default browser. You can also double-click a word and choose **Open browser**.
+In an EPUB, **Look up** is still available after selecting a word or short phrase. Monterrey
+does not send text just because you opened the context menu or double-clicked a word.
+Use **Sidebar** to switch between **Pages**, **Quotes**, **Notes**, and **Bookmarks**. Select text
+and right-click **Quote** to save a highlight. Clicking a saved quote returns to
+its passage. Quotes stay on this device and are included in library backups.
+[Desktop quote design and storage](QUOTES.md)
+
+To write a note, right-click a selection and choose **Add note**, or choose
+**Note on this page** in the Notes tab. You can edit, remove, or export saved
+notes there. Existing synced EPUB notes remain under **View existing notes**.
+
+Open CBZ, CBR, CB7, or CBT from **File → Open**, or use **File → Open Image Folder** for a
+folder of page images. The reader’s **Previous comic** and **Next comic** buttons move through
+local comics in the parent folder in natural order. Each title keeps its own position.
+
+While a manga or comic is open, choose **View → Manga Reading Direction → Right to Left**.
+This reverses page-turn controls and spread order for that book. Choose **From the Comic**
+to follow the comic’s metadata again, or **Left to Right** to override it.
+**Thumbnails** jumps to a page. Reading settings remember the comic’s layout, direction, fit and
+zoom. CB7 supports unencrypted stored, LZMA and LZMA2 archives. CBT uses uncompressed TAR.
+
+For a local comic, open **Aa → AI Upscale → Waifu2x 2×**. The first use offers a verified,
+platform-specific download of the [Waifu2x engine and CUNet weights](https://github.com/nihui/waifu2x-ncnn-vulkan/releases/tag/20250915).
+They stay in Monterrey’s local data folder and are not bundled with the app.
+Monterrey shows the original immediately, then upscales the current JPEG, PNG or WebP
+page offline with denoising disabled. Once it finishes, it prepares one page ahead in the
+same direction as the reader’s next-page control, including right-to-left mode.
+Processed images use the normal local page cache, and the comic itself never changes.
+Switch **AI Upscale** off in Aa to return to the original and stop background work.
+
+In a PDF, press T or open **Contents** for the nested outline or a numbered page list. Press
+Ctrl+F (⌘F on macOS) to find text and jump to a highlighted match. You can select and copy
+text from a text PDF. Press S or choose **Page text** for a plain-text view you can read with a
+screen reader or copy with the keyboard. Image-only scans have no searchable text unless they already contain an
+OCR layer. Unlocked PDFs get a small first-page cover in the library. Password-protected PDFs
+do not get a cached cover.
+
+Opening a folder on its own takes you to that folder’s shelf. Press Enter on the focused
+**Continue** link to resume the last-read book in that folder, or use **Browse library** to
+switch to another folder or all books. The first-run **Open File** and **Add Folder** choices
+work without signing in or connecting to a server. [Offline folder smoke test](tools/folder-smoke-linux.sh)
+
+**Library folders** shows each folder’s book count and offers **Rescan** and **Remove**.
+An unavailable source keeps its catalog entries and reading history. Reconnect it before
+rescanning. **Remove** only forgets the folder in Monterrey, without deleting its files.
+[Packaged mount check](tools/library-folder-smoke-linux.sh)
+
+Window sizes, the zoom level and the open windows are kept in
 `windows.json` in the data folder.
+
+Open PDFs with File → Open, drag and drop, or `monterrey path/to/document.pdf`. The first open
+checks page sizes and metadata, and the app keeps your reading position in its local library.
+Password-protected files prompt for a password instead of indexing their contents in the library.
+[Packaged PDF smoke test](#checking-the-installed-linux-release)
 
 Help ▸ Keyboard Shortcuts (Ctrl+/) lists the shortcuts. On KDE the app turns off the global-menu
 GTK module for itself (it crashes muda's menu bar), so the menu bar is in the window.
+
+### Profile recovery
+
+Your library, reading data, server configuration and window settings are saved in four
+versioned JSON files. Data from the unversioned 0.1.0 format is read as-is and gets a
+schema version on the next successful save. Monterrey refuses to open a profile from a
+newer version without modifying it.
+
+If a file can't be read, Monterrey shows the affected filename and offers to restore its
+previous saved version, when available. Restoring leaves the unreadable file as
+`*.json.broken` if there isn't one already. Quit and reopen Monterrey to use the restored
+profile. If a save fails while you're working, the warning stays visible until that file
+can be saved again. Free up space or fix the data folder's permissions, then repeat the change.
+
+The [packaged Linux profile smoke test](tools/profile-smoke-linux.sh) takes a pre-versioning
+0.1.0 `.deb` followed by the new `.deb`, both built with `--features pdf-spike` for test
+instrumentation. It runs offline and uses a disposable filesystem to test an actual full disk.
+
+### After a crash
+
+After an unexpected exit, Monterrey starts in the library and explains why it did not
+restore the previous windows or open files supplied at launch. It keeps your saved reading
+positions. A book that is no longer at its saved location offers a link back to the
+library, a retry, and the normal file picker.
+
+`monterrey.log` stays in the desktop data folder, beside `state.json`. It keeps at most
+128 KiB of recent diagnostic events, does not include book paths or credentials, and is
+never uploaded. The [offline packaged crash check](tools/crash-smoke-linux.sh) tests
+unexpected exits and renderer recovery in an isolated Linux container.
+
+## Distribution
+
+### Licences and notices
+
+The [MIT licence](../LICENSE) applies to Monterrey's own code. Desktop packages also install
+[third-party notices](packaging/THIRD_PARTY_NOTICES.txt) and the [native UnRAR terms](packaging/UnRAR-license.txt).
+The combined notices cover the Rust dependency graph across the desktop targets, the web bundles,
+vendored code and PDF assets, and the bundled fonts. Exact release source archives for MPL-licensed
+crates are listed in the notices. Libraries supplied by the operating system are not bundled in Monterrey.
+
+After changing desktop dependencies, regenerate the notices from the repository root and review the diff.
+
+```bash
+npm --prefix web ci
+cargo install --locked --version 0.9.3 --features cli cargo-about
+cargo fetch --locked --manifest-path desktop/Cargo.toml
+python3 desktop/tools/third-party-notices.py
+```
+
+CI checks that the file is current and runs `cargo deny --offline --locked check licenses` from `desktop`.
+The pinned upstream texts missing from the npm tarballs are in [license-sources](packaging/license-sources/sources.json).
+
+### Windows preview
+
+On Windows 11 x64, install stable Rust (MSVC), Node.js 26, and the Visual Studio C++ build tools
+with the Windows SDK. Tauri's MSI build also needs the optional VBSCRIPT Windows feature.
+From the repository root in PowerShell, run:
+
+```powershell
+.\desktop\tools\windows-package.ps1
+```
+
+The unsigned MSI is written to `desktop/target/x86_64-pc-windows-msvc/release/bundle/msi/`.
+The [Desktop Windows preview workflow](../.github/workflows/desktop-windows.yml) runs the same
+build and the Rust tests.
+It uploads an artifact without modifying the macOS and Linux release workflow.
+
+The MSI uses the installed Evergreen WebView2 runtime. If it is missing, the installer tries to
+download the bootstrapper. On a disconnected PC without WebView2, install Microsoft's x64
+[Evergreen Standalone Installer](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download)
+before running the MSI. The reader itself does not need the internet for local books.
+
+On a clean Windows 11 VM, install the MSI, disconnect the network, and copy the
+[reader fixtures](core/tests/fixtures/) to a folder with spaces and non-ASCII characters in its name.
+Open an EPUB, a PDF, a CBZ, and a CBR through Explorer's **Open with** picker, first with
+Monterrey closed and then while it is running. Confirm the existing window receives the next
+book and only one `monterrey.exe` process is running. Turn a page, close and reopen the app,
+then check that it restores the book and the position. Also check drag and drop, a PDF scan,
+and keyboard navigation with Narrator. An unsigned preview may prompt under SmartScreen.
+
+### GitHub desktop releases
+
+Run **Desktop release** from the repository’s Actions tab to build Linux x86_64 `.deb`, `.rpm`,
+Arch and Flatpak installers and a universal macOS preview `.dmg` as downloadable workflow
+artifacts. The `.deb` and `.rpm` use the Ubuntu 22.04 build environment from `make desktop-packages`.
+
+Once the workflow and release source are on GitHub, push a `desktop-v<version>` tag on the
+release commit. The version must match both `desktop/Cargo.toml` and
+`desktop/app/tauri.conf.json`. The tag run tests the production `.deb` offline, signs the four Linux
+installers and creates a draft with the release notes, `SHA256SUMS`, detached signatures and the public
+verification key. The RPM also carries an embedded signature. macOS stays a separate preview artifact.
+Reruns refresh the draft. Published releases are left intact. [Desktop release workflow](../.github/workflows/desktop-release.yml)
+
+```bash
+git tag -a desktop-v0.1.0 -m "Monterrey Desktop 0.1.0"
+git push origin desktop-v0.1.0
+```
+
+Configure `DESKTOP_RELEASE_GPG_PRIVATE_KEY` as a GitHub Actions secret containing the armored OpenPGP
+private key, `DESKTOP_RELEASE_GPG_PASSPHRASE` if it is protected, and the public fingerprint as the
+Actions variable `DESKTOP_RELEASE_GPG_FINGERPRINT`. Without the key and fingerprint the workflow
+stops before preparing a draft. Do not put the private key or passphrase in the repository.
+
+Before installing, compare the fingerprint from `gpg --show-keys --with-fingerprint MONTERREY-RELEASE-KEY.asc`
+with the one supplied by the maintainer. Verify with only that key in the verification keyring.
+
+```bash
+gpg --dearmor --output monterrey-release.gpg MONTERREY-RELEASE-KEY.asc
+gpgv --keyring "$PWD/monterrey-release.gpg" SHA256SUMS.asc SHA256SUMS
+sha256sum --check --strict SHA256SUMS
+```
+
+There is also a detached `.asc` signature beside each installer if you download it on its own.
+
+Without Apple signing secrets, the macOS preview is ad-hoc signed for local testing.
+For a Developer ID build, set the repository secrets `DESKTOP_APPLE_CERTIFICATE` (base64
+encoded `.p12`), `DESKTOP_APPLE_CERTIFICATE_PASSWORD`, `DESKTOP_APPLE_SIGNING_IDENTITY`,
+`DESKTOP_APPLE_ID`, `DESKTOP_APPLE_PASSWORD` (app-specific password), and
+`DESKTOP_APPLE_TEAM_ID`. The job verifies the app’s notarization ticket before uploading.
+[Tauri macOS signing and notarization](https://v2.tauri.app/distribute/sign/macos/)
+
+### Generate the production backlog
+
+Run the command below from the project root with `uv` installed and `ANTHROPIC_API_KEY` set.
+
+```bash
+uv run --script desktop/tools/generate-prod-backlog.py
+```
+
+For a file containing the raw key, add `--api-key-file ~/.config/anthropic`. The script uses
+Claude Fable 5.2 to review the current desktop checkout and shared reader, then saves the result
+to `desktop/backlog-prod.md`. `--max-budget-usd` sets the SDK's approximate stopping threshold
+(default $8). Pass `--force` to replace an existing backlog after a successful run.
 
 ### Linux packages
 
 | Package | Build | Output | Size |
 |---|---|---|---|
-| `.deb`, `.rpm` | `make desktop-packages` (Docker, Ubuntu 22.04) | `target/packages/` | 6.1 MB each |
-| Arch (`monterrey-desktop-git`) | `cd packaging/arch && makepkg -si` | the package, installed | 6.0 MB |
-| Flatpak (`dev.monterrey.Monterrey`, GNOME 51) | `make desktop-flatpak` (Docker) | `target/packages/monterrey.flatpak` | 5.4 MB |
+| `.deb`, `.rpm` | `make desktop-packages` (Docker, Ubuntu 22.04) | `target/packages/` | 8.9 MB each |
+| Arch (`monterrey-desktop-git`) | `cd packaging/arch && makepkg -si` | the package, installed | 8.8 MB |
+| Flatpak (`dev.monterrey.Monterrey`, GNOME 51) | `make desktop-flatpak` (Docker) | `target/packages/monterrey.flatpak` | 8.1 MB |
 
 - **`.deb` and `.rpm`.** These are built on Ubuntu 22.04 so they need only glibc 2.34. A binary
   built on CachyOS needs 2.39 and won't start on Debian 12. `make desktop-bundle` is the quick
   build for this machine only.
-- **Tested.** Each package was installed in a clean container and opened a book under Xvfb:
-  the `.deb` on Ubuntu 22.04, Ubuntu 24.04 and Debian 12, the `.rpm` on Fedora 42, and the Arch
-  and Flatpak packages too. Each one registers as the default app for EPUB, CBZ and CBR files.
+- **Tested.** All four formats opened, advanced and resumed offline on both X11 and Wayland in the
+  Linux release-candidate matrix. The packages register EPUB, PDF, CBZ and CBR for **Open With**
+  without taking over an existing default reader. [Installed package matrix](RELEASE_NOTES.md#linux-install-matrix-pkg-1)
 - **Arch.** The `PKGBUILD` builds the latest commit from GitHub. `MONTERREY_GIT=file://$PWD/../../..
-  makepkg -si` builds this checkout's current branch instead. It can't go on the AUR while the
-  repository is private and has no licence.
+  makepkg -si` builds this checkout's current branch instead. The repository would need to be
+  accessible to AUR users before the recipe could be published there.
 - **Flatpak.**
   - The build reads the last commit (git), not the working tree.
   - The GNOME runtime and SDK are downloaded once into `~/.cache/monterrey-tmp/flatpak`.
   - To install the bundle: `flatpak install --user target/packages/monterrey.flatpak`.
+  - File and folder selection use the host desktop portal. The other Linux packages use GTK's
+    native chooser directly.
   - The sandbox can read and write your home folder, `/media`, `/run/media` and `/mnt`, where
     library folders live. It also gets the network (for the server) and the keyring.
   - Flathub would also need Cargo and npm sources listed in the manifest, and a domain to back
     the app ID.
-- **Shared files.** All packages use the same files in `packaging/`: the `.desktop` file
-  (`Exec=monterrey %F`, so double-clicking a book opens it), AppStream metadata, and UnRAR's
-  licence. UnRAR's source is compiled in for CBR, and its licence allows that as long as the
-  licence is shipped with it.
+- **Shared files.** All packages use the same `.desktop` file in `packaging/`. Its
+  `Exec=monterrey %F` line passes the selected files to the reader. Arch and Flatpak
+  also install the shared AppStream metadata. All packages ship the project licence and
+  third-party notices, including the terms for the built-in UnRAR decoder.
 - **No AppImage.** It would have to bundle WebKitGTK (70+ MB).
+
+### macOS package
+
+On a Mac with Xcode, Rust installed through rustup, and Node, build the universal disk image with
+`bash desktop/tools/macos-package.sh`. The script installs both macOS Rust targets, builds the
+WKWebView frontend, and checks the executable and disk image against the 20 MB limits. The image
+is under `desktop/target/universal-apple-darwin/release/bundle/dmg/`.
+
+The bundle declares macOS 15.0 as its minimum and includes Apple Silicon and Intel slices. It
+keeps a single frontend under `Contents/Resources/web`, with the compatibility build of PDF.js
+and the offline fonts and PDF assets. Finder can hand EPUB, PDF, CBZ, and CBR files to the app.
+
+The script defaults to ad-hoc signing for local testing. Distribution outside the Mac App Store
+uses a Developer ID Application identity and Apple notarization. Set `APPLE_SIGNING_IDENTITY`
+and configure the Tauri notarization credentials for a release. [Tauri macOS disk images](https://v2.tauri.app/distribute/dmg/) · [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)
+
+To test the packaged reader with fixture files, build with
+`bash desktop/tools/macos-package.sh --features pdf-spike`, then run
+`bash desktop/tools/macos-smoke.sh <disk-image> <fixture-directory>`. The fixture directory
+contains `book.epub`, `guide.pdf`, `comic.cbz`, and `comic.cbr`. The smoke test launches the
+bundled app through Launch Services and uses a scratch profile. Use the default build for the
+disk image you distribute.
+
+Verified on macOS 26.6.2 with a cold PDF launch, warm EPUB, CBZ, and CBR launches, a PDF
+byte-range check in WKWebView, and PDF page restore under Rosetta. The production disk image
+is 11.7 MB. The EPUB fixture rendered on a warm launch, but its last-opened timestamp did
+not update during the check.
 
 ### Performance budgets
 
@@ -118,7 +517,33 @@ Builds a measuring release binary in `target/perf`, then reports start-up to the
 frames per second while turning pages, and memory at rest, failing if one is over budget
 (`PERF_FIRST_PAGE_MS`, `PERF_MIN_FPS` and `PERF_MEMORY_MB` change the budgets).
 
-### Checking the app by hand, scripted
+### Checking the installed Linux release
+
+Run the same four-format smoke test as CI against an unsigned production `.deb` from
+`make desktop-packages`, without the `perf` or `pdf-spike` features.
+
+```bash
+desktop/tools/release-smoke-linux.sh desktop/target/packages/Monterrey_0.1.0_amd64.deb
+```
+
+Docker builds the test environment first, then installs and runs the package with networking
+disabled. The test opens the synthetic EPUB, CBZ, solid CBR and PDF, verifies rendered content,
+advances, quits with Ctrl+Q, and relaunches without a file argument to check that page two resumes.
+A WebKit driver runs only in the container, outside the packaged app. The normal profile endpoint
+must work, and both debug logging and performance test endpoints must return HTTP 404.
+Pass `--reader-keys` to also check idle controls, ebook-frame input, page and zoom shortcuts,
+and the jump dialog on the packaged reader. Pass `--bookmarks` to check adding, restoring and
+removing bookmarks across app restarts. Pass `--desktop-notes` to check the EPUB lookup notice,
+the system browser handoff, and cancelling and saving Markdown in the native file chooser.
+The test browser records the synthetic lookup URL without accessing the internet.
+Pass `--pdf-features` to check PDF outlines and page lists, selectable text and search,
+scan messages, password prompts across a restart, and the cached covers.
+Pass `--comic-features` to check the new archives and image folders, sibling navigation, page
+geometry, thumbnails and saved view settings, and AVIF, BMP and unsupported-image handling.
+Pass `--catalog-features` to exercise metadata filters, native backup save and restore, folder
+watching, and hiding without deleting a source file.
+
+### Checking a debug build by hand
 
 Debug builds run the JavaScript file named by `MONTERREY_DEV_SCRIPT` in the page, and accept
 `POST /api/local/dev-log` (printed to the terminal). Point `XDG_DATA_HOME` and `XDG_CACHE_HOME`
@@ -128,13 +553,90 @@ at a scratch folder to keep your own library out of it:
 XDG_DATA_HOME=/tmp/m/data XDG_CACHE_HOME=/tmp/m/cache MONTERREY_DEV_SCRIPT=turn.js cargo run -p monterrey-desktop -- book.epub
 ```
 
+To smoke-test Settings, use `desktop/tools/settings-smoke.js` as the absolute
+`MONTERREY_DEV_SCRIPT` path and open `desktop/core/tests/fixtures/epub3.epub`
+in a disposable profile. After `SETTINGS_READY_FOR_SHORTCUT` appears in the
+terminal, press Ctrl+, (Cmd+, on macOS). The script checks the live Settings
+dialog, native menu dispatch, search focus, reader and library controls,
+restoring focus, and native zoom, then prints `SETTINGS_PASS`.
+
+To smoke-test Gutenberg, run the debug build with no arguments and the absolute path to
+`desktop/tools/gutenberg-smoke.js` as `MONTERREY_DEV_SCRIPT`. It searches the live catalog,
+checks that covers appear before an EPUB is downloaded and load on scroll, downloads one EPUB,
+checks the reader and library, and returns to the gallery before printing
+`GUTENBERG_PASS`. Quit normally and reuse the scratch profile without a network connection
+to verify the cached catalog and EPUB. In that second run, prepend
+`globalThis.gutenbergOffline = true;` to a copy of the smoke script.
+
+For themes, use `desktop/tools/theme-smoke.js` as `MONTERREY_DEV_SCRIPT` and open
+the local EPUB, fixed-layout EPUB, PDF, and comic fixtures listed in the script.
+When the native Export palette dialog appears, save the JSON to a scratch location.
+For restart verification, prepend `globalThis.themeReopen = true;` to a copy of
+the script and launch with the same scratch profile. Run
+`node web/e2e/desktop-appearance.mjs http://localhost:5173` against Vite for the
+light/dark and increased-contrast matrix, forced-colour keyboard focus, custom
+palette previews, and appearance changes across two windows.
+
+For typography, launch a scratch debug profile with `desktop/tools/typography-smoke.js`
+as `MONTERREY_DEV_SCRIPT` and the five fixture files listed at its top. When prompted,
+pick `web/public/fonts/Newsreader.ttf` in the native font chooser. Resize the app
+below 850 px after `EPIC4_RESIZE_NARROW` and to 1400 px after `EPIC4_RESIZE_WIDE`.
+After `EPIC4_PASS interactive`, quit normally and reopen the same profile with no
+files and `globalThis.typographyReopen = true;` prepended to the script. The probe
+checks the original passage, note, and settings on restart without a server. To
+check inheritance across native windows, start a fresh profile with just
+`typography.epub` and `desktop/tools/typography-scope-smoke.js` as the dev script.
+
+Use the [installed typography probe](TYPOGRAPHY-QA.md) to repeat the interactive
+and offline-restart checks on Windows or macOS without changing the live library.
+The same guide covers the manual screen-reader and physical iPad checks.
+
+The [EPUB fidelity comparison](EPUB-FIDELITY.md) records paired desktop and web
+screenshots for MathML, SVG, mixed-direction Arabic, vertical Japanese, footnotes,
+and fixed layout on Linux.
+
 ### Checking sync against a server
 
-`core/tests/server_sync.rs` signs in to a real server as this computer and as a second device,
-and checks reading through the server, sync both ways, settings, downloads and sign-out. It's
-skipped unless a server is given; run one locally on the sample library with a test admin
+`core/tests/server_sync.rs` signs in to a real server as this computer and as a second device.
+It checks EPUB text locators and PDF page locators both ways, authenticated PDF ranges,
+downloads, automatic linking, settings, and sign-out. A third case has the test admin create a
+user, then changes its password, signs a device out, and has the server revoke this computer,
+which must ask to sign in again without losing the server's books. `core/tests/downloads.rs`
+runs the download queue, next in series, the storage limit and away addresses against a fake
+server, so it needs no setup. The real-server cases are
+skipped unless
+a server is given. Run one locally with at least one EPUB and one PDF and a test admin
 (`MONTERREY_ADMIN_USER`, `MONTERREY_ADMIN_PASSWORD`), then:
 
 ```bash
 MONTERREY_TEST_SERVER=http://127.0.0.1:18080 MONTERREY_TEST_USER=… MONTERREY_TEST_PASSWORD=… cargo test -p monterrey-core --test server_sync
 ```
+
+The [installed server smoke test](tools/server-formats-smoke-linux.sh) takes a `pdf-spike` test
+package. It checks that a server PDF renders before download and again from the indexed local
+copy, and that the desktop EPUB navigator finds text despite a conflicting page progression.
+Older servers that don't advertise a PDF revision and byte size keep the unavailable message.
+
+For the physical iPad acceptance check, use the same server account and a reflowable EPUB with
+distinct paragraphs. Use a different font size on each device. Advance to a recognizable sentence
+on the iPad, wait for sync, and open the book on Desktop. Choose **Jump** if prompted, then verify
+the same sentence is visible. Advance to a different sentence on Desktop and repeat in reverse.
+This device check is separate from the automated second-device test.
+
+### Checking parity with the app
+
+Before each release, check the parity table in [backlog-desktop.md](../backlog-desktop.md)
+(PAR-7) by running the app and the desktop against one server:
+
+1. Start a server from the release commit with the sample library, some dated comics, a PDF and
+   a test admin, as for `server_sync` above. Run `server_sync` against it.
+2. Install the app on a tablet or the emulator, and run the desktop in a scratch profile. To
+   keep the test sign-in out of your keychain, start it with
+   `DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent`; it then signs in for that session only.
+3. In both, find the server under **On this network** and sign in.
+4. Read a few pages of an EPUB in the app. Open it on the desktop: it should open at the same
+   page. Move on there and open it in the app again, which should offer **Jump**.
+5. Open a server comic in both. On the desktop, choose a decade, then **In order** and **By
+   series**; the counts should match `GET /api/books/decades` on the server.
+6. On the desktop, download a book, stop the server, and open the book.
+7. Update the table for anything that differs, and add a story for any new gap.

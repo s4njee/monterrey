@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"monterrey/server/internal/pdfdoc"
+	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
 )
 
@@ -18,7 +19,7 @@ import (
 const PDFHref = "publication.pdf"
 
 func extractPDF(ctx context.Context, file string) (*extracted, error) {
-	info, err := pdfdoc.Inspect(ctx, file)
+	info, err := pdfdoc.InspectWithText(ctx, file)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +48,14 @@ func extractPDF(ctx context.Context, file string) (*extracted, error) {
 		y := int64(info.Year)
 		b.Year = &y
 	}
-	return &extracted{book: b, cover: info.Cover}, nil
+	text := passageBuilder{}
+	for _, page := range info.Text {
+		if !text.hasRoom() {
+			break
+		}
+		text.add(PDFHref, page.Page, 1, rwpm.NormalizeText(page.Text))
+	}
+	return &extracted{book: b, cover: info.Cover, text: text.items}, nil
 }
 
 // pdfTOC turns the outline into contents entries. Each entry's progression puts

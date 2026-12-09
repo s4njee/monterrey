@@ -2,7 +2,9 @@
 // filtered by colour or text, opened in the reader, exported as Markdown.
 import { useState } from 'react'
 import type { Chapter } from '../api'
+import { desktop, saveNotesMarkdown } from '../platform'
 import { colorNames, groupNotes, notesMarkdown, type NoteRecord } from './notes'
+import { radioKeys } from './radioKeys'
 import styles from './reader.module.css'
 
 export function NotesPanel({ records, chapters, pageCount, title, authors, go, edit }: {
@@ -16,12 +18,29 @@ export function NotesPanel({ records, chapters, pageCount, title, authors, go, e
 }) {
   const [query, setQuery] = useState('')
   const [color, setColor] = useState<string>()
+  const [exporting, setExporting] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const [exportError, setExportError] = useState('')
   const live = records.filter((r) => !r.value.deleted)
   const used = new Set(live.map((r) => r.value.color ?? 'paper'))
   const groups = groupNotes(live, chapters, pageCount, query, color)
 
-  function download() {
-    const blob = new Blob([notesMarkdown(title, authors, live, chapters, pageCount)], { type: 'text/markdown' })
+  async function download() {
+    const markdown = notesMarkdown(title, authors, live, chapters, pageCount)
+    if (desktop) {
+      setExporting(true)
+      setSaved(false)
+      setExportError('')
+      try {
+        setSaved((await saveNotesMarkdown(title, markdown)).saved)
+      } catch (error) {
+        setExportError((error as Error).message)
+      } finally {
+        setExporting(false)
+      }
+      return
+    }
+    const blob = new Blob([markdown], { type: 'text/markdown' })
     const link = document.createElement('a')
     link.href = URL.createObjectURL(blob)
     link.download = `${title.replace(/[\\/:*?"<>|]+/g, '').trim() || 'notes'} - notes.md`
@@ -34,13 +53,15 @@ export function NotesPanel({ records, chapters, pageCount, title, authors, go, e
     <div className={styles.notesTools}>
       <input type="search" value={query} onChange={(e) => setQuery(e.target.value)}
         placeholder="Search notes" aria-label="Search notes" />
-      <button type="button" className={styles.control} onClick={download}>Export Markdown</button>
+      <button type="button" className={styles.control} disabled={exporting} onClick={() => { void download() }}>Export Markdown</button>
     </div>
-    {used.size > 1 && <div className={styles.colorFilter} role="radiogroup" aria-label="Filter by colour">
-      <button type="button" role="radio" aria-checked={!color} onClick={() => setColor(undefined)}>All</button>
+    {saved && <p role="status">Notes saved as Markdown.</p>}
+    {exportError && <p role="alert">{exportError}</p>}
+    {used.size > 1 && <div className={styles.colorFilter} role="radiogroup" aria-label="Filter by colour" onKeyDown={radioKeys}>
+      <button type="button" role="radio" aria-checked={!color} tabIndex={color ? -1 : 0} onClick={() => setColor(undefined)}>All</button>
       {Object.entries(colorNames).filter(([id]) => used.has(id)).map(([id, name]) =>
-        <button key={id} type="button" role="radio" aria-checked={color === id} data-tint={id}
-          onClick={() => setColor(color === id ? undefined : id)}>{name}</button>)}
+        <button key={id} type="button" role="radio" aria-checked={color === id} tabIndex={color === id ? 0 : -1} data-tint={id}
+          onClick={() => setColor(id)}>{name}</button>)}
     </div>}
     {groups.length === 0 && <p role="status">No notes match.</p>}
     {groups.map(({ chapter, notes }) => <section key={chapter + notes[0].record.id}>

@@ -1,0 +1,49 @@
+.section {
+  padding: 12px 16px;
+  margin-block: 0 18px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 10px;
+  background: var(--color-surface);
+}
+
+.section h2,
+.section p {
+  margin: 0;
+}
+
+.section p,
+.failure {
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+
+.list li {
+  padding-block: 8px;
+  border-top: 1px solid var(--color-line);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.list a {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.unavailable {
+  font-weight: 700;
+}

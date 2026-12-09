@@ -7,11 +7,13 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/paper_theme.dart';
 
 /// Search-as-you-type in the open EPUB. [search] runs Readium's on-device
-/// search; tapping a result pops the sheet with its Locator.
+/// search; tapping a result pops the sheet with its Locator. [initial] is
+/// searched straight away (Search in book from the selection menu).
 class BookSearchSheet extends StatefulWidget {
-  const BookSearchSheet({super.key, required this.search});
+  const BookSearchSheet({super.key, required this.search, this.initial = ''});
 
   final Future<List<TextSearchResult>> Function(String query) search;
+  final String initial;
 
   @override
   State<BookSearchSheet> createState() => _BookSearchSheetState();
@@ -23,6 +25,16 @@ class _BookSearchSheetState extends State<BookSearchSheet> {
   List<TextSearchResult>? _results;
   bool _failed = false;
   int _request = 0;
+  late final _field = TextEditingController(text: widget.initial);
+
+  @override
+  void initState() {
+    super.initState();
+    final query = widget.initial.trim();
+    if (query.length >= 2) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _run(query));
+    }
+  }
 
   void _changed(String value) {
     _debounce?.cancel();
@@ -55,6 +67,7 @@ class _BookSearchSheetState extends State<BookSearchSheet> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _field.dispose();
     super.dispose();
   }
 
@@ -82,7 +95,8 @@ class _BookSearchSheetState extends State<BookSearchSheet> {
               ),
               const SizedBox(height: PaperSpace.s12),
               TextField(
-                autofocus: true,
+                controller: _field,
+                autofocus: widget.initial.isEmpty,
                 textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
                   hintText: 'Words or a phrase',

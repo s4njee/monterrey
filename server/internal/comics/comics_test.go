@@ -93,7 +93,8 @@ func TestManga(t *testing.T) {
 	}
 }
 
-func TestGuessFromFilename(t *testing.T) {
+// Older cases from before names were read by ParseName (design/comic-names.json).
+func TestParseNameSimple(t *testing.T) {
 	cases := map[string][2]string{
 		"Sample Series 012.cbz": {"Sample Series", "12"},
 		"Saga #3.cbz":           {"Saga", "3"},
@@ -101,9 +102,9 @@ func TestGuessFromFilename(t *testing.T) {
 		"2000AD.cbz":            {"", ""},
 	}
 	for in, want := range cases {
-		s, n := GuessFromFilename(in)
-		if s != want[0] || n != want[1] {
-			t.Errorf("%s: got (%q, %q), want %v", in, s, n, want)
+		n := ParseName(in)
+		if n.Series != want[0] || n.Number != want[1] {
+			t.Errorf("%s: got (%q, %q), want %v", in, n.Series, n.Number, want)
 		}
 	}
 }

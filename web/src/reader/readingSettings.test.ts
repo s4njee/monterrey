@@ -19,6 +19,13 @@ describe('reading settings', () => {
     expect(sanitize({ font: 'atkinson', textSize: 8, margins: 'wide' })).toEqual({ font: 'atkinson', textSize: 8, margins: 'wide' })
   })
 
+  it('keeps the shared format separate from desktop-only typography', () => {
+    expect(sanitize({ textSize: 10, size: 64, paragraph: 1, letter: 0.1, mode: 'publisher', font: 'local-0123456789abcdef01234567' }))
+      .toEqual({ textSize: 10 })
+    expect(fromV1({ margins: 3, size: 64, measure: 42, presets: [{ name: 'Large print' }] }))
+      .toEqual({ margins: 'wide' })
+  })
+
   it('follows the system text size until a size is chosen', () => {
     expect(resolve({}).textSize).toBe(4) // 19 px
     expect(resolve({}, 1.3).textSize).toBe(6) // 24.7 px → 23.5

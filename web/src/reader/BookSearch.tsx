@@ -8,8 +8,8 @@ export type SearchResult = {
 }
 
 /** Search-as-you-type over the server's EPUB text search. */
-export function BookSearch({ path, open }: { path: string; open: (result: SearchResult) => void }) {
-  const [query, setQuery] = useState('')
+export function BookSearch({ path, open, initial = '' }: { path: string; open: (result: SearchResult) => void; initial?: string }) {
+  const [query, setQuery] = useState(initial)
   const [state, setState] = useState<{ query: string; results: SearchResult[]; total: number; error?: string }>()
 
   useEffect(() => {
@@ -26,7 +26,7 @@ export function BookSearch({ path, open }: { path: string; open: (result: Search
 
   const current = state && state.query === query.trim() ? state : undefined
   return <div className={styles.search}>
-    <input type="search" autoFocus value={query} placeholder="Words or a phrase" aria-label="Search in book"
+    <input type="search" value={query} placeholder="Words or a phrase" aria-label="Search in book"
       onChange={(e) => setQuery(e.target.value)} />
     {current?.error && <p role="alert">{current.error}</p>}
     {current && !current.error && <p className={styles.searchCount} role="status">

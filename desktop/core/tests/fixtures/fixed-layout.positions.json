@@ -1,0 +1,32 @@
+{
+  "positions": [
+    {
+      "href": "OEBPS/p1.xhtml",
+      "locations": {
+        "position": 1,
+        "progression": 0,
+        "totalProgression": 0
+      },
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/p2.xhtml",
+      "locations": {
+        "position": 2,
+        "progression": 0,
+        "totalProgression": 0.3333333333333333
+      },
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/p3.xhtml",
+      "locations": {
+        "position": 3,
+        "progression": 0,
+        "totalProgression": 0.6666666666666666
+      },
+      "type": "application/xhtml+xml"
+    }
+  ],
+  "total": 3
+}

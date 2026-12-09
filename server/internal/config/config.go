@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,15 +18,34 @@ import (
 // Library is a named root folder of books.
 type Library struct {
 	Name string
+	// Path is the library's folder, or the folder that holds all its Folders. Book paths
+	// are stored relative to it.
 	Path string
+	// Folders, when set, are the only folders under Path that are scanned (from
+	// "Name=/a/one;/a/two").
+	Folders []string
+	// ComicsOnly indexes comic archives only (MONTERREY_COMIC_LIBRARIES), so the PDFs,
+	// pictures and other extras in a comics folder aren't listed as books.
+	ComicsOnly bool
 }
+
+// Dirs are the folders to scan and watch.
+func (l Library) Dirs() []string {
+	if len(l.Folders) > 0 {
+		return l.Folders
+	}
+	return []string{l.Path}
+}
+
+// Spec is the library's folders as configured, for display.
+func (l Library) Spec() string { return strings.Join(l.Dirs(), "; ") }
 
 const UploadsLibrary = "Uploads"
 
 type Config struct {
 	Listen            string        // MONTERREY_LISTEN, default ":8080"
 	DataDir           string        // MONTERREY_DATA_DIR, default "/data" (database, covers, cache)
-	Libraries         []Library     // MONTERREY_LIBRARIES, "Name=/path,Other=/path"; default "Library=/books"
+	Libraries         []Library     // MONTERREY_LIBRARIES, "Name=/path,Other=/path;/other/path"; default "Library=/books"
 	UploadsDir        string        // MONTERREY_UPLOADS_DIR, optional writable library
 	PublicURL         *url.URL      // MONTERREY_PUBLIC_URL, optional; used for absolute links
 	WebDir            string        // MONTERREY_WEB_DIR, optional; built web app
@@ -91,6 +111,16 @@ func Load(getenv func(string) string) (Config, error) {
 		return c, err
 	}
 	c.Libraries = libs
+	if v := get("MONTERREY_COMIC_LIBRARIES", ""); v != "" {
+		for _, name := range strings.Split(v, ",") {
+			name = strings.TrimSpace(name)
+			i := slices.IndexFunc(c.Libraries, func(l Library) bool { return strings.EqualFold(l.Name, name) })
+			if i < 0 {
+				return c, &Error{"MONTERREY_COMIC_LIBRARIES", v, fmt.Sprintf("%q isn't in MONTERREY_LIBRARIES", name)}
+			}
+			c.Libraries[i].ComicsOnly = true
+		}
+	}
 	if dir := get("MONTERREY_UPLOADS_DIR", ""); dir != "" {
 		if !filepath.IsAbs(dir) {
 			return c, &Error{"MONTERREY_UPLOADS_DIR", dir, "must be an absolute path"}
@@ -207,24 +237,54 @@ func parseLibraries(spec string) ([]Library, error) {
 		if part == "" {
 			continue
 		}
-		name, path, ok := strings.Cut(part, "=")
-		name, path = strings.TrimSpace(name), strings.TrimSpace(path)
-		if !ok || name == "" || path == "" {
+		name, paths, ok := strings.Cut(part, "=")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" || strings.TrimSpace(paths) == "" {
 			return nil, &Error{"MONTERREY_LIBRARIES", spec, fmt.Sprintf("entry %q must look like Name=/absolute/path", part)}
 		}
-		if !filepath.IsAbs(path) {
-			return nil, &Error{"MONTERREY_LIBRARIES", spec, fmt.Sprintf("path %q must be absolute", path)}
+		var dirs []string
+		for _, path := range strings.Split(paths, ";") {
+			path = strings.TrimSpace(path)
+			if path == "" {
+				continue
+			}
+			if !filepath.IsAbs(path) {
+				return nil, &Error{"MONTERREY_LIBRARIES", spec, fmt.Sprintf("path %q must be absolute", path)}
+			}
+			path = filepath.Clean(path)
+			for _, d := range dirs {
+				if d == path || containsDir(d, path) || containsDir(path, d) {
+					return nil, &Error{"MONTERREY_LIBRARIES", spec, fmt.Sprintf("%q and %q overlap", d, path)}
+				}
+			}
+			dirs = append(dirs, path)
 		}
 		if seen[strings.ToLower(name)] {
 			return nil, &Error{"MONTERREY_LIBRARIES", spec, fmt.Sprintf("library name %q is used twice", name)}
 		}
 		seen[strings.ToLower(name)] = true
-		libs = append(libs, Library{Name: name, Path: filepath.Clean(path)})
+		lib := Library{Name: name, Path: dirs[0]}
+		if len(dirs) > 1 {
+			lib.Path, lib.Folders = commonParent(dirs), dirs
+		}
+		libs = append(libs, lib)
 	}
 	if len(libs) == 0 {
 		return nil, &Error{"MONTERREY_LIBRARIES", spec, "no libraries configured"}
 	}
 	return libs, nil
+}
+
+// commonParent is the deepest folder that holds all of dirs (absolute, cleaned, none
+// inside another).
+func commonParent(dirs []string) string {
+	parent := filepath.Dir(dirs[0])
+	for _, d := range dirs[1:] {
+		for !containsDir(parent, d) {
+			parent = filepath.Dir(parent)
+		}
+	}
+	return parent
 }
 
 // parseProxies reads a comma-separated list of addresses and CIDR ranges.

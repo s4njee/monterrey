@@ -351,6 +351,8 @@ String _genCss(Map<String, dynamic> t) {
   final fonts = _obj(t['font']);
   final themes = _obj(t['color']);
   final shadows = _obj(t['shadow']);
+  final desktop = _obj(t['desktopAppearance']);
+  final interaction = _obj(desktop['interaction']);
 
   String cssShadow(List layers) => layers.map((l) {
         final m = l as Map;
@@ -360,10 +362,11 @@ String _genCss(Map<String, dynamic> t) {
       }).join(', ');
 
   void themeVars(String theme, String indent) {
-    for (final MapEntry(key: k, value: v) in _obj(themes[theme]).entries) {
+    final colors = _obj(theme == 'slate' ? desktop[theme] : themes[theme]);
+    for (final MapEntry(key: k, value: v) in {...colors, ..._obj(interaction[theme])}.entries) {
       b.writeln('$indent--color-${_kebab(k)}: ${_cssColor(v as String)};');
     }
-    for (final MapEntry(key: k, value: v) in _obj(shadows[theme]).entries) {
+    for (final MapEntry(key: k, value: v) in _obj(shadows[theme == 'slate' ? 'paperNight' : theme]).entries) {
       b.writeln('$indent--shadow-${_kebab(k)}: ${cssShadow(v as List)};');
     }
   }
@@ -418,6 +421,12 @@ String _genCss(Map<String, dynamic> t) {
     ..writeln('  color-scheme: dark;')
     ..writeln('}')
     ..writeln()
+    ..writeln('[data-theme="slate"] {');
+  themeVars('slate', '  ');
+  b
+    ..writeln('  color-scheme: dark;')
+    ..writeln('}')
+    ..writeln()
     ..writeln('@media (prefers-color-scheme: dark) {')
     ..writeln('  :root:not([data-theme]) {');
   themeVars('paperNight', '    ');
@@ -427,19 +436,28 @@ String _genCss(Map<String, dynamic> t) {
     ..writeln('}')
     ..writeln();
 
-  // More contrast: small-text colours at WCAG AA (explicit and system themes).
-  final hcCss = t['highContrast'] is Map ? _obj(t['highContrast']) : <String, dynamic>{};
+  // Explicit themes (including previews) and the system theme take separate
+  // paths so a partial set of Paper overrides can't leak into a dark palette.
+  final hcCss = _obj(desktop['contrast']);
   if (hcCss.isNotEmpty) {
-    String vars(String theme, String indent) => _obj(hcCss[theme] ?? {}).entries
+    String vars(String theme, String indent) => _obj(hcCss[theme]).entries
         .map((e) => '$indent--color-${_kebab(e.key)}: ${_cssColor(e.value as String)};')
         .join('\n');
     b
       ..writeln('@media (prefers-contrast: more) {')
-      ..writeln('  :root,\n  [data-theme="paper"] {')
+      ..writeln('  [data-theme="paper"] {')
       ..writeln(vars('paper', '    '))
       ..writeln('  }')
       ..writeln('  [data-theme="paper-night"] {')
       ..writeln(vars('paperNight', '    '))
+      ..writeln('  }')
+      ..writeln('  [data-theme="slate"] {')
+      ..writeln(vars('slate', '    '))
+      ..writeln('  }')
+      ..writeln('}')
+      ..writeln('@media (prefers-contrast: more) and (prefers-color-scheme: light) {')
+      ..writeln('  :root:not([data-theme]) {')
+      ..writeln(vars('paper', '    '))
       ..writeln('  }')
       ..writeln('}')
       ..writeln('@media (prefers-contrast: more) and (prefers-color-scheme: dark) {')
@@ -491,6 +509,18 @@ String _genTs(Map<String, dynamic> t) {
     ..writeln('} as const')
     ..writeln()
     ..writeln('export type ReaderThemeName = keyof typeof readerThemes');
+  final colors = _obj(t['color']);
+  final slate = _obj(t['desktopAppearance'])['slate'];
+  b
+    ..writeln()
+    ..writeln('export const appThemes = {');
+  for (final e in {'paper': colors['paper'], 'paper-night': colors['paperNight'], 'slate': slate}.entries) {
+    final m = _obj(e.value);
+    final label = {'paper': 'Paper', 'paper-night': 'Paper Night', 'slate': 'Slate'}[e.key];
+    b.writeln("  '${e.key}': { label: '$label', dark: ${e.key != 'paper'}, colors: { "
+        "${['bg', 'surface', 'ink', 'accent'].map((k) => "$k: '${_cssColor(m[k] as String)}'").join(', ')} } },");
+  }
+  b.writeln('} as const');
   return b.toString();
 }
 

@@ -61,14 +61,18 @@ bool _localHost(String host) {
 }
 
 class MonterreyApi {
-  MonterreyApi(this.server, {this.token, this.onUnauthorized})
-    : _http = Dio(
-        BaseOptions(
-          connectTimeout: const Duration(seconds: 5),
-          receiveTimeout: const Duration(seconds: 12),
-          followRedirects: false,
-        ),
-      ) {
+  MonterreyApi(
+    this.server, {
+    this.token,
+    this.onUnauthorized,
+    this.onUnreachable,
+  }) : _http = Dio(
+         BaseOptions(
+           connectTimeout: const Duration(seconds: 5),
+           receiveTimeout: const Duration(seconds: 12),
+           followRedirects: false,
+         ),
+       ) {
     _http.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () => HttpClient()..findProxy = (_) => 'DIRECT',
     );
@@ -77,6 +81,9 @@ class MonterreyApi {
   final Uri server;
   final String? token;
   final void Function()? onUnauthorized;
+
+  /// Called when the server can't be reached, so the other address can be tried.
+  final void Function()? onUnreachable;
   final Dio _http;
 
   Uri endpoint(String path) {
@@ -114,6 +121,7 @@ class MonterreyApi {
             'The server’s HTTPS certificate could not be verified.',
           );
         }
+        onUnreachable?.call();
         throw const AppError(
           'Could not reach the server. Check your connection and try again.',
           unreachable: true,
@@ -219,11 +227,37 @@ class MonterreyApi {
         'sort': sort,
         'limit': '36',
         'status': ?status,
-        if (query != null && query.isNotEmpty) 'q': query,
+        if (query != null && query.isNotEmpty) ...{'q': query, 'text': '1'},
         if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       },
     ).toString(),
   );
+
+  /// Books in [series] (the server's search matches series names), in series
+  /// order. A few pages at most: enough for "Download next 3 in series".
+  Future<List<Book>> seriesBooks(String series) async {
+    final books = <Book>[];
+    String? cursor;
+    for (var page = 0; page < 5; page++) {
+      final response = await _request<Json>(
+        Uri(
+          path: '/api/books',
+          queryParameters: {
+            'q': series,
+            'sort': 'grouped',
+            'limit': '200',
+            'cursor': ?cursor,
+          },
+        ).toString(),
+      );
+      books.addAll(
+        (response['items'] as List? ?? []).cast<Json>().map(Book.new),
+      );
+      cursor = response['nextCursor'] as String?;
+      if (cursor == null || cursor.isEmpty) break;
+    }
+    return books;
+  }
 
   String bookPath(String id) => '/api/books/${Uri.encodeComponent(id)}';
   Future<Book> detail(String id) async =>

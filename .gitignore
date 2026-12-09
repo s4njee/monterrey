@@ -5,6 +5,12 @@
 # Sample library downloads
 /tools/sample-library/books/
 
+# Optional desktop Waifu2x runtime downloads, never bundled.
+waifu2x-ncnn-vulkan-*/
+waifu2x-ncnn-vulkan-*.zip
+scale2.0x_model.bin
+scale2.0x_model.param
+
 # Go
 /server/bin/
 

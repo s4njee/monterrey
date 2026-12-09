@@ -100,7 +100,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 
 	libs := map[string]string{}
 	for _, l := range cfg.Libraries {
-		libs[l.Name] = l.Path
+		libs[l.Name] = l.Spec()
 	}
 	ids, err := st.SyncLibraries(ctx, libs)
 	if err != nil {
@@ -109,10 +109,13 @@ func run(cfg config.Config, log *slog.Logger) error {
 	var roots []library.Root
 	for _, l := range cfg.Libraries {
 		roots = append(roots, library.Root{
-			ID: ids[l.Name], Name: l.Name, Path: l.Path, Writable: cfg.UploadsDir != "" && l.Name == config.UploadsLibrary,
+			ID: ids[l.Name], Name: l.Name, Path: l.Path, Folders: l.Folders, ComicsOnly: l.ComicsOnly,
+			Writable: cfg.UploadsDir != "" && l.Name == config.UploadsLibrary,
 		})
-		if fi, err := os.Stat(l.Path); err != nil || !fi.IsDir() {
-			log.Warn("library folder is not available yet", "library", l.Name, "path", l.Path)
+		for _, dir := range l.Dirs() {
+			if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+				log.Warn("library folder is not available yet", "library", l.Name, "path", dir)
+			}
 		}
 	}
 	scanner := library.NewScanner(st, cfg.DataDir, roots, log, cfg.MissingGrace)

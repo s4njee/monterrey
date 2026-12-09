@@ -7,11 +7,14 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'addresses.dart';
 import 'api.dart';
+import 'download_policy.dart';
 import 'downloads.dart';
 import 'local_library.dart';
 import 'models.dart';
 import 'reading_defaults.g.dart';
+import 'reading_marks.dart';
 import 'reading_settings.dart';
 import 'reading_sync.dart';
 import 'sync_client.dart';
@@ -21,8 +24,9 @@ class Session extends ChangeNotifier {
   Session(
     this.local, {
     FlutterSecureStorage storage = const FlutterSecureStorage(),
+    DownloadTransport? downloadTransport,
   }) : _secure = storage,
-       downloads = Downloads(local),
+       downloads = Downloads(local, transport: downloadTransport),
        journal = SyncJournal(local) {
     downloads.completed.addListener(_downloadsChanged);
   }
@@ -38,11 +42,28 @@ class Session extends ChangeNotifier {
   int? lastSyncedAt;
   int get pendingChanges => _snapshot.pending.length;
   final syncUpdates = ValueNotifier(0);
+  final readingMarksUpdates = ValueNotifier(0);
   final FlutterSecureStorage _secure;
   static const _sessionKey = 'monterrey.session';
   Future<void> _writes = Future.value();
 
+  /// The home address: it names the account, so local data stays put when the
+  /// app reaches the server another way.
   Uri? server;
+
+  /// The away address (A1.3): Tailscale or a tunnel, used when home doesn't answer.
+  Uri? away;
+
+  /// The address requests go to: home or away, whichever answered first.
+  Uri? active;
+  bool get usingAway => away != null && active == away;
+  DateTime? _probedAt;
+  Future<void>? _choosing;
+  String? _network;
+  Timer? _watch;
+
+  /// Asks an address for /healthz; tests replace it.
+  Future<bool> Function(Uri) healthy = answersHealthz;
   String? username;
   String? _token;
   int? _userId;
@@ -80,9 +101,11 @@ class Session extends ChangeNotifier {
 
   @override
   void dispose() {
+    _watch?.cancel();
     _sync?.close();
     api?.close();
     syncUpdates.dispose();
+    readingMarksUpdates.dispose();
     downloads.dispose();
     super.dispose();
   }
@@ -94,6 +117,9 @@ class Session extends ChangeNotifier {
       if (raw != null) {
         final saved = jsonDecode(raw) as Json;
         server = serverAddress(saved['server'] as String);
+        final savedAway = saved['away'] as String?;
+        away = savedAway == null ? null : Uri.parse(savedAway);
+        active = server;
         username = saved['username'] as String?;
         _userId = saved['id'] as int?;
         _token = saved['token'] as String?;
@@ -104,6 +130,10 @@ class Session extends ChangeNotifier {
         }
       }
       ready = true;
+      _watchNetwork();
+      unawaited(chooseAddress(force: true));
+      // Restore the download queue (paused and waiting books) for Settings.
+      unawaited(downloads.ready.catchError((Object _) {}));
     } catch (_) {
       startupError = const AppError(
         'Your local library could not open. Try again.',
@@ -117,6 +147,7 @@ class Session extends ChangeNotifier {
         ? null
         : jsonEncode({
             'server': server.toString(),
+            if (away != null) 'away': away.toString(),
             if (_userId != null) 'id': _userId,
             if (username != null) 'username': username,
             if (_token != null) 'token': _token,
@@ -131,20 +162,131 @@ class Session extends ChangeNotifier {
     return write;
   }
 
-  Future<void> connect(String input) async {
+  /// Checks [input] is a Monterrey server and keeps it as home. With [awayInput],
+  /// the away address is tried when home can't be reached.
+  Future<void> connect(String input, {String? awayInput}) async {
     final address = serverAddress(input);
+    final second = _awayAddress(awayInput, address);
+    var reached = address;
+    try {
+      await _check(address);
+    } on AppError catch (error) {
+      if (!error.unreachable || second == null) rethrow;
+      await _check(second);
+      reached = second;
+    }
+    server = address;
+    away = second;
+    active = reached;
+    _probedAt = DateTime.now();
+    await _persist();
+    _watchNetwork();
+    notifyListeners();
+  }
+
+  Future<void> _check(Uri address) async {
     final probe = MonterreyApi(address);
     try {
       await probe.check();
     } finally {
       probe.close();
     }
-    server = address;
+  }
+
+  Uri? _awayAddress(String? input, Uri home) {
+    if (input == null || input.trim().isEmpty) return null;
+    final address = serverAddress(input);
+    if (address == home) {
+      throw const AppError('The away address is the same as the home address.');
+    }
+    return address;
+  }
+
+  /// Sets or clears (empty [input]) the away address, then picks the address to use.
+  Future<void> setAway(String input) async {
+    final home = server;
+    if (home == null) return;
+    away = _awayAddress(input, home);
+    if (away == null) _useAddress(home);
     await _persist();
+    _watchNetwork();
+    notifyListeners();
+    await chooseAddress(force: true);
+  }
+
+  /// Asks home and away for /healthz and uses whichever answers first. Without
+  /// [force], only when [addressCheckEvery] has passed since the last check.
+  Future<void> chooseAddress({bool force = false}) {
+    final home = server;
+    final second = away;
+    if (home == null) return Future.value();
+    if (second == null) {
+      _useAddress(home);
+      return Future.value();
+    }
+    final last = _probedAt;
+    if (!force &&
+        last != null &&
+        DateTime.now().difference(last) < addressCheckEvery) {
+      return Future.value();
+    }
+    return _choosing ??= () async {
+      _probedAt = DateTime.now();
+      final found = await firstAnswering([home, second], healthy);
+      if (found != null && server == home && away == second) {
+        _useAddress(found);
+      }
+    }().whenComplete(() => _choosing = null);
+  }
+
+  void _useAddress(Uri address) {
+    if (active == address) return;
+    active = address;
+    if (_token != null && api != null) {
+      final old = api;
+      _setApi();
+      old?.close();
+    }
     notifyListeners();
   }
 
+  /// A request couldn't reach the server: try the other address soon, at most
+  /// every 15 seconds while offline.
+  void _unreachable() {
+    final last = _probedAt;
+    if (away == null ||
+        (last != null &&
+            DateTime.now().difference(last) < const Duration(seconds: 15))) {
+      return;
+    }
+    unawaited(chooseAddress(force: true));
+  }
+
+  /// Checks again when this device joins another network (and every
+  /// [addressCheckEvery]); call it when the app comes back to the front, too.
+  Future<void> checkNetwork() async {
+    if (away == null) return;
+    final now = await networkSignature();
+    final changed = _network != null && now != _network;
+    _network = now;
+    await chooseAddress(force: changed);
+  }
+
+  void _watchNetwork() {
+    _watch?.cancel();
+    _watch = null;
+    if (away == null) return;
+    _watch = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => unawaited(checkNetwork()),
+    );
+    unawaited(checkNetwork());
+  }
+
   Future<void> changeServer() async {
+    _watch?.cancel();
+    away = null;
+    active = null;
     server = null;
     _userId = null;
     username = null;
@@ -153,7 +295,7 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> signIn(String name, String password) async {
-    final login = MonterreyApi(server!);
+    final login = MonterreyApi(active ?? server!);
     try {
       final result = await login.login(name.trim(), password);
       final user = result['user'] as Json;
@@ -173,11 +315,12 @@ class Session extends ChangeNotifier {
   void _setApi() {
     final token = _token;
     final client = api = MonterreyApi(
-      server!,
+      active ?? server!,
       token: token,
       onUnauthorized: () {
         if (_token == token) unawaited(_expire().catchError((Object _) {}));
       },
+      onUnreachable: _unreachable,
     );
     final key = account;
     _sync?.close();
@@ -241,6 +384,7 @@ class Session extends ChangeNotifier {
     }
     await downloads.cancelAccount(key);
     if (removeDownloads) {
+      await downloads.clearAccount(key);
       for (final book in await local.downloadRecords(key)) {
         await downloads.remove(key, book);
       }
@@ -285,6 +429,20 @@ class Session extends ChangeNotifier {
     }
     wordsPerMinute =
         double.tryParse(await local.setting(key, 'wpm') ?? '') ?? 250;
+    storageLimit =
+        int.tryParse(await local.setting(key, 'storageLimit') ?? '') ?? 0;
+    pageTurn =
+        PageTurn.values.asNameMap()[await local.setting(key, 'pageTurn')] ??
+        PageTurn.slide;
+    readerBrightness = {
+      for (final theme in PageTheme.values)
+        if (double.tryParse(
+              await local.setting(key, 'brightness.${theme.name}') ?? '',
+            )
+            case final double level)
+          theme: level.clamp(0, 1),
+    };
+    readerClock = await local.setting(key, 'readerClock') == 'true';
   }
 
   Future<Set<String>> _downloadIds(String key) async => {
@@ -299,8 +457,11 @@ class Session extends ChangeNotifier {
       _downloadIds(key)
           .then((ids) {
             if (account == key && !setEquals(ids, _downloaded)) {
+              final more = ids.difference(_downloaded).isNotEmpty;
               _downloaded = ids;
               notifyListeners();
+              // A new download may take the total over the storage limit.
+              if (more) unawaited(keepUnderLimit().catchError((Object _) => 0));
             }
           })
           .catchError((Object _) {}),
@@ -450,6 +611,24 @@ class Session extends ChangeNotifier {
     });
   }
 
+  /// The book's details for offline reading, kept with the download: comics
+  /// keep their page list and EPUBs their positions; a PDF's pages are its
+  /// positions.
+  Future<Book> _prepareDownload(Book book, MonterreyApi client) async {
+    final key = account;
+    final detail = book.file.isEmpty ? await client.detail(book.id) : book;
+    final record = Book({
+      ...detail.json,
+      if (detail.comic)
+        'localComicPages': (await client.pages(book.id))['pages']
+      else if (!detail.pdf)
+        'localPositions': (await client.positions(book.id))['positions'],
+    });
+    await local.cacheBook(key, record);
+    return record;
+  }
+
+  /// Downloads [book] and waits for it (the reader opens it once it's here).
   Future<Book> downloadBook(Book book) async {
     final key = account;
     if (downloads.has(key, book)) {
@@ -461,17 +640,7 @@ class Session extends ChangeNotifier {
     if (downloads.has(key, cached ?? book)) {
       return withLocalState(cached ?? book);
     }
-    final detail = book.file.isEmpty ? await client.detail(book.id) : book;
-    // Comics keep their page list and EPUBs their positions for offline
-    // reading; a PDF's pages are its positions.
-    final record = Book({
-      ...detail.json,
-      if (detail.comic)
-        'localComicPages': (await client.pages(book.id))['pages']
-      else if (!detail.pdf)
-        'localPositions': (await client.positions(book.id))['positions'],
-    });
-    await local.cacheBook(key, record);
+    final record = await _prepareDownload(book, client);
     try {
       await downloads.get(
         key,
@@ -496,6 +665,128 @@ class Session extends ChangeNotifier {
     // Fetch offline art alongside the completed download.
     await Future.wait([cover(record), cover(record, large: true)]);
     return withLocalState(record);
+  }
+
+  /// Adds [book] to the download queue and returns at once (A1.6).
+  Future<void> queueDownload(Book book) async {
+    final key = account;
+    final client = api;
+    if (client == null) throw const AppError('Sign in to download this book.');
+    if (downloads.has(key, book)) return;
+    final record = await _prepareDownload(book, client);
+    await downloads.queue(
+      key,
+      record,
+      client,
+      sessionIsCurrent: () => api == client,
+    );
+    unawaited(cover(record));
+  }
+
+  Future<void> pauseDownload(DownloadItem item) => downloads.pause(item.taskId);
+
+  Future<void> resumeDownload(DownloadItem item) {
+    final client = api;
+    if (client == null) {
+      throw const AppError('Sign in to download this book.');
+    }
+    return downloads.resume(item.taskId, client);
+  }
+
+  Future<void> cancelDownload(DownloadItem item) =>
+      downloads.cancel(item.taskId);
+
+  /// "Download next 3 in series": queues the next books after [book] in its
+  /// series that aren't finished or here already. Returns how many were queued.
+  Future<int> downloadNext(Book book, {int count = 3}) async {
+    final client = api;
+    if (client == null) throw const AppError('Sign in to download books.');
+    if (book.series.isEmpty || book.seriesIndex == null) {
+      throw const AppError('This book isn’t numbered in a series.');
+    }
+    final key = account;
+    final candidates = await client.seriesBooks(book.series);
+    final next = nextInSeries(
+      book,
+      candidates.map(withLocalState),
+      count: count,
+      skip: (other) =>
+          downloads.has(key, other) || downloads.item(key, other) != null,
+    );
+    for (final other in next) {
+      await queueDownload(other);
+    }
+    return next.length;
+  }
+
+  /// The storage limit for downloads in bytes (0: none).
+  int storageLimit = 0;
+
+  /// How pages turn on a tap, on this device (TAB-4).
+  PageTurn pageTurn = PageTurn.slide;
+
+  Future<void> setPageTurn(PageTurn value) async {
+    if (value == pageTurn) return;
+    pageTurn = value;
+    notifyListeners();
+    await local.setSetting(account, 'pageTurn', value.name);
+  }
+
+  /// The reader's own brightness for each page theme, on this device
+  /// (TAB-7): 0 … 1 on the reader's brightness slider. A theme with none
+  /// follows the system.
+  Map<PageTheme, double> readerBrightness = {};
+
+  Future<void> setReaderBrightness(PageTheme theme, double? value) async {
+    if (readerBrightness[theme] == value) return;
+    if (value == null) {
+      readerBrightness.remove(theme);
+    } else {
+      readerBrightness[theme] = value;
+    }
+    notifyListeners();
+    await local.setSetting(
+      account,
+      'brightness.${theme.name}',
+      '${value ?? ''}',
+    );
+  }
+
+  /// Whether the reader shows the time (and battery) in a corner (TAB-8).
+  bool readerClock = false;
+
+  Future<void> setReaderClock(bool value) async {
+    if (value == readerClock) return;
+    readerClock = value;
+    notifyListeners();
+    await local.setSetting(account, 'readerClock', '$value');
+  }
+
+  /// Sets the storage limit and applies it at once.
+  Future<void> setStorageLimit(int bytes) async {
+    storageLimit = bytes;
+    await local.setSetting(account, 'storageLimit', '$bytes');
+    notifyListeners();
+    await keepUnderLimit();
+  }
+
+  /// Deletes downloaded finished books, oldest finished first, until the
+  /// downloads fit the limit. Unfinished books are never removed.
+  Future<int> keepUnderLimit() async {
+    final remove = overLimit(await offlineBooks(), storageLimit);
+    for (final book in remove) {
+      await removeDownload(book);
+    }
+    return remove.length;
+  }
+
+  /// "Remove finished books": deletes the downloads of every finished book.
+  Future<int> removeFinished() async {
+    final finished = finishedFirst(await offlineBooks());
+    for (final book in finished) {
+      await removeDownload(book);
+    }
+    return finished.length;
   }
 
   Future<void> removeDownload(Book book) async {
@@ -635,13 +926,47 @@ class Session extends ChangeNotifier {
     String id,
     Json data, {
     int after = 0,
+    String? accountKey,
   }) async {
-    final key = account;
+    final key = accountKey ?? account;
     await journal.enqueue(
       key,
       SyncRecord(SyncKind.highlight, book.id, id, _timestamp(after), data),
     );
     await _queued(key);
+  }
+
+  Future<List<ReadingMark>> readingMarks(String accountKey, String bookId) =>
+      local.readingMarks(accountKey, bookId);
+
+  Future<bool> toggleBookmark(
+    String accountKey,
+    Book book,
+    Json locator,
+  ) async {
+    final added = await local.toggleBookmark(accountKey, book, locator);
+    if (account == accountKey) readingMarksUpdates.value++;
+    return added;
+  }
+
+  Future<void> savePageNote(
+    String accountKey,
+    String bookId,
+    Json locator,
+    String text, {
+    String? id,
+  }) async {
+    await local.savePageNote(accountKey, bookId, locator, text, id: id);
+    if (account == accountKey) readingMarksUpdates.value++;
+  }
+
+  Future<void> deleteReadingMark(
+    String accountKey,
+    String bookId,
+    ReadingMark mark,
+  ) async {
+    await local.deleteReadingMark(accountKey, bookId, mark.kind, mark.id);
+    if (account == accountKey) readingMarksUpdates.value++;
   }
 
   Map<String, List<Book>> collections() {

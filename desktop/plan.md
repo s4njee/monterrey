@@ -1,8 +1,8 @@
 # Monterrey Desktop — plan
 
-A small desktop reader for EPUB and comic archives (CBZ, CBR, CB7), written in Rust, in the same
-coffee-and-paper design as the rest of Monterrey. It opens files from your disk with no account,
-and it can connect to a Monterrey server to read and sync the library there, like the iPad app.
+A small desktop reader for EPUB, PDF, CBZ and CBR, written in Rust, in the same coffee-and-paper
+design as the rest of Monterrey. It opens files from your disk offline with no account. Connect a
+Monterrey server if you want a shared library or reading-position sync.
 
 It follows the conventions of the main [plan.md](../plan.md):
 
@@ -18,8 +18,8 @@ It follows the conventions of the main [plan.md](../plan.md):
 
 1. **Small.** A hard budget of **20 MB** for the binary and every installer bundle on each
    platform (`desktop/tools/size-check.sh`, `make desktop-size`), a quick cold start, and low
-   memory at rest. This is the main goal and decided the toolkit. First D1 build: 7.7 MB binary,
-   5.0 MB `.deb` and `.rpm`.
+   memory at rest. This is the main goal and decided the toolkit. The tested Linux candidate
+   was 12.9 MB before packaging, with installers of 8.1–8.9 MB.
 2. **Local first.** Opening `book.epub` or `comic.cbr` (by double-click, drag and drop, or
    `monterrey path/to/file`) just works, with no server and no sign-in. A folder can be added as a
    local library.
@@ -31,8 +31,10 @@ It follows the conventions of the main [plan.md](../plan.md):
 5. **Linux first, then macOS and Windows.** The owner reads on CachyOS (Arch), so Linux comes
    first.
 
-**Not goals:** PDF, DRM, editing book metadata, library management beyond adding folders, and
-being a server.
+**Not in the first release.** DRM removal and encrypted comic archives are out of scope.
+The R2 reader accepts a PDF's password without storing it. CB7, richer library management, metadata
+editing and conversion are later work in the [production backlog](backlog-prod.md). The desktop app
+does not host a server.
 
 ---
 
@@ -290,13 +292,13 @@ As a reader, I want to open a book from my files and start reading.
 **SD1.1.2 — Local library (P0, M)**
 - [x] Add one or more folders (**Add folder**). They are scanned for EPUB, CBZ and CBR, nested
   folders included; a rescan skips unchanged files (55 books: first scan 4.9 s warm, rescan 36 ms).
-- [ ] Folders are **watched** for changes. Today they're rescanned on demand only
-  (`POST /api/local/rescan`, no button yet).
+- [x] Folders are **watched** for changes while Desktop is open. A missing drive preserves its
+  catalog and can be rescanned when it reconnects.
 - [x] The Library screen is the web Library: covers, the cover-size slider, shelves, sort and
   search. Positions and statuses are stored locally (`state.json`).
 - [x] A moved file keeps its identity and reading state: local book ids come from the file's
   content fingerprint.
-- [ ] Remove a folder from the library (the API exists: `DELETE /api/local/folders?path=`; no UI).
+- [x] Remove a folder from the Library without deleting its files or reading records.
 
 ### ED1.2 EPUB
 
@@ -331,7 +333,8 @@ As a reader, I want to open a book from my files and start reading.
 - [ ] CB7 (`sevenz-rust`, P1).
 - [x] Licensing: `unrar` uses the UnRAR source, which allows extracting but not creating RAR files.
   That's fine for a reader. Every package ships UnRAR's licence (SD4.1).
-- [ ] Clear the comic cache (`rar/`, `pages/` in the cache folder) when it grows past a limit.
+- [x] Bound extracted comics, page variants and server covers to a shared 2 GiB disk cache. Evict
+  the least recently used entries and remove local derivatives when a book leaves the library.
 
 ## D2 — Server
 
@@ -350,16 +353,15 @@ As a reader, I want to open a book from my files and start reading.
 - [x] The server's books appear in the same Library screen as the local ones, with a "Show books
   from" filter (everywhere, this computer, the server). Server-only books read through the
   server: EPUBs through its manifest and resources, comics through its page API (screen-sized
-  pages), covers cached for offline.
+  pages), and PDFs through authenticated revision-checked byte ranges. Covers cache for offline.
 - [x] **Download** on Book Detail saves the file to the data folder, checks it against the
   server's fingerprint (ETag), and links it to the server's id, so its reading state keeps
   syncing. If the same file is already in a library folder, that copy is linked instead.
-  **Remove download** deletes the file only.
+  **Remove download** deletes only the managed copy after confirming its path.
 - [x] Book Detail for a server book is cached for offline viewing and refreshed when online.
-- [ ] A local copy of a server book in a library folder is listed twice until it's linked by
-  Download: the server's book JSON has no fingerprint to match on. Adding `fingerprint` to the
-  server's book summary would let the desktop link them on sign-in.
-- [ ] Download progress (a big comic downloads with only "Downloading…" showing).
+- [x] An unambiguous local fingerprint and size match links to the server catalog on sign-in,
+  without copying or renaming the original file.
+- [x] Downloads show byte progress and can be cancelled while transferring.
 
 **SD2.3 — Sync (P0, M)**
 - [x] Positions, statuses, last opened, highlights and notes, collections and reading settings
@@ -374,8 +376,9 @@ As a reader, I want to open a book from my files and start reading.
   server, both directions of sync with a second device, settings, download and linking, and
   sign-out revoking the token. Offline queueing and catching up were checked in the app by
   stopping and restarting the server.
-- [ ] A position saved on the iPad opens on the same sentence on the desktop, and back again
-  (needs the iPad; the Locators are the server's, so it should).
+- [ ] A position saved on the iPad opens on the same sentence on the desktop, and back again.
+  Text anchors round-trip with an automated second device, and Desktop renders the anchored
+  text. The [physical iPad check](README.md#checking-sync-against-a-server) is still open.
 
 ## D3 — Desktop polish
 
@@ -414,10 +417,12 @@ As a reader, I want to open a book from my files and start reading.
 - [x] High contrast follows GNOME's high-contrast switch (or the HighContrast GTK theme): the page
   uses the high-contrast colour tokens. KDE's high-contrast colour schemes don't reach GTK apps,
   so they don't change the page.
-- [ ] Screen readers: the library and book text are web content, so WebKitGTK exposes them over
-  AT-SPI, and the desktop additions (Server page, Download, shortcuts sheet, notices) use labelled
-  controls, dialogs and alerts. Not tried with Orca: it isn't installed here and the accessibility
-  bus isn't running. VoiceOver and Narrator wait for those builds.
+- [x] Linux screen-reader pass. The installed Ubuntu 22.04 build with Orca 42 passed spoken
+  library and book-detail actions, reader and settings dialogs, EPUB annotation, comic page
+  controls, PDF recovery, and reading notices. Keyboard focus returned after closing panels
+  and stayed visible in all four reader themes. [Installed Orca smoke test](tools/orca-smoke-linux.sh)
+- [ ] VoiceOver and Narrator wait for their platform checks. Reading PDF page text is tracked
+  separately under PDF-3 in the [production backlog](backlog-prod.md).
 
 **SD3.4 — Performance budgets (P0, S)**
 - [x] `tools/perf-check.sh` builds a release binary with the `perf` feature (the measuring code
@@ -466,8 +471,10 @@ As a reader, I want to open a book from my files and start reading.
 
 **SD4.2 — Windows and macOS (P1, M)**
 - [ ] Windows: an `.msi` that uses the system's WebView2 (preinstalled on Windows 10 and 11).
-- [ ] macOS: a universal `.dmg`. Notarization needs a paid Apple Developer account; the free team
-  used for the iPad can't notarize.
+- [x] macOS: a universal `.dmg` for local testing with Apple Silicon and Intel slices,
+  an ad-hoc app signature, and Finder document types. [macOS package](README.md#macos-package)
+- [ ] Sign the macOS release with Developer ID and notarize it. Run the remaining clean-install
+  and accessibility checks.
 
 **SD4.3 — Updates (P2, S)**
 - [ ] The Tauri updater with signed releases, or the system package manager on Linux.

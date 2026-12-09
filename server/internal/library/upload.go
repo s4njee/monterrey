@@ -67,11 +67,11 @@ func (s *Scanner) Import(ctx context.Context, name string, body io.Reader) (stri
 		return "", ErrUploadDuplicate
 	}
 	j := job{rel: name, abs: source, size: size, mtime: info.ModTime().UnixNano(), format: format}
-	ex, err := extractBook(ctx, j)
+	books, err := extractBook(ctx, j)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrUploadFormat, err)
 	}
-	if ex.book.PageCount == 0 {
+	if len(books) == 0 || books[0].book.PageCount == 0 {
 		return "", ErrUploadFormat
 	}
 
@@ -83,9 +83,9 @@ func (s *Scanner) Import(ctx context.Context, name string, body io.Reader) (stri
 		}
 		return "", err
 	}
-	id, err := s.index(ctx, root, j, fp, ex)
+	ids, err := s.indexAll(ctx, root, j, fp, books)
 	if err != nil {
 		return "", errors.Join(err, os.Remove(dest))
 	}
-	return id, nil
+	return ids[0], nil // an archive of several issues opens at its first
 }

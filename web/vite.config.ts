@@ -1,5 +1,5 @@
 import { cpSync, createReadStream, existsSync, statSync } from 'node:fs'
-import { join, normalize, sep } from 'node:path'
+import { join, normalize, resolve, sep } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -14,7 +14,7 @@ function pdfjsFiles(): Plugin {
   let outDir = 'dist'
   return {
     name: 'pdfjs-files',
-    configResolved(config) { outDir = join(config.root, config.build.outDir) },
+    configResolved(config) { outDir = resolve(config.root, config.build.outDir) },
     configureServer(server) {
       server.middlewares.use('/pdfjs', (req, res, next) => {
         const path = normalize(decodeURIComponent((req.url ?? '').split('?')[0]))
@@ -34,8 +34,19 @@ function pdfjsFiles(): Plugin {
 }
 
 // In development the Go server runs on :8080 (make server-dev); proxy API calls to it.
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), pdfjsFiles()],
+  build: {
+    ...(mode === 'pdf-spike' ? { rollupOptions: { input: ['index.html', 'pdf-spike.html'] } } : {}),
+    ...(process.env.MONTERREY_LICENSE_AUDIT === '1' ? { license: { fileName: '.vite/third-party.json' } } : {}),
+  },
+  // The macOS bundle also targets WKWebView versions that predate the newer PDF.js built-ins.
+  resolve: mode === 'macos' ? {
+    alias: [
+      { find: /^pdfjs-dist$/, replacement: 'pdfjs-dist/legacy/build/pdf.mjs' },
+      { find: /^pdfjs-dist\/build\/pdf\.worker\.min\.mjs(?=\?|$)/, replacement: 'pdfjs-dist/legacy/build/pdf.worker.min.mjs' },
+    ],
+  } : undefined,
   server: {
     proxy: {
       '/api': 'http://localhost:8080',
@@ -43,4 +54,4 @@ export default defineConfig({
       '/spike/pubs': 'http://localhost:8080',
     },
   },
-})
+}))

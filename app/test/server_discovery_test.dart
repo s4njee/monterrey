@@ -137,6 +137,26 @@ void main() {
       },
     );
 
+    testWidgets('an away address goes with the server address', (tester) async {
+      final session = _RecordingSession();
+      await tester.pumpWidget(
+        _app(ConnectPage(session: session, discovery: _FakeDiscovery())),
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Server address'),
+        '192.168.50.4:8080',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Away address (optional)'),
+        'books.tail1234.ts.net',
+      );
+      await tester.tap(find.text('Connect'));
+      await tester.pump();
+      expect(session.connected, '192.168.50.4:8080');
+      expect(session.connectedAway, 'books.tail1234.ts.net');
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('signing in again does not browse', (tester) async {
       final discovery = _FakeDiscovery();
       final session = _RecordingSession()
@@ -173,6 +193,11 @@ class _RecordingSession extends Session {
     : super(LocalLibrary(Directory.systemTemp, NativeDatabase.memory()));
   String? connected;
 
+  String? connectedAway;
+
   @override
-  Future<void> connect(String input) async => connected = input;
+  Future<void> connect(String input, {String? awayInput}) async {
+    connected = input;
+    connectedAway = awayInput;
+  }
 }

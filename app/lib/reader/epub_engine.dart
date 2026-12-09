@@ -14,7 +14,9 @@ import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
 import 'reader_engine.dart';
 import 'fixed_layout.dart';
+import 'page_turns.dart';
 import 'spreads.dart';
+import 'tap_zones.dart';
 
 class EpubEngine extends ChangeNotifier implements ReaderEngine {
   EpubEngine({
@@ -38,6 +40,9 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   /// One page, two, or Auto: two in landscape on wide screens (backlog A1.4).
   PageChoice pages;
   final ValueChanged<PageChoice> pagesChanged;
+
+  /// The reader view, to turn its pages without the slide (TAB-4).
+  final _viewKey = GlobalKey();
   List<SyncRecord> _highlights = [];
   PaperColors? _highlightColors;
   static const _highlightGroup = 'monterrey-highlights';
@@ -195,6 +200,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
       _readium.onReaderStatusChanged.listen((status) {
         if (status == ReadiumReaderStatus.ready) {
           _ready = true;
+          if (!_shown.isCompleted) _shown.complete();
           unawaited(
             _readium.setEPUBPreferences(_preferences).catchError(failed),
           );
@@ -304,8 +310,22 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     });
   }
 
+  /// The book's language (a BCP 47 tag), for looking words up.
+  String? get language => _publication.metadata.languages.firstOrNull;
+
   @override
   int get pageCount => _positions.isEmpty ? book.pageCount : _positions.length;
+
+  final _shown = Completer<void>();
+
+  @override
+  Future<void> get shown => _shown.future;
+
+  @override
+  bool get rtl => book.rtl;
+
+  @override
+  bool get tapTurns => book.fixed || _settings.layout == ReadingLayout.paged;
 
   @override
   Widget view() => ValueListenableBuilder(
@@ -329,41 +349,64 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
           // the slots take the pages' shape. The margins beside them work like
           // the pages: a tap shows the controls, a swipe turns the page.
           final margin = _fixedPadding(context, constraints.biggest, layout.$3);
-          return Row(
+          return Stack(
+            fit: StackFit.expand,
             children: [
-              SizedBox(width: margin, child: _margin()),
-              Expanded(child: child!),
-              SizedBox(width: margin, child: _margin()),
+              _margins(paged: true),
+              Row(
+                children: [
+                  SizedBox(width: margin),
+                  Expanded(child: child!),
+                  SizedBox(width: margin),
+                ],
+              ),
             ],
           );
         }
-        return AnimatedPadding(
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-          padding: EdgeInsets.symmetric(
-            horizontal: _padding(
-              constraints.maxWidth,
-              layout.$1,
-              layout.$2,
-              layout.$3,
+        // The margins beside the text work like the page: Readium's own
+        // rule, worked out over the whole width (TAB-1).
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            _margins(paged: layout.$1.layout == ReadingLayout.paged),
+            AnimatedPadding(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOut,
+              padding: EdgeInsets.symmetric(
+                horizontal: _padding(
+                  constraints.maxWidth,
+                  layout.$1,
+                  layout.$2,
+                  layout.$3,
+                ),
+              ),
+              child: child,
             ),
-          ),
-          child: child,
+          ],
         );
       },
     ),
     child: ReadiumReaderWidget(
+      key: _viewKey,
       publication: _publication,
       initialLocator: _initial,
       shouldShowControls: controls,
       loadingWidget: const Center(child: CircularProgressIndicator()),
       fontFamilyDeclarations: _fonts,
-      allowedDefaultActions: const {DefaultSelectionAction.copy},
+      // iOS has the system Look Up (and Search Web with it); Android has no
+      // dictionary of its own, so Look up is ours there (see lookup.dart).
+      allowedDefaultActions: {
+        DefaultSelectionAction.copy,
+        if (Platform.isIOS) DefaultSelectionAction.lookup,
+      },
       selectionActions: [
-        const SelectionAction(id: 'highlight', title: 'Highlight'),
+        const SelectionAction(id: 'quote', title: 'Quote'),
         const SelectionAction(id: 'note', title: 'Note'),
+        if (Platform.isAndroid)
+          const SelectionAction(id: 'lookup', title: 'Look up'),
+        const SelectionAction(id: 'search', title: 'Search in book'),
         if (Platform.isAndroid)
           const SelectionAction(id: 'copy', title: 'Copy'),
       ],
@@ -377,20 +420,25 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     ),
   );
 
-  Widget _margin() => GestureDetector(
-    behavior: HitTestBehavior.opaque,
-    onTap: () => controls.value = !controls.value,
-    onHorizontalDragEnd: (details) {
-      final velocity = details.primaryVelocity ?? 0;
-      if (velocity.abs() < 200) return;
-      // A swipe towards the start of the line turns forward.
-      final forward = book.rtl ? velocity > 0 : velocity < 0;
+  /// Behind the reader view, so it only gets taps and swipes on the margins
+  /// beside the text or the fixed-layout pages.
+  Widget _margins({required bool paged}) => PageMargins(
+    rtl: book.rtl,
+    paged: paged,
+    // Without the slide, always: Readium turns the page instantly on a tap
+    // in the text, so a tap in the margin does the same (TAB-4).
+    turn: (forward) {
+      controls.value = false;
       unawaited(
-        (forward ? _readium.goForward() : _readium.goBackward()).catchError(
-          (Object _) {},
-        ),
+        turnReadium(
+          _readium,
+          _viewKey.currentContext,
+          forward: forward,
+          animated: false,
+        ).catchError((Object _) {}),
       );
     },
+    toggleControls: () => controls.value = !controls.value,
   );
 
   /// The padding for fixed-layout pages, worked out once for each window size

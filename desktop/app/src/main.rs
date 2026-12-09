@@ -2,11 +2,11 @@
 //! system webview, served with the local API over the `monterrey://` scheme.
 //! No localhost port is opened.
 //!
-//!   monterrey [book.epub | comic.cbz | comic.cbr | folder]…
+//!   monterrey [book.epub | document.pdf | comic.cbz | comic.cbr | folder]…
 //!
 //! Files given on the command line or dropped on a window are added to the
 //! library and opened; folders become library folders. A second start hands its
-//! files to the running app (`single.rs`). Without files, the windows open at
+//! files to the running app. Without files, the windows open at
 //! the last quit come back (`windows.rs`), so it opens on the last-read page.
 //!
 //! A Monterrey server can be signed in to from the Server page (D2); its device
@@ -15,91 +15,236 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assets;
+mod diagnostics;
+#[cfg(feature = "pdf-spike")]
+mod typography_probe;
+mod font_actions;
 mod keychain;
+mod library_actions;
 mod menu;
+mod note_actions;
+mod open_events;
+mod palette_actions;
+#[cfg(feature = "pdf-spike")]
+mod pdf_spike;
 #[cfg(feature = "perf")]
 mod perf;
+mod renderer;
+mod security;
+#[cfg(unix)]
 mod single;
 mod windows;
 
 use std::path::PathBuf;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
+use monterrey_core::open::OpenReport;
+use monterrey_core::profile::{BLOCKED, ProfileFile};
 use monterrey_core::{Core, Request, Response, Store};
 use serde_json::{Value, json};
 use tauri::http;
-use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, WebviewWindow, WindowEvent};
+use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::diagnostics::Diagnostics;
+use crate::open_events::OpenEvents;
 use crate::windows::Windows;
 
 /// Tells the web app it's running in the desktop shell (see web/src/platform.ts).
 const INIT_SCRIPT: &str = "window.__MONTERREY_DESKTOP__ = { version: 1 };";
 
+const SKIPPED_AFTER_CRASH: &str =
+    "Not opened because the previous session stopped unexpectedly. Open it again from the library.";
+
+/// File associations and second instances can deliver paths before the main window exists.
+struct StartupOpens(Mutex<Option<Vec<PathBuf>>>);
+
+impl StartupOpens {
+    fn new() -> Self {
+        Self(Mutex::new(Some(Vec::new())))
+    }
+
+    fn read_pending(&self) -> Vec<PathBuf> {
+        self.0.lock().ok().and_then(|mut pending| pending.as_mut().map(std::mem::take)).unwrap_or_default()
+    }
+
+    fn initialized(&self) -> Vec<PathBuf> {
+        self.0.lock().ok().and_then(|mut pending| pending.take()).unwrap_or_default()
+    }
+
+    fn dispatch(&self, app: &AppHandle, paths: Vec<PathBuf>) {
+        if let Ok(mut state) = self.0.lock()
+            && let Some(pending) = state.as_mut()
+        {
+            pending.extend(paths);
+            return;
+        }
+        let app = app.clone();
+        std::thread::spawn(move || opened_elsewhere(&app, &paths));
+    }
+}
+
 fn main() {
+    let context = tauri::generate_context!();
+    #[cfg(feature = "pdf-spike")]
+    let probe = match typography_probe::Probe::from_env(&context.config().identifier) {
+        Ok(probe) => probe,
+        Err(error) => { eprintln!("{error}"); std::process::exit(2) }
+    };
+    #[cfg(feature = "pdf-spike")]
+    let probe_active = probe.is_some();
+    #[cfg(not(feature = "pdf-spike"))]
+    let probe_active = {
+        if std::env::var_os("MONTERREY_TYPOGRAPHY_TEST_ROOT").is_some() {
+            eprintln!("Use the typography probe build, not the production app.");
+            std::process::exit(2);
+        }
+        false
+    };
     keep_menu_in_window();
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     // Already running: it opens the files (or comes forward) instead.
-    if single::forward(&args) {
+    #[cfg(unix)]
+    if !probe_active && single::forward(&args) {
         return;
     }
 
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(feature = "pdf-spike")]
+    let builder = if let Some(probe) = probe { builder.manage(probe) } else { builder };
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|view| renderer::stopped(view.app_handle(), view.label()));
+    let builder = builder.manage(StartupOpens::new());
+    // Register first so a second process exits before it touches the library.
+    #[cfg(target_os = "windows")]
+    let builder = if probe_active { builder } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            app.state::<StartupOpens>().dispatch(app, forwarded_paths(args, &cwd));
+        }))
+    };
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.menu(|app| menu::build(app, None));
+    let builder = builder
+        .manage(OpenEvents::default())
         .plugin(tauri_plugin_dialog::init())
-        .menu(menu::build)
         .on_menu_event(|app, event| menu::handle(app, event.id().as_ref()))
         .register_asynchronous_uri_scheme_protocol("monterrey", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
+            let label = ctx.webview_label().to_string();
             // Book files and dialogs can take a while: never block the UI thread.
-            std::thread::spawn(move || responder.respond(serve(&app, &request)));
+            std::thread::spawn(move || responder.respond(serve(&app, &label, &request)));
         });
     #[cfg(feature = "perf")]
     let builder = builder.manage(perf::Perf::default());
-
     builder
         .setup(move |app| {
             let data = app.path().app_data_dir()?;
             let cache = app.path().app_cache_dir()?;
-            app.manage(Windows::load(&data));
-            let core = Arc::new(Core::with_secrets(Store::open(data, cache), Box::new(keychain::Keychain::open())));
-            app.manage(core.clone());
-            let handle = app.handle().clone();
-            core.server.set_notify(Box::new(move || {
-                for w in handle.webview_windows().values() {
-                    let _ = w.eval("window.dispatchEvent(new Event('monterrey:library-changed'))");
-                }
-            }));
-            core.start_sync();
-
-            let handle = app.handle().clone();
-            single::listen(move |message| opened_elsewhere(&handle, &message.paths));
-
-            let (ids, failed) = core.add_paths(&args);
-            for (path, error) in &failed {
-                eprintln!("monterrey: {}: {error}", path.display());
-            }
-            let session = app.state::<Windows>().session();
-            let pages = match ids.first() {
-                Some(id) => vec![format!("/read/{id}")],
-                None if args.is_empty() && !session.is_empty() => session,
-                None => vec!["/".into()],
+            #[cfg(feature = "pdf-spike")]
+            let (data, cache) = app.try_state::<typography_probe::Probe>()
+                .map(|p| (p.data_dir(), p.cache_dir())).unwrap_or((data, cache));
+            let guard = Diagnostics::begin(data.clone());
+            guard.install_panic_hook();
+            app.manage(guard.clone());
+            let secrets: Box<dyn monterrey_core::Secrets> = if probe_active {
+                Box::<monterrey_core::MemorySecrets>::default()
+            } else {
+                let secrets = keychain::Keychain::open();
+                if !secrets.available() { guard.record("keychain-unavailable"); }
+                Box::new(secrets)
             };
+            let core = Arc::new(Core::with_secrets(Store::open(data, cache), secrets));
+            app.manage(Windows::load(core.store.profile().clone()));
+            app.manage(core.clone());
+            #[cfg(feature = "pdf-spike")]
+            if let Some(probe) = pdf_spike::Probe::from_env()? {
+                app.manage(probe);
+                windows::open(app.handle(), Some("main"), "/pdf-spike.html")?;
+                return Ok(());
+            }
+            let handle = app.handle().clone();
+            core.server.set_notify(Box::new(move || library_changed(&handle)));
+            core.start_sync();
+            {
+                let handle = app.handle().clone();
+                let core = Arc::downgrade(&core);
+                std::thread::spawn(move || {
+                    let mut watch = monterrey_core::store::FolderWatch::new();
+                    loop {
+                        std::thread::sleep(Duration::from_secs(2));
+                        let Some(core) = core.upgrade() else { break };
+                        if watch.tick(&core.store) {
+                            library_changed(&handle);
+                            open_events::notify(&handle);
+                        }
+                    }
+                });
+            }
+
+            #[cfg(unix)]
+            if !probe_active {
+                let handle = app.handle().clone();
+                single::listen(move |message| handle.state::<StartupOpens>().dispatch(&handle, message.paths));
+            }
+
+            let args: Vec<_> = args.into_iter().chain(app.state::<StartupOpens>().read_pending()).collect();
+            let blocked = core.store.profile().blocked();
+            if blocked {
+                guard.record("profile-recovery-required");
+            }
+            let report = if blocked {
+                OpenReport::rejected(&args, BLOCKED)
+            } else if guard.skip_launch_files() {
+                OpenReport::rejected(&args, SKIPPED_AFTER_CRASH)
+            } else {
+                core.add_paths(&args)
+            };
+            if report.has_failures() {
+                guard.record("startup-open-failed");
+            }
+            let open_page = initial_open_page(&core, &report);
+            let session = app.state::<Windows>().session();
+            let pages = if !blocked && guard.notice().is_none() && args.is_empty() {
+                // A clean launch uses Discover, including for an old library-only
+                // session. An actual reading session still resumes as before.
+                if session.is_empty() || session.as_slice() == ["/"] {
+                    vec![windows::HOME_PAGE.into()]
+                } else {
+                    session
+                }
+            } else {
+                vec![open_page.clone().unwrap_or_else(|| "/".into())]
+            };
+            open_events::publish(app.handle(), "main", report, open_page.is_none());
             for (i, page) in pages.iter().enumerate() {
                 windows::open(app.handle(), (i == 0).then_some("main"), page)?;
+            }
+            {
+                let opens = app.state::<StartupOpens>();
+                let late = opens.initialized();
+                if !late.is_empty() {
+                    opens.dispatch(app.handle(), late);
+                }
             }
             Ok(())
         })
         .on_window_event(|window, event| {
             let app = window.app_handle();
+            if matches!(event, WindowEvent::Destroyed) {
+                if let Some(core) = app.try_state::<Arc<Core>>() {
+                    core.upscale.cancel_window(window.label());
+                }
+                app.state::<OpenEvents>().discard_navigation(window.label());
+                return;
+            }
             let Some(webview) = app.get_webview_window(window.label()) else { return };
             match event {
                 WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
-                    let (app, paths) = (app.clone(), paths.clone());
+                    let (app, paths, label) = (app.clone(), paths.clone(), window.label().to_string());
                     std::thread::spawn(move || {
-                        let core = app.state::<Arc<Core>>();
-                        let (ids, failed) = core.add_paths(&paths);
-                        announce(&webview, &ids, &failed);
+                        open_dropped(&app, &label, &paths);
                     });
                 }
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => app.state::<Windows>().remember(&webview),
@@ -114,13 +259,58 @@ fn main() {
                 _ => {}
             }
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Monterrey couldn't start")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
-                flush(app);
+        .run(|app, event| match event {
+            RunEvent::ExitRequested { .. } => {
+                // Includes the macOS system Quit command. Last-window close
+                // already captured its URL before the window was destroyed.
+                if let Some(windows) = app.try_state::<Windows>()
+                    && !app.webview_windows().is_empty()
+                {
+                    windows.remember_session(app);
+                }
             }
+            RunEvent::Exit => {
+                if let (Some(guard), Some(windows)) = (app.try_state::<Arc<Diagnostics>>(), app.try_state::<Windows>())
+                {
+                    flush(app);
+                    guard.clean_exit(windows.session_saved());
+                }
+            }
+            #[cfg(target_os = "macos")]
+            RunEvent::Opened { urls } => {
+                let paths: Vec<_> = urls.into_iter().filter_map(|url| url.to_file_path().ok()).collect();
+                if !paths.is_empty() {
+                    app.state::<StartupOpens>().dispatch(app, paths);
+                }
+            }
+            _ => {}
         });
+}
+
+#[cfg(target_os = "windows")]
+fn forwarded_paths(args: Vec<String>, cwd: &str) -> Vec<PathBuf> {
+    // Explorer generally sends absolute paths. Resolve relative CLI paths
+    // against the second process's working directory, not our own.
+    args.into_iter().skip(1).map(|arg| std::path::Path::new(cwd).join(arg)).collect()
+}
+
+#[cfg(all(test, target_os = "windows"))]
+#[test]
+fn explorer_and_cli_forward_paths_to_the_running_instance() {
+    let args = [
+        r"C:\Program Files\Monterrey\monterrey.exe",
+        r"Manga 空.cbz",
+        r"D:\PDF\Two pages.pdf",
+        r"\\books\share\Read.epub",
+    ];
+    let books = forwarded_paths(args.map(String::from).to_vec(), r"C:\My Books");
+    assert_eq!(
+        books,
+        [r"C:\My Books\Manga 空.cbz", r"D:\PDF\Two pages.pdf", r"\\books\share\Read.epub"].map(PathBuf::from)
+    );
+    assert!(forwarded_paths(vec![args[0].into()], r"C:\My Books").is_empty());
 }
 
 /// KDE's global menu (`appmenu-gtk-module`, loaded through `GTK_MODULES`)
@@ -144,15 +334,43 @@ fn keep_menu_in_window() {
 /// Files from a second start (`monterrey book.epub` while running).
 fn opened_elsewhere(app: &AppHandle, paths: &[PathBuf]) {
     let core = app.state::<Arc<Core>>().inner().clone();
-    let (ids, failed) = core.add_paths(paths);
-    let window = windows::focused(app);
-    if let Some(w) = &window {
-        let _ = w.unminimize();
-        let _ = w.set_focus();
-        announce(w, &ids, &failed);
-    } else if let Some(id) = ids.first() {
-        let _ = windows::open(app, Some("main"), &format!("/read/{id}"));
+    let guard = app.state::<Arc<Diagnostics>>();
+    let report = if guard.defer_external_open() {
+        OpenReport::rejected(paths, SKIPPED_AFTER_CRASH)
+    } else {
+        core.add_paths(paths)
+    };
+    deliver_open(app, None, report, true);
+}
+
+fn open_dropped(app: &AppHandle, label: &str, paths: &[PathBuf]) {
+    let report = app.state::<Arc<Core>>().add_paths(paths);
+    deliver_open(app, Some(label), report, false);
+}
+
+fn deliver_open(app: &AppHandle, label: Option<&str>, report: OpenReport, bring_forward: bool) {
+    if report.has_failures() {
+        app.state::<Arc<Diagnostics>>().record("open-failed");
     }
+    if let Some(window) = label.and_then(|label| app.get_webview_window(label)).or_else(|| windows::focused(app)) {
+        open_events::publish(app, window.label(), report, true);
+        if bring_forward {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    } else if bring_forward || !report.entries.is_empty() {
+        let page = initial_open_page(&app.state::<Arc<Core>>(), &report);
+        open_events::publish(app, "main", report, page.is_none());
+        if windows::open(app, Some("main"), page.as_deref().unwrap_or("/")).is_err() {
+            app.state::<Arc<Diagnostics>>().record("open-window-failed");
+        }
+    }
+}
+
+fn initial_open_page(core: &Core, report: &OpenReport) -> Option<String> {
+    let entries: Vec<_> = report.entries.iter().map(|entry| entry.resolved(&core.store)).collect();
+    open_events::start_page(&entries)
 }
 
 /// Sends the last reading position before quitting, waiting at most two seconds.
@@ -169,11 +387,11 @@ fn flush(app: &AppHandle) {
     let _ = wait.recv_timeout(Duration::from_secs(2));
 }
 
-/// The page's start-up script. Debug builds also run `$MONTERREY_DEV_SCRIPT`
+/// The page's start-up script. Debug and PDF probe builds also run `$MONTERREY_DEV_SCRIPT`
 /// (a JavaScript file), which the desktop checks use to drive the reader.
 pub(crate) fn init_script() -> String {
     let mut script = INIT_SCRIPT.to_string();
-    if cfg!(debug_assertions)
+    if cfg!(any(debug_assertions, feature = "pdf-spike"))
         && let Some(extra) = std::env::var_os("MONTERREY_DEV_SCRIPT").and_then(|p| std::fs::read_to_string(p).ok())
     {
         script.push_str("\nif (window.top === window) {\n");
@@ -189,32 +407,184 @@ pub(crate) fn init_script() -> String {
     script
 }
 
-/// Tells a page what was just added (it opens the first book or shows the problems).
-pub(crate) fn announce(window: &WebviewWindow, ids: &[String], failed: &[(PathBuf, String)]) {
-    let detail = opened_json(ids, failed);
-    let _ = window.eval(format!("window.dispatchEvent(new CustomEvent('monterrey:opened', {{ detail: {detail} }}))"));
+fn library_changed(app: &AppHandle) {
+    for window in app.webview_windows().values() {
+        let _ = window.eval("window.dispatchEvent(new Event('monterrey:library-changed'))");
+    }
 }
 
-fn opened_json(ids: &[String], failed: &[(PathBuf, String)]) -> Value {
-    let failed: Vec<Value> = failed
-        .iter()
-        .map(|(p, e)| json!({"path": p, "name": p.file_name().map(|n| n.to_string_lossy().into_owned()), "error": e}))
-        .collect();
-    json!({"ids": ids, "failed": failed})
-}
-
-fn serve(app: &AppHandle, request: &http::Request<Vec<u8>>) -> http::Response<Vec<u8>> {
+fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http::Response<Vec<u8>> {
+    #[cfg(feature = "pdf-spike")]
+    if let Some(probe) = app.try_state::<pdf_spike::Probe>()
+        && let Some(response) = probe.serve(app, request)
+    {
+        return response;
+    }
     let uri = request.uri();
     let path = uri.path();
     let method = request.method().as_str();
     let response = if path.starts_with("/api/") {
         let core = app.state::<Arc<Core>>();
         match (method, path) {
-            ("POST", "/api/local/pick-files") => {
-                let (ids, failed) = core.add_paths(&pick_paths(app));
-                Response::json(&opened_json(&ids, &failed))
+            ("GET", "/api/local/profile") => {
+                let guard = app.state::<Arc<Diagnostics>>();
+                if label == "main" {
+                    guard.main_ready();
+                }
+                let mut status = core.store.profile().status();
+                status["startup"] = json!(guard.notice());
+                Response { cache: Some("no-store"), ..Response::json(&status) }
             }
-            ("POST", "/api/local/pick-folder") => pick_folder(app, &core),
+            ("POST", "/api/local/profile/restore") => match serde_json::from_slice::<ProfileFile>(request.body()) {
+                Ok(file) => {
+                    let result = match file {
+                        ProfileFile::Windows => app.state::<Windows>().restore_profile(),
+                        _ => core.restore_profile(file),
+                    };
+                    match result {
+                        Ok(()) => Response::json(&core.store.profile().status()),
+                        Err(error) => Response::error(409, &error),
+                    }
+                }
+                Err(_) => Response::error(400, "Choose a profile file to restore."),
+            },
+            ("POST", "/api/local/profile/quit") if core.store.profile().blocked() => {
+                app.exit(0);
+                Response::no_content()
+            }
+            (_, _) if core.store.profile().blocked() && path != "/api/local/dev-log" => Response::error(423, BLOCKED),
+            ("GET", "/api/local/upscale") => Response {
+                cache: Some("no-store"),
+                ..Response::json(&core.upscale.status(core.store.data_dir()))
+            },
+            ("POST" | "DELETE", "/api/local/upscale/install" | "/api/local/upscale/page") => {
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
+                    Response::error(403, "Start Waifu2x from Monterrey’s reader.")
+                } else if path.ends_with("/page") {
+                    core.upscale_page(label, method, request.body())
+                } else {
+                    if method == "DELETE" {
+                        core.upscale.stop_install();
+                    } else if let Err(error) = core.upscale.start_install(core.store.data_dir()) {
+                        return local_response(path, Response::error(422, error));
+                    }
+                    Response { cache: Some("no-store"), ..Response::json(&core.upscale.status(core.store.data_dir())) }
+                }
+            }
+            ("GET", "/api/local/open-events") => {
+                app.state::<OpenEvents>().snapshot(label, |entry| entry.resolved(&core.store))
+            }
+            ("POST" | "DELETE", "/api/local/open-events") => {
+                let Ok(seq) = serde_json::from_slice::<u64>(request.body()) else {
+                    return local_response(path, Response::error(400, "An open result id is required."));
+                };
+                let events = app.state::<OpenEvents>();
+                if method == "DELETE" {
+                    events.dismiss(seq);
+                    open_events::notify(app);
+                } else {
+                    events.seen(label, seq);
+                }
+                Response::no_content()
+            }
+            ("POST", "/api/local/pick-files" | "/api/local/pick-folder" | "/api/local/pick-image-folder") => {
+                let mode = match path {
+                    "/api/local/pick-folder" => OpenMode::Library,
+                    "/api/local/pick-image-folder" => OpenMode::Images,
+                    _ => OpenMode::Files,
+                };
+                open_dialog(app, Some(label), mode);
+                Response::no_content()
+            }
+            ("POST", "/api/local/library/backup" | "/api/local/library/restore" | "/api/local/library/reveal") => {
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|header| header != "1") {
+                    Response::error(403, "This action must start in the library.")
+                } else if path.ends_with("/reveal") {
+                    library_actions::reveal(&core, request.body())
+                } else {
+                    let restore = path.ends_with("/restore");
+                    let response = library_actions::backup(app, label, &core, restore);
+                    if restore && response.status == 200 {
+                        library_changed(app);
+                    }
+                    response
+                }
+            }
+            ("POST", "/api/local/gutenberg/read")
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") =>
+            {
+                Response::error(403, "Open a title from the Project Gutenberg gallery.")
+            }
+            ("POST" | "DELETE", p)
+                if p.starts_with("/api/local/catalogs")
+                    && request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") =>
+            {
+                Response::error(403, "Manage catalogs from the Catalogs page.")
+            }
+            ("POST", "/api/local/manga/open") => {
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
+                    Response::error(403, "Open a series from the Manga page.")
+                } else {
+                    note_actions::open_manga(request.body())
+                }
+            }
+            ("POST", "/api/local/wiktionary" | "/api/local/notes/export") => {
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
+                    Response::error(403, "This action must start in the reader.")
+                } else if path == "/api/local/wiktionary" {
+                    note_actions::lookup(request.body())
+                } else {
+                    note_actions::export(app, label, request.body())
+                }
+            }
+            ("POST", "/api/local/palettes/export") => {
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
+                    Response::error(403, "Export palettes from Monterrey Settings.")
+                } else {
+                    palette_actions::export(app, label, request.body())
+                }
+            }
+            ("GET" | "POST", "/api/local/google-fonts") => {
+                if method == "GET" {
+                    font_actions::google_catalog()
+                } else if request.headers().get("X-Monterrey-CSRF").is_some_and(|value| value == "1") {
+                    font_actions::install_google(core.store.data_dir(), request.body())
+                } else {
+                    Response::error(403, "Install Google fonts from Monterrey’s font picker.")
+                }
+            }
+            ("GET" | "POST", "/api/local/fonts") => {
+                if method == "GET" {
+                    font_actions::list(core.store.data_dir())
+                } else if request.headers().get("X-Monterrey-CSRF").is_some_and(|value| value == "1") {
+                    font_actions::pick_and_import(app, label, core.store.data_dir())
+                } else {
+                    Response::error(403, "Import fonts from Monterrey Settings.")
+                }
+            }
+            ("GET" | "DELETE", path) if path.starts_with("/api/local/fonts/") => {
+                let id = path.trim_start_matches("/api/local/fonts/");
+                if method == "GET" {
+                    font_actions::read(core.store.data_dir(), id)
+                } else if request.headers().get("X-Monterrey-CSRF").is_some_and(|value| value == "1") {
+                    font_actions::remove(core.store.data_dir(), id)
+                } else {
+                    Response::error(403, "Remove fonts from Monterrey Settings.")
+                }
+            }
+            ("GET", "/api/local/interface-zoom") => {
+                Response { cache: Some("no-store"), ..Response::json(&json!({"zoom": app.state::<Windows>().zoom()})) }
+            }
+            ("POST", "/api/local/interface-zoom") => {
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
+                    Response::error(403, "This action must start in Settings.")
+                } else {
+                    match serde_json::from_slice::<i32>(request.body()) {
+                        Ok(step @ -1..=1) => Response::json(&json!({"zoom": windows::apply_zoom(app, step)})),
+                        _ => Response::error(400, "Choose zoom out, zoom in, or reset."),
+                    }
+                }
+            }
             // Ctrl/middle click on a book: a window of its own.
             ("POST", "/api/local/windows") => {
                 let body: Value = serde_json::from_slice(request.body()).unwrap_or(Value::Null);
@@ -223,11 +593,36 @@ fn serve(app: &AppHandle, request: &http::Request<Vec<u8>>) -> http::Response<Ve
                     Err(e) => Response::error(500, &e.to_string()),
                 }
             }
-            // Debug builds: lets MONTERREY_DEV_SCRIPT report back to the terminal.
-            ("POST", "/api/local/dev-log") if cfg!(debug_assertions) => {
-                eprintln!("[page] {}", String::from_utf8_lossy(request.body()));
-                Response::no_content()
+            // Lets MONTERREY_DEV_SCRIPT report back to the terminal in test builds.
+            ("POST", "/api/local/dev-log") if cfg!(any(debug_assertions, feature = "pdf-spike")) => {
+                #[cfg(feature = "pdf-spike")]
+                let logged = app.try_state::<typography_probe::Probe>().map(|probe| probe.log(request.body())).transpose();
+                #[cfg(not(feature = "pdf-spike"))]
+                let logged: std::io::Result<Option<()>> = Ok(None);
+                match logged {
+                    Err(error) => Response::error(500, &format!("Could not write the typography probe log: {error}")),
+                    Ok(_) => {
+                        eprintln!("[page] {}", String::from_utf8_lossy(request.body()));
+                        Response::no_content()
+                    }
+                }
             }
+            #[cfg(feature = "pdf-spike")]
+            ("POST", "/api/local/typography-probe/resize") if app.try_state::<typography_probe::Probe>().is_some() => (|| {
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
+                    return Response::error(403, "Resize from the typography probe.");
+                }
+                let size = match uri.query() {
+                    Some("narrow") => tauri::LogicalSize::new(420, 390),
+                    Some("wide") => tauri::LogicalSize::new(1400, 860),
+                    _ => return Response::error(400, "Choose the narrow or wide probe size."),
+                };
+                let Some(window) = app.get_webview_window(label) else { return Response::error(404, "Window not found.") };
+                match window.set_size(size) {
+                    Ok(()) => Response::no_content(),
+                    Err(error) => Response::error(500, &error.to_string()),
+                }
+            })(),
             // Debug builds: runs a menu item (the desktop checks can't click the menu bar).
             ("POST", "/api/local/dev-menu") if cfg!(debug_assertions) => {
                 menu::handle(app, uri.query().unwrap_or(""));
@@ -241,56 +636,137 @@ fn serve(app: &AppHandle, request: &http::Request<Vec<u8>>) -> http::Response<Ve
             }
             #[cfg(feature = "perf")]
             ("POST", p) if p.starts_with("/api/local/perf/") => perf::handle(app, p, request.body()),
-            _ => core.handle(&Request { method, path, query: uri.query().unwrap_or(""), body: request.body() }),
+            ("POST" | "PUT" | "DELETE", path) if path.strip_prefix("/api/").is_some_and(|path| {
+                let mut parts = path.split('/').map(monterrey_core::util::percent_decode);
+                parts.next().as_deref() == Some("local") && parts.next().as_deref() == Some("books")
+                    && parts.next().is_some() && matches!(parts.next().as_deref(), Some("quotes" | "notes"))
+            })
+                && request.headers().get("X-Monterrey-CSRF").is_none_or(|header| header != "1") =>
+                Response::error(403, "Manage quotes and notes from the Monterrey reader."),
+            _ => {
+                let range = request.headers().get(http::header::RANGE).and_then(|value| value.to_str().ok());
+                let response = core.handle_with_range(
+                    &Request { method, path, query: uri.query().unwrap_or(""), body: request.body() },
+                    range,
+                );
+                if method == "POST" && path == "/api/local/pdf/complete" && response.status == 204 {
+                    library_changed(app);
+                    open_events::notify(app);
+                }
+                if response.status == 200
+                    && matches!(
+                        (method, path),
+                        ("POST", "/api/local/rescan" | "/api/local/folders" | "/api/local/gutenberg/read")
+                            | ("DELETE", "/api/local/folders")
+                    )
+                {
+                    library_changed(app);
+                }
+                if response.status == 200
+                    && method == "POST"
+                    && path.starts_with("/api/local/catalogs/")
+                    && path.ends_with("/read")
+                {
+                    library_changed(app);
+                }
+                if response.status == 200
+                    && method == "POST"
+                    && path.starts_with("/api/local/comics/")
+                    && path.ends_with("/siblings")
+                {
+                    library_changed(app);
+                }
+                if method == "POST"
+                    && path.starts_with("/api/local/pdf/")
+                    && path.ends_with("/retry")
+                    && response.status == 200
+                {
+                    open_events::notify(app);
+                }
+                response
+            }
         }
     } else {
-        asset(app, path)
+        assets::serve(app, path)
     };
+    if response.status >= 500 || method == "GET" && response.status == 404 && missing_book_route(path) {
+        let operation = if path.starts_with("/api/books/") {
+            "book-request-failed"
+        } else if path.starts_with("/api/") {
+            "local-service-request-failed"
+        } else {
+            "shell-resource-failed"
+        };
+        app.state::<Arc<Diagnostics>>().response_error(operation, response.status);
+    }
+    local_response(path, response)
+}
+
+fn local_response(path: &str, response: Response) -> http::Response<Vec<u8>> {
     let mut builder = http::Response::builder()
         .status(response.status)
         .header("Content-Type", &response.mime)
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Referrer-Policy", "no-referrer")
         .header("Cache-Control", response.cache.unwrap_or("no-cache"));
-    if response.mime.starts_with("text/html") {
-        // The reader's pages are trusted (ours and the book's); keep them off the network.
-        builder = builder.header("Referrer-Policy", "no-referrer");
+    for (name, value) in response.headers {
+        builder = builder.header(name, value);
+    }
+    if let Some(policy) = security::policy(path, &response.mime) {
+        builder = builder.header("Content-Security-Policy", policy);
+        builder = builder.header("X-Frame-Options", "DENY");
     }
     builder.body(response.body).unwrap_or_else(|_| http::Response::new(Vec::new()))
 }
 
-/// The embedded web app, with the single-page-app fallback to index.html.
-fn asset(app: &AppHandle, path: &str) -> Response {
-    let resolver = app.asset_resolver();
-    let rel = path.trim_start_matches('/');
-    let found = (!rel.is_empty()).then(|| resolver.get(rel.to_string())).flatten();
-    match found.or_else(|| resolver.get("index.html".into())) {
-        Some(a) => {
-            let mut r = Response::bytes(&a.mime_type, a.bytes);
-            // Hashed build files never change; fonts rarely.
-            if rel.starts_with("assets/") || rel.starts_with("fonts/") {
-                r.cache = Some("max-age=31536000, immutable");
-            }
-            r
-        }
-        None => Response::error(404, "not found"),
+fn missing_book_route(path: &str) -> bool {
+    path.strip_prefix("/api/books/").is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+
+/// File menu and library buttons use the same native picker and open pipeline.
+/// The picker blocks the calling thread, not the app's UI thread.
+#[derive(Clone, Copy)]
+pub(crate) enum OpenMode {
+    Files,
+    Library,
+    Images,
+}
+
+pub(crate) fn open_dialog(app: &AppHandle, label: Option<&str>, mode: OpenMode) {
+    let mut dialog = app.dialog().file();
+    if let Some(window) = label.and_then(|label| app.get_webview_window(label)) {
+        dialog = dialog.set_parent(&window);
     }
-}
-
-/// The system's Open dialog. Blocks: call it off the UI thread.
-pub(crate) fn pick_paths(app: &AppHandle) -> Vec<PathBuf> {
-    let picked = app
-        .dialog()
-        .file()
-        .set_title("Open books")
-        .add_filter("Books and comics", &["epub", "cbz", "cbr"])
-        .blocking_pick_files();
-    picked.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).collect()
-}
-
-/// The system's folder dialog; adds and scans the folder. Blocks.
-pub(crate) fn pick_folder(app: &AppHandle, core: &Core) -> Response {
-    let Some(folder) = app.dialog().file().set_title("Add a folder to your library").blocking_pick_folder() else {
-        return Response::json(&json!({"cancelled": true}));
+    let selected = match mode {
+        OpenMode::Library => {
+            dialog.set_title("Add a folder to your library").blocking_pick_folder().map(|folder| vec![folder])
+        }
+        OpenMode::Images => {
+            dialog.set_title("Open a folder of comic images").blocking_pick_folder().map(|folder| vec![folder])
+        }
+        OpenMode::Files => dialog
+            .set_title("Open books")
+            .add_filter("Books, PDFs and comics", &["epub", "pdf", "cbz", "cbr", "cb7", "cbt"])
+            .blocking_pick_files(),
     };
-    let Ok(path) = folder.into_path() else { return Response::error(400, "that folder can't be used") };
-    core.add_folder(json!({"path": path}))
+    let Some(selected) = selected else { return };
+    let core = app.state::<Arc<Core>>();
+    let mut report = OpenReport::default();
+    for file in selected {
+        let name = file.to_string();
+        match file.into_path() {
+            Ok(path) => report.entries.extend(
+                match mode {
+                    OpenMode::Files => core.add_paths(&[path]),
+                    OpenMode::Library => core.add_library_paths(&[path]),
+                    OpenMode::Images => core.open_image_folder(&path),
+                }
+                .entries,
+            ),
+            Err(_) => {
+                report.failed(&PathBuf::from(name), "Monterrey can only open files and folders on this computer.")
+            }
+        }
+    }
+    deliver_open(app, label, report, false);
 }

@@ -8,7 +8,7 @@ class Book {
   String get title => json['title'] as String;
   String get author => (json['authors'] as List? ?? []).join(', ');
   String get format => json['format'] as String;
-  bool get comic => format == 'cbz';
+  bool get comic => format == 'cbz' || format == 'cbr';
   bool get pdf => format == 'pdf';
 
   /// Read a page at a time with no word count (comics and PDFs): readers
@@ -23,6 +23,11 @@ class Book {
   bool get countsPages => paged || fixed;
   bool get rtl => json['readingDirection'] == 'rtl';
   String get subtitle => json['subtitle'] as String? ?? '';
+  String get series => json['series'] as String? ?? '';
+  double? get seriesIndex => (json['seriesIndex'] as num?)?.toDouble();
+
+  /// When the status last changed (ms), as sync keeps it.
+  int get statusUpdatedAt => state['statusUpdatedAt'] as int? ?? 0;
   int? get year => json['year'] as int?;
   int get pageCount => json['pageCount'] as int? ?? 0;
   Json get state => json['state'] as Json? ?? {};
@@ -36,6 +41,10 @@ class Book {
   String get description => json['description'] as String? ?? '';
   int get highlights => json['highlights'] as int? ?? 0;
   int get wordCount => json['wordCount'] as int? ?? 0;
+  List<BookTextMatch> get textMatches => (json['textMatches'] as List? ?? [])
+      .whereType<Json>()
+      .map(BookTextMatch.new)
+      .toList();
 
   /// Minutes to finish at [wordsPerMinute] (the session's learned speed).
   int minutesLeft([double wordsPerMinute = 250]) =>
@@ -91,6 +100,16 @@ class Book {
     );
     return (remaining * wordCount / pageCount / wordsPerMinute).ceil();
   }
+}
+
+class BookTextMatch {
+  const BookTextMatch(this.json);
+  final Json json;
+  Json get snippet => json['snippet'] as Json? ?? {};
+  String get before => snippet['before'] as String? ?? '';
+  String get highlight => snippet['highlight'] as String? ?? '';
+  String get after => snippet['after'] as String? ?? '';
+  Json get locator => json['locator'] as Json? ?? {};
 }
 
 class Chapter {

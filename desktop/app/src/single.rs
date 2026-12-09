@@ -2,8 +2,8 @@
 //! hands its files to the running app, which opens them, and exits.
 //!
 //! Unix only, over a socket in the runtime folder named after the data folder
-//! (so a test run with its own `XDG_DATA_HOME` is separate). Elsewhere each
-//! start is its own app for now.
+//! (so a test run with its own `XDG_DATA_HOME` is separate). On Windows the
+//! Tauri single-instance plugin handles forwarding instead.
 
 use std::path::PathBuf;
 
@@ -68,16 +68,6 @@ mod imp {
             }
         });
     }
-}
-
-#[cfg(not(unix))]
-mod imp {
-    use super::Message;
-    use std::path::PathBuf;
-    pub fn forward(_: &[PathBuf]) -> bool {
-        false
-    }
-    pub fn listen(_: impl Fn(Message) + Send + 'static) {}
 }
 
 pub use imp::{forward, listen};

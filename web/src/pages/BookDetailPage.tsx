@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { api, bookPath, readerHref, type BookDetail, type BookState, type CollectionSummary, type ShelfStatus } from '../api'
 import { BookArt } from '../components/BookArt'
 import { ContentsList } from '../components/ContentsList'
+import { coverDate } from '../bookDates'
 import styles from './pages.module.css'
 
 const labels: Record<ShelfStatus, string> = {
@@ -17,11 +18,18 @@ function remaining(minutes: number) {
 }
 
 /** `actions` adds buttons beside Read (Monterrey Desktop: Download). */
-export function BookDetailPage({ book: original, back, actions }: { book: BookDetail; back: string; actions?: ReactNode }) {
-  const [book, setBook] = useState(original)
+export function BookDetailPage({ book: original, back, actions, localActions }: {
+  book: BookDetail; back: string; actions?: ReactNode; localActions?: ReactNode
+}) {
+  const [stateOverride, setStateOverride] = useState<BookState>()
+  const book = stateOverride ? { ...original, state: stateOverride } : original
   const [expanded, setExpanded] = useState(false)
   const [clipped, setClipped] = useState(false)
   const description = useRef<HTMLParagraphElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (document.activeElement === document.body) heading.current?.focus({ preventScroll: true })
+  }, [])
   useEffect(() => {
     if (expanded || !description.current) return
     const element = description.current
@@ -38,7 +46,7 @@ export function BookDetailPage({ book: original, back, actions }: { book: BookDe
   const [collections, setCollections] = useState<CollectionSummary[]>([])
   const isFinished = book.state.status === 'finished'
   const percent = Math.round(book.state.totalProgression * 100)
-  const readingLabel = isFinished ? 'Read again' :
+  const readingLabel = book.pdfLocked ? 'Unlock and read' : isFinished ? 'Read again' :
     percent > 0 || book.state.lastOpenedAt ? `Continue · ${percent}%` : 'Start reading'
 
   useEffect(() => {
@@ -54,7 +62,7 @@ export function BookDetailPage({ book: original, back, actions }: { book: BookDe
     setNotice('')
     try {
       const state = await api<BookState>('PUT', `${bookPath(book.id)}/state`, { status })
-      setBook((current) => ({ ...current, state }))
+      setStateOverride(state)
       setNotice(`Marked as ${labels[status]}.`)
     } catch (e) {
       setError((e as Error).message)
@@ -104,6 +112,7 @@ export function BookDetailPage({ book: original, back, actions }: { book: BookDe
             <button type="submit" disabled={busy || !collection.trim()}>Add book</button>
           </form>
           <p className="t-caption">{[book.file.name, book.file.library].filter(Boolean).join(' · ')}</p>
+          {localActions}
         </div>
       </details>
     </nav>
@@ -111,23 +120,26 @@ export function BookDetailPage({ book: original, back, actions }: { book: BookDe
     <section className={styles.bookHero}>
       <BookArt book={book} size="hero" />
       <div className={styles.bookInfo}>
-        <h1 className="t-detail-title">{book.title}</h1>
+        <h1 ref={heading} tabIndex={-1} className="t-detail-title">{book.title}</h1>
         {book.subtitle && <p className={`t-subtitle ${styles.secondary}`}>{book.subtitle}</p>}
-        <p className={`t-meta ${styles.secondary}`}>{[book.authors.join(', '), book.year].filter(Boolean).join(' · ')}</p>
+        <p className={`t-meta ${styles.secondary}`}>{[book.authors.join(', '), coverDate(book)].filter(Boolean).join(' · ')}</p>
+        {!!book.tags?.length && <p className={`t-meta ${styles.secondary}`}>{book.tags.join(' · ')}</p>}
         <dl className={styles.bookStats}>
-          <div><dt>Pages</dt><dd>{book.pageCount.toLocaleString()}</dd></div>
-          {(book.format !== 'epub' || book.layout === 'fixed') &&
+          <div><dt>Pages</dt><dd>{book.pdfLocked ? 'Locked' : book.pageCount.toLocaleString()}</dd></div>
+          {!book.pdfLocked && (book.format !== 'epub' || book.layout === 'fixed') &&
             <div><dt>Left</dt><dd>{pagesLeft(book)} pages</dd></div>}
           {book.format === 'epub' && book.layout !== 'fixed' &&
             <div><dt>Time left</dt><dd>{remaining(book.minutesLeft)}</dd></div>}
           {book.format === 'epub' && <div><dt>Highlights</dt><dd>{book.highlights}</dd></div>}
         </dl>
-        <div className={styles.detailButtons}>
-          <a className={styles.primary} href={readerHref(book.id, { restart: isFinished })}>{readingLabel}</a>
+        {book.readingUnavailable ? <p className={`t-body ${styles.secondary}`}>{book.readingUnavailable}</p>
+          : <div className={styles.detailButtons}>
+          <a className={styles.primary} href={readerHref(book.id, { restart: isFinished })}
+            aria-label={`${readingLabel} — ${book.title}`}>{readingLabel}</a>
           {book.format === 'epub' && <a className={styles.secondaryButton}
             href={readerHref(book.id, { notes: true })}>Notes</a>}
           {actions}
-        </div>
+        </div>}
         {error && <p className={styles.error} role="alert">{error}</p>}
         {notice && <p className={`t-body ${styles.secondary}`} role="status">{notice}</p>}
       </div>
@@ -141,7 +153,8 @@ export function BookDetailPage({ book: original, back, actions }: { book: BookDe
     {!!book.contents?.length && <section className={styles.detailContents} aria-labelledby="book-contents">
       <h2 id="book-contents" className={`t-eyebrow ${styles.tertiary}`}>Contents</h2>
       <ContentsList chapters={book.contents}
-        render={(chapter) => <a href={readerHref(book.id, { chapter })}>{chapter.title}</a>} />
+        render={(chapter) => book.readingUnavailable ? chapter.title
+          : <a href={readerHref(book.id, { chapter })}>{chapter.title}</a>} />
     </section>}
   </article>
 }

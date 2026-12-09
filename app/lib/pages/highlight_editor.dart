@@ -1,50 +1,92 @@
-import 'dart:math';
-
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../data/models.dart';
-import '../data/notes_export.dart';
-import '../data/session.dart';
+import '../data/reading_marks.dart';
 import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
-import 'common.dart';
-
-String highlightQuote(Json locator) =>
-    (locator['text'] as Json?)?['highlight'] as String? ?? '';
-
-String newHighlightId() {
-  final random = Random.secure();
-  return List.generate(
-    16,
-    (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-  ).join();
-}
 
 Future<Json?> editHighlight(
   BuildContext context, {
   required Json locator,
   SyncRecord? record,
-}) => showDialog<Json>(
-  context: context,
-  builder: (_) => _HighlightEditor(locator: locator, record: record),
-);
-
-class _HighlightEditor extends StatefulWidget {
-  const _HighlightEditor({required this.locator, this.record});
-  final Json locator;
-  final SyncRecord? record;
-
-  @override
-  State<_HighlightEditor> createState() => _HighlightEditorState();
+  bool noteOnly = false,
+}) async {
+  final note = record?.value['note'] as String? ?? '';
+  final result = await showDialog<_EditResult>(
+    context: context,
+    builder: (_) => _MarkEditor(
+      title: noteOnly
+          ? (note.trim().isEmpty ? 'Add note' : 'Edit note')
+          : 'Edit quote',
+      anchor: highlightQuote(locator),
+      note: note,
+      color: record?.value['color'] as String? ?? 'paper',
+      requiresNote: noteOnly,
+      deleteLabel: noteOnly
+          ? (note.trim().isNotEmpty ? 'Delete note' : null)
+          : (record != null ? 'Delete quote' : null),
+      deleteWarning: !noteOnly && note.trim().isNotEmpty
+          ? 'Deleting this quote also removes its attached note.'
+          : null,
+    ),
+  );
+  if (result == null) return null;
+  if (result.deleted && !noteOnly) return {'deleted': true};
+  return {
+    'locator': locator,
+    'color': result.color ?? 'paper',
+    'note': result.deleted ? '' : result.note,
+  };
 }
 
-class _HighlightEditorState extends State<_HighlightEditor> {
-  late final _note = TextEditingController(
-    text: widget.record?.value['note'] as String?,
+/// Null is cancel. An empty result comes only from the Delete note button.
+Future<String?> editPageNote(
+  BuildContext context, {
+  required String location,
+  ReadingMark? record,
+}) async {
+  final result = await showDialog<_EditResult>(
+    context: context,
+    builder: (_) => _MarkEditor(
+      title: record == null ? 'Add page note' : 'Edit page note',
+      anchor: location,
+      note: record?.note ?? '',
+      requiresNote: true,
+      deleteLabel: record == null ? null : 'Delete note',
+    ),
   );
-  late String _color = widget.record?.value['color'] as String? ?? 'paper';
+  return result == null ? null : (result.deleted ? '' : result.note);
+}
+
+typedef _EditResult = ({String note, String? color, bool deleted});
+
+class _MarkEditor extends StatefulWidget {
+  const _MarkEditor({
+    required this.title,
+    required this.anchor,
+    required this.note,
+    required this.requiresNote,
+    this.color,
+    this.deleteLabel,
+    this.deleteWarning,
+  });
+
+  final String title;
+  final String anchor;
+  final String note;
+  final bool requiresNote;
+  final String? color;
+  final String? deleteLabel;
+  final String? deleteWarning;
+
+  @override
+  State<_MarkEditor> createState() => _MarkEditorState();
+}
+
+class _MarkEditorState extends State<_MarkEditor> {
+  late final _note = TextEditingController(text: widget.note);
+  late String? _color = widget.color;
 
   @override
   void dispose() {
@@ -52,292 +94,90 @@ class _HighlightEditorState extends State<_HighlightEditor> {
     super.dispose();
   }
 
+  Future<void> _delete() async {
+    final warning = widget.deleteWarning;
+    if (warning != null) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(widget.deleteLabel!),
+          content: Text(warning),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+    }
+    Navigator.pop(context, (note: '', color: _color, deleted: true));
+  }
+
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.record == null ? 'Add note' : 'Edit highlight'),
+    title: Text(widget.title),
     content: SingleChildScrollView(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            highlightQuote(widget.locator),
+            widget.anchor,
             maxLines: 5,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodyLarge,
           ),
           const SizedBox(height: 12),
           TextField(
+            autofocus: widget.note.isEmpty && widget.requiresNote,
             controller: _note,
             decoration: const InputDecoration(labelText: 'Note'),
             minLines: 2,
             maxLines: 5,
             maxLength: 3500,
+            onChanged: (_) => setState(() {}),
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (final entry in highlightColors.entries)
-                ChoiceChip(
-                  label: Text(entry.value),
-                  selected: _color == entry.key,
-                  selectedColor: highlightTint(context.colors, entry.key),
-                  onSelected: (_) => setState(() => _color = entry.key),
-                ),
-            ],
-          ),
+          if (_color != null) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final entry in highlightColors.entries)
+                  ChoiceChip(
+                    label: Text(entry.value),
+                    selected: _color == entry.key,
+                    selectedColor: highlightTint(context.colors, entry.key),
+                    onSelected: (_) => setState(() => _color = entry.key),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     ),
     actions: [
-      if (widget.record != null)
-        TextButton(
-          onPressed: () =>
-              Navigator.pop(context, <String, dynamic>{'deleted': true}),
-          child: const Text('Delete'),
-        ),
+      if (widget.deleteLabel case final String label)
+        TextButton(onPressed: _delete, child: Text(label)),
       TextButton(
         onPressed: () => Navigator.pop(context),
         child: const Text('Cancel'),
       ),
       FilledButton(
-        onPressed: () => Navigator.pop(context, <String, dynamic>{
-          'locator': widget.locator,
-          'color': _color,
-          'note': _note.text.trim(),
-        }),
+        onPressed: widget.requiresNote && _note.text.trim().isEmpty
+            ? null
+            : () => Navigator.pop(context, (
+                note: _note.text.trim(),
+                color: _color,
+                deleted: false,
+              )),
         child: const Text('Save'),
       ),
     ],
   );
-}
-
-class BookNotes extends StatefulWidget {
-  const BookNotes({
-    super.key,
-    required this.session,
-    required this.book,
-    this.onOpen,
-  });
-  final Session session;
-  final Book book;
-
-  /// Opens the reader at a note's passage.
-  final ValueChanged<Json>? onOpen;
-
-  @override
-  State<BookNotes> createState() => _BookNotesState();
-}
-
-/// Notes and highlights for a book (plan S5.3.1): grouped by chapter, filtered
-/// by colour or text, opened in the reader, and exported as Markdown.
-class _BookNotesState extends State<BookNotes> {
-  String? _error;
-  String _query = '';
-  String? _color;
-
-  Future<void> _edit(SyncRecord record) async {
-    final value = await editHighlight(
-      context,
-      locator: record.value['locator'] as Json,
-      record: record,
-    );
-    if (!mounted || value == null) return;
-    try {
-      await widget.session.saveHighlight(
-        widget.book,
-        record.id,
-        value,
-        after: record.updatedAt,
-      );
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Could not save this highlight.');
-    }
-  }
-
-  Future<void> _export() async {
-    final markdown = notesMarkdown(
-      widget.book,
-      widget.session.highlights(widget.book.id),
-    );
-    await SharePlus.instance.share(
-      ShareParams(text: markdown, subject: '${widget.book.title} · Notes'),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    return SafeArea(
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.75,
-        child: ListenableBuilder(
-          listenable: widget.session.syncUpdates,
-          builder: (context, _) {
-            final all = widget.session.highlights(widget.book.id);
-            final used = {
-              for (final r in all)
-                if (r.value['deleted'] != true)
-                  r.value['color'] as String? ?? 'paper',
-            };
-            final groups = groupNotes(
-              widget.book,
-              all,
-              query: _query,
-              color: _color,
-            );
-            return ListView(
-              padding: EdgeInsets.fromLTRB(
-                24,
-                0,
-                24,
-                MediaQuery.viewInsetsOf(context).bottom + 24,
-              ),
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'Notes',
-                        style: PaperText.sheetTitle.copyWith(color: c.ink),
-                      ),
-                    ),
-                    if (all.isNotEmpty)
-                      IconButton(
-                        tooltip: 'Export as Markdown',
-                        icon: const Icon(Icons.ios_share),
-                        onPressed: _export,
-                      ),
-                  ],
-                ),
-                if (_error != null) InlineError(message: _error!),
-                if (all.isNotEmpty) ...[
-                  const SizedBox(height: PaperSpace.s8),
-                  TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'Search notes',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onChanged: (v) => setState(() => _query = v),
-                  ),
-                  if (used.length > 1) ...[
-                    const SizedBox(height: PaperSpace.s10),
-                    Wrap(
-                      spacing: PaperSpace.s8,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('All'),
-                          selected: _color == null,
-                          onSelected: (_) => setState(() => _color = null),
-                        ),
-                        for (final entry in highlightColors.entries)
-                          if (used.contains(entry.key))
-                            ChoiceChip(
-                              avatar: CircleAvatar(
-                                backgroundColor: highlightTint(c, entry.key),
-                              ),
-                              label: Text(entry.value),
-                              selected: _color == entry.key,
-                              onSelected: (on) => setState(
-                                () => _color = on ? entry.key : null,
-                              ),
-                            ),
-                      ],
-                    ),
-                  ],
-                ],
-                if (groups.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 16),
-                    child: Text(
-                      all.isEmpty
-                          ? 'No notes or highlights for this book.'
-                          : 'No notes match.',
-                      style: PaperText.body.copyWith(color: c.textSecondary),
-                    ),
-                  ),
-                for (final (chapter, notes) in groups) ...[
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      top: PaperSpace.s22,
-                      bottom: PaperSpace.s6,
-                    ),
-                    child: Text(
-                      (chapter.isEmpty ? 'Notes' : chapter).toUpperCase(),
-                      style: PaperText.eyebrow.copyWith(color: c.textTertiary),
-                    ),
-                  ),
-                  for (final n in notes) _note(context, n),
-                ],
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _note(BuildContext context, NoteEntry n) {
-    final c = context.colors;
-    final date = MaterialLocalizations.of(context).formatMediumDate(n.updated);
-    return InkWell(
-      onTap: widget.onOpen == null
-          ? () => _edit(n.record)
-          : () => widget.onOpen!(n.locator),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: PaperSpace.s12),
-        decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: c.line)),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 4,
-              height: 44,
-              margin: const EdgeInsets.only(right: PaperSpace.s12, top: 4),
-              decoration: BoxDecoration(
-                color: highlightTint(c, n.color),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    n.quote.isEmpty ? 'Highlighted passage' : '“${n.quote}”',
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: PaperText.description.copyWith(
-                      color: c.ink,
-                      fontStyle: FontStyle.italic,
-                    ),
-                  ),
-                  if (n.note.isNotEmpty) ...[
-                    const SizedBox(height: PaperSpace.s6),
-                    Text(
-                      n.note,
-                      style: PaperText.body.copyWith(color: c.textBody),
-                    ),
-                  ],
-                  const SizedBox(height: PaperSpace.s6),
-                  Text(
-                    'Page ${n.position} · $date',
-                    style: PaperText.small.copyWith(color: c.textTertiary),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              tooltip: 'Edit',
-              icon: const Icon(Icons.edit_outlined, size: 20),
-              onPressed: () => _edit(n.record),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

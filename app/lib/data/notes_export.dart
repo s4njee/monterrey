@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'reading_marks.dart';
 import 'sync_journal.dart';
 
 /// A note or highlight with what the notes list and export need.
@@ -11,7 +12,7 @@ class NoteEntry {
   final int position;
 
   Json get locator => record.value['locator'] as Json? ?? {};
-  String get quote => (locator['text'] as Json?)?['highlight'] as String? ?? '';
+  String get quote => highlightQuote(locator);
   String get note => (record.value['note'] as String? ?? '').trim();
   String get color => record.value['color'] as String? ?? 'paper';
   DateTime get updated => DateTime.fromMillisecondsSinceEpoch(record.updatedAt);
@@ -55,11 +56,17 @@ List<(String chapter, List<NoteEntry> notes)> groupNotes(
 
 /// Markdown for a book's notes (plan S5.3.2): chapter headings, each passage as
 /// a quote, the note below it, and the colour and date.
-String notesMarkdown(Book book, List<SyncRecord> records) {
+String notesMarkdown(
+  Book book,
+  List<SyncRecord> records, {
+  List<ReadingMark> pageNotes = const [],
+}) {
   final out = StringBuffer('# ${book.title}\n');
   if (book.author.isNotEmpty) out.write('\n*${book.author}*\n');
   final groups = groupNotes(book, records);
-  if (groups.isEmpty) out.write('\nNo notes or highlights yet.\n');
+  if (groups.isEmpty && pageNotes.isEmpty) {
+    out.write('\nNo notes or highlights yet.\n');
+  }
   for (final (chapter, notes) in groups) {
     out.write('\n## ${chapter.isEmpty ? 'Notes' : chapter}\n');
     for (final n in notes) {
@@ -70,6 +77,17 @@ String notesMarkdown(Book book, List<SyncRecord> records) {
       if (n.note.isNotEmpty) out.write('\n${n.note}\n');
       final date = n.updated.toIso8601String().substring(0, 10);
       out.write('\n<sub>Page ${n.position} · ${n.color} · $date</sub>\n');
+    }
+  }
+  if (pageNotes.isNotEmpty) {
+    out.write('\n## Page notes\n');
+    for (final note in pageNotes) {
+      final date = DateTime.fromMillisecondsSinceEpoch(note.updatedAt)
+          .toIso8601String()
+          .substring(0, 10);
+      out.write(
+        '\n${note.note}\n\n<sub>${markLocationLabel(book, note.locator)} · $date</sub>\n',
+      );
     }
   }
   return out.toString();

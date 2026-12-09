@@ -117,7 +117,7 @@ desktop-flatpak: ## Build the Flatpak bundle from the last commit (Docker)
 desktop-size: ## Fail if the binary or a bundle is over the 20 MB budget
 	desktop/tools/size-check.sh
 
-desktop-perf: web/node_modules ## Measure start-up, page turns and memory against the D3 budgets
+desktop-perf: web/node_modules ## Benchmark EPUB resume, PDF and comics, and repeated opens
 	desktop/tools/perf-check.sh
 
 # --- everything -----------------------------------------------------------------

@@ -7,16 +7,20 @@
 //! windows, so only sizes are restored there.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use monterrey_core::profile::{Profile, ProfileFile};
 use serde::{Deserialize, Serialize};
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const DEFAULT_SIZE: (f64, f64) = (1200.0, 860.0);
+pub const HOME_PAGE: &str = "/gutenberg";
+pub const MANGA_PAGE: &str = "/manga";
+/// OPDS catalogs the reader added (SA-1).
+pub const CATALOGS_PAGE: &str = "/catalogs";
 /// Zoom steps for View ▸ Zoom In / Out.
 const ZOOM_STEPS: [f64; 11] = [0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5];
 
@@ -32,7 +36,7 @@ pub struct Geometry {
     pub maximized: bool,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct State {
     /// "main", "library" (other library windows) or "book:<id>".
     #[serde(default)]
@@ -45,37 +49,39 @@ struct State {
 }
 
 pub struct Windows {
-    file: PathBuf,
+    profile: Arc<Profile>,
     state: Mutex<State>,
     next: AtomicUsize,
     saved: Mutex<Option<Instant>>,
+    session_saved: AtomicBool,
 }
 
 impl Windows {
-    pub fn load(data_dir: &Path) -> Self {
-        let file = data_dir.join("windows.json");
-        let state = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-        Self { file, state: Mutex::new(state), next: AtomicUsize::new(2), saved: Mutex::new(None) }
+    pub fn load(profile: Arc<Profile>) -> Self {
+        let state = profile.load(ProfileFile::Windows);
+        Self {
+            profile,
+            state: Mutex::new(state),
+            next: AtomicUsize::new(2),
+            saved: Mutex::new(None),
+            session_saved: AtomicBool::new(false),
+        }
     }
 
-    fn save(&self) {
-        let Ok(state) = self.state.lock() else { return };
-        if let Ok(bytes) = serde_json::to_vec_pretty(&*state) {
-            let tmp = self.file.with_extension("json.tmp");
-            if std::fs::write(&tmp, bytes).is_ok() {
-                let _ = std::fs::rename(&tmp, &self.file);
-            }
-        }
-        if let Ok(mut saved) = self.saved.lock() {
-            *saved = Some(Instant::now());
-        }
+    pub fn restore_profile(&self) -> Result<(), String> {
+        self.profile.restore::<State>(ProfileFile::Windows)
     }
 
     /// Saves at most twice a second (windows send many events while dragged).
     fn save_soon(&self) {
-        let recent = self.saved.lock().ok().and_then(|s| *s).is_some_and(|t| t.elapsed() < Duration::from_millis(500));
-        if !recent {
-            self.save();
+        let Ok(mut saved) = self.saved.lock() else { return };
+        if saved.is_some_and(|t| t.elapsed() < Duration::from_millis(500)) {
+            return;
+        }
+        *saved = Some(Instant::now());
+        drop(saved);
+        if let Ok(state) = self.state.lock() {
+            let _ = self.profile.save(ProfileFile::Windows, &*state);
         }
     }
 
@@ -86,17 +92,24 @@ impl Windows {
 
     /// Steps the zoom (`step` is -1, 0 for reset, or 1) and returns the new level.
     pub fn step_zoom(&self, step: i32) -> f64 {
-        let current = self.zoom();
+        let Ok(mut state) = self.state.lock() else { return 1.0 };
+        let current = if state.zoom > 0.0 { state.zoom } else { 1.0 };
         let next = match step {
             0 => 1.0,
             s if s > 0 => ZOOM_STEPS.iter().copied().find(|z| *z > current + 0.001).unwrap_or(current),
             _ => ZOOM_STEPS.iter().rev().copied().find(|z| *z < current - 0.001).unwrap_or(current),
         };
-        if let Ok(mut s) = self.state.lock() {
-            s.zoom = next;
+        if next == current {
+            return current;
         }
-        self.save();
-        next
+        let mut updated = state.clone();
+        updated.zoom = next;
+        if self.profile.save(ProfileFile::Windows, &updated).is_ok() {
+            *state = updated;
+            next
+        } else {
+            current
+        }
     }
 
     pub fn session(&self) -> Vec<String> {
@@ -114,13 +127,24 @@ impl Windows {
 
     pub fn set_session(&self, pages: Vec<String>) {
         if let Ok(mut s) = self.state.lock() {
-            s.session = pages;
+            let mut next = s.clone();
+            next.session = pages;
+            if self.profile.save(ProfileFile::Windows, &next).is_ok() {
+                *s = next;
+                self.session_saved.store(true, Ordering::Release);
+            }
         }
-        self.save();
+    }
+
+    pub fn session_saved(&self) -> bool {
+        self.session_saved.load(Ordering::Acquire)
     }
 
     /// Remembers a window's size and position under its key.
     pub fn remember(&self, window: &WebviewWindow) {
+        if self.profile.blocked() {
+            return;
+        }
         let key = key_for(window.label(), &page_of(window));
         let maximized = window.is_maximized().unwrap_or(false);
         let scale = window.scale_factor().unwrap_or(1.0);
@@ -152,6 +176,16 @@ impl Windows {
     fn next_label(&self) -> String {
         format!("w{}", self.next.fetch_add(1, Ordering::Relaxed))
     }
+}
+
+/// Set the shared zoom from either the native View menu or desktop Settings.
+pub fn apply_zoom(app: &AppHandle, step: i32) -> f64 {
+    let zoom = app.state::<Windows>().step_zoom(step);
+    for window in app.webview_windows().values() {
+        let _ = window.set_zoom(zoom);
+        let _ = window.eval("window.dispatchEvent(new Event('monterrey:interface-zoom'))");
+    }
+    zoom
 }
 
 /// The book a page shows, if it's a book's detail or reader.
@@ -213,9 +247,10 @@ pub fn open(app: &AppHandle, label: Option<&str>, page: &str) -> tauri::Result<W
     .min_inner_size(420.0, 360.0)
     .background_color(tauri::window::Color(0xF5, 0xEE, 0xE1, 0xFF))
     .initialization_script(crate::init_script())
+    .on_navigation(crate::security::allow_navigation)
     // A link opened "in a new window" (middle click, window.open) gets one of ours.
     .on_new_window(move |url, _| {
-        if url.scheme() == "monterrey" {
+        if crate::security::shell_url(&url) {
             let page = match url.query() {
                 Some(q) => format!("{}?{q}", url.path()),
                 None => url.path().to_string(),
@@ -227,6 +262,19 @@ pub fn open(app: &AppHandle, label: Option<&str>, page: &str) -> tauri::Result<W
         }
         NewWindowResponse::Deny
     });
+    #[cfg(feature = "pdf-spike")]
+    if let Some(probe) = app.try_state::<crate::typography_probe::Probe>() {
+        builder = builder.title("Monterrey Typography Probe");
+        #[cfg(target_os = "macos")]
+        { builder = builder.profile_identifier(probe.webview_profile()); }
+        #[cfg(not(target_os = "macos"))]
+        { builder = builder.data_directory(probe.webview_dir()); }
+    }
+    // GTK would otherwise share one accelerator group across all windows.
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder.menu(crate::menu::build(app, Some(&label))?);
+    }
     if label != "main" && geometry.is_none() {
         // Cascade a new window a little from the focused one.
         if let Some(p) = focused(app).and_then(|w| w.outer_position().ok()).filter(|p| p.x != 0 || p.y != 0) {
@@ -234,6 +282,8 @@ pub fn open(app: &AppHandle, label: Option<&str>, page: &str) -> tauri::Result<W
         }
     }
     let window = builder.build()?;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    crate::renderer::observe(&window);
     if let Some(g) = geometry {
         if let (Some(x), Some(y)) = (g.x, g.y)
             && on_a_monitor(&window, x, y)
@@ -278,7 +328,7 @@ mod tests {
     fn zoom_steps() {
         let dir = std::env::temp_dir().join(format!("monterrey-windows-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let w = Windows::load(&dir);
+        let w = Windows::load(Arc::new(Profile::new(dir.clone())));
         assert_eq!(w.zoom(), 1.0);
         assert_eq!(w.step_zoom(1), 1.1);
         assert_eq!(w.step_zoom(1), 1.25);
@@ -288,7 +338,47 @@ mod tests {
             w.step_zoom(-1);
         }
         assert_eq!(w.zoom(), 0.5);
-        assert_eq!(Windows::load(&dir).zoom(), 0.5, "saved");
+        assert_eq!(Windows::load(Arc::new(Profile::new(dir.clone()))).zoom(), 0.5, "saved");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn legacy_windows_upgrade_and_future_windows_are_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("monterrey-windows-upgrade-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let primary = dir.join("windows.json");
+        let legacy =
+            br#"{"geometry":{"main":{"width":900,"height":600,"x":30,"y":50}},"session":["/read/abc","/"],"zoom":1.1}"#;
+        std::fs::write(&primary, legacy).unwrap();
+        let profile = Arc::new(Profile::new(dir.clone()));
+        let windows = Windows::load(profile);
+        assert_eq!(windows.session(), ["/read/abc", "/"]);
+        assert_eq!(windows.geometry("main").unwrap().height, 600.0);
+        assert_eq!(windows.zoom(), 1.1);
+        assert_eq!(windows.step_zoom(1), 1.25);
+        assert_eq!(std::fs::read(primary.with_extension("json.bak")).unwrap(), legacy);
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&primary).unwrap()).unwrap();
+        assert_eq!(saved["schemaVersion"], 1);
+        assert_eq!(saved["session"], serde_json::json!(["/read/abc", "/"]));
+        assert_eq!(saved["geometry"]["main"]["width"].as_f64(), Some(900.0));
+
+        std::fs::write(&primary, b"{").unwrap();
+        let profile = Arc::new(Profile::new(dir.clone()));
+        let windows = Windows::load(profile.clone());
+        assert_eq!(profile.status()["recovery"]["windows.json"]["backup"], true);
+        windows.restore_profile().unwrap();
+        windows.set_session(vec!["/do-not-save".into()]);
+        assert_eq!(Windows::load(Arc::new(Profile::new(dir.clone()))).session(), ["/read/abc", "/"]);
+
+        let future = br#"{"schemaVersion":500,"zoom":9}"#;
+        std::fs::write(&primary, future).unwrap();
+        let profile = Arc::new(Profile::new(dir.clone()));
+        let windows = Windows::load(profile.clone());
+        assert_eq!(profile.status()["recovery"]["windows.json"]["kind"], "newer");
+        assert_eq!(windows.step_zoom(1), 1.0);
+        windows.set_session(vec!["/do-not-save".into()]);
+        assert!(windows.restore_profile().is_err());
+        assert_eq!(std::fs::read(&primary).unwrap(), future);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

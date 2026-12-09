@@ -22,3 +22,9 @@ export const readerThemes = {
 } as const
 
 export type ReaderThemeName = keyof typeof readerThemes
+
+export const appThemes = {
+  'paper': { label: 'Paper', dark: false, colors: { bg: '#F5EEE1', surface: '#EDE3D1', ink: '#3B2A1E', accent: '#B4532A' } },
+  'paper-night': { label: 'Paper Night', dark: true, colors: { bg: '#110C09', surface: '#1B1410', ink: '#ECDCC0', accent: '#E0A04A' } },
+  'slate': { label: 'Slate', dark: true, colors: { bg: '#171E29', surface: '#212D3D', ink: '#EFF5FF', accent: '#9BC9FF' } },
+} as const

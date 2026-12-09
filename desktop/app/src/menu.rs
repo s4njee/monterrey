@@ -6,27 +6,28 @@
 //! The reader's own one-key shortcuts (arrows, Space, T, A, F, Esc) stay in the
 //! page: as menu accelerators they would take the keys from text fields.
 
-use std::sync::Arc;
-
-use monterrey_core::Core;
 use serde_json::json;
 use tauri::menu::{AboutMetadata, Menu, MenuBuilder, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 use crate::windows::{self, Windows};
 
-pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let item = |id: &str, label: &str, accel: Option<&str>| MenuItem::with_id(app, id, label, true, accel);
+pub fn build<R: Runtime>(app: &AppHandle<R>, window: Option<&str>) -> tauri::Result<Menu<R>> {
+    let item = |id: &str, label: &str, accel: Option<&str>| {
+        let id = window.map_or_else(|| id.to_string(), |window| format!("{window}:{id}"));
+        MenuItem::with_id(app, id, label, true, accel)
+    };
     let about = AboutMetadata {
         name: Some("Monterrey".into()),
         version: Some(env!("CARGO_PKG_VERSION").into()),
-        comments: Some("A small EPUB and comic reader.".into()),
+        comments: Some("A small EPUB, PDF and comic reader.".into()),
         ..Default::default()
     };
 
     let file = SubmenuBuilder::new(app, "&File")
         .item(&item("open", "&Open…", Some("CmdOrCtrl+O"))?)
         .item(&item("add-folder", "Add &Folder…", Some("CmdOrCtrl+Shift+O"))?)
+        .item(&item("open-image-folder", "Open &Image Folder…", None)?)
         .separator()
         .item(&item("new-window", "&New Window", Some("CmdOrCtrl+N"))?)
         .item(&item("open-in-new-window", "Open in New &Window", Some("CmdOrCtrl+Shift+N"))?)
@@ -49,18 +50,32 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             .item(&PredefinedMenuItem::select_all(app, None)?)
             .separator();
     }
-    let edit = edit.item(&item("find", "&Find…", Some("CmdOrCtrl+F"))?).build()?;
+    let mut edit = edit.item(&item("find", "&Find…", Some("CmdOrCtrl+F"))?);
+    if !cfg!(target_os = "macos") {
+        edit = edit.separator().item(&item("settings", "&Settings…", Some("CmdOrCtrl+Comma"))?);
+    }
+    let edit = edit.build()?;
 
+    let manga_direction = SubmenuBuilder::new(app, "Manga Reading Direction")
+        .item(&item("comic-direction-rtl", "Right to Left", None)?)
+        .item(&item("comic-direction-ltr", "Left to Right", None)?)
+        .item(&item("comic-direction-book", "From the Comic", None)?)
+        .build()?;
     let view = SubmenuBuilder::new(app, "&View")
         .item(&item("zoom-in", "Zoom &In", Some("CmdOrCtrl+="))?)
         .item(&item("zoom-out", "Zoom &Out", Some("CmdOrCtrl+-"))?)
         .item(&item("zoom-reset", "&Actual Size", Some("CmdOrCtrl+0"))?)
         .separator()
         .item(&item("fullscreen", "&Full Screen", Some(if cfg!(target_os = "macos") { "Ctrl+Cmd+F" } else { "F11" }))?)
+        .separator()
+        .item(&manga_direction)
         .build()?;
 
     let go = SubmenuBuilder::new(app, "&Go")
         .item(&item("library", "&Library", Some("Alt+Home"))?)
+        .item(&item("gutenberg", "Project &Gutenberg", None)?)
+        .item(&item("manga", "&Manga", None)?)
+        .item(&item("catalogs", "&Catalogs", None)?)
         .item(&item("server", "&Server", None)?)
         .separator()
         .item(&item("back", "&Back", Some(if cfg!(target_os = "macos") { "Cmd+[" } else { "Alt+Left" }))?)
@@ -79,6 +94,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         let app_menu = SubmenuBuilder::new(app, "Monterrey")
             .item(&PredefinedMenuItem::about(app, None, None)?)
             .separator()
+            .item(&item("settings", "Settings…", Some("CmdOrCtrl+Comma"))?)
+            .separator()
             .item(&PredefinedMenuItem::hide(app, None)?)
             .item(&PredefinedMenuItem::hide_others(app, None)?)
             .separator()
@@ -96,33 +113,26 @@ pub fn command(window: &WebviewWindow, name: &str) {
 }
 
 pub fn handle(app: &AppHandle, id: &str) {
-    let window = windows::focused(app);
+    let (window, id) = match id.split_once(':') {
+        Some((label, id)) => (app.get_webview_window(label), id),
+        None => (windows::focused(app), id),
+    };
     match id {
-        "open" | "add-folder" => {
+        "open" | "add-folder" | "open-image-folder" => {
             // Dialogs block: keep them off the UI thread.
-            let (app, folder) = (app.clone(), id == "add-folder");
+            let app = app.clone();
+            let mode = match id {
+                "add-folder" => crate::OpenMode::Library,
+                "open-image-folder" => crate::OpenMode::Images,
+                _ => crate::OpenMode::Files,
+            };
+            let label = window.map(|window| window.label().to_string());
             std::thread::spawn(move || {
-                let core = app.state::<Arc<Core>>().inner().clone();
-                let target = windows::focused(&app);
-                if folder {
-                    let r = crate::pick_folder(&app, &core);
-                    if let Some(w) = target {
-                        let detail = String::from_utf8_lossy(&r.body).into_owned();
-                        let _ = w.eval(format!(
-                            "window.dispatchEvent(new CustomEvent('monterrey:folder-added', {{ detail: {detail} }}))"
-                        ));
-                    }
-                } else {
-                    let paths = crate::pick_paths(&app);
-                    let (ids, failed) = core.add_paths(&paths);
-                    if let Some(w) = target {
-                        crate::announce(&w, &ids, &failed);
-                    }
-                }
+                crate::open_dialog(&app, label.as_deref(), mode);
             });
         }
         "new-window" => {
-            let _ = windows::open(app, None, "/");
+            let _ = windows::open(app, None, windows::HOME_PAGE);
         }
         "open-in-new-window" => {
             let page = window.as_ref().map(windows::page_of).unwrap_or_else(|| "/".into());
@@ -143,10 +153,7 @@ pub fn handle(app: &AppHandle, id: &str) {
                 "zoom-out" => -1,
                 _ => 0,
             };
-            let zoom = app.state::<Windows>().step_zoom(step);
-            for w in app.webview_windows().values() {
-                let _ = w.set_zoom(zoom);
-            }
+            windows::apply_zoom(app, step);
         }
         "fullscreen" => {
             if let Some(w) = window {
@@ -159,7 +166,8 @@ pub fn handle(app: &AppHandle, id: &str) {
                 let _ = w.eval(if id == "back" { "history.back()" } else { "history.forward()" });
             }
         }
-        "find" | "library" | "server" | "shortcuts" => {
+        "find" | "library" | "gutenberg" | "manga" | "catalogs" | "server" | "shortcuts" | "settings"
+        | "comic-direction-rtl" | "comic-direction-ltr" | "comic-direction-book" => {
             if let Some(w) = window {
                 command(&w, id);
             }

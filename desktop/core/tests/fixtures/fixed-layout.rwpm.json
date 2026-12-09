@@ -1,0 +1,79 @@
+{
+  "@context": "https://readium.org/webpub-manifest/context.jsonld",
+  "links": [
+    {
+      "href": "~readium/positions.json",
+      "type": "application/vnd.readium.position-list+json"
+    },
+    {
+      "href": "manifest.json",
+      "rel": "self",
+      "type": "application/webpub+json"
+    }
+  ],
+  "metadata": {
+    "author": "Ada Fixture",
+    "conformsTo": "https://readium.org/webpub-manifest/profiles/epub",
+    "http://www.idpf.org/2007/opf#version": "3.0",
+    "http://www.idpf.org/vocab/rendition/#spread": "landscape",
+    "identifier": "urn:uuid:7d1d9a6e-0000-4000-8000-003098829027",
+    "language": "en",
+    "layout": "fixed",
+    "modified": "2026-01-01T00:00:00Z",
+    "numberOfPages": 3,
+    "title": "A Fixed Layout Fixture"
+  },
+  "readingOrder": [
+    {
+      "href": "OEBPS/p1.xhtml",
+      "properties": {
+        "page": "center"
+      },
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/p2.xhtml",
+      "properties": {
+        "page": "left"
+      },
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/p3.xhtml",
+      "properties": {
+        "page": "right"
+      },
+      "type": "application/xhtml+xml"
+    }
+  ],
+  "resources": [
+    {
+      "href": "OEBPS/nav.xhtml",
+      "rel": "contents",
+      "type": "application/xhtml+xml"
+    },
+    {
+      "href": "OEBPS/images/p1.jpg",
+      "rel": "cover",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/images/p2.jpg",
+      "type": "image/jpeg"
+    },
+    {
+      "href": "OEBPS/images/p3.jpg",
+      "type": "image/jpeg"
+    }
+  ],
+  "toc": [
+    {
+      "href": "OEBPS/p1.xhtml",
+      "title": "Cover"
+    },
+    {
+      "href": "OEBPS/p2.xhtml",
+      "title": "Morning"
+    }
+  ]
+}

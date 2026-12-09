@@ -64,6 +64,7 @@ function pageSize(navigator: EpubNavigator): Size | undefined {
   const p = pool(navigator)
   const items = navigator.publication.readingOrder.items
   for (const link of p.makeSpread(p.currentSlide)) {
+    if (!link) continue // A two-page spread can briefly point at a virtual slot.
     const frame = p.spineElement.children[items.findIndex((item) => item.href === link.href)]?.querySelector('iframe')
     const width = parseFloat(frame?.style.width ?? ''), height = parseFloat(frame?.style.height ?? '')
     if (width > 0 && height > 0) return { width, height }
@@ -76,8 +77,12 @@ function pageSize(navigator: EpubNavigator): Size | undefined {
  * change, so a book opened with one page set needs telling.
  */
 export function setPages(navigator: EpubNavigator, columns: number) {
+  // perPage can already be one in portrait without actually disabling spreads.
   const p = pool(navigator)
-  if (p.perPage !== columns) p.setPerPage(columns)
+  p.setPerPage(columns)
+  // Readium schedules its resize for the next frame. Clamp the slide now so
+  // leaving spreads can't read a virtual page that no longer exists.
+  p.resizeHandler()
 }
 
 /**

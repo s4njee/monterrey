@@ -87,12 +87,26 @@ assert.deepEqual(
 assert.ok(saved.updatedAt > 0)
 ok('server has the settings')
 
-// A newer change from "another device" arrives on focus.
-const other = await ctx.request.put(base + '/api/me/settings', {
+// A separate signed-in profile shares the same reading settings contract.
+// Desktop-only typography cannot be saved into it, even with a newer timestamp.
+const device = await browser.newContext()
+const signedIn = await device.request.post(base + '/api/auth/login', { data: { username: 'ada', password, client: 'web' } })
+assert.ok(signedIn.ok(), await signedIn.text())
+const unsupported = await device.request.put(base + '/api/me/settings', {
   headers: { 'X-Monterrey-CSRF': '1' },
-  data: { settings: { ...saved.settings, pageTheme: 'dusk', font: 'newsreader' }, version: 2, updatedAt: Date.now() + 1000 },
+  data: { settings: { ...saved.settings, size: 64, letter: 0.12 }, version: 2, updatedAt: saved.updatedAt + 1 },
+})
+assert.equal(unsupported.status(), 400, await unsupported.text())
+assert.deepEqual(await (await device.request.get(base + '/api/me/settings')).json(), saved)
+ok('desktop-only typography cannot overwrite shared choices')
+
+// A newer shared change from the second profile arrives on focus.
+const other = await device.request.put(base + '/api/me/settings', {
+  headers: { 'X-Monterrey-CSRF': '1' },
+  data: { settings: { ...saved.settings, pageTheme: 'dusk', font: 'newsreader' }, version: 2, updatedAt: saved.updatedAt + 2 },
 })
 assert.equal(other.status(), 200)
+await device.close()
 await page.keyboard.press('Escape')
 await page.evaluate(() => window.dispatchEvent(new Event('focus')))
 await page.waitForFunction(() => getComputedStyle(document.querySelector('main')).backgroundColor === 'rgb(74, 58, 48)', null, { timeout: 10_000 })

@@ -2,6 +2,8 @@ package library
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,8 +11,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"monterrey/server/internal/store"
@@ -18,10 +22,29 @@ import (
 
 // Root is a configured library folder.
 type Root struct {
-	ID       int64
-	Name     string
-	Path     string
+	ID   int64
+	Name string
+	// Path is the folder book paths are relative to: the library's folder, or the one
+	// that holds all its Folders.
+	Path string
+	// Folders, when set, are the only folders under Path that are scanned.
+	Folders  []string
 	Writable bool
+	// ComicsOnly indexes comic archives only.
+	ComicsOnly bool
+}
+
+// Dirs are the folders to scan and watch.
+func (r Root) Dirs() []string {
+	if len(r.Folders) > 0 {
+		return r.Folders
+	}
+	return []string{r.Path}
+}
+
+// indexes reports whether a file of this format belongs in the library.
+func (r Root) indexes(format string) bool {
+	return format != "" && (!r.ComicsOnly || comicFormats[format])
 }
 
 type Scanner struct {
@@ -32,13 +55,45 @@ type Scanner struct {
 	// before it is purged.
 	MissingGrace time.Duration
 
-	mu    sync.Mutex
-	roots map[int64]Root
-	locks map[int64]*sync.Mutex
+	mu       sync.Mutex
+	roots    map[int64]Root
+	locks    map[int64]*sync.Mutex
+	progress map[int64]*progress
+}
+
+// Progress is how far a running scan has got.
+type Progress struct {
+	Phase string `json:"phase"` // "finding" files, then "reading" new and changed ones
+	Found int    `json:"found"` // books found so far
+	Read  int    `json:"read"`  // new and changed books read (saved or failed)
+	Total int    `json:"total"` // new and changed books to read, once found
+}
+
+type progress struct {
+	reading            atomic.Bool
+	found, read, total atomic.Int64
+}
+
+// Progress reports a library's running scan, if there is one.
+func (s *Scanner) Progress(libraryID int64) (Progress, bool) {
+	s.mu.Lock()
+	p := s.progress[libraryID]
+	s.mu.Unlock()
+	if p == nil {
+		return Progress{}, false
+	}
+	out := Progress{Phase: "finding", Found: int(p.found.Load()), Read: int(p.read.Load()), Total: int(p.total.Load())}
+	if p.reading.Load() {
+		out.Phase = "reading"
+	}
+	return out, true
 }
 
 func NewScanner(st *store.Store, dataDir string, roots []Root, log *slog.Logger, grace time.Duration) *Scanner {
-	s := &Scanner{Store: st, DataDir: dataDir, Log: log, MissingGrace: grace, roots: map[int64]Root{}, locks: map[int64]*sync.Mutex{}}
+	s := &Scanner{
+		Store: st, DataDir: dataDir, Log: log, MissingGrace: grace,
+		roots: map[int64]Root{}, locks: map[int64]*sync.Mutex{}, progress: map[int64]*progress{},
+	}
 	for _, r := range roots {
 		s.roots[r.ID] = r
 		s.locks[r.ID] = &sync.Mutex{}
@@ -115,7 +170,16 @@ func (s *Scanner) Scan(ctx context.Context, libraryID int64) (Stats, error) {
 	start := time.Now()
 	stats := Stats{Library: root.Name}
 	_ = s.Store.ScanStarted(ctx, libraryID)
-	err := s.scan(ctx, root, &stats)
+	p := &progress{}
+	s.mu.Lock()
+	s.progress[libraryID] = p
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		delete(s.progress, libraryID)
+		s.mu.Unlock()
+	}()
+	err := s.scan(ctx, root, &stats, p)
 	stats.Duration = time.Since(start).Round(time.Millisecond)
 	_ = s.Store.ScanFinished(ctx, libraryID, err)
 	s.Log.Info("scan finished", "library", root.Name, "seen", stats.Seen, "saved", stats.Saved, "unchanged", stats.Unchanged,
@@ -123,9 +187,12 @@ func (s *Scanner) Scan(ctx context.Context, libraryID int64) (Stats, error) {
 	return stats, err
 }
 
-func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats) error {
-	if fi, err := os.Stat(root.Path); err != nil || !fi.IsDir() {
-		return fmt.Errorf("%w: %s", ErrRootUnavailable, root.Path)
+func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress) error {
+	// If any folder is missing (an unmounted drive), nothing is marked missing.
+	for _, dir := range root.Dirs() {
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			return fmt.Errorf("%w: %s", ErrRootUnavailable, dir)
+		}
 	}
 	known, knownErrs, err := s.Store.LibraryFiles(ctx, root.ID)
 	if err != nil {
@@ -133,10 +200,11 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats) error {
 	}
 	seen := map[string]bool{}
 	var jobs []job
+	dates := hints{}
 
-	walkErr := filepath.WalkDir(root.Path, func(abs string, d fs.DirEntry, err error) error {
+	walk := func(abs string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if abs == root.Path {
+			if slices.Contains(root.Dirs(), abs) {
 				return err
 			}
 			s.Log.Warn("skipping unreadable path", "path", abs, "err", err)
@@ -149,7 +217,7 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats) error {
 			return ctx.Err()
 		}
 		name := d.Name()
-		if strings.HasPrefix(name, ".") && abs != root.Path {
+		if strings.HasPrefix(name, ".") && !slices.Contains(root.Dirs(), abs) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
@@ -159,22 +227,31 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats) error {
 			return nil
 		}
 		format := formatOf(name)
-		if format == "" || !d.Type().IsRegular() {
+		if !root.indexes(format) || !d.Type().IsRegular() {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return nil
 		}
+		if comicFormats[format] {
+			dates.add(root.Path, abs, info.Size() == 0)
+		}
+		if info.Size() == 0 {
+			return nil // empty files are placeholders, not books
+		}
 		rel, _ := filepath.Rel(root.Path, abs)
 		rel = filepath.ToSlash(rel)
 		seen[rel] = true
 		stats.Seen++
+		p.found.Add(1)
 		size, mtime := info.Size(), info.ModTime().UnixNano()
-		if k, ok := known[rel]; ok && k.Size == size && k.MTime == mtime && k.ExtractVersion >= ExtractVersion {
+		if current, ok := unchanged(known[rel], size, mtime, extractVersion(format)); ok {
 			stats.Unchanged++
-			if k.Missing {
-				_ = s.Store.TouchBook(ctx, k.ID)
+			for _, k := range current {
+				if k.Missing {
+					_ = s.Store.TouchBook(ctx, k.ID)
+				}
 			}
 			return nil
 		}
@@ -184,30 +261,41 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats) error {
 		}
 		jobs = append(jobs, job{rel: rel, abs: abs, size: size, mtime: mtime, format: format})
 		return nil
-	})
-	if walkErr != nil {
-		return walkErr
+	}
+	for _, dir := range root.Dirs() {
+		if err := filepath.WalkDir(dir, walk); err != nil {
+			return err
+		}
 	}
 
 	// Vanished files are marked missing *before* new files are saved, so a moved
 	// file (same fingerprint, new path) is matched to its old row and keeps its id.
 	var missing []string
-	for rel, k := range known {
-		if !seen[rel] && !k.Missing {
-			missing = append(missing, k.ID)
+	for rel, states := range known {
+		for _, k := range states {
+			if !seen[rel] && !k.Missing {
+				missing = append(missing, k.ID)
+			}
 		}
 	}
 	if err := s.Store.MarkMissing(ctx, missing); err != nil {
 		return err
 	}
 
-	s.process(ctx, root, jobs, stats)
+	p.total.Store(int64(len(jobs)))
+	p.reading.Store(true)
+	s.process(ctx, root, jobs, stats, p)
+	if err := s.dateComics(ctx, root.ID, dates); err != nil {
+		s.Log.Warn("comics not dated", "library", root.Name, "err", err)
+	}
 	// Books that moved were reclaimed by process; count only the ones still gone.
 	if fresh, _, err := s.Store.LibraryFiles(ctx, root.ID); err == nil {
 		stats.Missing = 0
-		for _, k := range fresh {
-			if k.Missing {
-				stats.Missing++
+		for _, states := range fresh {
+			for _, k := range states {
+				if k.Missing {
+					stats.Missing++
+				}
 			}
 		}
 	}
@@ -234,8 +322,23 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats) error {
 	return nil
 }
 
+// unchanged reports whether a file's books are up to date, returning them. A file's
+// books are its issues when it's an archive of several, and books it no longer
+// holds are kept as missing for a while, so those don't count.
+func unchanged(states []store.FileState, size, mtime int64, version int) ([]store.FileState, bool) {
+	var current []store.FileState
+	for _, k := range states {
+		if k.Size == size && k.MTime == mtime && k.ExtractVersion >= version {
+			current = append(current, k)
+		} else if !k.Missing {
+			return nil, false
+		}
+	}
+	return current, len(current) > 0
+}
+
 // process parses changed files in parallel and saves them.
-func (s *Scanner) process(ctx context.Context, root Root, jobs []job, stats *Stats) {
+func (s *Scanner) process(ctx context.Context, root Root, jobs []job, stats *Stats, p *progress) {
 	if len(jobs) == 0 {
 		return
 	}
@@ -258,6 +361,7 @@ func (s *Scanner) process(ctx context.Context, root Root, jobs []job, stats *Sta
 					stats.Saved++
 				}
 				mu.Unlock()
+				p.read.Add(1)
 			}
 		}()
 	}
@@ -271,19 +375,26 @@ func (s *Scanner) process(ctx context.Context, root Root, jobs []job, stats *Sta
 	wg.Wait()
 }
 
-func extractBook(ctx context.Context, j job) (_ *extracted, err error) {
+// extractBook reads a file's books: one, or one per issue of a comic archive.
+func extractBook(ctx context.Context, j job) (_ []*extracted, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("parser panic: %v", r)
 		}
 	}()
+	one := func(ex *extracted, err error) ([]*extracted, error) {
+		if err != nil {
+			return nil, err
+		}
+		return []*extracted{ex}, nil
+	}
 	switch j.format {
 	case "epub":
-		return extractEPUB(ctx, j.abs)
-	case "cbz":
-		return extractCBZ(j.abs)
+		return one(extractEPUB(ctx, j.abs))
+	case "cbz", "cbr":
+		return extractComic(j.abs)
 	case "pdf":
-		return extractPDF(ctx, j.abs)
+		return one(extractPDF(ctx, j.abs))
 	default:
 		return nil, fmt.Errorf("unsupported format %q", j.format)
 	}
@@ -294,20 +405,44 @@ func (s *Scanner) processOne(ctx context.Context, root Root, j job) error {
 	if err != nil {
 		return err
 	}
-	ex, err := extractBook(ctx, j)
+	books, err := extractBook(ctx, j)
 	if err != nil {
 		return err
 	}
-	_, err = s.index(ctx, root, j, fp, ex)
+	_, err = s.indexAll(ctx, root, j, fp, books)
 	return err
+}
+
+// indexAll saves a file's books and marks any others it used to hold as missing.
+// It returns their ids.
+func (s *Scanner) indexAll(ctx context.Context, root Root, j job, fp string, books []*extracted) ([]string, error) {
+	ids := make([]string, 0, len(books))
+	for _, ex := range books {
+		id, err := s.index(ctx, root, j, fp, ex)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, s.Store.MarkOtherPartsMissing(ctx, root.ID, j.rel, ids)
+}
+
+// partFingerprint tells apart the issues of one archive, so a moved archive's
+// issues each find their own books again.
+func partFingerprint(fp, part string) string {
+	if part == "" {
+		return fp
+	}
+	sum := sha256.Sum256([]byte(fp + "#" + part))
+	return hex.EncodeToString(sum[:])[:32]
 }
 
 func (s *Scanner) index(ctx context.Context, root Root, j job, fp string, ex *extracted) (string, error) {
 	b := ex.book
-	b.LibraryID, b.RelPath, b.Size, b.MTime, b.Fingerprint = root.ID, j.rel, j.size, j.mtime, fp
-	b.ExtractVersion = ExtractVersion
+	b.LibraryID, b.RelPath, b.Size, b.MTime, b.Fingerprint = root.ID, j.rel, j.size, j.mtime, partFingerprint(fp, b.Part)
+	b.ExtractVersion = extractVersion(b.Format)
 	b.HasCover = len(ex.cover) > 0
-	id, err := s.Store.SaveBook(ctx, &b)
+	id, err := s.Store.SaveIndexedBook(ctx, &b, ex.text)
 	if err != nil {
 		return "", err
 	}

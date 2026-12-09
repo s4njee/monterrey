@@ -28,6 +28,41 @@ button {
   color: inherit;
 }
 
+/* Two adjacent tones keep the ring visible over app surfaces and artwork. */
+:focus-visible {
+  outline: 2px solid var(--color-focus-ring, #16110e);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-focus-offset, #fff);
+}
+
+::selection {
+  background: var(--color-highlight);
+  color: var(--color-highlight-ink);
+}
+
+button:disabled,
+button[aria-disabled="true"] {
+  color: var(--color-disabled-ink);
+}
+
+@media (forced-colors: active) {
+  :root ::selection { background: Highlight; color: HighlightText; }
+  :root :focus-visible { outline-color: Highlight; }
+  :root button:disabled,
+  :root button[aria-disabled="true"] { color: GrayText; }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

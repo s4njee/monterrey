@@ -1,0 +1,25 @@
+{
+  "$comment": "Looking up a selected word (backlog F6.2, R4.7). The web (web/src/reader/lookup.ts) and the app (app/lib/reader/lookup.dart) both run these cases. A selection can be looked up when, without the punctuation around it, it is at most maxWords words and maxLength characters and has a letter in it. Wiktionary is searched in the book's language (its primary subtag), or English.",
+  "maxWords": 4,
+  "maxLength": 60,
+  "lookupTerm": [
+    { "name": "a word", "text": "grass", "term": "grass" },
+    { "name": "punctuation around it goes", "text": " “grass.” ", "term": "grass" },
+    { "name": "an apostrophe inside stays", "text": "fox’s", "term": "fox’s" },
+    { "name": "a hyphenated word stays whole", "text": "well-known,", "term": "well-known" },
+    { "name": "a short phrase", "text": "long grass", "term": "long grass" },
+    { "name": "line breaks become spaces", "text": "long\n  grass", "term": "long grass" },
+    { "name": "accents and other scripts", "text": "Ἀχιλλεύς", "term": "Ἀχιλλεύς" },
+    { "name": "Japanese", "text": "「狐」", "term": "狐" },
+    { "name": "too many words", "text": "a fox goes walking in the grass", "term": null },
+    { "name": "no letters", "text": "1914.", "term": null },
+    { "name": "nothing", "text": "  ", "term": null }
+  ],
+  "wiktionaryUrl": [
+    { "name": "English by default", "term": "grass", "language": null, "url": "https://en.wiktionary.org/w/index.php?search=grass" },
+    { "name": "the book's language", "term": "renard", "language": "fr-FR", "url": "https://fr.wiktionary.org/w/index.php?search=renard" },
+    { "name": "a phrase is encoded", "term": "long grass", "language": "en", "url": "https://en.wiktionary.org/w/index.php?search=long%20grass" },
+    { "name": "other scripts are encoded", "term": "狐", "language": "ja", "url": "https://ja.wiktionary.org/w/index.php?search=%E7%8B%90" },
+    { "name": "an odd language tag falls back to English", "term": "grass", "language": "x-klingon!", "url": "https://en.wiktionary.org/w/index.php?search=grass" }
+  ]
+}

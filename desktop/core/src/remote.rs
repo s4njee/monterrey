@@ -1,7 +1,7 @@
 //! Talking to a Monterrey server: a small blocking HTTP(S) client and the rules
 //! for server addresses (the same as the iPad app's, app/lib/data/api.dart).
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::IpAddr;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -40,6 +40,12 @@ pub struct Reply {
     pub body: Vec<u8>,
 }
 
+pub(crate) struct DownloadReply {
+    pub(crate) name: Option<String>,
+    pub(crate) etag: Option<String>,
+    pub(crate) mime: Option<String>,
+}
+
 fn agent() -> &'static Agent {
     static AGENT: OnceLock<Agent> = OnceLock::new();
     AGENT.get_or_init(|| {
@@ -55,6 +61,35 @@ fn agent() -> &'static Agent {
 
 /// Largest response read into memory (a big comic page or an EPUB resource).
 const MAX_BODY: u64 = 256 << 20;
+
+/// Whether a server answers `/healthz` quickly (PAR-3: home and away addresses).
+pub fn healthy(base: &str) -> bool {
+    static AGENT: OnceLock<Agent> = OnceLock::new();
+    let agent = AGENT.get_or_init(|| {
+        Agent::config_builder()
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(4)))
+            .user_agent(concat!("MonterreyDesktop/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .into()
+    });
+    agent.get(format!("{}/healthz", base.trim_end_matches('/'))).call().is_ok_and(|r| r.status() == 200)
+}
+
+/// The addresses this computer would use to reach the internet, as a cheap sign that
+/// the network changed. Connecting a UDP socket sends nothing.
+pub fn network_signature() -> String {
+    let local = |bind: &str, to: &str| {
+        let socket = std::net::UdpSocket::bind(bind).ok()?;
+        socket.connect(to).ok()?;
+        socket.local_addr().ok().map(|a| a.ip().to_string())
+    };
+    [local("0.0.0.0:0", "192.0.2.1:9"), local("[::]:0", "[2001:db8::1]:9")]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
 
 #[derive(Clone)]
 pub struct Client {
@@ -74,9 +109,22 @@ impl Client {
         path: &str,
         body: Option<&Value>,
     ) -> Result<ureq::http::Response<ureq::Body>, Error> {
+        self.request_with(method, path, body, &[])
+    }
+
+    fn request_with(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+        headers: &[(&str, &str)],
+    ) -> Result<ureq::http::Response<ureq::Body>, Error> {
         let mut builder = ureq::http::Request::builder().method(method).uri(format!("{}{path}", self.base));
         if let Some(t) = &self.token {
             builder = builder.header("Authorization", format!("Bearer {t}"));
+        }
+        for &(name, value) in headers {
+            builder = builder.header(name, value);
         }
         let result = match body {
             Some(b) => {
@@ -93,6 +141,44 @@ impl Client {
             }
         };
         result.map_err(|e| Error::Network(short(&e.to_string())))
+    }
+
+    pub(crate) fn pdf_range(
+        &self,
+        path: &str,
+        fingerprint: &str,
+        start: u64,
+        end: u64,
+        size: u64,
+    ) -> Result<Vec<u8>, Error> {
+        let range = format!("bytes={start}-{}", end - 1);
+        let etag = format!("\"{fingerprint}\"");
+        let mut response = self.request_with(
+            "GET",
+            path,
+            None,
+            &[("Range", &range), ("If-Match", &etag), ("Accept-Encoding", "identity")],
+        )?;
+        let status = response.status().as_u16();
+        if status != 206 {
+            return Err(Error::Status(status, "Could not read this PDF range from the server.".into()));
+        }
+        let expected = format!("bytes {start}-{}/{size}", end - 1);
+        if response.headers().get("content-range").and_then(|v| v.to_str().ok()) != Some(expected.as_str())
+            || response.headers().get("etag").and_then(|v| v.to_str().ok()) != Some(etag.as_str())
+        {
+            return Err(Error::Status(412, "The server PDF changed. Open it again.".into()));
+        }
+        let bytes = response
+            .body_mut()
+            .with_config()
+            .limit(end - start)
+            .read_to_vec()
+            .map_err(|e| Error::Network(short(&e.to_string())))?;
+        if bytes.len() as u64 != end - start {
+            return Err(Error::Network("The PDF range ended early.".into()));
+        }
+        Ok(bytes)
     }
 
     /// Sends a JSON request and returns the JSON answer (Null for 204).
@@ -134,33 +220,75 @@ impl Client {
         Ok(Reply { status, mime, cache, body })
     }
 
-    /// Streams a file to `dest`. Returns the file name the server suggests and
-    /// its ETag (the server's content fingerprint), if any.
-    pub fn download(&self, path: &str, dest: &Path) -> Result<(Option<String>, Option<String>), Error> {
-        let mut res = self.request("GET", path, None)?;
+    /// Streams a file to `dest` and returns its name, fingerprint and MIME type
+    /// as reported by the server.
+    pub(crate) fn download(
+        &self,
+        path: &str,
+        dest: &Path,
+        mut progress: impl FnMut(u64, Option<u64>) -> bool,
+    ) -> Result<DownloadReply, Error> {
+        // What's already in `dest` is kept and the rest asked for (PAR-3: paused and
+        // interrupted downloads resume). A server that sends the whole file starts it over.
+        let offset = std::fs::metadata(dest).map(|m| m.len()).unwrap_or(0);
+        let range = format!("bytes={offset}-");
+        let headers: &[(&str, &str)] =
+            if offset > 0 { &[("Range", &range), ("Accept-Encoding", "identity")] } else { &[] };
+        let mut res = self.request_with("GET", path, None, headers)?;
         let status = res.status().as_u16();
+        if status == 416 && offset > 0 {
+            drop(res);
+            std::fs::remove_file(dest).map_err(|e| Error::Network(short(&e.to_string())))?;
+            return self.download(path, dest, progress);
+        }
         if !(200..300).contains(&status) {
-            let bytes = res.body_mut().read_to_vec().unwrap_or_default();
+            let bytes = res.body_mut().with_config().limit(64 << 10).read_to_vec().unwrap_or_default();
             let value: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
             let message =
                 value["error"].as_str().map(String::from).unwrap_or_else(|| format!("The server answered {status}."));
             return Err(Error::Status(status, message));
         }
-        let name =
-            res.headers().get("content-disposition").and_then(|v| v.to_str().ok()).and_then(disposition_filename);
-        let etag = res.headers().get("etag").and_then(|v| v.to_str().ok()).map(|v| v.trim_matches('"').to_string());
+        let header = |name: &str| res.headers().get(name).and_then(|v| v.to_str().ok()).map(String::from);
+        let resumed = status == 206 && offset > 0;
+        if resumed && header("content-range").is_none_or(|r| !r.starts_with(&format!("bytes {offset}-"))) {
+            return Err(Error::Network("The server sent the wrong part of the file.".into()));
+        }
+        let name = header("content-disposition").as_deref().and_then(disposition_filename);
+        let etag = header("etag").map(|v| v.trim_matches('"').to_string());
+        let length = header("content-length").and_then(|v| v.parse::<u64>().ok());
+        let start = if resumed { offset } else { 0 };
+        let total = length.map(|n| n + start);
+        let mime = header("content-type").map(|v| v.split(';').next().unwrap_or(&v).trim().to_string());
         let mut write = || -> std::io::Result<()> {
-            let mut file = std::fs::File::create(dest)?;
+            let mut file = if resumed {
+                std::fs::OpenOptions::new().append(true).open(dest)?
+            } else {
+                std::fs::File::create(dest)?
+            };
             let mut reader = res.body_mut().with_config().limit(u64::MAX).reader();
-            std::io::copy(&mut reader, &mut file)?;
+            let mut buffer = [0; 64 << 10];
+            let mut written = start;
+            loop {
+                if !progress(written, total) {
+                    file.flush()?;
+                    return Err(std::io::Error::other("Download cancelled."));
+                }
+                let n = reader.read(&mut buffer)?;
+                if n == 0 {
+                    break;
+                }
+                file.write_all(&buffer[..n])?;
+                written += n as u64;
+            }
             file.flush()?;
+            if total.is_some_and(|total| total != written) {
+                return Err(std::io::Error::other("The download ended early."));
+            }
             file.sync_all()
         };
-        write().map_err(|e| {
-            let _ = std::fs::remove_file(dest);
-            Error::Network(short(&e.to_string()))
-        })?;
-        Ok((name, etag))
+        // A partial file stays for the next try; the caller removes what it gives up on.
+        write().map_err(|e| Error::Network(short(&e.to_string())))?;
+        Ok(DownloadReply { name, etag, mime })
     }
 }
 
@@ -169,7 +297,7 @@ fn short(message: &str) -> String {
 }
 
 /// The `filename` of a Content-Disposition header, reduced to a plain file name.
-fn disposition_filename(header: &str) -> Option<String> {
+pub(crate) fn disposition_filename(header: &str) -> Option<String> {
     let mut name = None;
     for part in header.split(';').map(str::trim) {
         if let Some(v) = part.strip_prefix("filename*=") {

@@ -1,15 +1,42 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { detailHref, type BookDetail, type User } from '../api'
-import type { ThemeChoice } from '../theme'
+import { detailHref, type BookDetail, type ReadingLocator, type User } from '../api'
 import { BrowserProgress, type Resume } from './progress'
-import { flushReadingSpeed, useReadingSettings } from './readingSettings'
+import { desktop } from '../platform'
+import { ReadingPreferencesProvider } from './ReadingPreferences'
+import { useReadingPreferences } from './readingPreferencesContext'
+import { flushReadingSpeed, type ChosenSettings } from './readingSettings'
+import { usePageThemeOverride } from './usePageThemeOverride'
+import { changePresentation, resetPresentation, usePresentation } from './usePresentation'
+import { resolveTypography } from './typography'
+import { useLocalFonts } from './localFonts'
 import type { ReaderStart } from './types'
 import styles from './reader.module.css'
 
 const EpubReader = lazy(() => import('./EpubReader'))
 const ComicReader = lazy(() => import('./ComicReader')) // comics and PDFs
 
-function startOptions(): ReaderStart {
+function searchLocator(format: string): ReadingLocator | undefined {
+  const value = new URLSearchParams(location.hash.slice(1)).get('loc')
+  if (!value || value.length > 8192 || (format !== 'epub' && format !== 'pdf')) return
+  try {
+    const target = JSON.parse(value) as ReadingLocator
+    if (!target || typeof target.href !== 'string' || !target.href || target.href.length > 2048) return
+    const { position, progression, totalProgression } = target.locations ?? {}
+    if (!Number.isSafeInteger(position) || (position ?? 0) < 1) return
+    const percent = (p: unknown) => typeof p === 'number' && p >= 0 && p <= 1 ? p : undefined
+    if (format === 'pdf' && target.href !== 'publication.pdf') return
+    const locator: ReadingLocator = { href: target.href, type: format === 'pdf' ? 'application/pdf' : 'application/xhtml+xml',
+      locations: { position, progression: percent(progression), totalProgression: percent(totalProgression) } }
+    const { before, highlight, after } = target.text ?? {}
+    if (format === 'epub' && typeof highlight === 'string' && highlight) locator.text = {
+      before: typeof before === 'string' ? before.slice(-240) : undefined,
+      highlight: highlight.slice(0, 512), after: typeof after === 'string' ? after.slice(0, 240) : undefined,
+    }
+    return locator
+  } catch { return }
+}
+
+function startOptions(format: string): ReaderStart {
   const query = new URLSearchParams(location.search)
   const page = Number(query.get('page'))
   return {
@@ -17,22 +44,48 @@ function startOptions(): ReaderStart {
     page: Number.isSafeInteger(page) && page > 0 ? page : undefined,
     restart: query.get('restart') === '1',
     notes: query.get('notes') === '1',
+    locator: searchLocator(format),
   }
 }
 
-export default function BookReader({ book, user, theme, setTheme }: {
+type Props = {
   book: BookDetail
   user: User
-  theme: ThemeChoice
-  setTheme: (theme: ThemeChoice) => void
-}) {
-  const [start] = useState(startOptions)
+  appDark: boolean
+}
+
+export default function BookReader(props: Props) {
+  if (desktop) return <ActiveReader {...props} />
+  return <ReadingPreferencesProvider key={props.user.id} user={props.user.id}>
+    <ActiveReader {...props} />
+  </ReadingPreferencesProvider>
+}
+
+function ActiveReader({ book, user, appDark }: Props) {
+  const [start] = useState(() => startOptions(book.format))
   const [state, setState] = useState<{ progress: BrowserProgress; resume: Resume }>()
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const back = detailHref(book.id)
-  const { settings: reading, update: setReading, reset: resetReading, isDefault: readingIsDefault } = useReadingSettings(user.id)
-  const appDark = useAppDark(theme)
+  const { settings, update, reset, isDefault } = useReadingPreferences()
+  const pageTheme = usePageThemeOverride(book.id)
+  const presentation = usePresentation()
+  const managed = useLocalFonts()
+  const own = Object.hasOwn(presentation.books, book.id) ? presentation.books[book.id] : {}
+  const reading = !desktop ? settings : {
+    ...settings, pageTheme: pageTheme.override ?? own.pageTheme ?? presentation.defaults.pageTheme ?? settings.pageTheme,
+    warmth: own.warmth ?? presentation.defaults.warmth ?? settings.warmth,
+  }
+
+  function setReading(change: ChosenSettings) {
+    const { pageTheme: colour, warmth, ...rest } = change
+    if (!desktop) update(change)
+    else {
+      if (colour !== undefined) pageTheme.choose(colour)
+      if (warmth !== undefined) changePresentation(book.id, { warmth })
+      if (Object.keys(rest).length > 0) update(rest)
+    }
+  }
 
   useEffect(() => {
     const hidden = () => { if (document.hidden) flushReadingSpeed() }
@@ -48,7 +101,7 @@ export default function BookReader({ book, user, theme, setTheme }: {
   useEffect(() => {
     const controller = new AbortController()
     const progress = new BrowserProgress(user.id, book.id)
-    const explicit = Boolean(start.chapter || start.page || start.restart)
+    const explicit = Boolean(start.chapter || start.page || start.restart || start.locator)
     function onVisibility() {
       if (document.hidden) progress.flush()
     }
@@ -89,22 +142,26 @@ export default function BookReader({ book, user, theme, setTheme }: {
   }
 
   const reader = {
-    book, back, start, theme, setTheme, reading, setReading, resetReading, readingIsDefault, appDark, progress: state.progress,
-    initial: state.resume.initial, offer: state.resume.offer, resolve,
+    book, back, start, reading, setReading, appDark, progress: state.progress,
+    resetReading: () => {
+      if (desktop) { pageTheme.choose(); resetPresentation(book.id) } else reset()
+    },
+    readingIsDefault: desktop ? !Object.keys(own).length && pageTheme.override === undefined : isDefault,
+    pageThemeScope: desktop ? {
+      overridden: pageTheme.override !== undefined || own.pageTheme !== undefined,
+      reset: () => { pageTheme.choose(); changePresentation(book.id, { pageTheme: null }) },
+    } : undefined,
+    typography: desktop ? {
+      type: resolveTypography(settings, presentation.defaults, own), saved: own, managed,
+      change: (patch: Parameters<typeof changePresentation>[1]) => changePresentation(book.id, patch),
+    } : undefined,
+    applyReadingPreset: desktop ? (patch: Parameters<typeof changePresentation>[1]) => {
+      if (patch.pageTheme !== undefined) pageTheme.choose()
+      changePresentation(book.id, patch)
+    } : undefined,
+    initial: book.format === 'pdf' ? start.locator ?? state.resume.initial : state.resume.initial, offer: state.resume.offer, resolve,
   }
   return <Suspense fallback={<p className={styles.readerOpening} role="status">Opening book…</p>}>
     {book.format === 'epub' ? <EpubReader reader={reader} /> : <ComicReader {...reader} />}
   </Suspense>
-}
-
-/** Whether the app theme is dark right now (explicit choice, or the OS for System). */
-function useAppDark(theme: ThemeChoice) {
-  const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
-  useEffect(() => {
-    const media = matchMedia('(prefers-color-scheme: dark)')
-    const change = () => setSystemDark(media.matches)
-    media.addEventListener('change', change)
-    return () => media.removeEventListener('change', change)
-  }, [])
-  return theme === 'paper-night' || (theme === 'system' && systemDark)
 }

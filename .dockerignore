@@ -2,7 +2,8 @@
 web/dist
 app/
 data/
-design/
+design/*
+!design/*.json
 tools/sample-library/books
 .git
 **/.dart_tool

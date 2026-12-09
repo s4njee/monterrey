@@ -32,7 +32,9 @@ func (s *Scanner) Run(ctx context.Context, watch bool, interval time.Duration) {
 		} else {
 			defer w.Close()
 			for _, r := range s.Roots() {
-				s.watchTree(w, r.Path)
+				for _, dir := range r.Dirs() {
+					s.watchTree(w, dir)
+				}
 			}
 			events, errs = w.Events, w.Errors
 		}
@@ -97,8 +99,10 @@ func relevant(ev fsnotify.Event) bool {
 
 func (s *Scanner) rootFor(p string) (Root, bool) {
 	for _, r := range s.Roots() {
-		if p == r.Path || strings.HasPrefix(p, r.Path+string(filepath.Separator)) {
-			return r, true
+		for _, dir := range r.Dirs() {
+			if p == dir || strings.HasPrefix(p, dir+string(filepath.Separator)) {
+				return r, true
+			}
 		}
 	}
 	return Root{}, false

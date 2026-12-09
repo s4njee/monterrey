@@ -2,6 +2,8 @@ package library
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -93,15 +95,15 @@ func (f *fixture) books(t *testing.T) map[string]store.BookWithState {
 
 func TestScanExtractsMetadata(t *testing.T) {
 	f := newFixture(t, map[string]string{
-		"Eliot/Middlemarch.epub":             "Books/george-eliot_middlemarch.epub",
-		"The Age of Innocence.epub":          "Books/edith-wharton_the-age-of-innocence.epub",
-		"Fixtures/epub2.epub":                "Books/Fixtures/epub2-ncx-only.epub",
-		"Fixtures/rtl.epub":                  "Books/Fixtures/rtl-arabic.epub",
-		"Fixtures/no-cover.epub":             "Books/Fixtures/no-cover.epub",
-		"Fixtures/corrupt.epub":              "Books/Fixtures/corrupt.epub",
-		"Comics/Sample Series 001.cbz":       "Comics/Sample Series/Sample Series 001.cbz",
+		"Eliot/Middlemarch.epub":              "Books/george-eliot_middlemarch.epub",
+		"The Age of Innocence.epub":           "Books/edith-wharton_the-age-of-innocence.epub",
+		"Fixtures/epub2.epub":                 "Books/Fixtures/epub2-ncx-only.epub",
+		"Fixtures/rtl.epub":                   "Books/Fixtures/rtl-arabic.epub",
+		"Fixtures/no-cover.epub":              "Books/Fixtures/no-cover.epub",
+		"Fixtures/corrupt.epub":               "Books/Fixtures/corrupt.epub",
+		"Comics/Sample Series 001.cbz":        "Comics/Sample Series/Sample Series 001.cbz",
 		"Comics/Sample Series/Sample 002.cbz": "Comics/Sample Series/Sample Series 002.cbz",
-		"Comics/manga.cbz":                   "Comics/manga-rtl.cbz",
+		"Comics/manga.cbz":                    "Comics/manga-rtl.cbz",
 	})
 	ctx := context.Background()
 	stats, err := f.sc.Scan(ctx, f.libID)
@@ -357,5 +359,100 @@ func TestPDFTitlesAndAuthors(t *testing.T) {
 	}
 	if got := pdfAuthors("Ada Fixture; Bo Example & Administrator"); len(got) != 2 || got[1] != "Bo Example" {
 		t.Errorf("pdfAuthors = %q", got)
+	}
+}
+
+// A comics library made of some of a folder's subfolders: the rest of the folder, files
+// other than comics and empty placeholders aren't listed.
+func TestComicLibraryFromFolders(t *testing.T) {
+	f := newFixture(t, map[string]string{
+		"Marvel/X/Sample Series 001.cbz":             "Comics/Sample Series/Sample Series 001.cbz",
+		"Chronology 01 (1939)/Sample Series 002.cbz": "Comics/Sample Series/Sample Series 002.cbz",
+		"Chronology 01 (1939)/extras/guide.pdf":      "Books/Fixtures/untitled.pdf",
+		"Backup/Sample Series 001.cbz":               "Comics/Sample Series/Sample Series 001.cbz",
+	})
+	empty := filepath.Join(f.libDir, "Chronology 05 (1980)", "198007 Tales to Astonish v2 008.cbz")
+	if err := os.MkdirAll(filepath.Dir(empty), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(empty, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root := f.sc.roots[f.libID]
+	root.Folders = []string{
+		filepath.Join(f.libDir, "Marvel"), filepath.Join(f.libDir, "Chronology 01 (1939)"), filepath.Join(f.libDir, "Chronology 05 (1980)"),
+	}
+	root.ComicsOnly = true
+	f.sc.roots[f.libID] = root
+
+	stats, err := f.sc.Scan(context.Background(), f.libID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	books := f.books(t)
+	if len(books) != 2 || books["Marvel/X/Sample Series 001.cbz"].Format != "cbz" || books["Chronology 01 (1939)/Sample Series 002.cbz"].ID == "" {
+		t.Fatalf("books = %v", keys(books))
+	}
+	if stats.Seen != 2 || stats.Failed != 0 {
+		t.Fatalf("stats = %+v", stats)
+	}
+
+	// With one of its folders gone (an unmounted drive), nothing is marked missing.
+	if err := os.RemoveAll(filepath.Join(f.libDir, "Chronology 05 (1980)")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.sc.Scan(context.Background(), f.libID); !errors.Is(err, ErrRootUnavailable) {
+		t.Fatalf("scan without a folder: %v", err)
+	}
+	if books := f.books(t); len(books) != 2 {
+		t.Fatalf("books marked missing while a folder was unavailable: %v", keys(books))
+	}
+}
+
+func keys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+func TestScanProgress(t *testing.T) {
+	files := map[string]string{}
+	for i := range 60 {
+		files[fmt.Sprintf("%02d.cbz", i)] = "Comics/Sample Series/Sample Series 001.cbz"
+	}
+	f := newFixture(t, files)
+	if _, ok := f.sc.Progress(f.libID); ok {
+		t.Fatal("progress before a scan")
+	}
+	done := make(chan Stats)
+	go func() {
+		stats, _ := f.sc.Scan(context.Background(), f.libID)
+		done <- stats
+	}()
+	var seen []Progress
+	for {
+		select {
+		case stats := <-done:
+			if stats.Saved != 60 {
+				t.Fatalf("stats = %+v", stats)
+			}
+			if _, ok := f.sc.Progress(f.libID); ok {
+				t.Fatal("progress after the scan finished")
+			}
+			for _, p := range seen {
+				if p.Found > 60 || p.Read > p.Total || p.Phase == "reading" && (p.Total != 60 || p.Found != 60) {
+					t.Fatalf("inconsistent progress %+v", p)
+				}
+			}
+			t.Logf("%d snapshots, last %+v", len(seen), seen[max(0, len(seen)-1):])
+			return
+		default:
+			if p, ok := f.sc.Progress(f.libID); ok {
+				seen = append(seen, p)
+			}
+			time.Sleep(time.Millisecond)
+		}
 	}
 }

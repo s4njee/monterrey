@@ -62,6 +62,7 @@ type api struct {
 	pubs      *rwpm.Cache
 	userLimit *auth.Limiter // per IP + username
 	ipLimit   *auth.Limiter // per IP
+	opdsAuth  *opdsAuthState
 }
 
 // access levels for routes
@@ -69,6 +70,7 @@ const (
 	public = iota
 	user
 	admin
+	opdsReader
 )
 
 type route struct {
@@ -90,6 +92,7 @@ var routes = []route{
 	{"GET", "/api/me", user, (*api).me},
 	{"POST", "/api/me/password", user, (*api).changePassword},
 	{"GET", "/api/me/devices", user, (*api).devices},
+	{"POST", "/api/me/opds-tokens", user, (*api).createOPDSToken},
 	{"DELETE", "/api/me/devices/{id}", user, (*api).revokeDevice},
 	{"GET", "/api/me/settings", user, (*api).getSettings},
 	{"PUT", "/api/me/settings", user, (*api).putSettings},
@@ -100,6 +103,7 @@ var routes = []route{
 	{"GET", "/api/home", user, (*api).home},
 	{"GET", "/api/sync", user, (*api).syncChanges},
 	{"GET", "/api/books", user, (*api).listBooks},
+	{"GET", "/api/books/decades", user, (*api).decades},
 	{"GET", "/api/books/{id}", user, (*api).bookDetail},
 	{"PUT", "/api/books/{id}/state", user, (*api).setBookState},
 	{"GET", "/api/books/{id}/progress", user, (*api).getProgress},
@@ -121,11 +125,19 @@ var routes = []route{
 	{"DELETE", "/api/admin/users/{id}", admin, (*api).adminDeleteUser},
 	{"POST", "/api/admin/users/{id}/password", admin, (*api).adminSetPassword},
 	{"GET", "/api/admin/libraries", admin, (*api).adminLibraries},
+	{"GET", "/api/admin/libraries/{id}/undated", admin, (*api).adminUndated},
 	{"POST", "/api/admin/uploads", admin, (*api).adminUpload},
 	{"POST", "/api/admin/scan", admin, (*api).adminScan},
 	{"GET", "/api/admin/errors", admin, (*api).adminErrors},
 	{"GET", "/api/admin/status", admin, (*api).adminStatus},
 	{"POST", "/api/admin/backups", admin, (*api).adminBackup},
+
+	{"GET", "/opds", opdsReader, (*api).opdsFeed},
+	{"GET", "/opds/{version}", opdsReader, (*api).opdsFeed},
+	{"GET", "/opds/{version}/{section...}", opdsReader, (*api).opdsFeed},
+	{"GET", "/opds/books/{id}/cover", opdsReader, (*api).cover},
+	{"GET", "/opds/books/{id}/file", opdsReader, (*api).file},
+	{"GET", "/opds/books/{id}/page/{n}", opdsReader, (*api).opdsPage},
 }
 
 // New returns the root handler.
@@ -151,6 +163,7 @@ func New(opts Options) http.Handler {
 		pubs:      rwpm.NewCache(16),
 		userLimit: auth.NewLimiter(5, time.Minute),
 		ipLimit:   auth.NewLimiter(30, time.Minute),
+		opdsAuth:  newOPDSAuth(),
 	}
 	mux := http.NewServeMux()
 	for _, rt := range routes {
@@ -161,6 +174,8 @@ func New(opts Options) http.Handler {
 			handler = a.requireUser(handler, false)
 		case admin:
 			handler = a.requireUser(handler, true)
+		case opdsReader:
+			handler = a.requireOPDS(handler)
 		}
 		mux.Handle(rt.method+" "+rt.pattern, handler)
 	}

@@ -14,6 +14,26 @@
   margin: 0;
 }
 
+.header h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.folderControl {
+  margin-top: var(--space-s10);
+}
+
+.folderControl label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-s10);
+  color: var(--color-text-secondary);
+}
+
+.folderControl select {
+  max-width: min(60vw, 36rem);
+}
+
 .headerActions {
   display: flex;
   gap: var(--space-s10);
@@ -197,6 +217,7 @@ button.avatar {
   color: var(--color-text-secondary);
 }
 .field input,
+.field select,
 .inlineForm input:not([type='checkbox']) {
   font: 400 15px var(--font-sans);
   color: var(--color-ink);
@@ -206,8 +227,8 @@ button.avatar {
   padding: 12px 14px;
 }
 .field input:focus,
+.field select:focus,
 .inlineForm input:focus {
-  outline: none;
   border-color: var(--color-accent);
 }
 .primary {
@@ -515,8 +536,11 @@ button.avatar {
   border-radius: var(--radius-control);
   padding: 6px 10px;
 }
+.gridGroup { grid-column: 1 / -1; margin-top: var(--space-s18); }
+.gridGroup h3 { margin: 0; }
+.gridGroup:first-child { margin-top: 0; }
 .gridItem a { display: block; text-decoration: none; border-radius: var(--radius-cover-grid); }
-.gridItem a:hover, .gridItem a:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 4px; }
+.gridItem a:hover:not(:focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 4px; }
 .shelfStatus {
   margin: var(--space-s18) 0;
   color: var(--color-text-secondary);
@@ -654,6 +678,16 @@ button.avatar {
 .serverForm .primary {
   align-self: flex-start;
 }
+.serverSection {
+  display: grid;
+  gap: var(--space-s12);
+  padding-top: var(--space-s22);
+  border-top: 1px solid var(--color-line);
+}
+.serverSection h3,
+.serverSection p {
+  margin: 0;
+}
 .serverActions {
   display: flex;
   flex-wrap: wrap;
@@ -663,6 +697,45 @@ button.avatar {
 .serverActions p {
   flex-basis: 100%;
   margin: 0;
+}
+/* PAR-3: home and away addresses, and the download queue */
+.serverAddresses {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-s6) var(--space-s16);
+  margin: 0;
+}
+.serverAddresses div {
+  display: contents;
+}
+.serverAddresses dt {
+  color: var(--color-text-secondary);
+}
+.serverAddresses dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.downloadQueue {
+  display: grid;
+  gap: var(--space-s12);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.downloadQueue li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s8);
+}
+.downloadQueue li > div {
+  display: grid;
+  flex: 1 1 220px;
+  gap: var(--space-s6);
+  min-width: 0;
+}
+.downloadQueue progress {
+  width: 100%;
 }
 .foundServers {
   display: grid;
@@ -750,3 +823,31 @@ button.avatar {
   font: 500 13px var(--font-sans);
   color: var(--color-ink);
 }
+.catalogFilters { padding-block: .65rem; }
+.catalogFilters summary { cursor: pointer; }
+.catalogTools { display: flex; flex-wrap: wrap; gap: .65rem; align-items: end; margin: .65rem 0; }
+.catalogTools label, .catalogForm label { display: grid; gap: .3rem; }
+.catalogForm { display: grid; gap: .65rem; }
+.catalogForm input[type="checkbox"] { justify-self: start; }
+
+.textSearchResults,
+.textSearchResults ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.textSearchResults > li {
+  border-top: 1px solid var(--color-line);
+  padding: var(--space-s16) 0;
+}
+.textSearchResults p { margin: var(--space-s6) 0; }
+.textSearchResults li li a {
+  display: block;
+  padding: var(--space-s8) 0;
+  max-width: 75ch;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: var(--color-text-tertiary);
+  text-underline-offset: 3px;
+}
+.textSearchResults mark { color: inherit; background: var(--color-fill-subtle); font-weight: 700; }

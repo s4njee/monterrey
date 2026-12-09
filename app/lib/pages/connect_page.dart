@@ -30,6 +30,9 @@ class _ConnectPageState extends State<ConnectPage> {
   late final _address = TextEditingController(
     text: widget.session.server?.toString(),
   );
+  late final _away = TextEditingController(
+    text: widget.session.away?.toString(),
+  );
   late final _username = TextEditingController(text: widget.session.username);
   final _password = TextEditingController();
   bool _busy = false;
@@ -66,6 +69,7 @@ class _ConnectPageState extends State<ConnectPage> {
     _searchTimeout?.cancel();
     _discovering?.cancel();
     _address.dispose();
+    _away.dispose();
     _username.dispose();
     _password.dispose();
     super.dispose();
@@ -91,7 +95,10 @@ class _ConnectPageState extends State<ConnectPage> {
       if (widget.signIn) {
         await widget.session.signIn(_username.text, _password.text);
       } else {
-        await widget.session.connect(address ?? _address.text);
+        await widget.session.connect(
+          address ?? _address.text,
+          awayInput: _away.text,
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -165,7 +172,7 @@ class _ConnectPageState extends State<ConnectPage> {
                       obscureText: _obscure,
                       onSubmitted: (_) => _submit(),
                     ),
-                  ] else
+                  ] else ...[
                     TextField(
                       controller: _address,
                       enabled: !_busy,
@@ -174,10 +181,26 @@ class _ConnectPageState extends State<ConnectPage> {
                         hintText: '192.168.1.10:8080',
                       ),
                       keyboardType: TextInputType.url,
+                      textInputAction: TextInputAction.next,
+                      autocorrect: false,
+                      onSubmitted: (_) => _submit(),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _away,
+                      enabled: !_busy,
+                      decoration: const InputDecoration(
+                        labelText: 'Away address (optional)',
+                        hintText: 'books.tail1234.ts.net',
+                        helperText: 'Tailscale or a tunnel, used when the first address doesn’t answer.',
+                        helperMaxLines: 2,
+                      ),
+                      keyboardType: TextInputType.url,
                       textInputAction: TextInputAction.go,
                       autocorrect: false,
                       onSubmitted: (_) => _submit(),
                     ),
+                  ],
                   if (_error != null) ...[
                     const SizedBox(height: 12),
                     InlineError(message: _error!),

@@ -4,22 +4,29 @@
 //! numbers match on every device. Four rules found in the D0 spike (ADR 0005):
 //!
 //! 1. Positions: `ceil(compressed zip entry size / 1024)` per reading-order item,
-//!    at least one.
+//!    at least one, or exactly one per fixed-layout spine item.
 //! 2. `linear="no"` spine items stay out of the reading order.
 //! 3. Contents: the EPUB 3 nav, else the NCX the spine names, else any NCX.
 //! 4. XML entities in titles arrive as separate events and must be joined.
 
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
-use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde_json::{Value, json};
 
+use crate::archive::{MAX_ENTRY, MAX_MARKUP, Zip};
+use crate::images::require_dimensions;
 use crate::model::{SpineItem, TocEntry};
-use crate::util::{attrs, encode_href, entity, parent_dir, percent_decode, plain_text, resolve};
+use crate::util::{attrs, encode_href, entity, mime_for, parent_dir, percent_decode, plain_text, resolve};
+
+const MAX_LOCATORS: usize = 100_000;
+const MAX_POSITION_STORAGE: usize = 32 << 20;
+const MAX_SPINE_TEXT: u64 = 128 << 20;
+const MAX_TOC_DEPTH: usize = 64;
+const MAX_TOC_ENTRIES: usize = 8192;
+const RENDITION: &str = "http://www.idpf.org/vocab/rendition/#";
 
 pub struct Epub {
     path: PathBuf,
@@ -45,6 +52,7 @@ pub struct Meta {
     pub series: String,
     pub series_index: Option<f64>,
     pub rtl: bool,
+    pub fixed_layout: bool,
     /// The cover image's path inside the zip.
     pub cover: Option<String>,
     pub spine: Vec<SpineItem>,
@@ -59,6 +67,16 @@ struct Item {
     properties: String,
 }
 
+#[derive(Default)]
+struct Package {
+    items: HashMap<String, Item>,
+    resources: Vec<String>,
+    order: Vec<String>,
+    page_spread: HashMap<String, &'static str>,
+    direction: String,
+    ncx_id: Option<String>,
+}
+
 /// One element inside `<metadata>`: its name, attributes and text.
 struct MetaElement {
     name: String,
@@ -66,22 +84,19 @@ struct MetaElement {
     text: String,
 }
 
-type Zip = zip::ZipArchive<File>;
-
 impl Epub {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let mut zip = zip::ZipArchive::new(File::open(path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        let container = read_entry(&mut zip, "META-INF/container.xml").ok_or("no META-INF/container.xml")?;
+        let mut zip = Zip::open(path)?;
+        let container = read_markup(&mut zip, "META-INF/container.xml")?.ok_or("no META-INF/container.xml")?;
         let opf_path = first_attr(&container, b"rootfile", "full-path").ok_or("no rootfile in container.xml")?;
-        let opf = read_entry(&mut zip, &opf_path).ok_or("the package document (OPF) is missing")?;
+        let opf = read_markup(&mut zip, &opf_path)?.ok_or("the package document (OPF) is missing")?;
         let opf_dir = parent_dir(&opf_path);
 
-        let mut items: HashMap<String, Item> = HashMap::new();
-        let mut order: Vec<String> = Vec::new();
+        let mut package = Package::default();
         let mut metadata: Vec<MetaElement> = Vec::new();
-        let mut rtl = false;
-        let mut ncx_id = None;
         let mut unique_id: Option<String> = None;
+        let mut version = String::new();
+        let mut prefixes = HashMap::new();
         let mut in_metadata = false;
         let mut open: Option<MetaElement> = None;
         let mut reader = Reader::from_str(&opf);
@@ -90,13 +105,23 @@ impl Epub {
                 Ok(Event::Start(e)) => {
                     let name = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
                     if name == "package" {
-                        unique_id = attrs(&e).get("unique-identifier").cloned();
+                        let a = attrs(&e);
+                        unique_id = a.get("unique-identifier").cloned();
+                        version = a.get("version").cloned().unwrap_or_default();
+                        if let Some(p) = a.get("prefix") {
+                            let mut words = p.split_ascii_whitespace();
+                            while let (Some(name), Some(vocabulary)) = (words.next(), words.next()) {
+                                if let Some(name) = name.strip_suffix(':') {
+                                    prefixes.insert(name.to_string(), vocabulary.to_string());
+                                }
+                            }
+                        }
                     } else if name == "metadata" {
                         in_metadata = true;
                     } else if in_metadata {
                         open = Some(MetaElement { name, attrs: attrs(&e), text: String::new() });
                     } else {
-                        package_element(&name, &e, &opf_dir, &mut items, &mut order, &mut rtl, &mut ncx_id);
+                        package.element(&name, &e, &opf_dir);
                     }
                 }
                 Ok(Event::Empty(e)) => {
@@ -104,7 +129,7 @@ impl Epub {
                     if in_metadata {
                         metadata.push(MetaElement { name, attrs: attrs(&e), text: String::new() });
                     } else {
-                        package_element(&name, &e, &opf_dir, &mut items, &mut order, &mut rtl, &mut ncx_id);
+                        package.element(&name, &e, &opf_dir);
                     }
                 }
                 Ok(Event::Text(t)) => {
@@ -135,8 +160,44 @@ impl Epub {
             }
         }
 
+        let Package { items, resources, order, page_spread, direction, ncx_id } = package;
         let mut meta = read_metadata(&metadata, &items, unique_id.as_deref());
-        meta.rtl = rtl;
+        meta.rtl = direction == "rtl";
+        let global_meta = |namespace, name| {
+            metadata.iter().find_map(|e| {
+                let (prefix, term) = e.attrs.get("property")?.split_once(':')?;
+                let vocabulary = match prefixes.get(prefix) {
+                    Some(value) => value.as_str(),
+                    None if prefix == "rendition" => RENDITION,
+                    None if prefix == "dcterms" => "http://purl.org/dc/terms/",
+                    _ => return None,
+                };
+                (e.name == "meta" && !e.attrs.contains_key("refines") && namespace == vocabulary && name == term)
+                    .then_some(e.text.as_str())
+            })
+        };
+        let legacy = version.parse::<f64>().unwrap_or_default() < 3.0;
+        let layout = if legacy {
+            legacy_fixed_layout(&mut zip)?.then_some("fixed")
+        } else {
+            match global_meta(RENDITION, "layout") {
+                Some("pre-paginated")
+                    if global_meta(RENDITION, "flow") == Some("scrolled-continuous")
+                        && metadata.iter().any(|e| {
+                            e.name == "meta"
+                                && e.attrs.get("property").is_some_and(|p| p == "scroll-direction")
+                                && !e.attrs.contains_key("refines")
+                                && e.text == "ttb"
+                        }) =>
+                {
+                    Some("scrolled")
+                }
+                Some("pre-paginated") => Some("fixed"),
+                Some("roll") => Some("scrolled"),
+                _ => None,
+            }
+        };
+        meta.fixed_layout = layout == Some("fixed");
         if meta.title.is_empty() {
             meta.title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         }
@@ -144,23 +205,62 @@ impl Epub {
             meta.sort_title = crate::util::sort_title(&meta.title);
         }
 
+        let nav = items.values().find(|i| i.properties.split_whitespace().any(|p| p == "nav"));
+        if let Some(nav) = nav {
+            if let Some(text) = read_markup(&mut zip, &nav.href)? {
+                meta.toc = nav_toc(&text, &parent_dir(&nav.href))?;
+            }
+        } else if let Some(ncx) = ncx_id
+            .and_then(|id| items.get(&id))
+            .or_else(|| items.values().find(|i| i.media_type == "application/x-dtbncx+xml"))
+            && let Some(text) = read_markup(&mut zip, &ncx.href)?
+        {
+            meta.toc = ncx_toc(&text, &parent_dir(&ncx.href))?;
+        }
+        let mut targets = HashMap::new();
+        fragment_targets(&meta.toc, &mut targets);
+
         // Reading order, positions, words and where element ids sit in each file.
         let mut reading_order = Vec::new();
         let mut in_order = HashSet::new();
         let mut ids: HashMap<String, HashMap<String, f64>> = HashMap::new();
+        let mut position_storage = 0usize;
+        let mut spine_text = 0u64;
         for idref in &order {
             let Some(item) = items.get(idref) else { continue };
             // Duplicates stay: go-toolkit keeps a file listed twice in the spine.
             in_order.insert(item.href.clone());
-            let compressed = zip.by_name(&item.href).map(|f| f.compressed_size()).unwrap_or(0);
-            let positions = ((compressed as f64 / 1024.0).ceil() as usize).max(1);
-            let text = read_entry(&mut zip, &item.href).unwrap_or_default();
+            let positions = if meta.fixed_layout {
+                1
+            } else {
+                let compressed = zip.compressed_size(&item.href);
+                usize::try_from(compressed.div_ceil(1024).max(1)).unwrap_or(usize::MAX)
+            };
+            let href = encode_href(&item.href);
+            let per_position = href.len().saturating_add(item.media_type.len()).saturating_add(256);
+            position_storage = position_storage.saturating_add(per_position.saturating_mul(positions));
+            if meta.page_count.saturating_add(positions) > MAX_LOCATORS || position_storage > MAX_POSITION_STORAGE {
+                return Err("This EPUB has too many reading positions to index.".into());
+            }
+            let text = if matches!(item.media_type.as_str(), "text/html" | "application/xhtml+xml")
+                || matches!(mime_for(&item.href), "text/html" | "application/xhtml+xml")
+            {
+                spine_text = spine_text.saturating_add(zip.size(&item.href));
+                if spine_text > MAX_SPINE_TEXT {
+                    return Err("This EPUB has more than 128 MiB of reading-order text to index.".into());
+                }
+                read_markup(&mut zip, &item.href)?.unwrap_or_default()
+            } else {
+                String::new()
+            };
             let words = crate::util::count_words(&text);
-            ids.insert(item.href.clone(), id_progressions(&text));
-            meta.spine.push(SpineItem { href: encode_href(&item.href), positions, words });
+            if let Some(wanted) = targets.remove(&item.href) {
+                ids.insert(item.href.clone(), id_progressions(&text, &wanted));
+            }
+            meta.spine.push(SpineItem { href: href.clone(), positions, words });
             meta.word_count += words;
             meta.page_count += positions;
-            reading_order.push(json!({"href": encode_href(&item.href), "type": item.media_type}));
+            reading_order.push(publication_link(item, page_spread.get(idref).copied(), meta.cover.as_deref()));
         }
         let total = meta.page_count;
         let mut positions = Vec::with_capacity(total);
@@ -172,41 +272,26 @@ impl Epub {
                     "href": link["href"], "type": link["type"],
                     "locations": {
                         "position": n,
-                        "progression": i as f64 / item.positions as f64,
-                        "totalProgression": (n - 1) as f64 / total.max(1) as f64,
+                        "progression": if i == 0 { json!(0) } else { json!(i as f64 / item.positions as f64) },
+                        "totalProgression": if n == 1 { json!(0) } else { json!((n - 1) as f64 / total.max(1) as f64) },
                     },
                 }));
             }
         }
-        let resources: Vec<Value> = items
-            .values()
+        let resources: Vec<Value> = resources
+            .iter()
+            .filter_map(|id| items.get(id))
             .filter(|i| !in_order.contains(&i.href))
-            .map(|i| {
-                let mut link = json!({"href": encode_href(&i.href), "type": i.media_type});
-                if meta.cover.as_deref() == Some(i.href.as_str()) {
-                    link["rel"] = json!("cover");
-                }
-                link
-            })
+            .map(|i| publication_link(i, None, meta.cover.as_deref()))
             .collect();
 
-        // Contents: the EPUB 3 nav document, else the EPUB 2 NCX.
-        let nav = items.values().find(|i| i.properties.split_whitespace().any(|p| p == "nav"));
-        meta.toc = match nav {
-            Some(nav) => read_entry(&mut zip, &nav.href).map(|x| nav_toc(&x, &parent_dir(&nav.href))),
-            None => ncx_id
-                .and_then(|id| items.get(&id))
-                .or_else(|| items.values().find(|i| i.media_type == "application/x-dtbncx+xml"))
-                .and_then(|ncx| read_entry(&mut zip, &ncx.href).map(|x| ncx_toc(&x, &parent_dir(&ncx.href)))),
-        }
-        .unwrap_or_default();
         place_fragments(&mut meta.toc, &ids);
 
         if meta.cover.is_none() {
-            meta.cover = first_image(&mut zip, order.first().and_then(|id| items.get(id)));
+            meta.cover = first_image(&mut zip, order.first().and_then(|id| items.get(id)))?;
         }
 
-        let manifest = json!({
+        let mut manifest = json!({
             "@context": "https://readium.org/webpub-manifest/context.jsonld",
             "metadata": {
                 "@type": "http://schema.org/Book",
@@ -214,13 +299,54 @@ impl Epub {
                 "title": meta.title,
                 "author": meta.authors,
                 "language": meta.language,
-                "readingProgression": if rtl { "rtl" } else { "ltr" },
+                "readingProgression": if meta.rtl { "rtl" } else { "ltr" },
             },
             "links": [{"href": "~readium/positions.json", "type": "application/vnd.readium.position-list+json"}],
             "readingOrder": reading_order,
             "resources": resources,
             "toc": toc_json(&meta.toc),
         });
+        if let Some(layout) = layout {
+            manifest["metadata"]["layout"] = json!(layout);
+        }
+        if meta.fixed_layout {
+            let m = manifest["metadata"].as_object_mut().expect("metadata object");
+            // The fixed-layout publication follows the server's RWPM serialization.
+            m.remove("@type");
+            match meta.authors.as_slice() {
+                [] => {
+                    m.remove("author");
+                }
+                [author] => {
+                    m.insert("author".into(), json!(author));
+                }
+                _ => {}
+            }
+            if meta.language.is_empty() {
+                m.remove("language");
+            }
+            match direction.as_str() {
+                "rtl" | "ltr" => {
+                    m.insert("readingProgression".into(), json!(direction));
+                }
+                _ => {
+                    m.remove("readingProgression");
+                }
+            }
+            m.insert("numberOfPages".into(), json!(total));
+            if !version.is_empty() {
+                m.insert("http://www.idpf.org/2007/opf#version".into(), json!(version));
+            }
+            if let Some(identifier) = meta.identifiers.first() {
+                m.insert("identifier".into(), json!(identifier));
+            }
+            if let Some(modified) = global_meta("http://purl.org/dc/terms/", "modified") {
+                m.insert("modified".into(), json!(modified));
+            }
+            if let Some(spread) = global_meta(RENDITION, "spread") {
+                m.insert(format!("{RENDITION}spread"), json!(spread));
+            }
+        }
         Ok(Self {
             path: path.to_path_buf(),
             manifest,
@@ -230,43 +356,45 @@ impl Epub {
     }
 
     /// A file inside the EPUB by its (decoded) path.
-    pub fn read(&self, href: &str) -> Option<Vec<u8>> {
-        let mut zip = zip::ZipArchive::new(File::open(&self.path).ok()?).ok()?;
-        let mut f = zip.by_name(href).ok()?;
-        let mut body = Vec::with_capacity(f.size() as usize);
-        f.read_to_end(&mut body).ok()?;
-        Some(body)
+    pub fn read(&self, href: &str) -> Result<Option<Vec<u8>>, String> {
+        let mime = mime_for(href);
+        let is_markup =
+            matches!(mime, "text/html" | "application/xhtml+xml" | "application/xml" | "image/svg+xml" | "text/css");
+        let data = Zip::open(&self.path)?.read(href, if is_markup { MAX_MARKUP } else { MAX_ENTRY })?;
+        if let Some(bytes) = &data
+            && mime.starts_with("image/")
+            && mime != "image/svg+xml"
+        {
+            require_dimensions(bytes)?;
+        }
+        Ok(data)
     }
 
     /// Reading-order files with their text, for search.
-    pub fn documents(&self) -> Vec<(String, String)> {
-        let Ok(file) = File::open(&self.path) else { return Vec::new() };
-        let Ok(mut zip) = zip::ZipArchive::new(file) else { return Vec::new() };
-        self.meta
-            .spine
-            .iter()
-            .map(|s| {
-                let text = read_entry(&mut zip, &percent_decode(&s.href)).unwrap_or_default();
-                (s.href.clone(), text)
-            })
-            .collect()
+    pub(crate) fn documents(&self) -> Result<impl Iterator<Item = Result<(&str, String), String>>, String> {
+        let mut zip = Zip::open(&self.path)?;
+        Ok(self.meta.spine.iter().map(move |s| {
+            let href = percent_decode(&s.href);
+            let text = if mime_for(&href).starts_with("image/") {
+                String::new()
+            } else {
+                read_markup(&mut zip, &href)?.unwrap_or_default()
+            };
+            Ok((s.href.as_str(), text))
+        }))
     }
 }
 
-fn package_element(
-    name: &str,
-    e: &quick_xml::events::BytesStart,
-    opf_dir: &str,
-    items: &mut HashMap<String, Item>,
-    order: &mut Vec<String>,
-    rtl: &mut bool,
-    ncx_id: &mut Option<String>,
-) {
-    let a = attrs(e);
-    match name {
-        "item" => {
-            if let (Some(id), Some(href)) = (a.get("id"), a.get("href")) {
-                items.insert(
+impl Package {
+    fn element(&mut self, name: &str, e: &quick_xml::events::BytesStart, opf_dir: &str) {
+        let a = attrs(e);
+        match name {
+            "item" => {
+                let (Some(id), Some(href)) = (a.get("id"), a.get("href")) else { return };
+                if !self.items.contains_key(id) {
+                    self.resources.push(id.clone());
+                }
+                self.items.insert(
                     id.clone(),
                     Item {
                         href: resolve(opf_dir, href),
@@ -275,17 +403,127 @@ fn package_element(
                     },
                 );
             }
-        }
-        "itemref" => {
-            if let Some(id) = a.get("idref").filter(|_| a.get("linear").is_none_or(|l| l != "no")) {
-                order.push(id.clone());
+            "itemref" => {
+                let Some(id) = a.get("idref") else { return };
+                if a.get("linear").is_none_or(|l| l != "no") {
+                    self.order.push(id.clone());
+                }
+                self.page_spread.remove(id);
+                if let Some(properties) = a.get("properties") {
+                    for p in properties.split_ascii_whitespace() {
+                        let page = match p {
+                            "page-spread-left" | "rendition:page-spread-left" => "left",
+                            "page-spread-right" | "rendition:page-spread-right" => "right",
+                            "rendition:page-spread-center" => "center",
+                            _ => continue,
+                        };
+                        self.page_spread.insert(id.clone(), page);
+                    }
+                }
             }
+            "spine" => {
+                self.direction = a.get("page-progression-direction").cloned().unwrap_or_default();
+                self.ncx_id = a.get("toc").cloned();
+            }
+            _ => {}
         }
-        "spine" => {
-            *rtl = a.get("page-progression-direction").is_some_and(|d| d == "rtl");
-            *ncx_id = a.get("toc").cloned();
+    }
+}
+
+fn publication_link(item: &Item, page: Option<&str>, cover: Option<&str>) -> Value {
+    let mut link = json!({"href": encode_href(&item.href), "type": item.media_type});
+    let mut rels = Vec::new();
+    let mut contains = Vec::new();
+    for p in item.properties.split_ascii_whitespace() {
+        match p {
+            "nav" => rels.push("contents"),
+            "scripted" => contains.push("js"),
+            "mathml" | "svg" | "xmp" | "remote-resources" => contains.push(p),
+            _ => {}
         }
-        _ => {}
+    }
+    if cover == Some(item.href.as_str()) {
+        rels.push("cover");
+    }
+    match rels.as_slice() {
+        [] => {}
+        [rel] => link["rel"] = json!(rel),
+        _ => link["rel"] = json!(rels),
+    }
+    if let Some(page) = page {
+        link["properties"] = json!({"page": page});
+    }
+    if !contains.is_empty() {
+        if link["properties"].is_null() {
+            link["properties"] = json!({});
+        }
+        link["properties"]["contains"] = json!(contains);
+    }
+    link
+}
+
+fn legacy_fixed_layout(zip: &mut Zip) -> Result<bool, String> {
+    for path in ["META-INF/com.apple.ibooks.display-options.xml", "META-INF/com.kobobooks.display-options.xml"] {
+        if let Some(xml) = read_markup(zip, path)?
+            && let Some(fixed) = legacy_display_options(&xml)
+        {
+            return Ok(fixed);
+        }
+    }
+    Ok(false)
+}
+
+fn legacy_display_options(xml: &str) -> Option<bool> {
+    let mut reader = Reader::from_str(xml);
+    let mut depth = 0;
+    let mut root = false;
+    let mut platform = None;
+    let mut fixed = false;
+    loop {
+        match reader.read_event().ok()? {
+            Event::Start(e) => {
+                if depth == 0 {
+                    if root {
+                        return None;
+                    }
+                    root = true;
+                }
+                depth += 1;
+                match e.local_name().as_ref() {
+                    b"platform" if platform.is_none() => platform = Some(depth),
+                    b"option" if platform == Some(depth - 1) => {
+                        let named = attrs(&e).get("name").is_some_and(|n| n == "fixed-layout");
+                        if named {
+                            let value = reader.read_text(e.name()).ok()?;
+                            if !value.is_empty() {
+                                fixed = value == "true";
+                            }
+                            depth -= 1;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Event::Empty(e) => {
+                if depth == 0 {
+                    if root {
+                        return None;
+                    }
+                    root = true;
+                }
+                if e.local_name().as_ref() == b"platform" && platform.is_none() {
+                    platform = Some(usize::MAX);
+                }
+            }
+            Event::End(_) => {
+                if platform == Some(depth) {
+                    platform = Some(usize::MAX);
+                }
+                depth = depth.checked_sub(1)?;
+            }
+            Event::Eof => return (root && depth == 0).then_some(fixed),
+            _ => {}
+        }
     }
 }
 
@@ -383,9 +621,12 @@ fn read_metadata(elements: &[MetaElement], items: &HashMap<String, Item>, unique
 }
 
 /// The first image the first reading-order document shows (the server's fallback cover).
-fn first_image(zip: &mut Zip, first: Option<&Item>) -> Option<String> {
-    let item = first?;
-    let doc = read_entry(zip, &item.href)?;
+fn first_image(zip: &mut Zip, first: Option<&Item>) -> Result<Option<String>, String> {
+    let Some(item) = first else { return Ok(None) };
+    if item.media_type.starts_with("image/") {
+        return Ok(Some(item.href.clone()));
+    }
+    let Some(doc) = read_markup(zip, &item.href)? else { return Ok(None) };
     let dir = parent_dir(&item.href);
     let mut reader = Reader::from_str(&doc);
     loop {
@@ -398,10 +639,10 @@ fn first_image(zip: &mut Zip, first: Option<&Item>) -> Option<String> {
                     _ => None,
                 };
                 if let Some(src) = src {
-                    return Some(resolve(&dir, src));
+                    return Ok(Some(resolve(&dir, src)));
                 }
             }
-            Ok(Event::Eof) | Err(_) => return None,
+            Ok(Event::Eof) | Err(_) => return Ok(None),
             _ => {}
         }
     }
@@ -410,7 +651,7 @@ fn first_image(zip: &mut Zip, first: Option<&Item>) -> Option<String> {
 /// Where each element id sits in an XHTML file (0–1 of its bytes). Readium
 /// spreads a file's positions evenly over its bytes, so this is also how far
 /// through the file's positions the element falls.
-fn id_progressions(doc: &str) -> HashMap<String, f64> {
+fn id_progressions(doc: &str, wanted: &HashSet<String>) -> HashMap<String, f64> {
     let mut out = HashMap::new();
     let bytes = doc.as_bytes();
     let len = bytes.len();
@@ -439,12 +680,23 @@ fn id_progressions(doc: &str) -> HashMap<String, f64> {
         let start = j + 1;
         let Some(end) = bytes[start..].iter().position(|b| *b == quote) else { break };
         let id = &doc[start..start + end];
-        if !id.is_empty() {
+        if wanted.contains(id) {
             out.entry(id.to_string()).or_insert((at - 1) as f64 / len as f64);
         }
         i = start + end;
     }
     out
+}
+
+fn fragment_targets(entries: &[TocEntry], targets: &mut HashMap<String, HashSet<String>>) {
+    for entry in entries {
+        if let Some((file, fragment)) = entry.href.split_once('#')
+            && !fragment.is_empty()
+        {
+            targets.entry(percent_decode(file)).or_default().insert(percent_decode(fragment));
+        }
+        fragment_targets(&entry.children, targets);
+    }
 }
 
 fn place_fragments(entries: &mut [TocEntry], ids: &HashMap<String, HashMap<String, f64>>) {
@@ -479,11 +731,10 @@ fn toc_json(entries: &[TocEntry]) -> Value {
     )
 }
 
-fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, name: &str) -> Option<String> {
-    let mut f = zip.by_name(name).ok()?;
-    let mut bytes = Vec::with_capacity(f.size() as usize);
-    f.read_to_end(&mut bytes).ok()?;
-    Some(String::from_utf8_lossy(&bytes).into_owned())
+fn read_markup(zip: &mut Zip, name: &str) -> Result<Option<String>, String> {
+    Ok(zip
+        .read(name, MAX_MARKUP)?
+        .map(|bytes| String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())))
 }
 
 fn first_attr(xml: &str, tag: &[u8], attr: &str) -> Option<String> {
@@ -500,11 +751,12 @@ fn first_attr(xml: &str, tag: &[u8], attr: &str) -> Option<String> {
 }
 
 /// EPUB 3 nav: the `<nav epub:type="toc">` list, nested `ol > li > a`.
-fn nav_toc(xhtml: &str, dir: &str) -> Vec<TocEntry> {
+fn nav_toc(xhtml: &str, dir: &str) -> Result<Vec<TocEntry>, String> {
     let mut reader = Reader::from_str(xhtml);
     let mut in_toc = 0usize;
     let mut stack: Vec<Vec<TocEntry>> = Vec::new();
     let mut current: Option<(String, String)> = None;
+    let mut entries = 0;
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => {
@@ -515,7 +767,12 @@ fn nav_toc(xhtml: &str, dir: &str) -> Vec<TocEntry> {
                     }
                 } else if in_toc > 0 {
                     match name.as_slice() {
-                        b"ol" => stack.push(Vec::new()),
+                        b"ol" => {
+                            if stack.len() == MAX_TOC_DEPTH {
+                                return Err("This EPUB table of contents is nested too deeply.".into());
+                            }
+                            stack.push(Vec::new());
+                        }
                         b"a" | b"span" => {
                             let href = attrs(&e).get("href").map(|h| resolve(dir, h)).unwrap_or_default();
                             current = Some((href, String::new()));
@@ -547,6 +804,10 @@ fn nav_toc(xhtml: &str, dir: &str) -> Vec<TocEntry> {
                     }
                     b"a" | b"span" => {
                         if let (Some((href, text)), Some(top)) = (current.take(), stack.last_mut()) {
+                            entries += 1;
+                            if entries > MAX_TOC_ENTRIES {
+                                return Err("This EPUB table of contents has too many entries.".into());
+                            }
                             let title = collapse(&text);
                             top.push(TocEntry { title, href: encode_href(&href), ..Default::default() });
                         }
@@ -555,7 +816,7 @@ fn nav_toc(xhtml: &str, dir: &str) -> Vec<TocEntry> {
                         let children = stack.pop().unwrap_or_default();
                         match stack.last_mut().and_then(|top| top.last_mut()) {
                             Some(parent) => parent.children = children,
-                            None => return children,
+                            None => return Ok(children),
                         }
                     }
                     _ => {}
@@ -565,14 +826,15 @@ fn nav_toc(xhtml: &str, dir: &str) -> Vec<TocEntry> {
             _ => {}
         }
     }
-    stack.into_iter().next().unwrap_or_default()
+    Ok(stack.into_iter().next().unwrap_or_default())
 }
 
 /// EPUB 2 NCX: nested navPoints with navLabel/text and content@src.
-fn ncx_toc(xml: &str, dir: &str) -> Vec<TocEntry> {
+fn ncx_toc(xml: &str, dir: &str) -> Result<Vec<TocEntry>, String> {
     let mut reader = Reader::from_str(xml);
     let mut stack: Vec<(TocEntry, Vec<TocEntry>)> = vec![(TocEntry::default(), Vec::new())];
     let mut in_text = false;
+    let mut entries = 0;
     let set_src = |stack: &mut Vec<(TocEntry, Vec<TocEntry>)>, e: &quick_xml::events::BytesStart| {
         if let (Some((entry, _)), Some(src)) = (stack.last_mut(), attrs(e).get("src")) {
             entry.href = encode_href(&resolve(dir, src));
@@ -586,7 +848,16 @@ fn ncx_toc(xml: &str, dir: &str) -> Vec<TocEntry> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                b"navPoint" => stack.push((TocEntry::default(), Vec::new())),
+                b"navPoint" => {
+                    if stack.len() > MAX_TOC_DEPTH {
+                        return Err("This EPUB table of contents is nested too deeply.".into());
+                    }
+                    entries += 1;
+                    if entries > MAX_TOC_ENTRIES {
+                        return Err("This EPUB table of contents has too many entries.".into());
+                    }
+                    stack.push((TocEntry::default(), Vec::new()));
+                }
                 b"text" if stack.len() > 1 => in_text = true,
                 b"content" => set_src(&mut stack, &e),
                 _ => {}
@@ -608,7 +879,7 @@ fn ncx_toc(xml: &str, dir: &str) -> Vec<TocEntry> {
             _ => {}
         }
     }
-    stack.into_iter().next().map(|(_, c)| c).unwrap_or_default()
+    Ok(stack.into_iter().next().map(|(_, c)| c).unwrap_or_default())
 }
 
 #[cfg(test)]
@@ -618,8 +889,17 @@ mod tests {
     #[test]
     fn ids_in_file() {
         let doc = r#"<html><body><h1 id="a">A</h1><p data-id="x" id = 'b'>B</p></body></html>"#;
-        let ids = id_progressions(doc);
+        let ids = id_progressions(doc, &HashSet::from(["a".into(), "b".into()]));
         assert!(ids["a"] > 0.0 && ids["a"] < ids["b"]);
         assert!(!ids.contains_key("x"));
+    }
+
+    #[test]
+    fn bounds_navigation_tree_depth_before_building_a_nested_toc() {
+        let nested =
+            format!("<nav type='toc'>{}{}</nav>", "<ol>".repeat(MAX_TOC_DEPTH + 1), "</ol>".repeat(MAX_TOC_DEPTH + 1));
+        assert!(nav_toc(&nested, "").unwrap_err().contains("nested too deeply"));
+        let nested = format!("{}{}", "<navPoint>".repeat(MAX_TOC_DEPTH + 1), "</navPoint>".repeat(MAX_TOC_DEPTH + 1));
+        assert!(ncx_toc(&nested, "").unwrap_err().contains("nested too deeply"));
     }
 }

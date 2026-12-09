@@ -15,6 +15,10 @@ type Library struct {
 	Books          int    `json:"books"`
 	Missing        int    `json:"missing"`
 	Errors         int    `json:"errors"`
+	// Undated comics have no cover date; duplicates are copies of an issue that is
+	// listed once (backlog-comics C2.2, C2.3). Neither counts for non-comics.
+	Undated    int `json:"undated"`
+	Duplicates int `json:"duplicates"`
 }
 
 // SyncLibraries makes the libraries table match configuration (by name) and returns
@@ -81,9 +85,11 @@ func (s *Store) ScanFinished(ctx context.Context, id int64, scanErr error) error
 // non-zero, only libraries that user can access are returned.
 func (s *Store) Libraries(ctx context.Context, userID int64) ([]Library, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT l.id, l.name, l.root, l.scan_started_at, l.scan_finished_at, COALESCE(l.scan_error, ''),
-		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NULL),
+		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NULL AND duplicate_of IS NULL),
 		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NOT NULL),
-		(SELECT COUNT(*) FROM scan_errors WHERE library_id = l.id)
+		(SELECT COUNT(*) FROM scan_errors WHERE library_id = l.id),
+		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND format IN ('cbz', 'cbr') AND missing_since IS NULL AND duplicate_of IS NULL AND year IS NULL),
+		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NULL AND duplicate_of IS NOT NULL)
 		FROM libraries l
 		WHERE ? = 0 OR NOT EXISTS (SELECT 1 FROM user_libraries WHERE user_id = ?)
 		   OR l.id IN (SELECT library_id FROM user_libraries WHERE user_id = ?)
@@ -95,7 +101,7 @@ func (s *Store) Libraries(ctx context.Context, userID int64) ([]Library, error) 
 	out := []Library{}
 	for rows.Next() {
 		var l Library
-		if err := rows.Scan(&l.ID, &l.Name, &l.Root, &l.ScanStartedAt, &l.ScanFinishedAt, &l.ScanError, &l.Books, &l.Missing, &l.Errors); err != nil {
+		if err := rows.Scan(&l.ID, &l.Name, &l.Root, &l.ScanStartedAt, &l.ScanFinishedAt, &l.ScanError, &l.Books, &l.Missing, &l.Errors, &l.Undated, &l.Duplicates); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
