@@ -91,7 +91,9 @@ jobs:
           git switch -c monterrey-release-build
           bash desktop/tools/arch-package.sh
           bash desktop/tools/flatpak.sh
-          CARGO_TARGET_DIR="$LINUX_PACKAGES_CACHE/target" bash desktop/tools/size-check.sh
+          # linux-packages.sh builds in a target folder named for the pinned Rust.
+          rust=$(sed -n 's/^channel = "\(.*\)"/\1/p' desktop/rust-toolchain.toml)
+          CARGO_TARGET_DIR="$LINUX_PACKAGES_CACHE/target-rust$rust" bash desktop/tools/size-check.sh
           shopt -s nullglob
           debs=(desktop/target/packages/*.deb)
           rpms=(desktop/target/packages/*.rpm)

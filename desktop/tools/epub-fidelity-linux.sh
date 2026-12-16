@@ -3,6 +3,8 @@
 # Writes four pairs of PNGs and measurements for each.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+# The image linux-packages.sh builds, tagged with the Rust pinned in rust-toolchain.toml.
+rust=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$here/../rust-toolchain.toml")
 
 if [[ ${1:-} == --display ]]; then
     sandbox=$(mktemp -d)
@@ -102,7 +104,7 @@ drivers=$(mktemp -d)
 trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$drivers"' EXIT
 if [[ $bundle == *.deb ]]; then
     docker run --rm --network none --user "$(id -u):$(id -g)" \
-        -v "$here:/probe:ro" -v "$drivers:/drivers" monterrey-linux-build:22.04 bash -ec '
+        -v "$here:/probe:ro" -v "$drivers:/drivers" "monterrey-linux-build:22.04-rust$rust" bash -ec '
         cc -O2 -Wall -Wextra -Werror /probe/epub-fidelity-webkit.c -o /drivers/web $(pkg-config --cflags --libs webkit2gtk-4.1)
         cc -O2 -Wall -Wextra -Werror -fPIC -shared -DFIDELITY_PRELOAD /probe/epub-fidelity-webkit.c -o /drivers/desktop.so $(pkg-config --cflags --libs webkit2gtk-4.1) -ldl'
     fonts=()

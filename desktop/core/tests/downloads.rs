@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 fn call(core: &Core, method: &str, path_and_query: &str, body: Value) -> Response {
@@ -121,6 +121,20 @@ fn profile(dir: &Path, home: &str, away: Option<&str>, books: Value) -> Core {
     open(dir, home)
 }
 
+/// A profile folder reached through a symlink on Unix, so that a path as given and its
+/// canonical form differ there, as they always do on Windows (`\\?\C:\...`).
+fn linked(dir: &Path) -> PathBuf {
+    #[cfg(unix)]
+    {
+        let real = dir.join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, dir.join("link")).unwrap();
+        dir.join("link")
+    }
+    #[cfg(not(unix))]
+    dir.to_path_buf()
+}
+
 fn open(dir: &Path, home: &str) -> Core {
     let secrets = MemorySecrets::default();
     secrets.set(&format!("fixture@{home}"), "synthetic-credential").unwrap();
@@ -193,7 +207,7 @@ fn queued_downloads_pause_resume_and_cancel() {
     let fake = fake_server(HashMap::from([("a".to_string(), a.clone()), ("b".to_string(), b.clone())]), &[]);
     let dir = tempfile::tempdir().unwrap();
     let core = profile(
-        dir.path(),
+        &linked(dir.path()),
         &fake.address,
         None,
         json!({"a": book("A", None, a.len()), "b": book("B", None, b.len()), "c": book("C", None, 10),
@@ -243,7 +257,7 @@ fn next_in_series_remove_finished_and_the_storage_limit() {
     let fake = fake_server(files.clone(), &[]);
     let dir = tempfile::tempdir().unwrap();
     let core = profile(
-        dir.path(),
+        &linked(dir.path()),
         &fake.address,
         None,
         json!({

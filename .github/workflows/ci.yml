@@ -229,7 +229,7 @@ jobs:
       - run: docker build -f docker/Dockerfile -t monterrey:ci .
       - name: Smoke test
         run: |
-          docker run -d --name m -p 8080:8080 monterrey:ci
+          docker run -d --name monterrey-ci -p 8080:8080 monterrey:ci
           for _ in $(seq 1 20); do curl -fs localhost:8080/healthz && break; sleep 1; done
           curl -fs localhost:8080/api/info
-          docker rm -f m
+          docker rm -f monterrey-ci

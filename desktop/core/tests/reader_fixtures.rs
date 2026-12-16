@@ -518,6 +518,8 @@ fn cache_cleanup_follows_committed_library_removals_and_replacements() {
     let profile = Profile::new();
     let library = profile.0.join("shelf");
     fs::create_dir(&library).unwrap();
+    // As the library stores it: canonical, which on Windows is a \\?\ path.
+    let library = library.canonicalize().unwrap();
     let pdf = library.join("guide.pdf");
     let comic = library.join("comic.cbr");
     fs::write(&pdf, GUIDE).unwrap();

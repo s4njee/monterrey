@@ -316,6 +316,19 @@ impl Server {
         &self.downloads
     }
 
+    /// Whether a book is a downloaded copy: listed from the downloads folder, with its file
+    /// directly in it. `Store::add_file` records the folder as given but the file's path
+    /// canonical, which on Windows is a `\\?\` path and on macOS resolves the temporary
+    /// folder's symlink, so the path is compared with the canonical folder.
+    pub(crate) fn is_download(&self, book: &Book, canonical: &Path) -> bool {
+        book.folder.as_deref() == Some(self.downloads.as_path()) && book.path.parent() == Some(canonical)
+    }
+
+    /// The downloads folder as `Store::add_file` writes book paths, for `is_download`.
+    pub(crate) fn downloads_canonical(&self) -> PathBuf {
+        fs::canonicalize(&self.downloads).unwrap_or_else(|_| self.downloads.clone())
+    }
+
     /// A client for the signed-in account, unless the sign-in has expired.
     pub fn client(&self) -> Option<Client> {
         let account = self.account()?;
@@ -1462,12 +1475,8 @@ impl Core {
 
     /// Books downloaded from the server, in the managed downloads folder.
     fn downloaded_books(&self) -> Vec<Book> {
-        let dir = self.server.downloads_dir();
-        self.store
-            .books()
-            .into_iter()
-            .filter(|b| b.folder.as_deref() == Some(dir) && b.path.parent() == Some(dir))
-            .collect()
+        let canonical = self.server.downloads_canonical();
+        self.store.books().into_iter().filter(|b| self.server.is_download(b, &canonical)).collect()
     }
 
     /// Deletes a downloaded copy; the book stays listed from the server, with its state.
@@ -1578,9 +1587,7 @@ impl Core {
     /// Deletes a downloaded copy (the book stays on the server, with its state).
     pub(crate) fn remove_download(&self, id: &str, body: Value) -> Response {
         let Some(b) = self.store.book(id) else { return Response::error(404, "book not found") };
-        if b.folder.as_deref() != Some(self.server.downloads_dir())
-            || b.path.parent() != Some(self.server.downloads_dir())
-        {
+        if !self.server.is_download(&b, &self.server.downloads_canonical()) {
             return Response::error(400, "Only downloaded books can be removed here.");
         }
         if !b.path.to_str().is_some_and(|path| body["confirmPath"].as_str() == Some(path)) {
