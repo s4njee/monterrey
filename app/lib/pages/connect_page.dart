@@ -124,7 +124,7 @@ class _ConnectPageState extends State<ConnectPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Eyebrow('Monterrey', color: context.colors.accent),
+                  Eyebrow('Cafe', color: context.colors.accent),
                   const SizedBox(height: 10),
                   Text(
                     signIn ? 'Sign in' : 'Connect to your library',
@@ -285,7 +285,7 @@ class _NearbyServers extends StatelessWidget {
             child: Text(
               Platform.isIOS
                   ? 'No servers found. Enter the address below, or check that '
-                        'Local Network is on for Monterrey in Settings › Privacy.'
+                        'Local Network is on for Cafe in Settings › Privacy.'
                   : 'No servers found. Enter the address below.',
               style: caption,
             ),

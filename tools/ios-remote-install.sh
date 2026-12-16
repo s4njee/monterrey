@@ -56,6 +56,6 @@ say "Launching"
 if ! xcrun devicectl device process launch --device "$DEVICE" "$BUNDLE" >/dev/null 2>&1; then
   print "Installed, but iOS would not launch it yet. If this is the first install, open"
   print "Settings > General > VPN & Device Management on the device and trust your developer"
-  print "profile, then tap the Monterrey icon."
+  print "profile, then tap the Cafe icon."
 fi
 say "Done"

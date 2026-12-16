@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Monterrey</string>
+	<string>Cafe</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -63,7 +63,7 @@
 		</dict>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find Monterrey servers and connect to your library on your local network.</string>
+	<string>Find Cafe servers and connect to your library on your local network.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_monterrey._tcp</string>
