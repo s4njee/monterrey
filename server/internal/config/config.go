@@ -43,9 +43,13 @@ func (l Library) Spec() string { return strings.Join(l.Dirs(), "; ") }
 const UploadsLibrary = "Uploads"
 
 type Config struct {
-	Listen            string        // MONTERREY_LISTEN, default ":8080"
-	DataDir           string        // MONTERREY_DATA_DIR, default "/data" (database, covers, cache)
-	Libraries         []Library     // MONTERREY_LIBRARIES, "Name=/path,Other=/path;/other/path"; default "Library=/books"
+	Listen    string    // MONTERREY_LISTEN, default ":8080"
+	DataDir   string    // MONTERREY_DATA_DIR, default "/data" (database, covers, cache)
+	Libraries []Library // MONTERREY_LIBRARIES, optional: "Name=/path,Other=/path;/other/path"
+	// LibraryRoot is the folder admins pick library folders from in the browser
+	// (MONTERREY_LIBRARY_ROOT, default "/books"; SRV-2). Libraries set in MONTERREY_LIBRARIES
+	// can be anywhere.
+	LibraryRoot       string
 	UploadsDir        string        // MONTERREY_UPLOADS_DIR, optional writable library
 	PublicURL         *url.URL      // MONTERREY_PUBLIC_URL, optional; used for absolute links
 	WebDir            string        // MONTERREY_WEB_DIR, optional; built web app
@@ -106,11 +110,19 @@ func Load(getenv func(string) string) (Config, error) {
 		return c, &Error{"MONTERREY_LISTEN", c.Listen, "must be host:port or :port"}
 	}
 
-	libs, err := parseLibraries(get("MONTERREY_LIBRARIES", "Library=/books"))
-	if err != nil {
-		return c, err
+	// Without MONTERREY_LIBRARIES, libraries are set up in the browser (SRV-2).
+	var libs []Library
+	if spec := get("MONTERREY_LIBRARIES", ""); spec != "" {
+		var err error
+		if libs, err = parseLibraries(spec); err != nil {
+			return c, err
+		}
 	}
 	c.Libraries = libs
+	c.LibraryRoot = filepath.Clean(get("MONTERREY_LIBRARY_ROOT", "/books"))
+	if !filepath.IsAbs(c.LibraryRoot) {
+		return c, &Error{"MONTERREY_LIBRARY_ROOT", c.LibraryRoot, "must be an absolute path"}
+	}
 	if v := get("MONTERREY_COMIC_LIBRARIES", ""); v != "" {
 		for _, name := range strings.Split(v, ",") {
 			name = strings.TrimSpace(name)
@@ -130,6 +142,9 @@ func Load(getenv func(string) string) (Config, error) {
 			if strings.EqualFold(lib.Name, UploadsLibrary) || containsDir(lib.Path, dir) || containsDir(dir, lib.Path) {
 				return c, &Error{"MONTERREY_UPLOADS_DIR", dir, "Uploads needs a separate name and folder from MONTERREY_LIBRARIES"}
 			}
+		}
+		if ContainsDir(c.LibraryRoot, dir) || containsDir(dir, c.LibraryRoot) {
+			return c, &Error{"MONTERREY_UPLOADS_DIR", dir, "must be outside MONTERREY_LIBRARY_ROOT, where libraries are picked from"}
 		}
 		c.UploadsDir = dir
 		c.Libraries = append(c.Libraries, Library{Name: UploadsLibrary, Path: dir})
@@ -228,6 +243,21 @@ func containsDir(parent, child string) bool {
 	rel, err := filepath.Rel(parent, child)
 	return err == nil && filepath.IsLocal(rel)
 }
+
+// LibraryFromSpec reads one library's folders as Spec writes them ("/a; /b"), for
+// libraries kept in the database.
+func LibraryFromSpec(name, spec string) (Library, error) {
+	libs, err := parseLibraries("x=" + spec)
+	if err != nil {
+		return Library{}, err
+	}
+	lib := libs[0]
+	lib.Name = name
+	return lib, nil
+}
+
+// ContainsDir reports whether child is parent or inside it (both absolute and clean).
+func ContainsDir(parent, child string) bool { return parent == child || containsDir(parent, child) }
 
 func parseLibraries(spec string) ([]Library, error) {
 	var libs []Library

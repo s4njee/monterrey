@@ -1,0 +1,20 @@
+# Cafe (code name Monterrey) from the published image: save this file as compose.yaml,
+# change the books folder below, then run `docker compose up -d` and open
+# http://localhost:8080. The first visit creates the admin account; then Admin ▸ Libraries
+# picks your books folders. Every setting is described in the project's .env.example.
+services:
+  cafe:
+    image: ghcr.io/s4njee/cafe:latest
+    restart: unless-stopped
+    # Run as the owner of ./data, who must be able to read your books.
+    user: "1000:1000"
+    ports:
+      - "8080:8080"
+    environment:
+      # Apps find the server on your network when it uses the host's network (replace
+      # `ports:` with `network_mode: host`); without it, add the server by its address.
+      MONTERREY_DISCOVERY: "false"
+      # MONTERREY_PUBLIC_URL: https://books.example.com
+    volumes:
+      - /path/to/your/books:/books:ro # your books, comics and manga, read only
+      - ./data:/data # database, covers and backups

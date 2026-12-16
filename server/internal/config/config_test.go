@@ -19,8 +19,16 @@ func TestDefaults(t *testing.T) {
 	if c.Listen != ":8080" || c.DataDir != "/data" || c.ScanInterval != 6*time.Hour || !c.Watch || c.AllowRegistration {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
-	if len(c.Libraries) != 1 || c.Libraries[0].Name != "Library" || c.Libraries[0].Path != "/books" || c.Libraries[0].Folders != nil {
-		t.Fatalf("libraries = %+v", c.Libraries)
+	// Libraries are set up in the browser unless MONTERREY_LIBRARIES names them (SRV-2).
+	if len(c.Libraries) != 0 || c.LibraryRoot != "/books" {
+		t.Fatalf("libraries = %+v, root %q", c.Libraries, c.LibraryRoot)
+	}
+	if _, err := Load(env(map[string]string{"MONTERREY_LIBRARY_ROOT": "books"})); err == nil {
+		t.Fatal("a relative library root was accepted")
+	}
+	lib, err := LibraryFromSpec("Marvel", "/comics/a; /comics/b")
+	if err != nil || lib.Name != "Marvel" || lib.Path != "/comics" || !slices.Equal(lib.Dirs(), []string{"/comics/a", "/comics/b"}) {
+		t.Fatalf("LibraryFromSpec = %+v, %v", lib, err)
 	}
 }
 
@@ -69,7 +77,7 @@ func TestLibraryFolders(t *testing.T) {
 
 func TestUploadsDirectory(t *testing.T) {
 	c, err := Load(env(map[string]string{"MONTERREY_UPLOADS_DIR": "/data/uploads/"}))
-	if err != nil || len(c.Libraries) != 2 || c.Libraries[1].Name != UploadsLibrary || c.Libraries[1].Path != c.UploadsDir ||
+	if err != nil || len(c.Libraries) != 1 || c.Libraries[0].Name != UploadsLibrary || c.Libraries[0].Path != c.UploadsDir ||
 		c.UploadsDir != "/data/uploads" {
 		t.Fatalf("upload configuration: %+v, %v", c, err)
 	}

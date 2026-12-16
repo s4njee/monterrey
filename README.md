@@ -206,21 +206,51 @@ connect one.
 
 ## Running your own server
 
-1. Copy the example settings and point `BOOKS_DIR` at your books:
+The server is published as a Docker image for 64-bit Intel and ARM machines (a NAS, a
+Raspberry Pi 4 or 5, a rented server), so you don't need this repository to run it.
 
-   ```bash
-   cp .env.example .env
+1. Save this as `compose.yaml` in a new folder, and change `/path/to/your/books`:
+
+   ```yaml
+   services:
+     cafe:
+       image: ghcr.io/s4njee/cafe:latest
+       restart: unless-stopped
+       user: "1000:1000" # owns ./data and can read your books
+       ports:
+         - "8080:8080"
+       volumes:
+         - /path/to/your/books:/books:ro
+         - ./data:/data
    ```
 
-2. Start the server. `make up` creates `./data` (so it's owned by you) and runs Docker Compose:
+   The same file, with notes, is [docker/compose.yaml](docker/compose.yaml).
+
+2. Start it:
 
    ```bash
-   make up
+   mkdir -p data && docker compose up -d
    ```
 
-3. Open <http://localhost:8080>. On first run you create the admin account; after that
-   the page asks readers to sign in. **Admin** lists the libraries and any unreadable files,
-   has **Rescan now**, and lets you add readers, reset passwords and sign out devices.
+3. Open <http://localhost:8080> and create the admin account.
+4. In **Admin → Libraries**, pick the folders that hold your books. Give each a name and a
+   kind: **Books**, **Comics**, or **Manga** (whose comics read right to left). Each folder
+   becomes a library, scanned straight away, that you can share with some readers or all of
+   them. You can rename, rescan and remove libraries there later; removing one keeps
+   everyone's reading history in case you add the folder again.
+
+**Admin** also lists any unreadable files, and lets you add readers, reset passwords and
+sign out devices.
+
+To build the image from this repository instead, copy `.env.example` to `.env`, set
+`BOOKS_DIR`, and run `make up` (it creates `./data`, so it's owned by you, and runs
+[compose.yaml](compose.yaml)).
+
+Libraries can also be fixed in settings with `MONTERREY_LIBRARIES` (see `.env.example`).
+They show in Admin as set by the environment; only their kind can change there. A
+library taken out of `MONTERREY_LIBRARIES` isn't deleted: it stays, with its books, as one
+you manage in Admin. Servers set up before libraries could be added in the browser, which
+used the default `Library=/books`, keep that library this way.
 
 To enable admin uploads with Compose, set `MONTERREY_UPLOADS_DIR=/data/uploads` in
 `.env` and recreate the service with `make up`. In **Admin → Libraries**, drop EPUB
@@ -241,7 +271,7 @@ The HTTP API is described in [server/api/openapi.yaml](server/api/openapi.yaml).
 
 | Path in the container | What |
 |---|---|
-| `/books` | Your library, mounted read-only |
+| `/books` | Your books, mounted read-only; libraries are picked from the folders in it (`MONTERREY_LIBRARY_ROOT`) |
 | `/data/monterrey.db` | SQLite database (users, books, reading state) |
 | `/data/covers`, `/data/cache` | Cover thumbnails and resized comic pages (safe to delete; rebuilt on demand or next scan) |
 

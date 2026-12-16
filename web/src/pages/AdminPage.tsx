@@ -5,13 +5,13 @@ import {
   type AdminLibrary,
   type Device,
   type ScanError,
-  type ScanProgress,
   type ServerStatus,
   type UndatedComic,
   type User,
 } from '../api'
 import { BookUploads } from './BookUploads'
 import { DevicesTable } from './DevicesTable'
+import { LibrariesSection } from './LibrariesSection'
 import { PasswordForm } from './PasswordForm'
 import styles from './pages.module.css'
 
@@ -89,13 +89,6 @@ function CatalogAccess({ onCreate }: { onCreate: () => void }) {
       {error && <p className={styles.errorText} role="alert">{error}</p>}
     </form>}
   </section>
-}
-
-/** "Scanning: 12,000 found", then "Scanning: read 300 of 23,000". */
-function scanning(p: ScanProgress) {
-  return p.phase === 'finding'
-    ? `Scanning: ${p.found.toLocaleString()} found`
-    : `Scanning: read ${p.read.toLocaleString()} of ${p.total.toLocaleString()}`
 }
 
 /** 1.2 GB, 850 MB: sizes as people read them (powers of 1000, like the server's messages). */
@@ -192,56 +185,8 @@ export function AdminPage({ me }: { me: User }) {
       )}
 
       {me.isAdmin && (
-        <section>
-          <div className={styles.sectionHeader}>
-            <h2 className="t-section-title">Libraries</h2>
-            <button
-              className={styles.secondaryButton}
-              onClick={() =>
-                act(async () => {
-                  await api('POST', '/api/admin/scan', {})
-                  setTimeout(reload, 1500)
-                }, 'Rescan started.')
-              }
-            >
-              Rescan now
-            </button>
-          </div>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Folders</th>
-                <th>Books</th>
-                <th>Missing</th>
-                <th>Unreadable</th>
-                <th>Last scan</th>
-              </tr>
-            </thead>
-            <tbody>
-              {libs.map((l) => (
-                <tr key={l.id}>
-                  <td>{l.name}</td>
-                  <td className={styles.mono}>{l.root}</td>
-                  <td>
-                    {l.books}
-                    {l.duplicates > 0 && <div className="t-caption">{l.duplicates} copies listed once</div>}
-                  </td>
-                  <td>{l.missing}</td>
-                  <td>{l.errors}</td>
-                  <td>
-                    {l.scan ? (
-                      <span role="status">{scanning(l.scan)}</span>
-                    ) : l.scanError ? (
-                      <span className={styles.errorText}>{l.scanError}</span>
-                    ) : (
-                      when(l.scanFinishedAt)
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div>
+          <LibrariesSection libs={libs} act={act} reload={reload} />
           {libs.some((lib) => lib.writable) && <BookUploads onComplete={reload} />}
           {libs.filter((lib) => lib.undated > 0).map((lib) => (
             <UndatedComics key={lib.id} library={lib} />
@@ -261,7 +206,7 @@ export function AdminPage({ me }: { me: User }) {
               </ul>
             </details>
           )}
-        </section>
+        </div>
       )}
 
       {me.isAdmin && (

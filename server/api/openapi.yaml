@@ -266,7 +266,13 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { type: object, properties: { id: { type: integer }, name: { type: string }, books: { type: integer } } }
+                items:
+                  type: object
+                  properties:
+                    id: { type: integer }
+                    name: { type: string }
+                    books: { type: integer }
+                    kind: { type: string, enum: [books, comics, manga], description: Sets reading defaults; a Manga library's comics read right to left }
         "401": { $ref: "#/components/responses/Error" }
   /api/home:
     get:
@@ -726,6 +732,8 @@ paths:
                     id: { type: integer }
                     name: { type: string }
                     root: { type: string, description: "The library's folders, separated by \"; \"" }
+                    source: { type: string, enum: [env, web], description: "env: set in MONTERREY_LIBRARIES (folders and name fixed there); web: added in Admin" }
+                    kind: { type: string, enum: [books, comics, manga] }
                     scanStartedAt: { type: integer }
                     scanFinishedAt: { type: integer }
                     scanError: { type: string }
@@ -744,6 +752,95 @@ paths:
                         read: { type: integer, description: New and changed books read so far }
                         total: { type: integer, description: New and changed books to read, once found }
         "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: adminCreateLibrary
+      summary: Add a library from a folder in the books folder (admin)
+      description: |
+        The folder must be inside MONTERREY_LIBRARY_ROOT (default /books), after following
+        links, and must not overlap another library, the data folder or uploads. Adding the
+        folder of a removed library brings it back with its books and reading history. The
+        library is scanned straight away.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, path]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 64, description: "Without , = or ;" }
+                path: { type: string, description: An absolute folder path inside the books folder }
+                kind: { type: string, enum: [books, comics, manga], default: books }
+      responses:
+        "201": { description: The library, without counts }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/admin/libraries/{id}:
+    patch:
+      operationId: adminUpdateLibrary
+      summary: Rename a library or change its kind (admin)
+      description: A library set in MONTERREY_LIBRARIES can change its kind but not its name.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, minLength: 1, maxLength: 64 }
+                kind: { type: string, enum: [books, comics, manga] }
+      responses:
+        "200": { description: The library, without counts }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: adminRemoveLibrary
+      summary: Remove a library added in Admin
+      description: |
+        Its books are hidden, not deleted: adding the same folder again brings them back with
+        everyone's reading history. Libraries set in MONTERREY_LIBRARIES are removed there.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/admin/folders:
+    get:
+      operationId: adminListFolders
+      summary: Folders in one folder of the books folder, for picking a library's folder (admin)
+      parameters:
+        - { name: path, in: query, schema: { type: string }, description: An absolute folder inside the books folder; the books folder itself when left out }
+      responses:
+        "200":
+          description: The folder and the folders in it
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  root: { type: string, description: The books folder (MONTERREY_LIBRARY_ROOT) }
+                  path: { type: string }
+                  parent: { type: string, description: Absent for the books folder itself }
+                  books: { type: integer, description: Book files directly in this folder }
+                  library: { type: string, description: The library this folder is in or holds }
+                  more: { type: boolean, description: More than 1000 folders; the rest aren't listed }
+                  folders:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        path: { type: string }
+                        books: { type: integer }
+                        folders: { type: integer }
+                        library: { type: string, description: "Set when the folder can't be added: the library it's in or holds" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error", description: Adding libraries in the browser is turned off }
+        "409": { $ref: "#/components/responses/Error", description: The books folder can't be read }
   /api/admin/libraries/{id}/undated:
     get:
       operationId: adminUndatedComics

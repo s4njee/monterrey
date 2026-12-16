@@ -45,9 +45,11 @@ folders appears twice, once in each library.
    cp .env.example .env
    ```
 
-   `MONTERREY_LIBRARIES=Library=/books` makes the whole folder one library. Use
-   `Books=/books/Books,Comics=/books/Comics` to split it by subfolder. `MONTERREY_UID`/`GID`
-   must be able to read `BOOKS_DIR`. All options are described in `.env.example`.
+   Libraries are added in the browser (Admin → Libraries) from the folders in `BOOKS_DIR`.
+   To fix them in settings instead, `MONTERREY_LIBRARIES=Library=/books` makes the whole
+   folder one library, and `Books=/books/Books,Comics=/books/Comics` splits it by subfolder.
+   `MONTERREY_UID`/`GID` must be able to read `BOOKS_DIR`. All options are described in
+   `.env.example`.
 
    **More folders.** To serve folders from elsewhere on the machine (here `~/ebooks`), mount them
    in `compose.override.yaml` (gitignored; Docker Compose merges it automatically) and give each

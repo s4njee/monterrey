@@ -54,6 +54,17 @@ func (s *Scanner) Run(ctx context.Context, watch bool, interval time.Duration) {
 		select {
 		case <-ctx.Done():
 			return
+		case r := <-s.added:
+			if w != nil {
+				for _, dir := range r.Dirs() {
+					s.watchTree(w, dir)
+				}
+			}
+			go func() {
+				if _, err := s.Scan(ctx, r.ID); err != nil {
+					s.Log.Error("scan of a new library failed", "library", r.Name, "err", err)
+				}
+			}()
 		case <-tick:
 			s.ScanAll(ctx)
 		case ev, ok := <-events:

@@ -851,3 +851,84 @@ button.avatar {
   text-underline-offset: 3px;
 }
 .textSearchResults mark { color: inherit; background: var(--color-fill-subtle); font-weight: 700; }
+
+/* Libraries in Admin (backlog-server.md SRV-2) */
+.kindSelect {
+  font: 400 14px var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-fill-subtle);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  padding: 6px 8px;
+}
+.inlineForm .kindSelect {
+  padding: 12px 10px;
+  font-size: 15px;
+}
+.kindSelect:focus {
+  border-color: var(--color-accent);
+}
+.addLibrary {
+  margin-top: var(--space-s16);
+  padding: var(--space-s16);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+  max-width: 760px;
+}
+.addLibrary .hint {
+  margin: var(--space-s10) 0 0;
+}
+.folderCrumbs {
+  font: 400 14px var(--font-sans);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.folderCrumbs .linkButton {
+  font-size: 14px;
+}
+.folderList {
+  list-style: none;
+  margin: var(--space-s10) 0 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  border-top: 1px solid var(--color-line);
+}
+.folderList > li {
+  border-bottom: 1px solid var(--color-line);
+}
+.folderList > li.hint {
+  padding: 10px 0;
+}
+.folderButton {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-s12);
+  width: 100%;
+  padding: 10px 4px;
+  font: 400 14px var(--font-sans);
+  color: var(--color-ink);
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.folderButton:hover,
+.folderButton:focus-visible {
+  background: var(--color-fill-subtle);
+}
+.folderName::before {
+  content: '▸ ';
+  color: var(--color-text-tertiary);
+}
+@media (max-width: 600px) {
+  .librariesTable th:nth-child(n + 5):nth-child(-n + 7),
+  .librariesTable td:nth-child(n + 5):nth-child(-n + 7) {
+    display: none;
+  }
+}
+a.primaryButton {
+  display: inline-block;
+  text-decoration: none;
+}

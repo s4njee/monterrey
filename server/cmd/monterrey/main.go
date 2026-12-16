@@ -98,11 +98,15 @@ func run(cfg config.Config, log *slog.Logger) error {
 		}
 	}
 
-	libs := map[string]string{}
+	envLibs := make([]store.EnvLibrary, 0, len(cfg.Libraries))
 	for _, l := range cfg.Libraries {
-		libs[l.Name] = l.Spec()
+		kind := store.KindBooks
+		if l.ComicsOnly {
+			kind = store.KindComics
+		}
+		envLibs = append(envLibs, store.EnvLibrary{Name: l.Name, Root: l.Spec(), Kind: kind})
 	}
-	ids, err := st.SyncLibraries(ctx, libs)
+	ids, err := st.SyncLibraries(ctx, envLibs)
 	if err != nil {
 		return fmt.Errorf("libraries: %w", err)
 	}
@@ -112,11 +116,30 @@ func run(cfg config.Config, log *slog.Logger) error {
 			ID: ids[l.Name], Name: l.Name, Path: l.Path, Folders: l.Folders, ComicsOnly: l.ComicsOnly,
 			Writable: cfg.UploadsDir != "" && l.Name == config.UploadsLibrary,
 		})
-		for _, dir := range l.Dirs() {
+	}
+	// Libraries set up in Admin (SRV-2).
+	webLibs, err := st.WebLibraries(ctx)
+	if err != nil {
+		return fmt.Errorf("libraries: %w", err)
+	}
+	for _, l := range webLibs {
+		lib, err := config.LibraryFromSpec(l.Name, l.Root)
+		if err != nil {
+			log.Error("library folders can't be read; fix or remove it in Admin", "library", l.Name, "folders", l.Root, "err", err)
+			continue
+		}
+		roots = append(roots, library.Root{ID: l.ID, Name: l.Name, Path: lib.Path, Folders: lib.Folders})
+	}
+	for _, r := range roots {
+		for _, dir := range r.Dirs() {
 			if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
-				log.Warn("library folder is not available yet", "library", l.Name, "path", dir)
+				log.Warn("library folder is not available yet", "library", r.Name, "path", dir)
 			}
 		}
+	}
+	if len(roots) == 0 {
+		log.Info("no libraries yet: an admin adds them in the browser under Admin, from folders in MONTERREY_LIBRARY_ROOT",
+			"root", cfg.LibraryRoot)
 	}
 	scanner := library.NewScanner(st, cfg.DataDir, roots, log, cfg.MissingGrace)
 	go scanner.Run(ctx, cfg.Watch, cfg.ScanInterval)
@@ -148,6 +171,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 			Logger: log, Store: st, Scanner: scanner, DataDir: cfg.DataDir, Web: web, Publications: spike,
 			PublicURL: cfg.PublicURL, AllowRegistration: cfg.AllowRegistration, SessionTTL: cfg.SessionTTL, Background: ctx,
 			TrustedProxies: cfg.TrustedProxies, PageCache: pages, Backups: backups, MinFree: cfg.MinFree,
+			LibraryRoot: cfg.LibraryRoot, UploadsDir: cfg.UploadsDir,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

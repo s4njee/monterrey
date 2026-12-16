@@ -67,7 +67,7 @@ func newFixture(t *testing.T, files map[string]string) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	ids, err := st.SyncLibraries(ctx, map[string]string{"Test": libDir})
+	ids, err := st.SyncLibraries(ctx, []store.EnvLibrary{{Name: "Test", Root: libDir}})
 	if err != nil {
 		t.Fatal(err)
 	}

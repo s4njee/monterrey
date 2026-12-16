@@ -198,10 +198,16 @@ export type Home = {
   total: number
 }
 
+/** Sets reading defaults: a Manga library's comics read right to left (SRV-8). */
+export type LibraryKind = 'books' | 'comics' | 'manga'
+
 export type AdminLibrary = {
   id: number
   name: string
   root: string
+  /** env: set in MONTERREY_LIBRARIES, so only its kind can change here; web: added in Admin. */
+  source: 'env' | 'web'
+  kind: LibraryKind
   scanStartedAt?: number
   scanFinishedAt?: number
   scanError?: string
@@ -215,6 +221,18 @@ export type AdminLibrary = {
   writable?: boolean
   /** Present while the library is being scanned. */
   scan?: ScanProgress
+}
+
+/** GET /api/admin/folders: one folder of the books folder, for picking a library (SRV-2). */
+export type FolderListing = {
+  root: string
+  path: string
+  parent?: string
+  books: number
+  /** The library this folder is in or holds. */
+  library?: string
+  folders: { name: string; path: string; books: number; folders: number; library?: string }[]
+  more?: boolean
 }
 
 /** How far a running scan has got: finding files, then reading new and changed ones. */

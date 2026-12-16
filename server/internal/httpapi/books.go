@@ -102,7 +102,7 @@ type fileInfo struct {
 func summarize(b *store.BookWithState) bookSummary {
 	s := bookSummary{
 		ID: b.ID, Format: b.Format, Title: b.Title, Subtitle: b.Subtitle, Series: b.Series, SeriesIndex: b.SeriesIndex,
-		Year: b.Year, Month: b.Month, PageCount: b.PageCount, ReadingDirection: b.ReadingDirection, LibraryID: b.LibraryID,
+		Year: b.Year, Month: b.Month, PageCount: b.PageCount, ReadingDirection: b.Direction(), LibraryID: b.LibraryID,
 		Authors: make([]string, len(b.Authors)),
 		State:   bookState{Status: b.State.Status, TotalProgression: b.State.TotalProgression, LastOpenedAt: b.State.LastOpenedAt},
 	}
@@ -293,10 +293,11 @@ func (a *api) libraries(w http.ResponseWriter, r *http.Request) {
 		ID    int64  `json:"id"`
 		Name  string `json:"name"`
 		Books int    `json:"books"`
+		Kind  string `json:"kind"`
 	}
 	out := make([]lib, len(libs))
 	for i, l := range libs {
-		out[i] = lib{l.ID, l.Name, l.Books}
+		out[i] = lib{l.ID, l.Name, l.Books, l.Kind}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -634,7 +635,7 @@ func (a *api) pages(w http.ResponseWriter, r *http.Request) {
 			out[i].Href, out[i].URL = p.Name, fmt.Sprintf("/api/books/%s/pages/%d", b.ID, i)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"readingDirection": b.ReadingDirection, "pages": out})
+	writeJSON(w, http.StatusOK, map[string]any{"readingDirection": b.Direction(), "pages": out})
 }
 
 // fileName is the book's file name, or for an issue of an archive of several, its

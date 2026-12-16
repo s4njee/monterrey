@@ -328,6 +328,18 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
       </header>
       <div className={styles.rule} />
       <AdminPage me={user} />
-    </> : <LibraryPage key={user.id} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth} />}
+    </> : <LibraryPage key={user.id} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
+      emptyLibrary={<div className={styles.welcome}>
+        <p className="t-card-title">No books yet</p>
+        {user.isAdmin ? <>
+          <p className={`t-body ${styles.secondary}`}>Choose the folders that hold your books, and each becomes a library.</p>
+          <div className={styles.welcomeActions}>
+            <a href="/admin" className={styles.primaryButton}
+              onClick={(e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); navigate('/admin') } }}>
+              Add a library
+            </a>
+          </div>
+        </> : <p className={`t-body ${styles.secondary}`}>An admin of this server hasn't added a library you can see yet.</p>}
+      </div>} />}
   </main>
 }

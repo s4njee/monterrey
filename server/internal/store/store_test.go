@@ -48,7 +48,7 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	libs, _ := s.SyncLibraries(ctx, map[string]string{"Books": "/books"})
+	libs, _ := s.SyncLibraries(ctx, []EnvLibrary{{Name: "Books", Root: "/books"}})
 	id, err := s.SaveBook(ctx, book(libs["Books"], "a.epub", "Middlemarch", "fp1"))
 	if err != nil {
 		t.Fatal(err)
@@ -71,6 +71,9 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 	}
 	// Restore the old token schema too, then apply 0005 and later migrations.
 	if _, err := s.DB.ExecContext(ctx, `ALTER TABLE tokens DROP COLUMN scope;
+		ALTER TABLE libraries DROP COLUMN source;
+		ALTER TABLE libraries DROP COLUMN kind;
+		ALTER TABLE libraries DROP COLUMN removed_at;
 		DROP TABLE book_passages;
 		DROP TABLE book_text_fts;
 		DELETE FROM schema_migrations WHERE version >= 5`); err != nil {
@@ -124,7 +127,7 @@ func TestBooksLifecycle(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	s.SetClock(func() time.Time { return now })
 
-	libs, err := s.SyncLibraries(ctx, map[string]string{"Books": "/books", "Comics": "/comics"})
+	libs, err := s.SyncLibraries(ctx, []EnvLibrary{{Name: "Books", Root: "/books"}, {Name: "Comics", Root: "/comics"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,5 +248,37 @@ func TestTokens(t *testing.T) {
 	_ = s.UpdateUser(ctx, u.ID, false, true, nil) // disable
 	if _, _, err := s.Authenticate(ctx, "hash2"); !errors.Is(err, ErrNotFound) {
 		t.Fatal("disabled user's token still works")
+	}
+}
+
+// TestLibrariesDroppedFromConfigStay checks a library taken out of MONTERREY_LIBRARIES
+// keeps its books and becomes one managed in Admin (SRV-2).
+func TestLibrariesDroppedFromConfigStay(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	ids, err := s.SyncLibraries(ctx, []EnvLibrary{{Name: "Books", Root: "/books"}, {Name: "Manga", Root: "/manga", Kind: KindManga}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveBook(ctx, book(ids["Manga"], "a.cbz", "Volume 1", "fp1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SyncLibraries(ctx, []EnvLibrary{{Name: "Books", Root: "/books"}}); err != nil {
+		t.Fatal(err)
+	}
+	web, err := s.WebLibraries(ctx)
+	if err != nil || len(web) != 1 || web[0].ID != ids["Manga"] || web[0].Kind != KindManga || web[0].Root != "/manga" {
+		t.Fatalf("web libraries %+v, %v", web, err)
+	}
+	libs, _ := s.Libraries(ctx, 0)
+	if len(libs) != 2 || libs[1].Books != 1 || libs[1].Source != SourceWeb || libs[0].Source != SourceEnv {
+		t.Fatalf("libraries %+v", libs)
+	}
+	// Named in configuration again, it's back to being set there.
+	if _, err := s.SyncLibraries(ctx, []EnvLibrary{{Name: "Manga", Root: "/manga"}}); err != nil {
+		t.Fatal(err)
+	}
+	if web, _ := s.WebLibraries(ctx); len(web) != 1 || web[0].Name != "Books" {
+		t.Fatalf("web libraries after re-adding to config: %+v", web)
 	}
 }

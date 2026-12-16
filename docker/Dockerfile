@@ -1,8 +1,11 @@
 # syntax=docker/dockerfile:1
 # Monterrey server image: Go binary + built web reader, on distroless.
 # Build from the repo root: docker build -f docker/Dockerfile -t monterrey .
+# Multi-arch (SRV-1): the web app and the Go binary are built on the build machine's own
+# platform, and Go cross-compiles for each target, so no stage runs under emulation:
+#   docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile .
 
-FROM node:26-alpine AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -11,7 +14,7 @@ COPY web/ ./
 COPY design/*.json /design/
 RUN npm run build
 
-FROM golang:1.27-alpine AS server
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS server
 WORKDIR /src
 # readium_nocloud drops go-toolkit's S3/GCS support and its cloud SDKs. nodynamic: AVIF
 # pages are decoded by libavif built to WASM (the image has no libavif to load).
@@ -24,8 +27,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     for try in 1 2 3 4 5; do go mod download && exit 0; sleep 5; done; exit 1
 COPY server/ ./
 ARG VERSION=dev
+ARG TARGETOS=linux
+ARG TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
     -ldflags "-s -w -X monterrey/server/internal/httpapi.Version=${VERSION}" \
     -o /out/monterrey ./cmd/monterrey \
  && mkdir -p /out/data /out/books
@@ -39,7 +44,8 @@ COPY --from=server --chown=65532:65532 /out/data /data
 COPY --from=server /out/books /books
 ENV MONTERREY_LISTEN=:8080 \
     MONTERREY_WEB_DIR=/app/web \
-    MONTERREY_DATA_DIR=/data
+    MONTERREY_DATA_DIR=/data \
+    MONTERREY_LIBRARY_ROOT=/books
 EXPOSE 8080
 VOLUME ["/data"]
 # Override with `user:` in compose to match the owner of your data directory (e.g. 1000:1000).

@@ -46,7 +46,7 @@ func TestPerformance5000(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	ids, _ := st.SyncLibraries(ctx, map[string]string{"Perf": libDir})
+	ids, _ := st.SyncLibraries(ctx, []store.EnvLibrary{{Name: "Perf", Root: libDir}})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	sc := library.NewScanner(st, t.TempDir(), []library.Root{{ID: ids["Perf"], Name: "Perf", Path: libDir}}, log, 0)
 

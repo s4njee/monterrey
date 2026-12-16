@@ -78,9 +78,9 @@ func newAppWithUploadDir(t *testing.T, withBooks bool, web fstest.MapFS, uploads
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	libs := map[string]string{"Books": libDir}
+	libs := []store.EnvLibrary{{Name: "Books", Root: libDir}}
 	if uploads != "" {
-		libs["Uploads"] = uploads
+		libs = append(libs, store.EnvLibrary{Name: "Uploads", Root: uploads})
 	}
 	ids, err := st.SyncLibraries(ctx, libs)
 	if err != nil {

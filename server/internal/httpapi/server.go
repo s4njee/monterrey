@@ -54,6 +54,11 @@ type Options struct {
 	MinFree int64
 	// StartedAt is when the server started (for the admin page); New uses now if zero.
 	StartedAt time.Time
+	// LibraryRoot is the folder admins pick library folders from (SRV-2); "" turns adding
+	// libraries in the browser off.
+	LibraryRoot string
+	// UploadsDir is the uploads library's folder, kept apart from libraries added in Admin.
+	UploadsDir string
 }
 
 type api struct {
@@ -127,6 +132,10 @@ var routes = []route{
 	{"DELETE", "/api/admin/users/{id}", admin, (*api).adminDeleteUser},
 	{"POST", "/api/admin/users/{id}/password", admin, (*api).adminSetPassword},
 	{"GET", "/api/admin/libraries", admin, (*api).adminLibraries},
+	{"POST", "/api/admin/libraries", admin, (*api).adminCreateLibrary},
+	{"PATCH", "/api/admin/libraries/{id}", admin, (*api).adminUpdateLibrary},
+	{"DELETE", "/api/admin/libraries/{id}", admin, (*api).adminRemoveLibrary},
+	{"GET", "/api/admin/folders", admin, (*api).adminFolders},
 	{"GET", "/api/admin/libraries/{id}/undated", admin, (*api).adminUndated},
 	{"POST", "/api/admin/uploads", admin, (*api).adminUpload},
 	{"POST", "/api/admin/scan", admin, (*api).adminScan},

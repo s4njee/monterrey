@@ -141,6 +141,9 @@ func removeCovers(dataDir, bookID string) {
 // comicFormats are the formats a comics-only library indexes.
 var comicFormats = map[string]bool{"cbz": true, "cbr": true}
 
+// IsBookFile reports whether the scanner reads a file with this name (EPUB, PDF, CBZ, CBR).
+func IsBookFile(name string) bool { return formatOf(name) != "" }
+
 func formatOf(name string) string {
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".epub":

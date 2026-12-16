@@ -59,6 +59,8 @@ type Scanner struct {
 	roots    map[int64]Root
 	locks    map[int64]*sync.Mutex
 	progress map[int64]*progress
+	// added carries libraries added while Run is running, so it watches and scans them.
+	added chan Root
 }
 
 // Progress is how far a running scan has got.
@@ -93,6 +95,7 @@ func NewScanner(st *store.Store, dataDir string, roots []Root, log *slog.Logger,
 	s := &Scanner{
 		Store: st, DataDir: dataDir, Log: log, MissingGrace: grace,
 		roots: map[int64]Root{}, locks: map[int64]*sync.Mutex{}, progress: map[int64]*progress{},
+		added: make(chan Root, 16),
 	}
 	for _, r := range roots {
 		s.roots[r.ID] = r
@@ -111,8 +114,49 @@ func (s *Scanner) Roots() []Root {
 	return out
 }
 
+// Add starts keeping a library added in Admin (SRV-2): Run watches its folders and scans
+// it straight away.
+func (s *Scanner) Add(r Root) {
+	s.mu.Lock()
+	s.roots[r.ID] = r
+	if s.locks[r.ID] == nil {
+		s.locks[r.ID] = &sync.Mutex{}
+	}
+	s.mu.Unlock()
+	select {
+	case s.added <- r:
+	default: // Run is behind; the next periodic scan finds it
+		s.Log.Warn("library added while many others were waiting; it is scanned on the next pass", "library", r.Name)
+	}
+}
+
+// Rename changes a library's name for logs and scan reports.
+func (s *Scanner) Rename(id int64, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.roots[id]; ok {
+		r.Name = name
+		s.roots[id] = r
+	}
+}
+
+// Remove stops scanning and watching a library removed in Admin. A scan already running
+// finishes; the library's books stay hidden because the library is removed.
+func (s *Scanner) Remove(id int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.roots, id)
+}
+
+func (s *Scanner) root(id int64) (Root, *sync.Mutex, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.roots[id]
+	return r, s.locks[id], ok
+}
+
 func (s *Scanner) UploadRoot() (Root, bool) {
-	for _, root := range s.roots {
+	for _, root := range s.Roots() {
 		if root.Writable {
 			return root, true
 		}
@@ -159,11 +203,10 @@ type job struct {
 // files are skipped (size + mtime), vanished files are marked missing, and books
 // missing for longer than MissingGrace are purged.
 func (s *Scanner) Scan(ctx context.Context, libraryID int64) (Stats, error) {
-	root, ok := s.roots[libraryID]
+	root, lock, ok := s.root(libraryID)
 	if !ok {
 		return Stats{}, fmt.Errorf("unknown library %d", libraryID)
 	}
-	lock := s.locks[libraryID]
 	lock.Lock()
 	defer lock.Unlock()
 

@@ -82,13 +82,28 @@ type Book struct {
 	AddedAt        int64
 	UpdatedAt      int64
 	MissingSince   *int64
+	// LibraryKind is the kind of the book's library (SRV-8).
+	LibraryKind string
+}
+
+// Direction is the way the book reads: its own, or right to left for a comic in a Manga
+// library whose file doesn't say (SRV-8).
+func (b *Book) Direction() string {
+	if b.ReadingDirection == "rtl" || (b.LibraryKind == KindManga && (b.Format == "cbz" || b.Format == "cbr" || b.Format == "cb7")) {
+		return "rtl"
+	}
+	if b.ReadingDirection == "" {
+		return "ltr"
+	}
+	return b.ReadingDirection
 }
 
 const bookColumns = `b.id, b.library_id, b.rel_path, b.format, b.size, b.mtime, b.fingerprint, b.title, b.sort_title,
 	COALESCE(b.subtitle, ''), b.authors, b.sort_author, COALESCE(b.series, ''), b.series_index, b.year,
 	COALESCE(b.language, ''), COALESCE(b.description, ''), COALESCE(b.publisher, ''), b.identifiers,
 	b.page_count, b.print_page_count, b.word_count, b.reading_direction, b.layout, b.toc, b.spine, b.pages,
-	b.has_cover, b.added_at, b.updated_at, b.missing_since, b.part, b.month`
+	b.has_cover, b.added_at, b.updated_at, b.missing_since, b.part, b.month,
+	COALESCE((SELECT kind FROM libraries WHERE id = b.library_id), 'books')`
 
 type scanner interface{ Scan(...any) error }
 
@@ -99,7 +114,7 @@ func scanBook(r scanner, extra ...any) (*Book, error) {
 		&b.Subtitle, &authors, &b.SortAuthor, &b.Series, &b.SeriesIndex, &b.Year,
 		&b.Language, &b.Description, &b.Publisher, &ids,
 		&b.PageCount, &b.PrintPageCount, &b.WordCount, &b.ReadingDirection, &b.Layout, &toc, &spine, &pages,
-		&b.HasCover, &b.AddedAt, &b.UpdatedAt, &b.MissingSince, &b.Part, &b.Month}
+		&b.HasCover, &b.AddedAt, &b.UpdatedAt, &b.MissingSince, &b.Part, &b.Month, &b.LibraryKind}
 	if err := r.Scan(append(dst, extra...)...); err != nil {
 		return nil, err
 	}
@@ -580,9 +595,10 @@ func (s *Store) Decades(ctx context.Context, o ListOptions) ([]DecadeCount, int,
 }
 
 // accessClause restricts to libraries the user may see (no user_libraries rows =
-// all libraries). It binds the user id twice.
-const accessClause = `(NOT EXISTS (SELECT 1 FROM user_libraries WHERE user_id = ?)
-	OR b.library_id IN (SELECT library_id FROM user_libraries WHERE user_id = ?))`
+// all libraries), leaving out libraries removed in Admin. It binds the user id twice.
+const accessClause = `((NOT EXISTS (SELECT 1 FROM user_libraries WHERE user_id = ?)
+	OR b.library_id IN (SELECT library_id FROM user_libraries WHERE user_id = ?))
+	AND b.library_id NOT IN (SELECT id FROM libraries WHERE removed_at IS NOT NULL))`
 
 // BookForUser returns a book with the user's state, or ErrNotFound if missing or not accessible.
 func (s *Store) BookForUser(ctx context.Context, userID int64, id string) (*BookWithState, error) {
