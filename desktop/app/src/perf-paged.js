@@ -79,9 +79,12 @@
 
   try {
     assert(files && Object.keys(files).length, 'no benchmark fixtures configured')
-    // Setup, not a measurement: a fresh profile's first launch builds font and WebKit
-    // caches, which can take more than 15 s on a CI runner.
-    await wait(library, 'the installed library did not load', 60000)
+    // Setup, not a measurement (timing starts when a book opens). The desktop opens on its
+    // home page, Project Gutenberg; the benchmark starts from the library. A fresh profile's
+    // first launch also builds font and WebKit caches, which can be slow on a CI runner.
+    await wait(() => document.querySelector('main h1'), 'the app did not start', 60000)
+    if (location.pathname !== '/') go('/')
+    await wait(library, 'the installed library did not load')
     const imported = await request('/api/local/files', { paths: Object.values(files) })
     assert(imported.ids?.length === Object.keys(files).length && !imported.failed?.length,
       `could not register benchmark fixtures: ${JSON.stringify(imported.failed)}`)
