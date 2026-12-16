@@ -36,6 +36,6 @@ describe('reading settings', () => {
 
   it('fills in the defaults for anything not chosen', () => {
     const s = resolve({ pageTheme: 'sepia' })
-    expect(s).toMatchObject({ pageTheme: 'sepia', font: 'literata', margins: 'normal', layout: 'paged', justify: true })
+    expect(s).toMatchObject({ pageTheme: 'sepia', font: 'literata', margins: 'narrow', layout: 'paged', justify: true })
   })
 })

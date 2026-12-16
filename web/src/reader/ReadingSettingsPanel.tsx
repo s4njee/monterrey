@@ -13,7 +13,7 @@ import styles from './reader.module.css'
 
 /** A page with lines: wider lines for narrower margins. */
 function MarginIcon({ choice }: { choice: MarginChoice }) {
-  const inset = { narrow: 3, normal: 6, wide: 9 }[choice]
+  const inset = { minimal: 1, slim: 2, narrow: 3, normal: 6, wide: 9 }[choice]
   return <svg viewBox="0 0 28 34" width="28" height="34" aria-hidden="true">
     <rect x="0.5" y="0.5" width="27" height="33" rx="3" fill="none" stroke="currentColor" opacity="0.5" />
     {[8, 13, 18, 23].map((y) => <line key={y} x1={inset} x2={28 - inset} y1={y} y2={y} stroke="currentColor" strokeWidth="2" strokeLinecap="round" />)}

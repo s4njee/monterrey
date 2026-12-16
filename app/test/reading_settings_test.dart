@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monterrey/data/reading_settings.dart';
+import 'package:monterrey/theme/accent.dart';
 import 'package:monterrey/theme/paper_theme.dart';
 
 void main() {
@@ -41,7 +42,7 @@ void main() {
     }, version: 2);
     expect(s.toJson(), isEmpty);
     expect(s.pageTheme, PageTheme.auto);
-    expect(s.margins, MarginChoice.normal);
+    expect(s.margins, MarginChoice.narrow);
   });
 
   test('converts the M5 format like the server does', () {
@@ -84,10 +85,12 @@ void main() {
     expect(s.copyWith(textSize: 1).textSize(2.0), 1);
   });
 
-  test('defaults match the design: Literata, normal margins', () {
+  test('defaults match the design: Literata, narrow margins', () {
     const s = ReadingSettings();
     expect(s.font.family, 'Literata');
-    expect(s.margins.chars, 66);
+    expect(s.margins.chars, 80);
+    expect(MarginChoice.values.map((m) => m.chars), [120, 95, 80, 66, 55]);
+    expect(MarginChoice.minimal.gutter, lessThan(MarginChoice.slim.gutter));
     expect(ReadingFont.publisher.family, isNull);
   });
 
@@ -103,7 +106,7 @@ void main() {
     final sepia = const ReadingSettings(pageTheme: PageTheme.sepia)
         .palette(night: true);
     expect(sepia.bg, ReaderPageTheme.sepia.bg);
-    expect(sepia.accent, PaperColors.paper.accent); // light-page accents
+    expect(sepia.accent, AppAccent.fallback.day); // light-page accents
     final dusk = const ReadingSettings(pageTheme: PageTheme.dusk);
     expect(dusk.palette(night: false).ink, ReaderPageTheme.dusk.ink);
     expect(dusk.isDark(night: false), isTrue);

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/accent.dart';
 import '../theme/paper_theme.dart';
 import 'reading_defaults.g.dart';
 
@@ -52,6 +53,8 @@ enum PageTurn {
 /// Margins as a target line length (backlog R2.3): the text column is sized so a
 /// line holds about this many characters, within the screen.
 enum MarginChoice {
+  minimal('Minimal'),
+  slim('Slim'),
   narrow('Narrow'),
   normal('Normal'),
   wide('Wide');
@@ -61,6 +64,10 @@ enum MarginChoice {
 
   /// Target characters per line.
   int get chars => ReadingDefaults.marginChars[name]!;
+
+  /// The space beside the text, as a factor of the reader's standard gutter:
+  /// below 1, text runs closer to the screen's edges.
+  double get gutter => ReadingDefaults.marginGutters[name]!;
 }
 
 /// Reading settings shared by the user's devices (`/api/me/settings`).
@@ -279,8 +286,7 @@ class ReadingSettings {
     if (chosen('margins') && margins is num) {
       final step = margins.toInt();
       if (step >= 0 && step < ReadingDefaults.v1Margins.length) {
-        final choice = ReadingDefaults.v1Margins[step];
-        if (choice != ReadingDefaults.margins) v2['margins'] = choice;
+        v2['margins'] = ReadingDefaults.v1Margins[step];
       }
     }
     return ReadingSettings.fromJson(v2, version: ReadingDefaults.version);
@@ -288,13 +294,23 @@ class ReadingSettings {
 
   /// The colours of the reading page and its chrome. Sepia and Dusk keep the
   /// app palette's accents but take the page and ink from the 1b swatches.
-  PaperColors palette({required bool night, bool highContrast = false}) {
-    final day = highContrast
-        ? PaperColors.paperHighContrast
-        : PaperColors.paper;
-    final dark = highContrast
-        ? PaperColors.paperNightHighContrast
-        : PaperColors.paperNight;
+  PaperColors palette({
+    required bool night,
+    bool highContrast = false,
+    AppAccent accent = AppAccent.fallback,
+  }) {
+    final day = accent.apply(
+      highContrast ? PaperColors.paperHighContrast : PaperColors.paper,
+      night: false,
+      highContrast: highContrast,
+    );
+    final dark = accent.apply(
+      highContrast
+          ? PaperColors.paperNightHighContrast
+          : PaperColors.paperNight,
+      night: true,
+      highContrast: highContrast,
+    );
     return _palette(night, day, dark);
   }
 
@@ -356,11 +372,19 @@ class ReadingSettings {
   };
 
   /// The reader's theme: Paper chrome recoloured to the page palette.
-  ThemeData theme({required bool night, bool highContrast = false}) {
+  ThemeData theme({
+    required bool night,
+    bool highContrast = false,
+    AppAccent accent = AppAccent.fallback,
+  }) {
     final dark = isDark(night: night);
     return buildPaperTheme(
       PaperTheme(
-        colors: palette(night: night, highContrast: highContrast),
+        colors: palette(
+          night: night,
+          highContrast: highContrast,
+          accent: accent,
+        ),
         shadows: dark ? PaperShadows.paperNight : PaperShadows.paper,
         isNight: dark,
       ),

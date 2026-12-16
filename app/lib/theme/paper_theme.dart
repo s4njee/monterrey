@@ -1,3 +1,5 @@
+import 'accent.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'tokens.g.dart';
@@ -41,6 +43,16 @@ class PaperTheme extends ThemeExtension<PaperTheme> {
     shadows: PaperShadows.paperNight,
     isNight: true,
   );
+
+  /// This theme with [accent] (chosen in Settings) in place of its own.
+  PaperTheme accented(AppAccent accent, {bool highContrast = false}) =>
+      copyWith(
+        colors: accent.apply(
+          colors,
+          night: isNight,
+          highContrast: highContrast,
+        ),
+      );
 
   /// Pressed state: darken ~8% by day, lighten ~8% at night.
   Color pressed(Color c) => Color.lerp(

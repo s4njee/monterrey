@@ -109,8 +109,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// The system text scale (Dynamic Type, Android font size): the text size
   /// until the reader picks one (backlog R2.1).
   double get _textScale => MediaQuery.textScalerOf(context).scale(1);
-  PaperColors get _readerColors =>
-      session.reading.palette(night: _appNight, highContrast: _highContrast);
+  PaperColors get _readerColors => session.reading.palette(
+    night: _appNight,
+    highContrast: _highContrast,
+    accent: session.accent,
+  );
   ReadingSettings? _appliedReading;
 
   /// The panel beside the page on a wide screen, if one is open (R1.1,
@@ -1183,6 +1186,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       data: session.reading.theme(
         night: _appNight,
         highContrast: _highContrast,
+        accent: session.accent,
       ),
       child: Builder(builder: _page),
     );

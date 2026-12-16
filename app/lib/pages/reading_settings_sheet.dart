@@ -67,6 +67,7 @@ class ReadingSettingsSheet extends StatelessWidget {
       data: session.reading.theme(
         night: appNight,
         highContrast: MediaQuery.highContrastOf(context),
+        accent: session.accent,
       ),
       child: Builder(builder: _panel),
     ),
@@ -725,6 +726,8 @@ class _Margins extends StatelessWidget {
                           size: const Size(28, 34),
                           painter: _MarginIcon(
                             inset: switch (m) {
+                              MarginChoice.minimal => 1,
+                              MarginChoice.slim => 2,
                               MarginChoice.narrow => 3,
                               MarginChoice.normal => 6,
                               MarginChoice.wide => 9,

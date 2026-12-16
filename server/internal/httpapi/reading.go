@@ -117,7 +117,7 @@ func fromV1(raw map[string]any) ReaderSettings {
 		}
 	}
 	if v, ok := chosen("margins"); ok {
-		if n, isNum := v.(float64); isNum && n >= 0 && int(n) < len(v1Margins) && v1Margins[int(n)] != readingDefaults["margins"] {
+		if n, isNum := v.(float64); isNum && n >= 0 && int(n) < len(v1Margins) {
 			m := v1Margins[int(n)]
 			s.Margins = &m
 		}

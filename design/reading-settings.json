@@ -8,10 +8,20 @@
     "designPx": 19
   },
   "margins": {
-    "$comment": "Target characters per line for each margin choice (backlog R2.3).",
+    "$comment": "Target characters per line for each margin choice (backlog R2.3). Minimal and Slim are for readers who want the text as wide as the screen allows; the screen's width limits them sooner than the count.",
+    "minimal": 120,
+    "slim": 95,
     "narrow": 80,
     "normal": 66,
     "wide": 55
+  },
+  "marginGutters": {
+    "$comment": "The space beside the text column for each margin choice, as a factor of the reader's standard gutter (Readium's pageMargins in the app; 24 px on the web). Below 1, the text runs closer to the screen's edges when the screen is narrower than the line.",
+    "minimal": 0.25,
+    "slim": 0.5,
+    "narrow": 1,
+    "normal": 1,
+    "wide": 1
   },
   "defaults": {
     "pageTheme": "auto",
@@ -19,7 +29,7 @@
     "font": "literata",
     "layout": "paged",
     "lineHeight": 1.65,
-    "margins": "normal",
+    "margins": "narrow",
     "justify": true,
     "hyphens": true,
     "publisherStyles": false
@@ -28,7 +38,7 @@
     "pageTheme": ["auto", "paper", "sepia", "dusk", "night"],
     "font": ["literata", "newsreader", "sourceSerif", "atkinson", "publisher"],
     "layout": ["paged", "scroll"],
-    "margins": ["narrow", "normal", "wide"]
+    "margins": ["minimal", "slim", "narrow", "normal", "wide"]
   },
   "ranges": {
     "warmth": [0, 1],

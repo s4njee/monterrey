@@ -14,9 +14,21 @@ abstract final class ReadingDefaults {
 
   /// Target characters per line for each margin choice.
   static const marginChars = <String, int>{
+    'minimal': 120,
+    'slim': 95,
     'narrow': 80,
     'normal': 66,
     'wide': 55,
+  };
+
+  /// The space beside the text for each margin choice, as a factor of the
+  /// reader's standard gutter.
+  static const marginGutters = <String, double>{
+    'minimal': 0.25,
+    'slim': 0.5,
+    'narrow': 1.0,
+    'normal': 1.0,
+    'wide': 1.0,
   };
 
   static const pageTheme = 'auto';
@@ -24,7 +36,7 @@ abstract final class ReadingDefaults {
   static const font = 'literata';
   static const layout = 'paged';
   static const lineHeight = 1.65;
-  static const margins = 'normal';
+  static const margins = 'narrow';
   static const justify = true;
   static const hyphens = true;
   static const publisherStyles = false;
@@ -32,7 +44,7 @@ abstract final class ReadingDefaults {
   static const pageThemeChoices = <String>['auto', 'paper', 'sepia', 'dusk', 'night'];
   static const fontChoices = <String>['literata', 'newsreader', 'sourceSerif', 'atkinson', 'publisher'];
   static const layoutChoices = <String>['paged', 'scroll'];
-  static const marginsChoices = <String>['narrow', 'normal', 'wide'];
+  static const marginsChoices = <String>['minimal', 'slim', 'narrow', 'normal', 'wide'];
 
   static const warmthMin = 0.0;
   static const warmthMax = 1.0;

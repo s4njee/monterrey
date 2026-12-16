@@ -9,15 +9,15 @@ const readingVersion = 2
 var textSizePx = []float64{13.0, 14.0, 15.5, 17.0, 19.0, 21.0, 23.5, 26.0, 29.0, 32.5, 36.0}
 
 // marginChoices maps each margin choice to its target characters per line.
-var marginChoices = map[string]int{"narrow": 80, "normal": 66, "wide": 55}
+var marginChoices = map[string]int{"minimal": 120, "slim": 95, "narrow": 80, "normal": 66, "wide": 55}
 
 // readingDefaults are the values used for any setting a reader never chose.
-var readingDefaults = map[string]any{"pageTheme": "auto", "warmth": 0.0, "font": "literata", "layout": "paged", "lineHeight": 1.65, "margins": "normal", "justify": true, "hyphens": true, "publisherStyles": false}
+var readingDefaults = map[string]any{"pageTheme": "auto", "warmth": 0.0, "font": "literata", "layout": "paged", "lineHeight": 1.65, "margins": "narrow", "justify": true, "hyphens": true, "publisherStyles": false}
 
 var pageThemeChoices = []string{"auto", "paper", "sepia", "dusk", "night"}
 var fontChoices = []string{"literata", "newsreader", "sourceSerif", "atkinson", "publisher"}
 var layoutChoices = []string{"paged", "scroll"}
-var marginsChoices = []string{"narrow", "normal", "wide"}
+var marginsChoices = []string{"minimal", "slim", "narrow", "normal", "wide"}
 
 var warmthRange = [2]float64{0.0, 1.0}
 var lineHeightRange = [2]float64{1.2, 2.2}

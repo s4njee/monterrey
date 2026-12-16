@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/models.dart';
 import '../data/session.dart';
+import '../theme/accent.dart';
 import 'change_password_page.dart';
 import 'common.dart';
 import 'download_widgets.dart';
@@ -302,6 +303,41 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
+              title: const Text('Accent colour'),
+              trailing: DropdownButton<AppAccent>(
+                value: session.accent,
+                onChanged: (accent) {
+                  if (accent != null) session.setAccent(accent);
+                },
+                items: [
+                  for (final accent in AppAccent.values)
+                    DropdownMenuItem(
+                      value: accent,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: accent.swatch(
+                                night:
+                                    Theme.of(context).brightness ==
+                                    Brightness.dark,
+                              ),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(accent.label),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.sync),
               title: const Text('Sync'),
               subtitle: Text(_syncStatus(session)),
@@ -407,10 +443,10 @@ class _SettingsPageState extends State<SettingsPage> {
             const Divider(),
             ListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('About Monterrey'),
+              title: const Text('About Cafe'),
               onTap: () => showAboutDialog(
                 context: context,
-                applicationName: 'Monterrey',
+                applicationName: 'Cafe',
                 applicationVersion: '1.0.0',
                 applicationLegalese: 'A self-hosted EPUB and comic reader.',
               ),
@@ -418,10 +454,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Open-source licences'),
-              onTap: () => showLicensePage(
-                context: context,
-                applicationName: 'Monterrey',
-              ),
+              onTap: () =>
+                  showLicensePage(context: context, applicationName: 'Cafe'),
             ),
             if (_error != null) InlineError(message: _error!),
             ListTile(

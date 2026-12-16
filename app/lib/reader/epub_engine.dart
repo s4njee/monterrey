@@ -106,12 +106,15 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     // As on the web, two columns fall back to one when a column would hold
     // fewer than 40 characters (with the settings sidebar open, say).
     final width = _width ?? _window.width;
-    final page = width - 2 * _edge(width);
-    final column = page / 2 - 2 * _readiumGutter(page);
+    final page = width - 2 * _edge(width, _settings);
+    final column = page / 2 - 2 * _readiumGutter(page, _settings);
     return column >= _charWidth(_settings, _textScale) * 40 ? 2 : 1;
   }
 
-  static double _edge(double width) => width >= 600 ? 24.0 : 4.0;
+  /// The least space between the screen's edge and the page, which Minimal and
+  /// Slim margins shrink with the gutter.
+  static double _edge(double width, ReadingSettings s) =>
+      (width >= 600 ? 24.0 : 4.0) * min(1.0, s.margins.gutter * 2);
 
   /// The last position Readium reported while the layout was settled, with its
   /// text: where to return after a reflow (backlog R3.3).
@@ -254,8 +257,9 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     fontSize: s.fontScale(textScale),
     lineHeight: s.lineHeight,
     // The view's padding sets the line length (see _padding); Readium adds its
-    // standard gutter inside it, on each side of each column.
-    pageMargins: 1,
+    // gutter inside it, on each side of each column: its standard gutter, or
+    // less for Minimal and Slim margins.
+    pageMargins: s.margins.gutter,
     columnCount: columns == 2 ? EpubColumnCount.two : EpubColumnCount.one,
     textAlign: s.justify ? TextAlign.justify : TextAlign.start,
     hyphens: s.hyphens,
@@ -272,15 +276,18 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   ) =>
       '${colors.bg.toARGB32()}|${colors.ink.toARGB32()}|${s.toJson()}|$scale|$columns';
 
-  /// Readium's own gutter at `pageMargins: 1`, on each side of each column
-  /// inside the view's padding. Readium CSS widens it with the page.
-  static double _readiumGutter(double page) => page >= 1200
-      ? 50
-      : page >= 720
-      ? 40
-      : page >= 560
-      ? 30
-      : 20;
+  /// Readium's own gutter on each side of each column inside the view's
+  /// padding: its standard gutter, which Readium CSS widens with the page,
+  /// times `pageMargins`.
+  static double _readiumGutter(double page, ReadingSettings s) =>
+      s.margins.gutter *
+      (page >= 1200
+          ? 50
+          : page >= 720
+          ? 40
+          : page >= 560
+          ? 30
+          : 20);
 
   /// A typical line of prose, for the average character width of a font.
   static const _sample =
@@ -289,7 +296,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   static final _charWidths = <(String, double), double>{};
 
   /// Horizontal padding that gives lines of about the chosen margin's length
-  /// (narrow ≈ 80, normal ≈ 66, wide ≈ 55 characters) in the font in effect,
+  /// (minimal ≈ 120, slim ≈ 95, narrow ≈ 80, normal ≈ 66, wide ≈ 55 characters) in the font in effect,
   /// in each of [columns] columns.
   static double _padding(
     double width,
@@ -299,10 +306,11 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   ) {
     final line = _charWidth(s, textScale) * s.margins.chars;
     // The gutter depends on the page width the padding leaves: settle both.
-    var padding = _edge(width);
+    final edge = _edge(width, s);
+    var padding = edge;
     for (var i = 0; i < 3; i++) {
-      final gutter = _readiumGutter(width - 2 * padding);
-      padding = max(_edge(width), (width - columns * (line + 2 * gutter)) / 2);
+      final gutter = _readiumGutter(width - 2 * padding, s);
+      padding = max(edge, (width - columns * (line + 2 * gutter)) / 2);
     }
     return padding;
   }

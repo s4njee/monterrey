@@ -9,6 +9,7 @@ import 'data/session.dart';
 import 'pages/common.dart';
 import 'pages/connect_page.dart';
 import 'pages/library_page.dart';
+import 'theme/accent.dart';
 import 'theme/paper_theme.dart';
 
 final _library = FutureProvider<LocalLibrary>((ref) async {
@@ -31,8 +32,10 @@ class _Launch extends ConsumerWidget {
       .when(
         data: (library) => _MonterreyApp(library: library),
         error: (_, _) => MaterialApp(
-          theme: buildPaperTheme(PaperTheme.day),
-          darkTheme: buildPaperTheme(PaperTheme.night),
+          theme: buildPaperTheme(PaperTheme.day.accented(AppAccent.fallback)),
+          darkTheme: buildPaperTheme(
+            PaperTheme.night.accented(AppAccent.fallback),
+          ),
           home: Scaffold(
             body: Center(
               child: InlineError(
@@ -43,8 +46,10 @@ class _Launch extends ConsumerWidget {
           ),
         ),
         loading: () => MaterialApp(
-          theme: buildPaperTheme(PaperTheme.day),
-          darkTheme: buildPaperTheme(PaperTheme.night),
+          theme: buildPaperTheme(PaperTheme.day.accented(AppAccent.fallback)),
+          darkTheme: buildPaperTheme(
+            PaperTheme.night.accented(AppAccent.fallback),
+          ),
           home: const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           ),
@@ -134,13 +139,23 @@ class _MonterreyAppState extends State<_MonterreyApp>
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _session,
     builder: (context, _) => MaterialApp.router(
-      title: 'Monterrey',
+      title: 'Cafe',
       debugShowCheckedModeBanner: false,
-      theme: buildPaperTheme(PaperTheme.day),
-      darkTheme: buildPaperTheme(PaperTheme.night),
+      theme: buildPaperTheme(PaperTheme.day.accented(_session.accent)),
+      darkTheme: buildPaperTheme(PaperTheme.night.accented(_session.accent)),
       // Small text at WCAG AA when the OS asks for more contrast.
-      highContrastTheme: buildPaperTheme(PaperTheme.dayHighContrast),
-      highContrastDarkTheme: buildPaperTheme(PaperTheme.nightHighContrast),
+      highContrastTheme: buildPaperTheme(
+        PaperTheme.dayHighContrast.accented(
+          _session.accent,
+          highContrast: true,
+        ),
+      ),
+      highContrastDarkTheme: buildPaperTheme(
+        PaperTheme.nightHighContrast.accented(
+          _session.accent,
+          highContrast: true,
+        ),
+      ),
       themeMode: _session.theme,
       // Reduce Motion: switch themes without the crossfade.
       themeAnimationDuration: MediaQuery.disableAnimationsOf(context)

@@ -47,6 +47,7 @@ export const fonts: { id: ReadingFont; label: string; family?: string }[] = [
 ]
 
 export const margins: { id: MarginChoice; label: string }[] = [
+  { id: 'minimal', label: 'Minimal' }, { id: 'slim', label: 'Slim' },
   { id: 'narrow', label: 'Narrow' }, { id: 'normal', label: 'Normal' }, { id: 'wide', label: 'Wide' },
 ]
 
@@ -143,7 +144,7 @@ export function fromV1(raw: Record<string, unknown>): ChosenSettings {
       if (Number.isInteger(step) && step >= 0 && step < v1.textScales.length) picked.textSize = nearestTextSize(v1.textScales[step] * basePx)
     } else if (key === 'margins') {
       const choice = v1.margins[Number(value)]
-      if (choice && choice !== readingDefaults.margins) picked.margins = choice
+      if (choice) picked.margins = choice
     } else {
       picked[key] = value
     }

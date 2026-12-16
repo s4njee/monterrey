@@ -7,9 +7,11 @@ export const textSizePx = [13, 14, 15.5, 17, 19, 21, 23.5, 26, 29, 32.5, 36] as 
 export const basePx = 16
 export const designPx = 19
 /** Target characters per line for each margin choice. */
-export const marginChars = { narrow: 80, normal: 66, wide: 55 } as const
-export const readingDefaults = { pageTheme: 'auto', warmth: 0, font: 'literata', layout: 'paged', lineHeight: 1.65, margins: 'normal', justify: true, hyphens: true, publisherStyles: false } as const
-export const readingChoices = { pageTheme: ['auto', 'paper', 'sepia', 'dusk', 'night'], font: ['literata', 'newsreader', 'sourceSerif', 'atkinson', 'publisher'], layout: ['paged', 'scroll'], margins: ['narrow', 'normal', 'wide'] } as const
+export const marginChars = { minimal: 120, slim: 95, narrow: 80, normal: 66, wide: 55 } as const
+/** The space beside the text for each margin choice, as a factor of the reader's standard gutter. */
+export const marginGutters = { minimal: 0.25, slim: 0.5, narrow: 1, normal: 1, wide: 1 } as const
+export const readingDefaults = { pageTheme: 'auto', warmth: 0, font: 'literata', layout: 'paged', lineHeight: 1.65, margins: 'narrow', justify: true, hyphens: true, publisherStyles: false } as const
+export const readingChoices = { pageTheme: ['auto', 'paper', 'sepia', 'dusk', 'night'], font: ['literata', 'newsreader', 'sourceSerif', 'atkinson', 'publisher'], layout: ['paged', 'scroll'], margins: ['minimal', 'slim', 'narrow', 'normal', 'wide'] } as const
 export const readingRanges = { warmth: [0, 1], lineHeight: [1.2, 2.2] } as const
 /** The M5 (v1) format, for migrating stored settings. */
 export const v1 = {

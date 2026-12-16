@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/accent.dart';
 import 'addresses.dart';
 import 'api.dart';
 import 'device_name.dart';
@@ -75,6 +76,9 @@ class Session extends ChangeNotifier {
   bool ready = false;
   AppError? startupError;
   ThemeMode theme = ThemeMode.system;
+
+  /// The app's accent colour (Settings), kept on this device.
+  AppAccent accent = AppAccent.fallback;
 
   /// Reading settings shared with the user's other devices (`/api/me/settings`).
   ReadingSettings reading = const ReadingSettings();
@@ -465,6 +469,7 @@ class Session extends ChangeNotifier {
       (mode) => mode.name == savedTheme,
       orElse: () => ThemeMode.system,
     );
+    accent = AppAccent.byName(await local.setting(key, 'accent'));
     final savedReading = await local.setting(key, 'reading');
     if (savedReading != null) {
       // Stored without "v" before format v2 (M5): converted by fromJson.
@@ -526,6 +531,12 @@ class Session extends ChangeNotifier {
     theme = value;
     notifyListeners();
     await local.setSetting(account, 'theme', value.name);
+  }
+
+  Future<void> setAccent(AppAccent value) async {
+    accent = value;
+    notifyListeners();
+    await local.setSetting(account, 'accent', value.name);
   }
 
   /// Changes the reading settings here and queues them for the user's other devices.

@@ -21,7 +21,7 @@ import { ReadingSettingsPanel } from './ReadingSettingsPanel'
 import { localFontId, presentationCapabilities, typeMeasure, type DesktopTypography } from './typography'
 import { installFontRule, useLocalFont } from './localFonts'
 import { fontFamily, fontScale, pagePalette, recordReading, resolve, warmthTint, type ReadingSettings } from './readingSettings'
-import { marginChars } from './readingDefaults'
+import { marginChars, marginGutters } from './readingDefaults'
 import { useMedia } from './useMedia'
 import { epubColumns, SPREAD_QUERY } from './spreads'
 import { lookupTerm } from './lookup'
@@ -96,8 +96,9 @@ function preferencesFor(
     letterSpacing: publisher ? null : typography?.letter ?? null,
     wordSpacing: publisher ? null : typography?.word ?? null,
     // Margins are a line length (backlog R2.3): ts-toolkit measures characters in
-    // the chosen font and narrows the column to fit; the gutter is only the edge.
-    pageGutter: typography?.padding ?? 24,
+    // the chosen font and narrows the column to fit; the gutter is only the edge,
+    // smaller for Minimal and Slim margins.
+    pageGutter: typography?.padding ?? 24 * marginGutters[typography?.margins ?? s.margins],
     ...(typography ? { scrollPaddingLeft: typography.padding, scrollPaddingRight: typography.padding } : {}),
     optimalLineLength: length,
     maximalLineLength: length,

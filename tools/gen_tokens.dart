@@ -569,6 +569,16 @@ String _genReadingDart(Map<String, dynamic> r) {
   }
   b
     ..writeln('  };')
+    ..writeln()
+    ..writeln("  /// The space beside the text for each margin choice, as a factor of the")
+    ..writeln("  /// reader's standard gutter.")
+    ..writeln('  static const marginGutters = <String, double>{');
+  for (final MapEntry(key: k, value: v) in _obj(r['marginGutters']).entries) {
+    if (k.startsWith(r'$')) continue;
+    b.writeln("    '$k': ${_dartDouble(v as num)},");
+  }
+  b
+    ..writeln('  };')
     ..writeln();
   for (final MapEntry(key: k, value: v) in defaults.entries) {
     b.writeln('  static const $k = ${_lit(v, dart: true)};');
@@ -617,6 +627,8 @@ String _genReadingTs(Map<String, dynamic> r) {
     ..writeln('export const designPx = ${_num(size['designPx'] as num)}')
     ..writeln('/** Target characters per line for each margin choice. */')
     ..writeln('export const marginChars = ${obj(_obj(r['margins']))} as const')
+    ..writeln("/** The space beside the text for each margin choice, as a factor of the reader's standard gutter. */")
+    ..writeln('export const marginGutters = ${obj(_obj(r['marginGutters']))} as const')
     ..writeln('export const readingDefaults = ${obj(_obj(r['defaults']))} as const')
     ..writeln('export const readingChoices = ${obj(_obj(r['choices']))} as const')
     ..writeln('export const readingRanges = ${obj(_obj(r['ranges']))} as const')
