@@ -14,7 +14,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CACHE="${LINUX_PACKAGES_CACHE:-$HOME/.cache/monterrey-tmp/linux-packages}"
-IMAGE=monterrey-linux-build:22.04
+# The Rust in desktop/rust-toolchain.toml, baked into the image so builds don't download it.
+RUST=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$ROOT/desktop/rust-toolchain.toml")
+IMAGE=monterrey-linux-build:22.04-rust$RUST
 TAURI_CLI=2.12.4
 OUT="$ROOT/desktop/target/packages"
 
@@ -26,7 +28,7 @@ ENV DEBIAN_FRONTEND=noninteractive RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       build-essential ca-certificates curl file pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev >/dev/null \
  && rm -rf /var/lib/apt/lists/*
-RUN curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal \
+RUN curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain $RUST -c rustfmt -c clippy \
  && cargo install -q --locked tauri-cli --version $TAURI_CLI \
  && rm -rf /usr/local/cargo/registry && chmod -R a+rwX /usr/local/cargo /usr/local/rustup
 EOF

@@ -3,8 +3,8 @@ use crate::archive::{MAX_ENTRY, Zip, read_bounded};
 use crate::cache::component;
 use crate::catalog::{Versioned, valid_cover_id, valid_shelf};
 use crate::model::Kind;
-use crate::profile::{BLOCKED, ProfileFile};
 use crate::notes::NoteBackup;
+use crate::profile::{BLOCKED, ProfileFile};
 use crate::quotes::{QuoteBackupRow, Quotes};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, BTreeSet};
@@ -84,13 +84,17 @@ impl Store {
         }
         let mut incoming: LibraryFile = decode(&mut zip, "library.json", MAX_ENTRY)?;
         let state: StateFile = decode(&mut zip, "state.json", MAX_ENTRY)?;
-        let quotes: Vec<QuoteBackupRow> = zip.read("quotes.json", MAX_ENTRY)?
+        let quotes: Vec<QuoteBackupRow> = zip
+            .read("quotes.json", MAX_ENTRY)?
             .map(|data| serde_json::from_slice(&data).map_err(|error| format!("Could not read quotes.json. {error}")))
-            .transpose()?.unwrap_or_default();
+            .transpose()?
+            .unwrap_or_default();
         Quotes::validate_backup(&quotes)?;
-        let notes: Vec<NoteBackup> = zip.read("notes.json", MAX_ENTRY)?
+        let notes: Vec<NoteBackup> = zip
+            .read("notes.json", MAX_ENTRY)?
             .map(|data| serde_json::from_slice(&data).map_err(|error| format!("Could not read notes.json. {error}")))
-            .transpose()?.unwrap_or_default();
+            .transpose()?
+            .unwrap_or_default();
         Quotes::validate_notes_backup(&notes)?;
         validate(&mut incoming)?;
         let mut available = BTreeSet::new();
@@ -140,8 +144,12 @@ impl Store {
         *library = next;
         *current_state = next_state;
         self.quotes.register(library.books.values())?;
-        if !quotes.is_empty() { self.quotes.restore(quotes)?; }
-        if !notes.is_empty() { self.quotes.restore_notes(notes)?; }
+        if !quotes.is_empty() {
+            self.quotes.restore(quotes)?;
+        }
+        if !notes.is_empty() {
+            self.quotes.restore_notes(notes)?;
+        }
         Ok(summary)
     }
 }

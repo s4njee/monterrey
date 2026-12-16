@@ -29,8 +29,12 @@ pub fn get(id: &str) -> Option<&'static GoogleFont> {
 }
 
 impl GoogleFont {
-    pub fn id(&self) -> &str { &self.0 }
-    pub fn name(&self) -> &str { &self.1 }
+    pub fn id(&self) -> &str {
+        &self.0
+    }
+    pub fn name(&self) -> &str {
+        &self.1
+    }
 
     fn url(&self) -> String {
         format!("https://raw.githubusercontent.com/google/fonts/{}/{}", catalog().rev, self.2)
@@ -45,14 +49,22 @@ impl GoogleFont {
                 .timeout_connect(Some(Duration::from_secs(5)))
                 .timeout_global(Some(Duration::from_secs(30)))
                 .user_agent(concat!("MonterreyDesktop/", env!("CARGO_PKG_VERSION")))
-                .build().into()
+                .build()
+                .into()
         });
-        let mut response = client.get(self.url()).call().map_err(|_| "Could not download this Google font. Check your connection and retry.")?;
+        let mut response = client
+            .get(self.url())
+            .call()
+            .map_err(|_| "Could not download this Google font. Check your connection and retry.")?;
         if response.status() != 200 {
             return Err("This Google font is temporarily unavailable.");
         }
         let mut bytes = Vec::new();
-        response.body_mut().as_reader().take(self.3 + 1).read_to_end(&mut bytes)
+        response
+            .body_mut()
+            .as_reader()
+            .take(self.3 + 1)
+            .read_to_end(&mut bytes)
             .map_err(|_| "Could not finish downloading the font. Try again.")?;
         if bytes.len() as u64 != self.3 {
             return Err("The download did not match this font. Try again.");
@@ -81,7 +93,9 @@ mod tests {
             assert_eq!(parts.len(), 3);
             assert!(matches!(parts[0], "ofl" | "apache" | "ufl"));
             assert!(parts[1].bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()));
-            assert!(parts[2].bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'%' | b'-' | b'_' | b'.' | b'~')));
+            assert!(
+                parts[2].bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'%' | b'-' | b'_' | b'.' | b'~'))
+            );
             assert!(parts[2].ends_with(".ttf") || parts[2].ends_with(".otf"));
             assert!((1..=(12 << 20)).contains(&font.3));
         }

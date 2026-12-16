@@ -17,8 +17,6 @@
 
 mod assets;
 mod diagnostics;
-#[cfg(feature = "pdf-spike")]
-mod typography_probe;
 mod font_actions;
 mod keychain;
 mod library_actions;
@@ -34,6 +32,8 @@ mod renderer;
 mod security;
 #[cfg(unix)]
 mod single;
+#[cfg(feature = "pdf-spike")]
+mod typography_probe;
 mod windows;
 
 use std::path::PathBuf;
@@ -91,7 +91,10 @@ fn main() {
     #[cfg(feature = "pdf-spike")]
     let probe = match typography_probe::Probe::from_env(&context.config().identifier) {
         Ok(probe) => probe,
-        Err(error) => { eprintln!("{error}"); std::process::exit(2) }
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(2)
+        }
     };
     #[cfg(feature = "pdf-spike")]
     let probe_active = probe.is_some();
@@ -119,7 +122,9 @@ fn main() {
     let builder = builder.manage(StartupOpens::new());
     // Register first so a second process exits before it touches the library.
     #[cfg(target_os = "windows")]
-    let builder = if probe_active { builder } else {
+    let builder = if probe_active {
+        builder
+    } else {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             app.state::<StartupOpens>().dispatch(app, forwarded_paths(args, &cwd));
         }))
@@ -143,8 +148,10 @@ fn main() {
             let data = app.path().app_data_dir()?;
             let cache = app.path().app_cache_dir()?;
             #[cfg(feature = "pdf-spike")]
-            let (data, cache) = app.try_state::<typography_probe::Probe>()
-                .map(|p| (p.data_dir(), p.cache_dir())).unwrap_or((data, cache));
+            let (data, cache) = app
+                .try_state::<typography_probe::Probe>()
+                .map(|p| (p.data_dir(), p.cache_dir()))
+                .unwrap_or((data, cache));
             let guard = Diagnostics::begin(data.clone());
             guard.install_panic_hook();
             app.manage(guard.clone());
@@ -152,7 +159,9 @@ fn main() {
                 Box::<monterrey_core::MemorySecrets>::default()
             } else {
                 let secrets = keychain::Keychain::open();
-                if !secrets.available() { guard.record("keychain-unavailable"); }
+                if !secrets.available() {
+                    guard.record("keychain-unavailable");
+                }
                 Box::new(secrets)
             };
             let core = Arc::new(Core::with_secrets(Store::open(data, cache), secrets));
@@ -453,10 +462,9 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                 Response::no_content()
             }
             (_, _) if core.store.profile().blocked() && path != "/api/local/dev-log" => Response::error(423, BLOCKED),
-            ("GET", "/api/local/upscale") => Response {
-                cache: Some("no-store"),
-                ..Response::json(&core.upscale.status(core.store.data_dir()))
-            },
+            ("GET", "/api/local/upscale") => {
+                Response { cache: Some("no-store"), ..Response::json(&core.upscale.status(core.store.data_dir())) }
+            }
             ("POST" | "DELETE", "/api/local/upscale/install" | "/api/local/upscale/page") => {
                 if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
                     Response::error(403, "Start Waifu2x from Monterrey’s reader.")
@@ -596,7 +604,8 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
             // Lets MONTERREY_DEV_SCRIPT report back to the terminal in test builds.
             ("POST", "/api/local/dev-log") if cfg!(any(debug_assertions, feature = "pdf-spike")) => {
                 #[cfg(feature = "pdf-spike")]
-                let logged = app.try_state::<typography_probe::Probe>().map(|probe| probe.log(request.body())).transpose();
+                let logged =
+                    app.try_state::<typography_probe::Probe>().map(|probe| probe.log(request.body())).transpose();
                 #[cfg(not(feature = "pdf-spike"))]
                 let logged: std::io::Result<Option<()>> = Ok(None);
                 match logged {
@@ -608,21 +617,25 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                 }
             }
             #[cfg(feature = "pdf-spike")]
-            ("POST", "/api/local/typography-probe/resize") if app.try_state::<typography_probe::Probe>().is_some() => (|| {
-                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
-                    return Response::error(403, "Resize from the typography probe.");
-                }
-                let size = match uri.query() {
-                    Some("narrow") => tauri::LogicalSize::new(420, 390),
-                    Some("wide") => tauri::LogicalSize::new(1400, 860),
-                    _ => return Response::error(400, "Choose the narrow or wide probe size."),
-                };
-                let Some(window) = app.get_webview_window(label) else { return Response::error(404, "Window not found.") };
-                match window.set_size(size) {
-                    Ok(()) => Response::no_content(),
-                    Err(error) => Response::error(500, &error.to_string()),
-                }
-            })(),
+            ("POST", "/api/local/typography-probe/resize") if app.try_state::<typography_probe::Probe>().is_some() => {
+                (|| {
+                    if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
+                        return Response::error(403, "Resize from the typography probe.");
+                    }
+                    let size = match uri.query() {
+                        Some("narrow") => tauri::LogicalSize::new(420, 390),
+                        Some("wide") => tauri::LogicalSize::new(1400, 860),
+                        _ => return Response::error(400, "Choose the narrow or wide probe size."),
+                    };
+                    let Some(window) = app.get_webview_window(label) else {
+                        return Response::error(404, "Window not found.");
+                    };
+                    match window.set_size(size) {
+                        Ok(()) => Response::no_content(),
+                        Err(error) => Response::error(500, &error.to_string()),
+                    }
+                })()
+            }
             // Debug builds: runs a menu item (the desktop checks can't click the menu bar).
             ("POST", "/api/local/dev-menu") if cfg!(debug_assertions) => {
                 menu::handle(app, uri.query().unwrap_or(""));
@@ -636,13 +649,17 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
             }
             #[cfg(feature = "perf")]
             ("POST", p) if p.starts_with("/api/local/perf/") => perf::handle(app, p, request.body()),
-            ("POST" | "PUT" | "DELETE", path) if path.strip_prefix("/api/").is_some_and(|path| {
-                let mut parts = path.split('/').map(monterrey_core::util::percent_decode);
-                parts.next().as_deref() == Some("local") && parts.next().as_deref() == Some("books")
-                    && parts.next().is_some() && matches!(parts.next().as_deref(), Some("quotes" | "notes"))
-            })
-                && request.headers().get("X-Monterrey-CSRF").is_none_or(|header| header != "1") =>
-                Response::error(403, "Manage quotes and notes from the Monterrey reader."),
+            ("POST" | "PUT" | "DELETE", path)
+                if path.strip_prefix("/api/").is_some_and(|path| {
+                    let mut parts = path.split('/').map(monterrey_core::util::percent_decode);
+                    parts.next().as_deref() == Some("local")
+                        && parts.next().as_deref() == Some("books")
+                        && parts.next().is_some()
+                        && matches!(parts.next().as_deref(), Some("quotes" | "notes"))
+                }) && request.headers().get("X-Monterrey-CSRF").is_none_or(|header| header != "1") =>
+            {
+                Response::error(403, "Manage quotes and notes from the Monterrey reader.")
+            }
             _ => {
                 let range = request.headers().get(http::header::RANGE).and_then(|value| value.to_str().ok());
                 let response = core.handle_with_range(

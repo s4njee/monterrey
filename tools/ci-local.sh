@@ -53,7 +53,7 @@ for job in "${JOBS[@]}"; do
       docker run --rm -e HOME=/tmp -e CARGO_HOME=/tmp/cargo -v "$WORK/src:/src" -w /src/desktop rust:1 sh -ec '
         sed -i "s/^Components: main$/Components: main non-free/" /etc/apt/sources.list.d/debian.sources
         apt-get update -qq && apt-get install -y -qq libwebkit2gtk-4.1-dev libdbus-1-dev xvfb xauth dbus-x11 fonts-dejavu-core python3-pil rar >/dev/null
-        rustup component add rustfmt clippy >/dev/null 2>&1
+        rustup toolchain install -q "$(sed -n "s/^channel = \"\(.*\)\"/\1/p" rust-toolchain.toml)" --profile minimal -c rustfmt -c clippy >/dev/null
         ../tools/sample-library/fetch.sh >/dev/null && echo sample library ok
         cargo fmt --check
         cargo clippy -q -p monterrey-core -p monterrey-desktop --all-targets -- -D warnings

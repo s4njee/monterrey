@@ -15,10 +15,10 @@ use crate::comic::{Comic, ExtractionAction, PageState};
 use crate::epub::Epub;
 use crate::gutenberg::Gutenberg;
 use crate::gutenberg_cover;
-use crate::manga::Manga;
-use crate::opds::Opds;
 use crate::images::{PAGE_WIDTH_STEP, resize_jpeg};
+use crate::manga::Manga;
 use crate::model::{Book, Kind, TocEntry};
+use crate::opds::Opds;
 use crate::open::folder_id;
 use crate::pdf::{self, Queue};
 use crate::profile::{BLOCKED, ProfileFile};
@@ -220,12 +220,12 @@ impl Core {
                     Err(error) => Response::error(507, &error).no_store(),
                 })
             }
-            ("GET", ["api", "local", "books", id, "quotes"]) => self.with_book(id, |b| {
-                match self.store.quotes.list(b, &self.store.highlights(&b.id)) {
+            ("GET", ["api", "local", "books", id, "quotes"]) => {
+                self.with_book(id, |b| match self.store.quotes.list(b, &self.store.highlights(&b.id)) {
                     Ok(quotes) => Response::json(&json!(quotes)).no_store(),
                     Err(error) => Response::error(507, &error).no_store(),
-                }
-            }),
+                })
+            }
             ("POST", ["api", "local", "books", id, "quotes"]) => self.with_book(id, |b| {
                 if req.body.len() > 64 * 1024 {
                     return Response::error(413, "Select a shorter passage to quote.").no_store();
@@ -245,18 +245,18 @@ impl Core {
                     Err(error) => Response::error(507, &error).no_store(),
                 }
             }),
-            ("DELETE", ["api", "local", "books", id, "quotes", quote]) => self.with_book(id, |b| {
-                match self.store.quotes.remove(b, quote) {
+            ("DELETE", ["api", "local", "books", id, "quotes", quote]) => {
+                self.with_book(id, |b| match self.store.quotes.remove(b, quote) {
                     Ok(()) => Response::no_content().no_store(),
                     Err(error) => Response::error(507, &error).no_store(),
-                }
-            }),
-            ("GET", ["api", "local", "books", id, "notes"]) => self.with_book(id, |b| {
-                match self.store.quotes.list_notes(b) {
+                })
+            }
+            ("GET", ["api", "local", "books", id, "notes"]) => {
+                self.with_book(id, |b| match self.store.quotes.list_notes(b) {
                     Ok(notes) => Response::json(&json!(notes)).no_store(),
                     Err(error) => Response::error(507, &error).no_store(),
-                }
-            }),
+                })
+            }
             ("POST", ["api", "local", "books", id, "notes"]) => self.with_book(id, |b| {
                 if req.body.len() > 96 * 1024 {
                     return Response::error(413, "Use a shorter note or passage.").no_store();
@@ -268,7 +268,8 @@ impl Core {
                 if !target.valid(b.kind, b.page_count) {
                     return Response::error(400, "The passage or page does not belong to this book.").no_store();
                 }
-                let Some(text) = input["body"].as_str().map(str::trim).filter(|text| crate::notes::valid_body(text)) else {
+                let Some(text) = input["body"].as_str().map(str::trim).filter(|text| crate::notes::valid_body(text))
+                else {
                     return Response::error(400, "Write a non-empty note of up to 16,000 bytes.").no_store();
                 };
                 match self.store.quotes.add_note(b, text, target) {
@@ -281,7 +282,8 @@ impl Core {
                     return Response::error(413, "Use a shorter note.").no_store();
                 }
                 let input = body();
-                let Some(text) = input["body"].as_str().map(str::trim).filter(|text| crate::notes::valid_body(text)) else {
+                let Some(text) = input["body"].as_str().map(str::trim).filter(|text| crate::notes::valid_body(text))
+                else {
                     return Response::error(400, "Write a non-empty note of up to 16,000 bytes.").no_store();
                 };
                 match self.store.quotes.edit_note(b, note, text) {
@@ -290,12 +292,12 @@ impl Core {
                     Err(error) => Response::error(507, &error).no_store(),
                 }
             }),
-            ("DELETE", ["api", "local", "books", id, "notes", note]) => self.with_book(id, |b| {
-                match self.store.quotes.delete_note(b, note) {
+            ("DELETE", ["api", "local", "books", id, "notes", note]) => {
+                self.with_book(id, |b| match self.store.quotes.delete_note(b, note) {
                     Ok(()) => Response::no_content().no_store(),
                     Err(error) => Response::error(507, &error).no_store(),
-                }
-            }),
+                })
+            }
             ("GET", ["api", "books", id, "highlights"]) => self.with_book(id, |b| {
                 Response::json(&serde_json::to_value(self.store.highlights(&b.id)).unwrap_or_default())
                     .cached("no-store")
@@ -1302,10 +1304,9 @@ impl Core {
             self.upscale.cancel(owner, &request.token);
             return Response::no_content().no_store();
         }
-        let Some((b, n)) = request.book_id.zip(request.page)
-            .and_then(|(id, n)| self.book(&id).filter(|b| !b.remote && b.kind.is_comic() && n < b.pages.len())
-                .map(|b| (b, n)))
-        else {
+        let Some((b, n)) = request.book_id.zip(request.page).and_then(|(id, n)| {
+            self.book(&id).filter(|b| !b.remote && b.kind.is_comic() && n < b.pages.len()).map(|b| (b, n))
+        }) else {
             return Response::error(404, "Upscaling requires a local comic page.").no_store();
         };
         let variant = format!("{}-{}-{n}.png", Upscale::cache_version(), b.fingerprint);
@@ -1313,23 +1314,28 @@ impl Core {
         if let Some(body) = cached {
             return Response::bytes("image/png", body).no_store();
         }
-        let result = self.upscale.render(owner, &request.token, self.store.data_dir(), self.store.cache_dir(), |stop| {
-            use std::time::{Duration, Instant};
-            let comic = self.comic(&b)?;
-            let start = Instant::now();
-            while let Some(status) = comic.extraction(n, &b.path, None) {
-                crate::upscale::check_cancel(stop)?;
-                match status.state {
-                    PageState::Ready => break,
-                    PageState::Extracting if start.elapsed() < Duration::from_secs(45) =>
-                        std::thread::sleep(Duration::from_millis(125)),
-                    _ => return Err(status.message.unwrap_or_else(||
-                        "This page is not ready yet. Retry from Aa once the original is visible.".into())),
+        let result =
+            self.upscale.render(owner, &request.token, self.store.data_dir(), self.store.cache_dir(), |stop| {
+                use std::time::{Duration, Instant};
+                let comic = self.comic(&b)?;
+                let start = Instant::now();
+                while let Some(status) = comic.extraction(n, &b.path, None) {
+                    crate::upscale::check_cancel(stop)?;
+                    match status.state {
+                        PageState::Ready => break,
+                        PageState::Extracting if start.elapsed() < Duration::from_secs(45) => {
+                            std::thread::sleep(Duration::from_millis(125))
+                        }
+                        _ => {
+                            return Err(status.message.unwrap_or_else(|| {
+                                "This page is not ready yet. Retry from Aa once the original is visible.".into()
+                            }));
+                        }
+                    }
                 }
-            }
-            crate::upscale::check_cancel(stop)?;
-            comic.page(n)?.map(|(_, bytes)| bytes).ok_or_else(|| "The original page is not available.".into())
-        });
+                crate::upscale::check_cancel(stop)?;
+                comic.page(n)?.map(|(_, bytes)| bytes).ok_or_else(|| "The original page is not available.".into())
+            });
         match result {
             Ok(body) => {
                 self.store.cache.put_page(&b.local_id, &variant, &body);

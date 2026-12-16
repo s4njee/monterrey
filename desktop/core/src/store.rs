@@ -267,8 +267,13 @@ impl Store {
 
     pub(crate) fn books_in_directory(&self, path: &Path) -> Vec<Book> {
         let library = self.library.lock().unwrap_or_else(|e| e.into_inner());
-        library.books.values().filter(|book| book.path.parent() == Some(path)).cloned()
-            .filter_map(|mut book| decorate(&library, &mut book).then_some(book)).collect()
+        library
+            .books
+            .values()
+            .filter(|book| book.path.parent() == Some(path))
+            .cloned()
+            .filter_map(|mut book| decorate(&library, &mut book).then_some(book))
+            .collect()
     }
 
     pub(crate) fn overlay(&self, id: &str) -> Option<Overlay> {

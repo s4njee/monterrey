@@ -90,12 +90,15 @@ pub(crate) fn list(root: &Path) -> Response {
             }
         }
     }
-    fonts.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()).then_with(|| a["id"].as_str().cmp(&b["id"].as_str())));
+    fonts.sort_by(|a, b| {
+        a["name"].as_str().cmp(&b["name"].as_str()).then_with(|| a["id"].as_str().cmp(&b["id"].as_str()))
+    });
     response(&json!({ "fonts": fonts }))
 }
 
 pub(crate) fn google_catalog() -> Response {
-    let fonts = google_fonts::families().iter().map(|font| json!({ "id": font.id(), "name": font.name() })).collect::<Vec<_>>();
+    let fonts =
+        google_fonts::families().iter().map(|font| json!({ "id": font.id(), "name": font.name() })).collect::<Vec<_>>();
     response(&json!({ "fonts": fonts }))
 }
 
@@ -107,7 +110,9 @@ pub(crate) fn install_google(root: &Path, body: &[u8]) -> Response {
 }
 
 fn install_catalog_font(
-    root: &Path, id: &str, download: impl FnOnce(&google_fonts::GoogleFont) -> Result<Vec<u8>, &'static str>,
+    root: &Path,
+    id: &str,
+    download: impl FnOnce(&google_fonts::GoogleFont) -> Result<Vec<u8>, &'static str>,
 ) -> Response {
     let Some(font) = google_fonts::get(id) else {
         return Response::error(404, "This font is not in the Google Fonts catalog.");
@@ -157,7 +162,9 @@ fn import_managed(root: &Path, data: &[u8], catalog_id: Option<&str>) -> Respons
     let Some((name, _)) = name_and_mime(data) else {
         return Response::error(400, "Choose a valid single-face TrueType (.ttf) or OpenType (.otf) font.");
     };
-    let id = catalog_id.map(str::to_owned).unwrap_or_else(|| format!("local-{}", &format!("{:x}", Sha256::digest(data))[..24]));
+    let id = catalog_id
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("local-{}", &format!("{:x}", Sha256::digest(data))[..24]));
     let path = file(root, &id).expect("verified font identifier");
     let _guard = IMPORT.lock().unwrap_or_else(|error| error.into_inner());
     if fs::create_dir_all(directory(root)).is_err() || !safe_dir(root) {
@@ -171,17 +178,23 @@ fn import_managed(root: &Path, data: &[u8], catalog_id: Option<&str>) -> Respons
     if existing && bytes(&path).is_some_and(|bytes| name_and_mime(&bytes).is_some()) {
         return response(&font_info(&id, &name));
     }
-    if !existing && fs::read_dir(directory(root)).is_ok_and(|entries| {
-        entries.flatten().filter(|entry| entry.path().extension().is_some_and(|ext| ext == "font")).count()
-            >= MAX_FONTS
-    }) {
+    if !existing
+        && fs::read_dir(directory(root)).is_ok_and(|entries| {
+            entries.flatten().filter(|entry| entry.path().extension().is_some_and(|ext| ext == "font")).count()
+                >= MAX_FONTS
+        })
+    {
         return Response::error(409, "Remove an existing local font before importing another.");
     }
     let save = || -> std::io::Result<()> {
         let mut temporary = tempfile::NamedTempFile::new_in(directory(root))?;
         temporary.write_all(data)?;
         temporary.as_file().sync_all()?;
-        if existing { temporary.persist(path)?; } else { temporary.persist_noclobber(path)?; }
+        if existing {
+            temporary.persist(path)?;
+        } else {
+            temporary.persist_noclobber(path)?;
+        }
         Ok(())
     };
     if save().is_err() {

@@ -42,8 +42,12 @@ fn sqlite_quotes_follow_books_through_rename_link_restart_and_backup() {
     let (status, first) = call(&initial, "POST", &quote_path(&article), quote.clone());
     assert_eq!(status, 200, "{first}");
     assert_eq!(call(&initial, "POST", &quote_path(&article), quote).1, first);
-    assert_eq!(db.query_row("SELECT COUNT(*) FROM quotes JOIN books ON quotes.book_key = books.key", [],
-        |row| row.get::<_, u32>(0)).unwrap(), 2);
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM quotes JOIN books ON quotes.book_key = books.key", [], |row| row
+            .get::<_, u32>(0))
+            .unwrap(),
+        2
+    );
     assert_eq!(call(&initial, "GET", &quote_path(&article), Value::Null).1, json!([first]));
     initial.store.link_server_id(&article, "linked-book").unwrap();
     let renamed = root.path().join("moved.epub");
@@ -73,7 +77,8 @@ fn existing_plain_highlights_become_quotes_without_losing_legacy_notes_or_resurr
     let epub = root.path().join("book.epub");
     fs::write(&epub, include_bytes!("fixtures/typography.epub")).unwrap();
     let id = core.store.add_file(&epub, None).unwrap();
-    let locator = json!({"href":"OEBPS/mixed.xhtml","type":"application/xhtml+xml","text":{"highlight":"Selected passage"}});
+    let locator =
+        json!({"href":"OEBPS/mixed.xhtml","type":"application/xhtml+xml","text":{"highlight":"Selected passage"}});
     core.store.put_highlight(&id, "plain", 1, json!({"locator":locator,"note":""})).unwrap();
     core.store.put_highlight(&id, "note", 2, json!({"locator":locator,"note":"Preserve this note"})).unwrap();
     let path = format!("/api/local/books/{id}/quotes");

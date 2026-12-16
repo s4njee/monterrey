@@ -266,9 +266,13 @@ pub fn open(app: &AppHandle, label: Option<&str>, page: &str) -> tauri::Result<W
     if let Some(probe) = app.try_state::<crate::typography_probe::Probe>() {
         builder = builder.title("Monterrey Typography Probe");
         #[cfg(target_os = "macos")]
-        { builder = builder.profile_identifier(probe.webview_profile()); }
+        {
+            builder = builder.profile_identifier(probe.webview_profile());
+        }
         #[cfg(not(target_os = "macos"))]
-        { builder = builder.data_directory(probe.webview_dir()); }
+        {
+            builder = builder.data_directory(probe.webview_dir());
+        }
     }
     // GTK would otherwise share one accelerator group across all windows.
     #[cfg(target_os = "linux")]

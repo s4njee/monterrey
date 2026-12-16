@@ -10,7 +10,9 @@ $root = Split-Path $desktop -Parent
 $target = 'x86_64-pc-windows-msvc'
 $budgetBytes = 20000000
 
-rustup target add $target
+# From desktop/, so the target goes to the toolchain pinned in rust-toolchain.toml.
+Push-Location $desktop
+try { rustup target add $target } finally { Pop-Location }
 if ($LASTEXITCODE -ne 0) { throw "Could not install the Rust target $target." }
 
 npm.cmd --prefix (Join-Path $root 'web') ci --no-audit --no-fund

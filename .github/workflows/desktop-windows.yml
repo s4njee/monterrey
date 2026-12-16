@@ -3,11 +3,13 @@ name: Desktop Windows build
 on:
   push:
     branches: [main]
-    paths:
+    paths: &windows-paths
       - .github/workflows/desktop-windows.yml
       - desktop/**
       - web/**
       - design/*.json
+  pull_request:
+    paths: *windows-paths
   workflow_dispatch:
 
 permissions:
@@ -27,9 +29,10 @@ jobs:
           node-version: '26'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: x86_64-pc-windows-msvc
+      - name: Rust, the version pinned in desktop/rust-toolchain.toml
+        shell: bash
+        working-directory: desktop
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -t x86_64-pc-windows-msvc
       - name: Build and check the executable and MSI
         shell: pwsh
         run: ./desktop/tools/windows-package.ps1

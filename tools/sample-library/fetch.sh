@@ -26,7 +26,15 @@ for slug in "${BOOKS[@]}"; do
   if [[ -s "$out" ]]; then echo "have  $file"; continue; fi
   url="https://standardebooks.org/ebooks/$slug/downloads/$file?source=download"
   curl -fsSL -A "monterrey-sample-library" -o "$out.part" "$url"
-  # Standard Ebooks returns an HTML page instead of a 404 for bad slugs; check it is a zip.
+  # Standard Ebooks now answers with a "Your download has started" page whose meta refresh
+  # points at the file with a one-time download-token; follow it once.
+  if [[ "$(head -c 2 "$out.part")" != "PK" ]]; then
+    next="$(grep -oE 'url=/ebooks/[^"]+download-token=[^"]+' "$out.part" | head -n 1 | sed -e 's/^url=//' -e 's/&amp;/\&/g' || true)"
+    if [[ -n "$next" ]]; then
+      curl -fsSL -A "monterrey-sample-library" -o "$out.part" "https://standardebooks.org$next"
+    fi
+  fi
+  # A bad slug gives an HTML page instead of a 404; check it is a zip.
   if [[ "$(head -c 2 "$out.part")" != "PK" ]]; then
     echo "skip  $file (not an EPUB at $url)" >&2; rm -f "$out.part"; continue
   fi

@@ -166,8 +166,17 @@ pub fn handle(app: &AppHandle, id: &str) {
                 let _ = w.eval(if id == "back" { "history.back()" } else { "history.forward()" });
             }
         }
-        "find" | "library" | "gutenberg" | "manga" | "catalogs" | "server" | "shortcuts" | "settings"
-        | "comic-direction-rtl" | "comic-direction-ltr" | "comic-direction-book" => {
+        "find"
+        | "library"
+        | "gutenberg"
+        | "manga"
+        | "catalogs"
+        | "server"
+        | "shortcuts"
+        | "settings"
+        | "comic-direction-rtl"
+        | "comic-direction-ltr"
+        | "comic-direction-book" => {
             if let Some(w) = window {
                 command(&w, id);
             }

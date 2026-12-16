@@ -7,7 +7,8 @@ if [[ $(uname -s) != Darwin ]]; then
     exit 1
 fi
 
-rustup target add aarch64-apple-darwin x86_64-apple-darwin
+# From desktop/, so the targets go to the toolchain pinned in rust-toolchain.toml.
+(cd "$root/desktop" && rustup target add aarch64-apple-darwin x86_64-apple-darwin)
 (
     cd "$root/web"
     npm ci --no-audit --no-fund

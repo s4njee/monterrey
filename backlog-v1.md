@@ -78,8 +78,12 @@ people will really download.
 Today about 60 changed files and a dozen new ones are uncommitted on `desktop-d2-server`. They
 include the server image workflow, libraries set up in the browser, and the published Compose
 file that the README's quick start already describes.
-- [ ] Commit the work in reviewable pieces and merge it to `main`.
-- [ ] Nothing the release needs exists only in a working tree.
+- [x] Commit the work in reviewable pieces and merge it to `main`.
+- [x] Nothing the release needs exists only in a working tree.
+
+*Done 16 December 2026:* four commits (`ddae64e`, `7df50c6`, `18c86a1`, `67a67ba`) fast-forwarded
+`main`, whose Go, web and Flutter tests and static checks passed locally. The two merged branches
+were deleted, and `main` was pushed to `origin` and published to the public repository.
 
 **L1.2 — Green CI (Must, S)** · from B1.1
 Today the public repository's last run, on 9 December, failed. The main backlog names the Go

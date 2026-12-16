@@ -1,8 +1,19 @@
-name: Desktop release
+name: Desktop packages
 
+# Builds every desktop installer (four Linux packages and the macOS .dmg) for pull requests
+# and pushes to main that touch the desktop, so a release is never their first build.
+# A desktop-v* tag also signs the Linux packages and drafts a release.
 on:
   push:
+    branches: [main]
     tags: ['desktop-v*']
+    paths: &desktop-paths
+      - .github/workflows/desktop-release.yml
+      - desktop/**
+      - web/**
+      - design/*.json
+  pull_request:
+    paths: *desktop-paths
   workflow_dispatch:
 
 permissions:
@@ -55,7 +66,7 @@ jobs:
           bundle = json.loads((desktop / "app/tauri.conf.json").read_text())["version"]
           if cargo != bundle:
               raise SystemExit(f"Desktop Cargo version {cargo} differs from Tauri version {bundle}.")
-          if os.environ["GITHUB_EVENT_NAME"] == "push":
+          if os.environ["GITHUB_REF_TYPE"] == "tag":
               tag = os.environ["GITHUB_REF_NAME"]
               if tag != f"desktop-v{bundle}":
                   raise SystemExit(f"Tag {tag} must match desktop-v{bundle}.")
@@ -88,8 +99,10 @@ jobs:
           flatpaks=(desktop/target/packages/*.flatpak)
           test "${#debs[@]} ${#rpms[@]} ${#archs[@]} ${#flatpaks[@]}" = "1 1 1 1"
           desktop/tools/release-smoke-linux.sh "${debs[0]}"
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust, the version pinned in desktop/rust-toolchain.toml
         if: runner.os == 'macOS'
+        working-directory: desktop
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
       - name: Build and check the universal macOS installer
         if: runner.os == 'macOS'
         env:

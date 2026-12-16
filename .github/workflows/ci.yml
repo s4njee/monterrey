@@ -40,12 +40,59 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+      # Standard Ebooks is asked only when the fetch script or the fixtures change.
+      - name: Cache the sample library
+        uses: actions/cache@v4
+        with:
+          path: tools/sample-library/books
+          key: sample-library-${{ hashFiles('tools/sample-library/fetch.sh', 'tools/sample-library/make_fixtures.py') }}
       - name: Sample library (for publication tests)
         working-directory: .
         run: |
           python -m pip install pillow
           tools/sample-library/fetch.sh
       - run: go test -race ./...
+
+  # The server as a standalone program for each system it will be released for (L1.3, L3.2).
+  # It has no C code, so one Linux runner cross-compiles all four.
+  server-binaries:
+    name: Server binaries
+    runs-on: ubuntu-latest
+    env:
+      CGO_ENABLED: '0'
+      GOFLAGS: -tags=readium_nocloud,nodynamic
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: server/go.sum
+      - name: Build for Linux and macOS, Intel and ARM
+        run: |
+          mkdir -p ../dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath \
+              -ldflags "-s -w -X monterrey/server/internal/httpapi.Version=dev-${GITHUB_SHA::7}" \
+              -o "../dist/cafe-server_${target%/*}_${target#*/}" ./cmd/monterrey
+          done
+          ls -la ../dist
+      - name: The Linux binary starts and answers
+        run: |
+          data=$(mktemp -d)
+          MONTERREY_LISTEN=127.0.0.1:8099 MONTERREY_DATA_DIR="$data" MONTERREY_LIBRARY_ROOT="$data" \
+            MONTERREY_DISCOVERY=false ../dist/cafe-server_linux_amd64 &
+          for _ in $(seq 1 20); do curl -fs 127.0.0.1:8099/healthz >/dev/null && break; sleep 1; done
+          curl -fs 127.0.0.1:8099/api/info | tee /dev/stderr | grep -q "dev-${GITHUB_SHA::7}"
+          kill %1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-binaries
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
 
   web:
     name: Web
@@ -93,9 +140,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: System libraries (WebKitGTK, D-Bus, a virtual display)
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev xvfb xauth dbus-x11 fonts-dejavu-core rar
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Rust, the version pinned in desktop/rust-toolchain.toml
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal -c rustfmt -c clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop
@@ -117,6 +163,12 @@ jobs:
           cargo fetch --locked
           cargo deny --offline --locked check licenses
           python tools/third-party-notices.py --check
+      # Standard Ebooks is asked only when the fetch script or the fixtures change.
+      - name: Cache the sample library
+        uses: actions/cache@v4
+        with:
+          path: tools/sample-library/books
+          key: sample-library-${{ hashFiles('tools/sample-library/fetch.sh', 'tools/sample-library/make_fixtures.py') }}
       - name: Sample library
         working-directory: .
         run: |

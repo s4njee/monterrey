@@ -1,0 +1,90 @@
+name: App builds
+
+# Builds the phone and tablet app's installers for pull requests and pushes to main that
+# touch the app, so a release is never their first build (backlog-v1.md L1.3):
+#   - an Android APK. Until L5.1 adds a release key it is signed with a throwaway debug
+#     key, so it can't update an install from another build.
+#   - an unsigned iOS app, packaged as an .ipa for sideloading tools to sign (L6.1).
+on:
+  push:
+    branches: [main]
+    paths: &app-paths
+      - .github/workflows/app-builds.yml
+      - app/**
+      - design/*.json
+  pull_request:
+    paths: *app-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.0
+          channel: stable
+          cache: true
+      - name: Android platform 37 (flutter_readium needs compileSdk 37)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" >/dev/null
+      - run: flutter pub get
+      - run: flutter build apk --release
+      - name: Name the APK
+        run: |
+          version=$(sed -n 's/^version: *//p' pubspec.yaml)
+          mkdir -p ../dist
+          cp build/app/outputs/flutter-apk/app-release.apk "../dist/cafe-android_${version}_universal-debug-signed.apk"
+          ls -la ../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-android
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS app (unsigned)
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.0
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: Package as an unsigned .ipa
+        run: |
+          version=$(sed -n 's/^version: *//p' pubspec.yaml)
+          staging=$(mktemp -d)
+          mkdir "$staging/Payload"
+          cp -R build/ios/iphoneos/Runner.app "$staging/Payload/"
+          mkdir -p ../dist
+          (cd "$staging" && zip -qry "$GITHUB_WORKSPACE/dist/cafe-ios_${version}_unsigned.ipa" Payload)
+          ls -la ../dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-ios
+          path: dist/*.ipa
+          if-no-files-found: error
+          retention-days: 14

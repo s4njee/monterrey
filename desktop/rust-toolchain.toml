@@ -1,0 +1,7 @@
+# One Rust for the desktop everywhere: CI, the release builds and your machine. rustup
+# installs it on first use. Clippy runs with -D warnings, so a new stable release with new
+# lints can't break CI on its own; move the pin forward on purpose, then fix what it finds.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

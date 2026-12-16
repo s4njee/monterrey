@@ -9,11 +9,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::{model::{Book, Kind}, store::SyncItem, util::now_ms};
+use crate::{
+    model::{Book, Kind},
+    store::SyncItem,
+    util::now_ms,
+};
 
 const TEXT_MAX: usize = 16_000;
 const ANCHOR_MAX: usize = 32_000;
-pub(crate) const UNAVAILABLE: &str = "Could not access the book annotations database. Check that this profile is writable.";
+pub(crate) const UNAVAILABLE: &str =
+    "Could not access the book annotations database. Check that this profile is writable.";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,20 +37,26 @@ pub enum Anchor {
 impl Anchor {
     pub fn valid(&self, text: &str, kind: Kind, pages: usize) -> bool {
         let size = serde_json::to_vec(self).map_or(usize::MAX, |encoded| encoded.len());
-        !text.trim().is_empty() && text.len() <= TEXT_MAX && size <= ANCHOR_MAX && match (self, kind) {
-            (Self::Epub { locator }, Kind::Epub) => {
-                locator["href"].as_str().is_some_and(|href| !href.is_empty() && href.len() <= 2048)
-                    && locator["type"].as_str().is_some_and(|mime| !mime.is_empty() && mime.len() <= 128)
-                    && locator["text"]["highlight"].as_str() == Some(text)
+        !text.trim().is_empty()
+            && text.len() <= TEXT_MAX
+            && size <= ANCHOR_MAX
+            && match (self, kind) {
+                (Self::Epub { locator }, Kind::Epub) => {
+                    locator["href"].as_str().is_some_and(|href| !href.is_empty() && href.len() <= 2048)
+                        && locator["type"].as_str().is_some_and(|mime| !mime.is_empty() && mime.len() <= 128)
+                        && locator["text"]["highlight"].as_str() == Some(text)
+                }
+                (Self::Pdf { page, first, last }, Kind::Pdf) => {
+                    *page > 0
+                        && (*page as usize <= pages || pages == 0)
+                        && first.item <= 2_000_000
+                        && last.item <= 2_000_000
+                        && first.offset <= 2_000_000
+                        && last.offset <= 2_000_000
+                        && (first.item, first.offset) < (last.item, last.offset)
+                }
+                _ => false,
             }
-            (Self::Pdf { page, first, last }, Kind::Pdf) => {
-                *page > 0 && (*page as usize <= pages || pages == 0)
-                    && first.item <= 2_000_000 && last.item <= 2_000_000
-                    && first.offset <= 2_000_000 && last.offset <= 2_000_000
-                    && (first.item, first.offset) < (last.item, last.offset)
-            }
-            _ => false,
-        }
     }
 }
 
@@ -77,13 +88,18 @@ pub(crate) fn book_key(book: &Book) -> String {
     // even when linking changes the public id. Never use the path or title.
     let id = if book.fingerprint.len() == 32 && book.fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
         &book.fingerprint
-    } else if !book.local_id.is_empty() { &book.local_id } else { &book.id };
+    } else if !book.local_id.is_empty() {
+        &book.local_id
+    } else {
+        &book.id
+    };
     format!("{}:{}", book.kind.format(), id.to_ascii_lowercase())
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
     if let Ok(meta) = path.symlink_metadata()
-        && !meta.is_file() {
+        && !meta.is_file()
+    {
         return Err(UNAVAILABLE.into());
     }
     std::fs::create_dir_all(path.parent().ok_or(UNAVAILABLE)?).map_err(|_| UNAVAILABLE)?;
@@ -91,7 +107,9 @@ fn open(path: &Path) -> Result<Connection, String> {
     db.busy_timeout(Duration::from_secs(3)).map_err(|_| UNAVAILABLE)?;
     db.pragma_update(None, "foreign_keys", true).map_err(|_| UNAVAILABLE)?;
     let version: u32 = db.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(|_| UNAVAILABLE)?;
-    if version > 2 { return Err("The annotations database was created by a newer version of Monterrey.".into()); }
+    if version > 2 {
+        return Err("The annotations database was created by a newer version of Monterrey.".into());
+    }
     db.execute_batch(
         "BEGIN IMMEDIATE;
          CREATE TABLE IF NOT EXISTS books (
@@ -121,8 +139,9 @@ fn open(path: &Path) -> Result<Connection, String> {
          );
          CREATE INDEX IF NOT EXISTS notes_order ON notes(book_key, deleted, updated_at DESC, id);
          PRAGMA user_version = 2;
-         COMMIT;"
-    ).map_err(|_| UNAVAILABLE)?;
+         COMMIT;",
+    )
+    .map_err(|_| UNAVAILABLE)?;
     Ok(db)
 }
 
@@ -132,23 +151,27 @@ pub(crate) fn register(db: &Connection, key: &str, title: &str, format: &str) ->
          ON CONFLICT(key) DO UPDATE SET title=excluded.title, format=excluded.format
          WHERE title != excluded.title OR format != excluded.format",
         params![key, title, format],
-    ).map(|_| ())
+    )
+    .map(|_| ())
 }
 
 fn write(db: &Connection, key: &str, quote: &Quote, deleted: bool) -> rusqlite::Result<()> {
-    let locator = serde_json::to_string(&quote.anchor).map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    let locator = serde_json::to_string(&quote.anchor)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
     db.execute(
         "INSERT INTO quotes(book_key,id,text,locator,created_at,deleted) VALUES (?1,?2,?3,?4,?5,?6)
          ON CONFLICT(book_key,id) DO UPDATE SET deleted=excluded.deleted
          WHERE quotes.deleted < excluded.deleted",
         params![key, quote.id, quote.text, locator, quote.created_at, deleted],
-    ).map(|_| ())
+    )
+    .map(|_| ())
 }
 
 fn decode(row: &rusqlite::Row<'_>, i: usize) -> rusqlite::Result<Quote> {
     let locator: String = row.get(i + 2)?;
-    let anchor = serde_json::from_str(&locator)
-        .map_err(|error| rusqlite::Error::FromSqlConversionFailure(i + 2, rusqlite::types::Type::Text, Box::new(error)))?;
+    let anchor = serde_json::from_str(&locator).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(i + 2, rusqlite::types::Type::Text, Box::new(error))
+    })?;
     Ok(Quote { id: row.get(i)?, text: row.get(i + 1)?, anchor, created_at: row.get(i + 3)? })
 }
 
@@ -159,7 +182,9 @@ impl Quotes {
 
     pub(crate) fn lock(&self) -> Result<MutexGuard<'_, Option<Connection>>, String> {
         let mut slot = self.conn.lock().map_err(|_| UNAVAILABLE)?;
-        if slot.is_none() { *slot = Some(open(&self.path)?); }
+        if slot.is_none() {
+            *slot = Some(open(&self.path)?);
+        }
         Ok(slot)
     }
 
@@ -188,19 +213,27 @@ impl Quotes {
                     .map_err(|_| UNAVAILABLE)?;
                 continue;
             }
-            if item.value["note"].as_str().is_some_and(|note| !note.trim().is_empty()) { continue; }
+            if item.value["note"].as_str().is_some_and(|note| !note.trim().is_empty()) {
+                continue;
+            }
             let locator = item.value["locator"].clone();
             let Some(text) = locator["text"]["highlight"].as_str().map(str::to_string) else { continue };
             let anchor = Anchor::Epub { locator };
-            if !anchor.valid(&text, book.kind, book.page_count) { continue; }
-            write(&tx, &key, &Quote { id, text, anchor, created_at: item.updated_at }, false).map_err(|_| UNAVAILABLE)?;
+            if !anchor.valid(&text, book.kind, book.page_count) {
+                continue;
+            }
+            write(&tx, &key, &Quote { id, text, anchor, created_at: item.updated_at }, false)
+                .map_err(|_| UNAVAILABLE)?;
         }
         let rows = {
             let mut statement = tx.prepare(
                 "SELECT id,text,locator,created_at FROM quotes WHERE book_key=?1 AND deleted=0 ORDER BY created_at DESC,id"
             ).map_err(|_| UNAVAILABLE)?;
-            statement.query_map([&key], |row| decode(row, 0)).map_err(|_| UNAVAILABLE)?
-                .collect::<rusqlite::Result<Vec<_>>>().map_err(|_| UNAVAILABLE)?
+            statement
+                .query_map([&key], |row| decode(row, 0))
+                .map_err(|_| UNAVAILABLE)?
+                .collect::<rusqlite::Result<Vec<_>>>()
+                .map_err(|_| UNAVAILABLE)?
         };
         tx.commit().map_err(|_| UNAVAILABLE)?;
         Ok(rows)
@@ -218,37 +251,71 @@ impl Quotes {
         write(&tx, &key, &quote, false).map_err(|_| UNAVAILABLE)?;
         tx.execute("UPDATE quotes SET deleted=0 WHERE book_key=?1 AND id=?2 AND deleted=1", params![key, quote.id])
             .map_err(|_| UNAVAILABLE)?;
-        let stored = tx.query_row("SELECT id,text,locator,created_at FROM quotes WHERE book_key=?1 AND id=?2",
-            params![key, quote.id], |row| decode(row, 0)).map_err(|_| UNAVAILABLE)?;
+        let stored = tx
+            .query_row(
+                "SELECT id,text,locator,created_at FROM quotes WHERE book_key=?1 AND id=?2",
+                params![key, quote.id],
+                |row| decode(row, 0),
+            )
+            .map_err(|_| UNAVAILABLE)?;
         tx.commit().map_err(|_| UNAVAILABLE)?;
         Ok(stored)
     }
 
     pub fn remove(&self, book: &Book, id: &str) -> Result<(), String> {
         let slot = self.lock()?;
-        slot.as_ref().unwrap().execute("UPDATE quotes SET deleted=1 WHERE book_key=?1 AND id=?2", params![book_key(book), id])
-            .map(|_| ()).map_err(|_| UNAVAILABLE.into())
+        slot.as_ref()
+            .unwrap()
+            .execute("UPDATE quotes SET deleted=1 WHERE book_key=?1 AND id=?2", params![book_key(book), id])
+            .map(|_| ())
+            .map_err(|_| UNAVAILABLE.into())
     }
 
     pub fn snapshot(&self) -> Result<Vec<QuoteBackupRow>, String> {
         let slot = self.lock()?;
-        let mut statement = slot.as_ref().unwrap().prepare(
-            "SELECT q.book_key,b.title,b.format,q.id,q.text,q.locator,q.created_at,q.deleted
-             FROM quotes q JOIN books b ON b.key=q.book_key ORDER BY q.book_key,q.id"
-        ).map_err(|_| UNAVAILABLE)?;
-        statement.query_map([], |row| Ok(QuoteBackupRow {
-            key: row.get(0)?, title: row.get(1)?, format: row.get(2)?, quote: decode(row, 3)?, deleted: row.get(7)?,
-        })).map_err(|_| UNAVAILABLE)?.collect::<rusqlite::Result<Vec<_>>>().map_err(|_| UNAVAILABLE.into())
+        let mut statement = slot
+            .as_ref()
+            .unwrap()
+            .prepare(
+                "SELECT q.book_key,b.title,b.format,q.id,q.text,q.locator,q.created_at,q.deleted
+             FROM quotes q JOIN books b ON b.key=q.book_key ORDER BY q.book_key,q.id",
+            )
+            .map_err(|_| UNAVAILABLE)?;
+        statement
+            .query_map([], |row| {
+                Ok(QuoteBackupRow {
+                    key: row.get(0)?,
+                    title: row.get(1)?,
+                    format: row.get(2)?,
+                    quote: decode(row, 3)?,
+                    deleted: row.get(7)?,
+                })
+            })
+            .map_err(|_| UNAVAILABLE)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|_| UNAVAILABLE.into())
     }
 
     pub fn validate_backup(rows: &[QuoteBackupRow]) -> Result<(), String> {
         for row in rows {
-            let kind = match row.format.as_str() { "epub" => Kind::Epub, "pdf" => Kind::Pdf, _ => return Err("Invalid quote format.".into()) };
-            let valid_key = row.key.strip_prefix(&format!("{}:", row.format))
-                .is_some_and(|key| !key.is_empty() && key.len() <= 128 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
-            let valid_id = row.quote.id.strip_prefix("quote-").or_else(|| row.quote.id.strip_prefix("legacy-"))
+            let kind = match row.format.as_str() {
+                "epub" => Kind::Epub,
+                "pdf" => Kind::Pdf,
+                _ => return Err("Invalid quote format.".into()),
+            };
+            let valid_key = row.key.strip_prefix(&format!("{}:", row.format)).is_some_and(|key| {
+                !key.is_empty()
+                    && key.len() <= 128
+                    && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            });
+            let valid_id = row
+                .quote
+                .id
+                .strip_prefix("quote-")
+                .or_else(|| row.quote.id.strip_prefix("legacy-"))
                 .is_some_and(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()));
-            if !valid_key || !valid_id || row.title.len() > 16_000 || !row.quote.anchor.valid(&row.quote.text, kind, 0) {
+            if !valid_key || !valid_id || row.title.len() > 16_000 || !row.quote.anchor.valid(&row.quote.text, kind, 0)
+            {
                 return Err("This backup contains an invalid quote.".into());
             }
         }
