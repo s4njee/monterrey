@@ -29,7 +29,9 @@
       if (found) return found
       await sleep(interval)
     }
-    throw new Error(message)
+    // Say what the window shows, so a failure on CI explains itself.
+    const heading = document.querySelector('main h1, h1')?.textContent ?? 'no heading'
+    throw new Error(`${message} (at ${location.pathname}, showing "${heading}")`)
   }
   async function request(path, body) {
     const res = await fetch(path, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) })
