@@ -79,7 +79,9 @@
 
   try {
     assert(files && Object.keys(files).length, 'no benchmark fixtures configured')
-    await wait(library, 'the installed library did not load')
+    // Setup, not a measurement: a fresh profile's first launch builds font and WebKit
+    // caches, which can take more than 15 s on a CI runner.
+    await wait(library, 'the installed library did not load', 60000)
     const imported = await request('/api/local/files', { paths: Object.values(files) })
     assert(imported.ids?.length === Object.keys(files).length && !imported.failed?.length,
       `could not register benchmark fixtures: ${JSON.stringify(imported.failed)}`)
