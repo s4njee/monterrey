@@ -27,7 +27,7 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
 # which shared CI runners hit.
 FROM public.ecr.aws/docker/library/ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:\$PATH
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+RUN apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends \
       build-essential ca-certificates curl file pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev >/dev/null \
  && rm -rf /var/lib/apt/lists/*
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal --default-toolchain $RUST -c rustfmt -c clippy \

@@ -102,9 +102,17 @@ Since 16 December, each of these runs for pull requests and pushes to `main` tha
 packages and the universal `.dmg`; a `desktop-v*` tag still signs and drafts a release),
 *Desktop Windows build* (`.msi`) and CI's *Server binaries* job (Linux and macOS, Intel and ARM,
 with a start-up check). Each keeps its files as a workflow artifact for 14 days.
-- [ ] A pull request that touches a part builds that part's installer: APK, unsigned iOS app,
+- [x] A pull request that touches a part builds that part's installer: APK, unsigned iOS app,
   `.dmg`, `.msi`, Linux packages, server binary.
-- [ ] Release day is never the first time a platform's build runs.
+- [x] Release day is never the first time a platform's build runs.
+
+*Done 16 December 2026:* every installer built on GitHub from `main` (commits `cda244b` and
+`36995fe` in the public repository): the APK, the unsigned `.ipa`, the universal `.dmg`, the
+`.msi` with every desktop test passing on Windows, the `.deb`, `.rpm`, Arch package and
+Flatpak, and the four server binaries. Those runs were pushes to `main`; the same workflows are
+set to run for pull requests, and no pull request has run them yet. Getting there fixed: Docker
+Hub's pull limit (base images now come from Docker's ECR mirror), `hdiutil` "Resource busy" on
+macOS (retried), and a Windows bug where the desktop never recognised its downloaded books.
 
 ---
 
