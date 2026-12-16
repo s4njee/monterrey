@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { desktop } from '../platform'
-import type { BookNote, NoteTarget } from './bookNotes'
+import type { BookNote, NoteTarget } from './bookNotesData'
 
 const changedKey = 'monterrey.book-notes-revision'
 type Draft = { id?: string; target: NoteTarget; body: string; pageInput?: string }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookNotesMarkdown, notePage, type BookNote, type NoteTarget } from './bookNotes'
+import { bookNotesMarkdown, notePage, type BookNote, type NoteTarget } from './bookNotesData'
 
 describe('book notes', () => {
   const excerpt: NoteTarget = { kind: 'text', text: 'First line\nSecond line', anchor: {

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { bookNotesMarkdown, notePage, type BookNote, type NoteTarget } from './bookNotes'
+import { bookNotesMarkdown, notePage, type BookNote, type NoteTarget } from './bookNotesData'
 import { saveNotesMarkdown } from '../platform'
 import type { BookNotesState } from './useBookNotes'
 import styles from './reader.module.css'
