@@ -50,7 +50,9 @@ export function GutenbergPage({ actions, library, onRead }: {
 
   useEffect(() => {
     const query = term ? `?${new URLSearchParams({ q: term })}` : ''
-    history.replaceState(history.state, '', gutenbergPage + query)
+    // Only while this page is showing: an effect that runs after a quick navigation away
+    // must not put the old address back.
+    if (location.pathname === gutenbergPage) history.replaceState(history.state, '', gutenbergPage + query)
     const request = new AbortController()
     void list(term, request.signal).then((books) => {
       if (!request.signal.aborted) {

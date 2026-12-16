@@ -83,6 +83,7 @@
     // home page, Project Gutenberg; the benchmark starts from the library. A fresh profile's
     // first launch also builds font and WebKit caches, which can be slow on a CI runner.
     await wait(() => document.querySelector('main h1'), 'the app did not start', 60000)
+    await paint() // let the first page's effects run before leaving it
     if (location.pathname !== '/') go('/')
     await wait(library, 'the installed library did not load')
     const imported = await request('/api/local/files', { paths: Object.values(files) })

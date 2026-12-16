@@ -90,9 +90,17 @@ The 9 December run failed in two places. The Go tests found no sample books: Sta
 now answers a download with a page that links to the file, and `fetch.sh` now follows that link.
 The desktop's `cargo fmt --check` failed, which hid everything after it. `desktop/rust-toolchain.toml`
 now pins Rust 1.100.1 for CI, the release builds and local work, and the code is formatted with
-it. CI caches the sample library. A Windows-only test failure came from the test scanning a
-folder by a path the library had stored differently; the test now scans the stored path and fails
-if a scan reports the folder unavailable.
+it. CI caches the sample library.
+
+Once fmt passed, the jobs behind it ran on GitHub for the first time and found more. On Windows,
+the desktop never recognised its own downloaded books: it compared a canonical path
+(`\\?\C:\...`) with a plain one, so the storage limit saw nothing used and removing a
+download was refused. That is fixed, and the tests now reproduce it on Linux through a symlinked
+profile. Two tests used paths the library hadn't stored. The Docker job's smoke test had never
+run. Docker Hub's pull limit and a flaky Ubuntu archive broke image builds: base images now come
+from Docker's ECR mirror, and apt and the smoke image build retry. The PDF, CBZ and CBR
+benchmarks had waited for the library since the desktop began opening on Project Gutenberg.
+The server's 2-second resize check is skipped under the race detector.
 - [ ] Every job passes on GitHub, and a failing job blocks a merge to `main`.
 - [ ] The desktop job's memory limits are set from its first hosted run.
 
