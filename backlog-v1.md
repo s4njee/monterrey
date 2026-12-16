@@ -86,14 +86,22 @@ file that the README's quick start already describes.
 were deleted, and `main` was pushed to `origin` and published to the public repository.
 
 **L1.2 — Green CI (Must, S)** · from B1.1
-Today the public repository's last run, on 9 December, failed. The main backlog names the Go
-tests and the desktop's `cargo fmt --check`.
+The 9 December run failed in two places. The Go tests found no sample books: Standard Ebooks
+now answers a download with a page that links to the file, and `fetch.sh` now follows that link.
+The desktop's `cargo fmt --check` failed, which hid everything after it. `desktop/rust-toolchain.toml`
+now pins Rust 1.100.1 for CI, the release builds and local work, and the code is formatted with
+it. CI caches the sample library. A Windows-only test failure came from the test scanning a
+folder by a path the library had stored differently; the test now scans the stored path and fails
+if a scan reports the folder unavailable.
 - [ ] Every job passes on GitHub, and a failing job blocks a merge to `main`.
 - [ ] The desktop job's memory limits are set from its first hosted run.
 
 **L1.3 — CI builds every installer (Must, M)** · New
-Today CI builds the Linux `.deb` and `.rpm` and the server image. Nothing builds the Android or
-iOS app. The macOS and Windows desktop builds run only by hand or on `main`.
+Since 16 December, each of these runs for pull requests and pushes to `main` that touch its part:
+*App builds* (APK, debug-signed until L5.1; unsigned `.ipa`), *Desktop packages* (four Linux
+packages and the universal `.dmg`; a `desktop-v*` tag still signs and drafts a release),
+*Desktop Windows build* (`.msi`) and CI's *Server binaries* job (Linux and macOS, Intel and ARM,
+with a start-up check). Each keeps its files as a workflow artifact for 14 days.
 - [ ] A pull request that touches a part builds that part's installer: APK, unsigned iOS app,
   `.dmg`, `.msi`, Linux packages, server binary.
 - [ ] Release day is never the first time a platform's build runs.

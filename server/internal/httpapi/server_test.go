@@ -473,7 +473,7 @@ func TestLibraryAPI(t *testing.T) {
 	if err != nil || cfg.Width != 320 { // rounded up to the 160px step
 		t.Fatalf("resized width %d (%v)", cfg.Width, err)
 	}
-	if took := time.Since(start); took > 2*time.Second {
+	if took := time.Since(start); took > 2*time.Second && !raceEnabled {
 		t.Errorf("resize took %s", took)
 	}
 	dev.json("GET", "/api/books/"+comic.ID+"/pages/99", nil, 404, nil)

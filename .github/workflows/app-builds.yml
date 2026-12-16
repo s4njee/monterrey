@@ -43,8 +43,8 @@ jobs:
           flutter-version: 3.50.0
           channel: stable
           cache: true
-      - name: Android platform 37 (flutter_readium needs compileSdk 37)
-        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" >/dev/null
+      - name: Android platform 37 (the app's compileSdk)
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" >/dev/null
       - run: flutter pub get
       - run: flutter build apk --release
       - name: Name the APK

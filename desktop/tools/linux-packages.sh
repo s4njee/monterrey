@@ -9,7 +9,7 @@
 # or later. `make desktop-bundle` is still the quick build for this machine.
 #
 # The image (Rust and tauri-cli) is built once. Cargo's downloads and the build go
-# in ~/.cache/monterrey-tmp/linux-packages, apart from target/ (whose build
+# in ~/.cache/monterrey-tmp/linux-packages, apart from desktop/target/ (whose build
 # scripts were linked against the host's glibc).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -23,7 +23,9 @@ OUT="$ROOT/desktop/target/packages"
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   echo "== building $IMAGE (once; tauri-cli takes a few minutes)"
   docker build -q -t "$IMAGE" - <<EOF
-FROM ubuntu:22.04
+# Docker's official image from its public ECR mirror: Docker Hub limits anonymous pulls,
+# which shared CI runners hit.
+FROM public.ecr.aws/docker/library/ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo PATH=/usr/local/cargo/bin:\$PATH
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
       build-essential ca-certificates curl file pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev >/dev/null \
@@ -38,13 +40,15 @@ echo "== web app"
 npm --prefix "$ROOT/web" run build >/dev/null
 
 echo "== packages (Ubuntu 22.04)"
-mkdir -p "$CACHE/cargo" "$CACHE/target"
+# One target folder per Rust version: a new compiler rebuilds everything anyway.
+TARGET="target-rust$RUST"
+mkdir -p "$CACHE/cargo" "$CACHE/$TARGET"
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cache/cargo \
-  -e CARGO_TARGET_DIR=/cache/target -v "$CACHE:/cache" -v "$ROOT:/src" -w /src/desktop/app "$IMAGE" \
+  -e CARGO_TARGET_DIR="/cache/$TARGET" -v "$CACHE:/cache" -v "$ROOT:/src" -w /src/desktop/app "$IMAGE" \
   /usr/local/cargo/bin/cargo tauri build --ci --config '{"build":{"beforeBuildCommand":""}}' -- --locked
 
 rm -rf "$OUT" && mkdir -p "$OUT"
-cp "$CACHE"/target/release/bundle/deb/*.deb "$CACHE"/target/release/bundle/rpm/*.rpm "$OUT/"
+cp "$CACHE/$TARGET"/release/bundle/deb/*.deb "$CACHE/$TARGET"/release/bundle/rpm/*.rpm "$OUT/"
 ls -la "$OUT"
-glibc=$(objdump -T "$CACHE/target/release/monterrey" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
+glibc=$(objdump -T "$CACHE/$TARGET/release/monterrey" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1)
 echo "needs $glibc or later"

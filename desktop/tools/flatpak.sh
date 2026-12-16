@@ -20,7 +20,7 @@ OUT="$ROOT/desktop/target/packages"
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   echo "== building $IMAGE (once)"
   docker build -q -t "$IMAGE" - <<'EOF'
-FROM fedora:42
+FROM public.ecr.aws/docker/library/fedora:42
 RUN dnf install -y -q flatpak flatpak-builder git desktop-file-utils appstream \
       xorg-x11-server-Xvfb xauth ImageMagick dbus-daemon dbus-x11 procps-ng && dnf clean all
 EOF

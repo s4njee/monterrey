@@ -93,8 +93,9 @@ fn a_scanned_folder_dates_its_comics_like_the_server() {
     assert_eq!(bad.status, 400);
 
     // A rescan keeps the dates without re-reading unchanged files.
-    let again = core.store.scan_folder(&lib);
-    assert!(again.failed.is_empty());
+    // The folder as the library stores it: canonical, which on Windows is a \\?\ path.
+    let again = core.store.scan_folder(&report.folder);
+    assert!(again.failed.is_empty() && again.unavailable.is_none(), "{again:?}");
     assert_eq!(date(&books(&core), "Amazing Spider-Man v1 #134"), (Some(1974), Some(6)));
 }
 
@@ -148,8 +149,9 @@ fn an_archive_of_issues_lists_one_book_per_issue() {
 
     // Rewritten as one issue, the archive is one book again and the issues go.
     archive(&file, &["01.jpg", "02.jpg"]);
-    let again = core.store.scan_folder(&lib);
-    assert!(again.failed.is_empty(), "{:?}", again.failed);
+    // The folder as the library stores it: canonical, which on Windows is a \\?\ path.
+    let again = core.store.scan_folder(&report.folder);
+    assert!(again.failed.is_empty() && again.unavailable.is_none(), "{again:?}");
     let all = books(&core);
     assert_eq!(all.len(), 1, "{all:#?}");
     assert_eq!((all[0]["title"].as_str(), all[0]["year"].as_i64()), (Some("Amazing Spider-Man v1"), Some(2004)));

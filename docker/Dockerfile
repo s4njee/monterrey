@@ -1,11 +1,13 @@
 # syntax=docker/dockerfile:1
 # Monterrey server image: Go binary + built web reader, on distroless.
+# Base images come from Docker's public ECR mirror: Docker Hub limits anonymous pulls, which
+# shared CI runners hit.
 # Build from the repo root: docker build -f docker/Dockerfile -t monterrey .
 # Multi-arch (SRV-1): the web app and the Go binary are built on the build machine's own
 # platform, and Go cross-compiles for each target, so no stage runs under emulation:
 #   docker buildx build --platform linux/amd64,linux/arm64 -f docker/Dockerfile .
 
-FROM --platform=$BUILDPLATFORM node:26-alpine AS web
+FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/node:26-alpine AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci
@@ -14,7 +16,7 @@ COPY web/ ./
 COPY design/*.json /design/
 RUN npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS server
+FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/golang:1.27-alpine AS server
 WORKDIR /src
 # readium_nocloud drops go-toolkit's S3/GCS support and its cloud SDKs. nodynamic: AVIF
 # pages are decoded by libavif built to WASM (the image has no libavif to load).

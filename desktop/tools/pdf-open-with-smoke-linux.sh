@@ -12,7 +12,7 @@ image=monterrey-pdf-open-with:22.04
 if [[ $format == rpm ]]; then smoke_fedora_image; fi
 if [[ $format == deb ]] && ! docker image inspect "$base" >/dev/null 2>&1; then
     docker build -q -t "$base" - <<'IMAGE'
-FROM ubuntu:22.04
+FROM public.ecr.aws/docker/library/ubuntu:22.04
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     libwebkit2gtk-4.1-0 libdbus-1-3 xvfb xauth dbus-x11 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 IMAGE

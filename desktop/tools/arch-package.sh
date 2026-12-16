@@ -12,7 +12,7 @@ git -C "$scratch/source" switch --quiet --force-create package-source "$commit"
 cp "$scratch/source/desktop/packaging/arch/PKGBUILD" "$scratch/build/"
 image=monterrey-arch-package:build
 docker build -q -t "$image" - <<'IMAGE'
-FROM archlinux:latest
+FROM public.ecr.aws/docker/library/archlinux:latest
 RUN pacman -Syu --noconfirm --needed base-devel git rust npm webkit2gtk-4.1 dbus libgcc libstdc++ hicolor-icon-theme \
     && pacman -Scc --noconfirm
 IMAGE

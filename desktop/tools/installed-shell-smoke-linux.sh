@@ -9,7 +9,7 @@ image=monterrey-verify-linux:22.04
 if [[ $format == rpm ]]; then smoke_fedora_image; fi
 if ! docker image inspect "$image" >/dev/null 2>&1; then
     docker build -q -t "$image" - <<'IMAGE'
-FROM ubuntu:22.04
+FROM public.ecr.aws/docker/library/ubuntu:22.04
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     libwebkit2gtk-4.1-0 libdbus-1-3 xvfb xauth dbus-x11 fonts-dejavu-core xdotool python3-pyatspi \
     at-spi2-core openbox x11-utils && rm -rf /var/lib/apt/lists/*

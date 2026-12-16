@@ -6,7 +6,7 @@ package=$(realpath "${1:?usage: folder-smoke-linux.sh <pdf-spike.deb>}")
 image=monterrey-open-smoke-a11y:22.04
 if ! docker image inspect "$image" >/dev/null 2>&1; then
     docker build -q -t "$image" - <<'EOF'
-FROM ubuntu:22.04
+FROM public.ecr.aws/docker/library/ubuntu:22.04
 RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     libwebkit2gtk-4.1-0 libdbus-1-3 xvfb xauth dbus-x11 fonts-dejavu-core xdotool python3-gi \
     gir1.2-gtk-3.0 python3-pyatspi at-spi2-core && rm -rf /var/lib/apt/lists/*

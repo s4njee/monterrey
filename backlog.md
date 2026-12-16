@@ -85,7 +85,7 @@ which performance work matters. B5.5 decides six other stories at once.
 
 ## Epic 1 — Releases people can install
 
-**B1.1 — Green CI (P0, S)** · New
+**B1.1 — Green CI (P0, S)** · New · *in progress as [L1.2](backlog-v1.md#area-1--land-the-work)*
 Today the public repository's run of 9 December failed in two jobs: the Go tests (`httpapi`,
 `library` and `rwpm`) and the desktop's `cargo fmt --check`. The Docker job was skipped.
 - [ ] Every CI job passes on GitHub, and a failing job blocks a merge.
