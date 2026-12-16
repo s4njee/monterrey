@@ -23,7 +23,22 @@ for option in "$@"; do
     esac
 done
 image=monterrey-release-smoke:24.04
-docker build -q -t "$image" -f "$here/release-smoke.Dockerfile" "$here"
+# The Ubuntu archive sometimes serves a broken index for a while: try three times, a minute
+# apart (finished stages are cached), and show the build's own output if it still fails.
+build_log=$(mktemp)
+for attempt in 1 2 3; do
+    if docker build --progress=plain -t "$image" -f "$here/release-smoke.Dockerfile" "$here" >"$build_log" 2>&1; then
+        break
+    fi
+    if ((attempt == 3)); then
+        tail -n 60 "$build_log" >&2
+        rm -f "$build_log"
+        exit 1
+    fi
+    echo "release-smoke: image build failed (attempt $attempt of 3); trying again in a minute" >&2
+    sleep 60
+done
+rm -f "$build_log"
 
 docker run --rm --init -i --network none --shm-size=256m -e RELEASE_SMOKE_KEYS="$reader_keys" -e RELEASE_SMOKE_BOOKMARKS="$bookmarks" \
     -e RELEASE_SMOKE_DESKTOP_NOTES="$desktop_notes" -e RELEASE_SMOKE_CATALOG="$catalog_features" \
