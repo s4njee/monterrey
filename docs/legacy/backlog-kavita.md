@@ -1,5 +1,9 @@
 # Kavita and OPDS: a second book server, and catalogs everywhere
 
+> **Archived 15 December 2026.** Kept for its history and evidence. Open work moved to the
+> single [backlog.md](../../backlog.md), which cites these story ids. Links were updated for the move; the
+> text is otherwise unchanged.
+
 [Kavita](https://www.kavitareader.com) is a self-hosted server for manga, comics and ebooks. It
 offers every user an OPDS catalog, with comic page streaming (OPDS-PSE), and has its own reader on
 the web. This backlog covers two things:
@@ -53,7 +57,7 @@ user's settings.
   at `/kavita/config` beside Monterrey's data. `TZ` comes from the host. Turning it off leaves
   Monterrey as it was.
 - [ ] `make kavita-up`, `make kavita-down` and `make kavita-logs`, as for the server.
-- [ ] [deploy.md](deploy.md) gets a "Kavita beside Monterrey" section covering the desktop and
+- [ ] [deploy.md](../../deploy.md) gets a "Kavita beside Monterrey" section covering the desktop and
   NAS, the Raspberry Pi (64-bit; only the official image builds for 32-bit ARM) and the VPS.
   Away from home, it goes behind the same Caddy or Cloudflare Tunnel as Monterrey, on its own
   host name, never plain http. Set Kavita's Hostname setting so its OPDS addresses are right.

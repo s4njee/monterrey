@@ -1,5 +1,9 @@
 # Monterrey on a tablet: a better reader on the iPad and Android tablets
 
+> **Archived 15 December 2026.** Kept for its history and evidence. Open work moved to the
+> single [backlog.md](../../backlog.md), which cites these story ids. Links were updated for the move; the
+> text is otherwise unchanged.
+
 The Flutter app was designed tablet-first (plan.md: the mockups are tablet frames), and it reads
 well held still in one orientation. This backlog is about everything around that: how pages
 turn, how the big screen is used, long sessions on the sofa, comics at full size, the Pencil,

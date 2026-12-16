@@ -1,5 +1,9 @@
 # iPad mini backlog: fast and cool on an iPad mini 6
 
+> **Archived 15 December 2026.** Kept for its history and evidence. Open work moved to the
+> single [backlog.md](../../backlog.md), which cites these story ids. Links were updated for the move; the
+> text is otherwise unchanged.
+
 The goal is for the app to feel quick on an **iPad mini 6** and to stay that way for an evening
 of reading: fast to open, smooth page turns, no blank pages, and no heat or battery drain worth
 noticing. This backlog is about performance only. Features and layout for the mini are in

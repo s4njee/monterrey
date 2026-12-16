@@ -1,13 +1,17 @@
 # Monterrey Desktop appearance, settings, and typography backlog
 
+> **Archived 15 December 2026.** Kept for its history and evidence. Open work moved to the
+> single [backlog.md](../../../backlog.md), which cites these story ids. Links were updated for the move; the
+> text is otherwise unchanged.
+
 Give readers one place to set up Monterrey and quick controls to adjust the book they're reading. Keep the out-of-box reading experience simple. Put advanced typography behind **Customize**, and keep comics and other fixed-layout pages faithful to the original.
 
 This backlog covers desktop preferences on Linux, macOS, and Windows as those builds are supported. It complements the [production backlog](backlog-prod.md). In particular, the text spacing and local-font stories expand **TYPO-1**, while platform release gates, sync infrastructure, format support, and backup recovery remain in the production plan. Priorities here apply to this settings initiative.
 
 ## Starting point
 
-- **App appearance** already follows the system or uses Paper or Paper Night. The small theme control in the shell cycles modes, and the choice is stored in webview local storage. Native interface zoom is a separate setting. [App theme](../web/src/theme.ts) · [Desktop window state](app/src/windows.rs)
-- **EPUB reading** already has Auto, Paper, Sepia, Dusk, and Night, plus warmth. Reflowable books can use the publisher's font or a bundled face, change size and line height, choose a width preset, adjust justification and hyphenation, and switch between pages and scrolling. The reader has a quick settings panel. The desktop renderer does not have a blanket publisher-style toggle. [Reading settings](../web/src/reader/readingSettings.ts) · [EPUB reader](../web/src/reader/EpubReader.tsx)
+- **App appearance** already follows the system or uses Paper or Paper Night. The small theme control in the shell cycles modes, and the choice is stored in webview local storage. Native interface zoom is a separate setting. [App theme](../../../web/src/theme.ts) · [Desktop window state](../../../desktop/app/src/windows.rs)
+- **EPUB reading** already has Auto, Paper, Sepia, Dusk, and Night, plus warmth. Reflowable books can use the publisher's font or a bundled face, change size and line height, choose a width preset, adjust justification and hyphenation, and switch between pages and scrolling. The reader has a quick settings panel. The desktop renderer does not have a blanket publisher-style toggle. [Reading settings](../../../web/src/reader/readingSettings.ts) · [EPUB reader](../../../web/src/reader/EpubReader.tsx)
 - **Fixed pages** already have distinct viewing controls. Fixed-layout EPUB offers fit and zoom, and comics have fit, zoom, spreads, and reading direction. Text PDFs offer a separate **Page text** panel. The existing page-view controls should be surfaced consistently, not rebuilt as typography features. [Format coverage](backlog-prod.md#4-reader-and-format-coverage)
 
 ## Delivery order
@@ -24,7 +28,7 @@ The verification checklist applies to each milestone. Build the settings scopes 
 
 ### SET-1 · Make Settings easy to find
 
-**Implemented.** The native Settings command, reader link, search and focus return passed the [Linux desktop smoke check](tools/settings-smoke.js) in wide and narrow windows. macOS and Windows verification is still open.
+**Implemented.** The native Settings command, reader link, search and focus return passed the [Linux desktop smoke check](../../../desktop/tools/settings-smoke.js) in wide and narrow windows. macOS and Windows verification is still open.
 
 - Add one desktop Settings surface with **Appearance**, **Reading**, **Library & Startup**, **Accessibility**, and **Storage & Sync**. Open it from the app menu and the platform-appropriate Settings shortcut. Give the reader's Aa panel a direct link to Reading settings.
 - Make settings searchable by labels and common terms such as “font size,” “dark mode,” and “resume.” A result opens its panel and sends focus to the control. Keep common reading adjustments in Aa without requiring a trip through Settings.
@@ -44,12 +48,12 @@ The verification checklist applies to each milestone. Build the settings scopes 
 
 ## Epic 2 · Themes for the app and the page
 
-**Implemented.** The Linux [desktop theme smoke](tools/theme-smoke.js) verifies app and page separation, per-book choices, unchanged artwork and note anchors, and custom palette import, native export, recovery, and restart. The [appearance browser check](../web/e2e/desktop-appearance.mjs) covers live system changes, all built-in palettes under light and dark OS settings with increased contrast, custom preview fidelity, two-window updates, and keyboard focus in forced colours. Installed screen-reader and macOS/Windows verification for this pass remain open.
+**Implemented.** The Linux [desktop theme smoke](../../../desktop/tools/theme-smoke.js) verifies app and page separation, per-book choices, unchanged artwork and note anchors, and custom palette import, native export, recovery, and restart. The [appearance browser check](../../../web/e2e/desktop-appearance.mjs) covers live system changes, all built-in palettes under light and dark OS settings with increased contrast, custom preview fidelity, two-window updates, and keyboard focus in forced colours. Installed screen-reader and macOS/Windows verification for this pass remain open.
 
 ### THM-1 · Ship a small set of distinct app themes
 
 - Replace cycling with an explicit picker and labeled previews. Offer **Follow system**, **Paper**, **Paper Night**, and a cooler **Slate** palette. Preserve existing Paper Night selections on upgrade. Keep the selected explicit palette across OS light and dark changes. Follow system must update an open window when the OS setting changes.
-- Extend the existing [theme tokens](../design/tokens.json) to cover library, toolbars, sidebar, settings, menus rendered by the app, selection, focus, and disabled states. Native dialogs follow the platform. Every palette must keep controls readable and visibly focused, including in system high-contrast modes.
+- Extend the existing [theme tokens](../../../design/tokens.json) to cover library, toolbars, sidebar, settings, menus rendered by the app, selection, focus, and disabled states. Native dialogs follow the platform. Every palette must keep controls readable and visibly focused, including in system high-contrast modes.
 
 ### THM-2 · Separate page color from the interface
 
@@ -80,7 +84,7 @@ The verification checklist applies to each milestone. Build the settings scopes 
 
 ## Epic 4 · Text and page presentation
 
-**Implemented, release checks in progress.** The [Linux typography probe](tools/typography-smoke.js) covers large print, spacing, an imported font, presets, PDF Page text, and the exact EPUB passage through reflow and offline restart. It checks that annotations and saved progress do not change during reflow. The [two-window probe](tools/typography-scope-smoke.js) checks per-book overrides and device defaults across native windows. A fresh Ubuntu 22.04 install passed [Orca](tools/orca-smoke-linux.sh) and the [real-server locator check](tools/server-formats-smoke-linux.sh). The [EPUB fidelity comparison](EPUB-FIDELITY.md) passed on both Linux WebKitGTK reference builds. The [isolated platform runner](TYPOGRAPHY-QA.md) passed both phases on Linux. Its Windows and macOS runs, native screen-reader checks on those systems, and the physical iPad round trip under **SRV-4** remain open.
+**Implemented, release checks in progress.** The [Linux typography probe](../../../desktop/tools/typography-smoke.js) covers large print, spacing, an imported font, presets, PDF Page text, and the exact EPUB passage through reflow and offline restart. It checks that annotations and saved progress do not change during reflow. The [two-window probe](../../../desktop/tools/typography-scope-smoke.js) checks per-book overrides and device defaults across native windows. A fresh Ubuntu 22.04 install passed [Orca](../../../desktop/tools/orca-smoke-linux.sh) and the [real-server locator check](../../../desktop/tools/server-formats-smoke-linux.sh). The [EPUB fidelity comparison](../../../desktop/EPUB-FIDELITY.md) passed on both Linux WebKitGTK reference builds. The [isolated platform runner](../../../desktop/TYPOGRAPHY-QA.md) passed both phases on Linux. Its Windows and macOS runs, native screen-reader checks on those systems, and the physical iPad round trip under **SRV-4** remain open.
 
 ### TXT-1 · Distinguish text size, interface scale, and page zoom
 
@@ -130,7 +134,7 @@ The verification checklist applies to each milestone. Build the settings scopes 
 
 ## Verification for each milestone
 
-- Extend the existing [reading settings unit tests](../web/src/reader/readingSettings.test.ts), [reading-defaults E2E](../web/e2e/reading-defaults.mjs), and [settings E2E](../web/e2e/m5-settings.mjs). Verify upgrade, offline persistence, resets by scope, sync compatibility when applicable, and concurrent-window behavior.
-- Use the local [fixture library](core/tests/fixtures/README.md) and add focused samples as needed for reflowable EPUB, fixed EPUB, text and scanned PDFs, and right-to-left comics. Test typography changes with an open note or highlight and verify that reading position still resolves after restart.
-- Run installed-build keyboard and screen-reader checks on each supported target using [A11Y-1](backlog-prod.md#32-r1-shippable-linux-first-release-p0) as the baseline. Cover focus, swatch names and selection, system contrast, interface zoom, text scaling, and the smallest supported window. Extend the [Linux Orca smoke](tools/orca-smoke-linux.sh) rather than relying only on browser tests.
-- Measure settings preview and reflow against the existing [performance baselines](PERFORMANCE.md). Rapid adjustments must leave the last selected value applied and must not queue a disk write or a sync update for every intermediate slider value.
+- Extend the existing [reading settings unit tests](../../../web/src/reader/readingSettings.test.ts), [reading-defaults E2E](../../../web/e2e/reading-defaults.mjs), and [settings E2E](../../../web/e2e/m5-settings.mjs). Verify upgrade, offline persistence, resets by scope, sync compatibility when applicable, and concurrent-window behavior.
+- Use the local [fixture library](../../../desktop/core/tests/fixtures/README.md) and add focused samples as needed for reflowable EPUB, fixed EPUB, text and scanned PDFs, and right-to-left comics. Test typography changes with an open note or highlight and verify that reading position still resolves after restart.
+- Run installed-build keyboard and screen-reader checks on each supported target using [A11Y-1](backlog-prod.md#32-r1-shippable-linux-first-release-p0) as the baseline. Cover focus, swatch names and selection, system contrast, interface zoom, text scaling, and the smallest supported window. Extend the [Linux Orca smoke](../../../desktop/tools/orca-smoke-linux.sh) rather than relying only on browser tests.
+- Measure settings preview and reflow against the existing [performance baselines](../../../desktop/PERFORMANCE.md). Rapid adjustments must leave the last selected value applied and must not queue a disk write or a sync update for every intermediate slider value.

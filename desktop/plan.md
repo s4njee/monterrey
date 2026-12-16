@@ -25,7 +25,7 @@ It follows the conventions of the main [plan.md](../plan.md):
    local library.
 3. **Same reading experience.** The same sensible defaults, settings sidebar, themes (Paper, Sepia,
    Dusk, near-black coffee Night), fonts and place-keeping as the web and iPad readers. See
-   [backlog.md](../backlog.md) groups R1–R3.
+   [the reader backlog](../docs/legacy/backlog.md) groups R1–R3.
 4. **Server when wanted.** It finds servers on the network (`_monterrey._tcp`), signs in, streams or
    downloads books, and syncs positions, highlights and reading settings with your other devices.
 5. **Linux first, then macOS and Windows.** The owner reads on CachyOS (Arch), so Linux comes
@@ -33,7 +33,7 @@ It follows the conventions of the main [plan.md](../plan.md):
 
 **Not in the first release.** DRM removal and encrypted comic archives are out of scope.
 The R2 reader accepts a PDF's password without storing it. CB7, richer library management, metadata
-editing and conversion are later work in the [production backlog](backlog-prod.md). The desktop app
+editing and conversion are later work in the [production backlog](../docs/legacy/desktop/backlog-prod.md). The desktop app
 does not host a server.
 
 ---
@@ -422,7 +422,7 @@ As a reader, I want to open a book from my files and start reading.
   controls, PDF recovery, and reading notices. Keyboard focus returned after closing panels
   and stayed visible in all four reader themes. [Installed Orca smoke test](tools/orca-smoke-linux.sh)
 - [ ] VoiceOver and Narrator wait for their platform checks. Reading PDF page text is tracked
-  separately under PDF-3 in the [production backlog](backlog-prod.md).
+  separately under PDF-3 in the [production backlog](../docs/legacy/desktop/backlog-prod.md).
 
 **SD3.4 — Performance budgets (P0, S)**
 - [x] `tools/perf-check.sh` builds a release binary with the `perf` feature (the measuring code

@@ -1,19 +1,23 @@
 # Monterrey Desktop production backlog
 
+> **Archived 15 December 2026.** Kept for its history and evidence. Open work moved to the
+> single [backlog.md](../../../backlog.md), which cites these story ids. Links were updated for the move; the
+> text is otherwise unchanged.
+
 Source review of the working tree on 2026-12-04. Nothing was built, installed or run for this review; every test named below is a test to run.
 
 **Evidence labels**
 
 - **Source**: read in the code or config during this review.
-- **Recorded**: a result written down in the repo ([README](README.md), [plan](plan.md), [backlog](backlog.md), [PDF spike notes](spike/pdf/README.md), [ADR 0005](../docs/adr/0005-desktop-toolkit.md)); not rerun.
+- **Recorded**: a result written down in the repo ([README](../../../desktop/README.md), [plan](../../../desktop/plan.md), [backlog](backlog.md), [PDF spike notes](../../../desktop/spike/pdf/README.md), [ADR 0005](../../adr/0005-desktop-toolkit.md)); not rerun.
 - **Needs installed-app test**: not verifiable from source or records; requires a packaged build on a real system.
 
-P0 gates the first release, P1 deepens the reader and expands platform coverage, and P2 tracks the longer-term parity roadmap. S is under a day, M a few days, and L a week or more. [Desktop plan](plan.md)
+P0 gates the first release, P1 deepens the reader and expands platform coverage, and P2 tracks the longer-term parity roadmap. S is under a day, M a few days, and L a week or more. [Desktop plan](../../../desktop/plan.md)
 
 **Review limits**
 
 - The repo-root `Makefile`, root `plan.md`/`backlog.md`, `server/`, `tools/sample-library/` and `web/node_modules/` were outside the readable directories. `make desktop-*` targets are cited as the README documents them.
-- [discovery.rs](core/src/discovery.rs), [remote.rs](core/src/remote.rs), the sync half of [server.rs](core/src/server.rs), [PdfPage.tsx](../web/src/reader/PdfPage.tsx), [ReaderShell.tsx](../web/src/reader/ReaderShell.tsx) and [LibraryPage.tsx](../web/src/pages/LibraryPage.tsx) were read by outline or search only.
+- [discovery.rs](../../../desktop/core/src/discovery.rs), [remote.rs](../../../desktop/core/src/remote.rs), the sync half of [server.rs](../../../desktop/core/src/server.rs), [PdfPage.tsx](../../../web/src/reader/PdfPage.tsx), [ReaderShell.tsx](../../../web/src/reader/ReaderShell.tsx) and [LibraryPage.tsx](../../../web/src/pages/LibraryPage.tsx) were read by outline or search only.
 
 **References**
 
@@ -34,7 +38,7 @@ Monterrey Desktop is a small, local-first reader for DRM-free books, documents a
 - **Server optional.** A Monterrey server adds streaming, downloads and sync. Signing out or being offline never blocks local reading.
 - **Small.** The system webview and a 20 MB cap on the binary and every installer.
 
-**Scope decisions to record in [plan.md](plan.md)** (item REL-1):
+**Scope decisions to record in [plan.md](../../../desktop/plan.md)** (item REL-1):
 
 - The plan's "Not goals" still list PDF, metadata editing and library management beyond folders. [backlog.md](backlog.md) already reversed PDF. This backlog reverses the other two, in stages.
 - DRM stays out of scope.
@@ -56,22 +60,22 @@ macOS and Windows are not part of this gate (milestone R3).
 
 | Area | Implemented (Source) | Partial | Missing |
 |---|---|---|---|
-| Shell | Custom `monterrey://` scheme with no localhost port and no IPC commands ([main.rs](app/src/main.rs) `serve`); separate shell and publication policies ([security.rs](app/src/security.rs)); native Open and folder dialogs; drag and drop; menu bar ([menu.rs](app/src/menu.rs)); multi-window, geometry, zoom and session restore ([windows.rs](app/src/windows.rs)); keychain ([keychain.rs](app/src/keychain.rs)) | Single instance is Unix-only ([single.rs](app/src/single.rs) has a no-op `not(unix)` stub). Cold-launch failures are queued to the page (`OpenEvents`) but shown as an 8-second toast naming the first failure ([DesktopActions.tsx](../web/src/components/DesktopActions.tsx) `DesktopChrome`) | Log file; crash-loop guard; updater |
-| Local library | Fingerprint ids, folder scan, unchanged-file skip, moved-file relink ([store.rs](core/src/store.rs) `add_file`, `scan_folder`); shelves, collections, five sorts, title/author/series filter ([api.rs](core/src/api.rs) `list_books`) | Rescan and remove-folder exist only as API routes; no caller was found in `web/src` | Folder watching; removing a single book; metadata editing; tags; backup |
+| Shell | Custom `monterrey://` scheme with no localhost port and no IPC commands ([main.rs](../../../desktop/app/src/main.rs) `serve`); separate shell and publication policies ([security.rs](../../../desktop/app/src/security.rs)); native Open and folder dialogs; drag and drop; menu bar ([menu.rs](../../../desktop/app/src/menu.rs)); multi-window, geometry, zoom and session restore ([windows.rs](../../../desktop/app/src/windows.rs)); keychain ([keychain.rs](../../../desktop/app/src/keychain.rs)) | Single instance is Unix-only ([single.rs](../../../desktop/app/src/single.rs) has a no-op `not(unix)` stub). Cold-launch failures are queued to the page (`OpenEvents`) but shown as an 8-second toast naming the first failure ([DesktopActions.tsx](../../../web/src/components/DesktopActions.tsx) `DesktopChrome`) | Log file; crash-loop guard; updater |
+| Local library | Fingerprint ids, folder scan, unchanged-file skip, moved-file relink ([store.rs](../../../desktop/core/src/store.rs) `add_file`, `scan_folder`); shelves, collections, five sorts, title/author/series filter ([api.rs](../../../desktop/core/src/api.rs) `list_books`) | Rescan and remove-folder exist only as API routes; no caller was found in `web/src` | Folder watching; removing a single book; metadata editing; tags; backup |
 | Persistence | `library.json`, `state.json`, `windows.json`, written through a temp file and rename (`write_atomic`) | No schema version (only `EXTRACT_VERSION` for re-extraction); no fsync; most write errors are discarded (`update_state`, `put_book` use `let _ =`); an unparseable file is renamed `.json.broken` and the app starts empty with only a stderr line (`read_json`) | Migrations; user-visible recovery; export and import |
-| EPUB | Rust manifest and positions matching go-toolkit rules ([epub.rs](core/src/epub.rs)); Readium navigator 2.16.1; search, highlights, notes, Markdown notes export, typography, themes, Wiktionary lookup ([EpubReader.tsx](../web/src/reader/EpubReader.tsx), [NotesPanel.tsx](../web/src/reader/NotesPanel.tsx)) | Fixed layout: the web reader has fit and zoom ([fixedLayout.ts](../web/src/reader/fixedLayout.ts)), but nothing in `core/src` parses `rendition:layout` or emits `layout`, so local fixed-layout books take the reflowable path | Bookmarks; read-aloud; offline dictionary |
-| PDF | Bounded range reads up to 1 MiB with revision checks ([pdf.rs](core/src/pdf.rs) `pdf_file`, `byte_range`); worker-based inspection queue (`claim_pdf`); canvas pages, layouts, zoom, resume ([pdfBook.tsx](../web/src/reader/pdfBook.tsx), [ComicReader.tsx](../web/src/reader/ComicReader.tsx)); XFA off and no PDF script sandbox bundled ([pdfDocument.ts](../web/src/reader/pdfDocument.ts), [vite.config.ts](../web/vite.config.ts)) | Password PDFs are rejected at import with a message ([pdfInspector.ts](../web/src/reader/pdfInspector.ts)). Linux packages don't register PDF; the macOS config does ([tauri.macos.conf.json](app/tauri.macos.conf.json)) | Outline, text layer, selection, find, accessible text, covers, annotations, server PDFs |
-| Comics | CBZ and CBR, natural order, ComicInfo, on-demand pages, JPEG downscale cache ([comic.rs](core/src/comic.rs), [images.rs](core/src/images.rs)); single, spread, vertical-scroll layouts, RTL from ComicInfo, zoom 1–4× by Ctrl+wheel or pinch, seek preview ([ComicReader.tsx](../web/src/reader/ComicReader.tsx)) | CBR page sizes are unknown after the first page, so wide-page spread detection fails. A failed extraction marks every page done and stays cached (`extract_rar`, `Core::comic`). AVIF and BMP pass through at full size | CB7, CBT, image folders, direction override, fit modes, thumbnail grid, cache limit |
-| Server | Discovery, device sign-in, proxy reading, downloads, queue-based sync ([server.rs](core/src/server.rs)) | Remote PDFs are listed, but the reader refuses them and `download` names every non-EPUB `.cbz` | PDF streaming and download; download progress; fingerprint linking on sign-in |
-| Tests and CI | Core unit and integration tests ([sample_library.rs](core/tests/sample_library.rs), [local_pdf.rs](core/tests/local_pdf.rs)); CI runs fmt, clippy, tests, binary size and a perf report ([ci.yml](../.github/workflows/ci.yml) `desktop` job) | Sample-library tests print "skipping" and pass when fixtures are absent. [server_sync.rs](core/tests/server_sync.rs) skips without a server. CI enforces memory only (`PERF_REPORT_ONLY=1`) | Package builds, bundle sizes, webview smoke, macOS and Windows runners, Playwright `web/e2e` in CI |
+| EPUB | Rust manifest and positions matching go-toolkit rules ([epub.rs](../../../desktop/core/src/epub.rs)); Readium navigator 2.16.1; search, highlights, notes, Markdown notes export, typography, themes, Wiktionary lookup ([EpubReader.tsx](../../../web/src/reader/EpubReader.tsx), [NotesPanel.tsx](../../../web/src/reader/NotesPanel.tsx)) | Fixed layout: the web reader has fit and zoom ([fixedLayout.ts](../../../web/src/reader/fixedLayout.ts)), but nothing in `core/src` parses `rendition:layout` or emits `layout`, so local fixed-layout books take the reflowable path | Bookmarks; read-aloud; offline dictionary |
+| PDF | Bounded range reads up to 1 MiB with revision checks ([pdf.rs](../../../desktop/core/src/pdf.rs) `pdf_file`, `byte_range`); worker-based inspection queue (`claim_pdf`); canvas pages, layouts, zoom, resume ([pdfBook.tsx](../../../web/src/reader/pdfBook.tsx), [ComicReader.tsx](../../../web/src/reader/ComicReader.tsx)); XFA off and no PDF script sandbox bundled ([pdfDocument.ts](../../../web/src/reader/pdfDocument.ts), [vite.config.ts](../../../web/vite.config.ts)) | Password PDFs are rejected at import with a message ([pdfInspector.ts](../../../web/src/reader/pdfInspector.ts)). Linux packages don't register PDF; the macOS config does ([tauri.macos.conf.json](../../../desktop/app/tauri.macos.conf.json)) | Outline, text layer, selection, find, accessible text, covers, annotations, server PDFs |
+| Comics | CBZ and CBR, natural order, ComicInfo, on-demand pages, JPEG downscale cache ([comic.rs](../../../desktop/core/src/comic.rs), [images.rs](../../../desktop/core/src/images.rs)); single, spread, vertical-scroll layouts, RTL from ComicInfo, zoom 1–4× by Ctrl+wheel or pinch, seek preview ([ComicReader.tsx](../../../web/src/reader/ComicReader.tsx)) | CBR page sizes are unknown after the first page, so wide-page spread detection fails. A failed extraction marks every page done and stays cached (`extract_rar`, `Core::comic`). AVIF and BMP pass through at full size | CB7, CBT, image folders, direction override, fit modes, thumbnail grid, cache limit |
+| Server | Discovery, device sign-in, proxy reading, downloads, queue-based sync ([server.rs](../../../desktop/core/src/server.rs)) | Remote PDFs are listed, but the reader refuses them and `download` names every non-EPUB `.cbz` | PDF streaming and download; download progress; fingerprint linking on sign-in |
+| Tests and CI | Core unit and integration tests ([sample_library.rs](../../../desktop/core/tests/sample_library.rs), [local_pdf.rs](../../../desktop/core/tests/local_pdf.rs)); CI runs fmt, clippy, tests, binary size and a perf report ([ci.yml](../../../.github/workflows/ci.yml) `desktop` job) | Sample-library tests print "skipping" and pass when fixtures are absent. [server_sync.rs](../../../desktop/core/tests/server_sync.rs) skips without a server. CI enforces memory only (`PERF_REPORT_ONLY=1`) | Package builds, bundle sizes, webview smoke, macOS and Windows runners, Playwright `web/e2e` in CI |
 
 **Recorded test evidence (not rerun)**
 
-- Each Linux package installed in a clean container and opened a book under Xvfb: `.deb` on Ubuntu 22.04, 24.04 and Debian 12; `.rpm` on Fedora 42; Arch; Flatpak ([README](README.md), [plan SD4.1](plan.md#d4--packaging-and-release)).
-- An offline Ubuntu 22.04 `.deb` with WebKitGTK 2.50.4 rendered text, JPEG 2000 and 53 MB PDFs and passed the local PDF reader smoke, including restart at the saved page ([spike notes](spike/pdf/README.md#packaged-linux-check)).
-- Manifests matched the server on 19 EPUBs, compared by hand ([plan SD1.2.1](plan.md)).
-- EPUB performance on the owner's machine: 956–974 ms to the last-read page, 63 fps, 342 MB ([plan SD3.4](plan.md)).
-- Sync against a real server, and offline queue catch-up in the app ([plan SD2.3](plan.md)).
+- Each Linux package installed in a clean container and opened a book under Xvfb: `.deb` on Ubuntu 22.04, 24.04 and Debian 12; `.rpm` on Fedora 42; Arch; Flatpak ([README](../../../desktop/README.md), [plan SD4.1](../../../desktop/plan.md#d4--packaging-and-release)).
+- An offline Ubuntu 22.04 `.deb` with WebKitGTK 2.50.4 rendered text, JPEG 2000 and 53 MB PDFs and passed the local PDF reader smoke, including restart at the saved page ([spike notes](../../../desktop/spike/pdf/README.md#packaged-linux-check)).
+- Manifests matched the server on 19 EPUBs, compared by hand ([plan SD1.2.1](../../../desktop/plan.md)).
+- EPUB performance on the owner's machine: 956–974 ms to the last-read page, 63 fps, 342 MB ([plan SD3.4](../../../desktop/plan.md)).
+- Sync against a real server, and offline queue catch-up in the app ([plan SD2.3](../../../desktop/plan.md)).
 
 **Still needing installed-app tests**
 
@@ -87,18 +91,18 @@ macOS and Windows are not part of this gate (milestone R3).
 
 ### 1.4 Documented constraints
 
-- **Size.** 20 MB for the binary and every installer, counted as 20,000,000 bytes ([size-check.sh](tools/size-check.sh)).
+- **Size.** 20 MB for the binary and every installer, counted as 20,000,000 bytes ([size-check.sh](../../../desktop/tools/size-check.sh)).
   - The README's "9.9 MB binary, 5.4–6.1 MB packages" predates PDF.js. The spike records 12.12 MB and an 8.31 MB `.deb` for the standard build. Update the README (REL-1).
   - CI checks the binary only; no bundle is built there.
   - Every new decoder (7z, tar, AVIF) spends from roughly 8 MB of headroom.
 - **Linux.**
-  - Recipes exist for `.deb` and `.rpm` ([linux-packages.sh](tools/linux-packages.sh), built on Ubuntu 22.04), Arch ([PKGBUILD](packaging/arch/PKGBUILD)) and Flatpak ([manifest](packaging/flatpak/dev.monterrey.Monterrey.yml), GNOME 51).
+  - Recipes exist for `.deb` and `.rpm` ([linux-packages.sh](../../../desktop/tools/linux-packages.sh), built on Ubuntu 22.04), Arch ([PKGBUILD](../../../desktop/packaging/arch/PKGBUILD)) and Flatpak ([manifest](../../../desktop/packaging/flatpak/dev.monterrey.Monterrey.yml), GNOME 51).
   - Nothing is signed and nothing is published.
   - AUR and Flathub are blocked by the private repo, non-vendored Flatpak sources and an app-ID domain.
   - AppImage is excluded because it would bundle WebKitGTK.
   - The Flatpak grants home, `/media`, `/run/media`, `/mnt`, network and the keyring.
 - **macOS.**
-  - A universal `.dmg` recipe ([macos-package.sh](tools/macos-package.sh)) and a Launch Services smoke script ([macos-smoke.sh](tools/macos-smoke.sh)) exist. The minimum is macOS 15.0.
+  - A universal `.dmg` recipe ([macos-package.sh](../../../desktop/tools/macos-package.sh)) and a Launch Services smoke script ([macos-smoke.sh](../../../desktop/tools/macos-smoke.sh)) exist. The minimum is macOS 15.0.
   - No build or smoke result is recorded.
   - Signing defaults to ad hoc (`APPLE_SIGNING_IDENTITY=-`). Notarization needs a paid developer account.
   - The smoke script needs a `pdf-spike` build, so it does not test the artifact that ships.
@@ -106,8 +110,8 @@ macOS and Windows are not part of this gate (milestone R3).
   - Not started. Bundle targets are `["deb", "rpm"]`, and there is no Windows config.
   - Only stubs exist: the keychain dependency, `windows_subsystem`, and the single-instance no-op.
 - **Webviews.** WebKitGTK 4.1 on Linux, WKWebView on macOS (the macOS build aliases PDF.js to its legacy build), WebView2 on Windows. ADR 0005 lists macOS and Windows measurements as still open.
-- **Performance budgets** ([perf-check.sh](tools/perf-check.sh)): EPUB resume and turns, PDF and comic first pages, settled RSS and repeated reader cleanup. The [Ubuntu 24.04 reference](PERFORMANCE.md) sets provisional CI memory limits. Hosted-runner calibration is pending.
-- **Licensing.** Monterrey's own code is [MIT-licensed](../LICENSE). Packages install [third-party notices](packaging/THIRD_PARTY_NOTICES.txt) and [UnRAR's separate licence](packaging/UnRAR-license.txt). UnRAR permits extraction, not RAR creation.
+- **Performance budgets** ([perf-check.sh](../../../desktop/tools/perf-check.sh)): EPUB resume and turns, PDF and comic first pages, settled RSS and repeated reader cleanup. The [Ubuntu 24.04 reference](../../../desktop/PERFORMANCE.md) sets provisional CI memory limits. Hosted-runner calibration is pending.
+- **Licensing.** Monterrey's own code is [MIT-licensed](../../../LICENSE). Packages install [third-party notices](../../../desktop/packaging/THIRD_PARTY_NOTICES.txt) and [UnRAR's separate licence](../../../desktop/packaging/UnRAR-license.txt). UnRAR permits extraction, not RAR creation.
 
 ---
 
@@ -162,24 +166,24 @@ FIX-1 and DATA-1 start first. LIC-1 is a decision with no code dependency and sh
 
 **FIX-1: Fixture set and tests that cannot skip** (P0 · M · complete)
 
-- The offline set covers reflowable EPUB 2 and 3, fixed layout, benign scripted content and remote references, text and nested PDF outlines, rotated scans, the existing locked PDF, nested CBZ pages and ComicInfo, and both RAR5 layouts. Tests create malformed and truncated inputs from the fixture bytes. [Fixture set](core/tests/fixtures/README.md)
-- Rust verifies native CBR classification, solidity and cold page delivery. The compile-time fixtures fail the build when missing, and the Desktop CI job requires the larger sample library. [Core fixture tests](core/tests/reader_fixtures.rs) · [Sample-library tests](core/tests/sample_library.rs) · [CI workflow](../.github/workflows/ci.yml)
-- PDF.js verifies selectable text, outlines, rotation, password handling and truncated PDFs. The small limit fixture is ready for the configurable entry-count and image-size checks in SEC-2. [PDF fixture tests](../web/src/reader/pdfFixtures.test.ts)
+- The offline set covers reflowable EPUB 2 and 3, fixed layout, benign scripted content and remote references, text and nested PDF outlines, rotated scans, the existing locked PDF, nested CBZ pages and ComicInfo, and both RAR5 layouts. Tests create malformed and truncated inputs from the fixture bytes. [Fixture set](../../../desktop/core/tests/fixtures/README.md)
+- Rust verifies native CBR classification, solidity and cold page delivery. The compile-time fixtures fail the build when missing, and the Desktop CI job requires the larger sample library. [Core fixture tests](../../../desktop/core/tests/reader_fixtures.rs) · [Sample-library tests](../../../desktop/core/tests/sample_library.rs) · [CI workflow](../../../.github/workflows/ci.yml)
+- PDF.js verifies selectable text, outlines, rotation, password handling and truncated PDFs. The small limit fixture is ready for the configurable entry-count and image-size checks in SEC-2. [PDF fixture tests](../../../web/src/reader/pdfFixtures.test.ts)
 
 **Status report.** Desktop Rust tests passed with the sample library required, and all 75 web tests passed. A separate local smoke test opened two EPUBs, two CBZs and one RAR-backed CBR from the mounted libraries. The repository fixtures are synthetic.
 
 **SEC-1: Isolate publication content from the app and its API** (P0 · M · after FIX-1 · complete for Linux)
 
-- The custom protocol sends separate CSPs for the shell and raw publication responses. Readium frames disable publication scripts and scope resource loads to their book and bundled reader fonts. [Native policies](app/src/security.rs) · [Reader policies](../web/src/reader/desktopPublication.ts)
-- Desktop EPUBs keep in-book links active and strip navigation from external links. The native navigation guard admits app pages and the reader's internal frames. [Navigation guard](app/src/windows.rs)
+- The custom protocol sends separate CSPs for the shell and raw publication responses. Readium frames disable publication scripts and scope resource loads to their book and bundled reader fonts. [Native policies](../../../desktop/app/src/security.rs) · [Reader policies](../../../web/src/reader/desktopPublication.ts)
+- Desktop EPUBs keep in-book links active and strip navigation from external links. The native navigation guard admits app pages and the reader's internal frames. [Navigation guard](../../../desktop/app/src/windows.rs)
 
-**Status report.** On the installed Ubuntu 22.04 test package with WebKitGTK 2.50.4, the publication smoke verified blocked requests to app endpoints, other books, a local fixture file and a remote origin. Book images, styles, fonts and saved highlights passed. The packaged PDF.js reader smoke passed import, rendering and restart. Web tests passed 77 of 77. The broader format and package matrix remains in VER-1, PKG-1, MAC-1 and WIN-1. [Smoke test](spike/pdf/README.md#publication-isolation-smoke-test)
+**Status report.** On the installed Ubuntu 22.04 test package with WebKitGTK 2.50.4, the publication smoke verified blocked requests to app endpoints, other books, a local fixture file and a remote origin. Book images, styles, fonts and saved highlights passed. The packaged PDF.js reader smoke passed import, rendering and restart. Web tests passed 77 of 77. The broader format and package matrix remains in VER-1, PKG-1, MAC-1 and WIN-1. [Smoke test](../../../desktop/spike/pdf/README.md#publication-isolation-smoke-test)
 
 **SEC-2: Bound untrusted archives and images** (P0 · M · after FIX-1 · complete)
 
-- The desktop core checks local EPUB, CBZ and CBR imports against 8,192 entries, 64 MiB per entry and 2 GiB of expanded data per archive. It bounds ZIP directory metadata, streams RAR output into capped buffers, and caps the RAR dictionary at 64 MiB. [Archive limits](core/src/archive.rs) · [RAR reader](core/src/rar.rs)
-- Raster pages are limited to 24 megapixels and 16,384 pixels per side. EPUB indexing bounds markup, reading positions and TOC nesting. An out-of-limit page reports the reason in the desktop reader. [Image limits](core/src/images.rs) · [EPUB indexing](core/src/epub.rs)
-- Boundary checks cover count, entry size, total size, image dimensions and ZIP64. Parser tests cover `Epub::open`, `ComicInfo::parse`, `byte_range` and `percent_decode` on truncated or edge-case inputs. [Core fixture tests](core/tests/reader_fixtures.rs)
+- The desktop core checks local EPUB, CBZ and CBR imports against 8,192 entries, 64 MiB per entry and 2 GiB of expanded data per archive. It bounds ZIP directory metadata, streams RAR output into capped buffers, and caps the RAR dictionary at 64 MiB. [Archive limits](../../../desktop/core/src/archive.rs) · [RAR reader](../../../desktop/core/src/rar.rs)
+- Raster pages are limited to 24 megapixels and 16,384 pixels per side. EPUB indexing bounds markup, reading positions and TOC nesting. An out-of-limit page reports the reason in the desktop reader. [Image limits](../../../desktop/core/src/images.rs) · [EPUB indexing](../../../desktop/core/src/epub.rs)
+- Boundary checks cover count, entry size, total size, image dimensions and ZIP64. Parser tests cover `Epub::open`, `ComicInfo::parse`, `byte_range` and `percent_decode` on truncated or edge-case inputs. [Core fixture tests](../../../desktop/core/tests/reader_fixtures.rs)
 
 **Status report.** One EPUB, one CBZ and one RAR-backed CBR from the mounted libraries opened through the desktop core. A 23.32-megapixel JPEG peaked at 105.6 MiB RSS while generating covers and loading a scaled comic page, below the 256 MiB single-operation test budget. This measures the desktop core in isolation. The installed Ubuntu 22.04 test package passed the solid CBR, EPUB isolation and PDF reader smoke checks. Its 12.36 MB binary and 8.43 MB installer fit the 20 MB budget. Web tests passed 77 of 77.
 
@@ -191,7 +195,7 @@ FIX-1 and DATA-1 start first. LIC-1 is a decision with no code dependency and sh
 - Upgrade test: a 0.1.0 profile opens in the release build with positions, highlights, collections and settings intact.
 - Covers the persistence checks in old backlog S3: two windows on one title, a moved file, a read-only source folder.
 
-**Status report.** Implemented and verified on Linux. The four profile files share a versioned store that syncs each new file before replacing it and retains one previous generation. Newer schemas block the app without modification. Corrupt files surface a recovery screen, and failed saves keep the last good data and leave a visible warning. The packaged 0.1.0 upgrade preserved positions, highlights, collections, reader settings and window settings. The package also passed checks for two windows on one title, a read-only data folder, a genuinely full test filesystem and backup restoration after relaunch. Core tests covered moving a book and reading from a read-only source folder. macOS and Windows package validation remains under PKG-1. [Core tests](core/tests/profile.rs) · [Packaged smoke](tools/profile-smoke-linux.sh)
+**Status report.** Implemented and verified on Linux. The four profile files share a versioned store that syncs each new file before replacing it and retains one previous generation. Newer schemas block the app without modification. Corrupt files surface a recovery screen, and failed saves keep the last good data and leave a visible warning. The packaged 0.1.0 upgrade preserved positions, highlights, collections, reader settings and window settings. The package also passed checks for two windows on one title, a read-only data folder, a genuinely full test filesystem and backup restoration after relaunch. Core tests covered moving a book and reading from a read-only source folder. macOS and Windows package validation remains under PKG-1. [Core tests](../../../desktop/core/tests/profile.rs) · [Packaged smoke](../../../desktop/tools/profile-smoke-linux.sh)
 
 **CRASH-1: Local log and crash-loop guard** (P0 · S · after DATA-1)
 
@@ -199,7 +203,7 @@ FIX-1 and DATA-1 start first. LIC-1 is a decision with no code dependency and sh
 - After an unclean exit, the next start opens the library instead of the session and says why.
 - A stale restored window for a missing book shows a route back to the library (old backlog S3).
 
-**Status report.** Implemented. The local `monterrey.log` rolls at 128 KiB and records diagnostic events without publication paths, credentials or uploads. The installed Linux package preserved the last reading position after two forced exits, returned a killed WebKit renderer to the library, and linked a missing restored book back to the library. A separate process-kill test interrupted a backup write and reopened the last committed state with both generations intact. The Windows target passed a cross-compilation check. Native macOS and Windows runtime verification remain in the package matrix. [Packaged crash smoke](tools/crash-smoke-linux.sh)
+**Status report.** Implemented. The local `monterrey.log` rolls at 128 KiB and records diagnostic events without publication paths, credentials or uploads. The installed Linux package preserved the last reading position after two forced exits, returned a killed WebKit renderer to the library, and linked a missing restored book back to the library. A separate process-kill test interrupted a backup write and reopened the last committed state with both generations intact. The Windows target passed a cross-compilation check. Native macOS and Windows runtime verification remain in the package matrix. [Packaged crash smoke](../../../desktop/tools/crash-smoke-linux.sh)
 
 **OPEN-1: Every open result is visible** (P0 · S)
 
@@ -207,28 +211,28 @@ FIX-1 and DATA-1 start first. LIC-1 is a decision with no code dependency and sh
 - The same result appears for the dialog, the menu, drop, CLI, a second launch and a cold launch.
 - Tested with Unicode names, spaces, and mixed valid and invalid selections.
 
-**Status report.** Implemented. The first readable file opens and the library keeps the full result list until dismissal or quit. A PDF stays marked as checking until inspection succeeds or reports a failure. The installed Linux package passed cold and forwarded command-line launches, the native picker, the File menu shortcut, and real drag and drop with mixed valid and corrupt files whose names included spaces and Unicode. It also passed cancellation, all-failure, delayed PDF failure and panel retention after reloading. The Windows target passed a cross-compilation check. [Packaged open smoke](tools/open-smoke-linux.sh)
+**Status report.** Implemented. The first readable file opens and the library keeps the full result list until dismissal or quit. A PDF stays marked as checking until inspection succeeds or reports a failure. The installed Linux package passed cold and forwarded command-line launches, the native picker, the File menu shortcut, and real drag and drop with mixed valid and corrupt files whose names included spaces and Unicode. It also passed cancellation, all-failure, delayed PDF failure and panel retention after reloading. The Windows target passed a cross-compilation check. [Packaged open smoke](../../../desktop/tools/open-smoke-linux.sh)
 
 **OPEN-2: Folder-first open** (P0 · M · after OPEN-1)
 
 - `monterrey <folder>` and a dropped folder land on that folder's books, with the last-read one offered as "Continue" and one keypress to start it.
 - A fresh install opens on Open File and Add Folder. With no network, no keyring and an expired server account, both stay usable (old backlog S3).
 
-**Status report.** Implemented. Opening a folder takes you to its own shelf, including nested books. Continue is scoped to that folder and gets keyboard focus on arrival. The installed Linux package passed a cold folder launch, a real folder drop, switching between saved folders, and resuming page two with one Enter press. A fresh profile showed Open File and Add Folder, and both native dialogs worked with the network disabled, no system keyring and an expired server account. The Windows target passed a cross-compilation check. [Offline folder smoke](tools/folder-smoke-linux.sh)
+**Status report.** Implemented. Opening a folder takes you to its own shelf, including nested books. Continue is scoped to that folder and gets keyboard focus on arrival. The installed Linux package passed a cold folder launch, a real folder drop, switching between saved folders, and resuming page two with one Enter press. A fresh profile showed Open File and Add Folder, and both native dialogs worked with the network disabled, no system keyring and an expired server account. The Windows target passed a cross-compilation check. [Offline folder smoke](../../../desktop/tools/folder-smoke-linux.sh)
 
 **LIB-1: Rescan and remove-folder controls** (P0 · S)
 
 - The library shows its folders with book counts, a Rescan action and a Remove action, wired to `POST /api/local/rescan` and `DELETE /api/local/folders`.
 - An unmounted folder is shown as unavailable, and its books are kept. Rescans only prune missing files after verifying the source and completing traversal.
 
-**Status report.** Implemented. The installed Linux package kept every book and showed the folder as unavailable when a real bind mount disappeared but left an empty directory. Reconnecting it let Rescan report two additions and one deletion. Remove left the source files intact, and re-adding the folder recovered the saved position. Core tests also covered unverified legacy folders and overlapping registrations. The Windows target passed a cross-compilation check. [Packaged mount smoke](tools/library-folder-smoke-linux.sh)
+**Status report.** Implemented. The installed Linux package kept every book and showed the folder as unavailable when a real bind mount disappeared but left an empty directory. Reconnecting it let Rescan report two additions and one deletion. Remove left the source files intact, and re-adding the folder recovered the saved position. Core tests also covered unverified legacy folders and overlapping registrations. The Windows target passed a cross-compilation check. [Packaged mount smoke](../../../desktop/tools/library-folder-smoke-linux.sh)
 
 **EPUB-1: Fixed-layout EPUBs open as fixed layout** (P0 · M · after FIX-1)
 
 - `Epub::open` reads `rendition:layout` and the pre-EPUB 3 equivalents. Book detail carries `layout: "fixed"`, and the manifest matches the server's for the same file.
 - The fixed-layout fixture opens with the fit and zoom controls and resumes on the same page.
 
-**Status report.** Implemented. The desktop recognizes EPUB 3 rendition metadata and EPUB 2 Apple and Kobo display options, assigns one position per linear page, and preserves older bookmarks as it refreshes the index. The shared manifest fields and positions matched the server for both fixture books. The installed Linux package rendered both fixtures, fit them to page width, zoomed to 125%, and reopened the actual saved page after quitting, with the fit and zoom restored. The Windows target passed a cross-compilation check. [Packaged fixed-layout smoke](tools/epub-fixed-smoke-linux.sh)
+**Status report.** Implemented. The desktop recognizes EPUB 3 rendition metadata and EPUB 2 Apple and Kobo display options, assigns one position per linear page, and preserves older bookmarks as it refreshes the index. The shared manifest fields and positions matched the server for both fixture books. The installed Linux package rendered both fixtures, fit them to page width, zoomed to 125%, and reopened the actual saved page after quitting, with the fit and zoom restored. The Windows target passed a cross-compilation check. [Packaged fixed-layout smoke](../../../desktop/tools/epub-fixed-smoke-linux.sh)
 
 **CMX-1: CBR failure recovery** (P0 · S · after FIX-1)
 
@@ -236,7 +240,7 @@ FIX-1 and DATA-1 start first. LIC-1 is a decision with no code dependency and sh
 - An interrupted extraction is resumed or restarted cleanly on the next open.
 - The per-page wait (60 s today) shows progress and can be cancelled.
 
-**Status report.** Implemented. Local CBRs show how many pages have been extracted and offer Cancel while waiting. Retry starts a fresh extraction without reopening the reader, and interrupted runs never serve unfinished cache files. The installed Linux app passed cancellation and retry, recovery after killing the app mid-extraction, and page retry after replacing a truncated archive. Core tests covered damaged files, ordinary and solid RAR, and a CBR from the RAID library. The Windows target passed a cross-compilation check. [Packaged CBR recovery smoke](tools/cbr-recovery-smoke-linux.sh)
+**Status report.** Implemented. Local CBRs show how many pages have been extracted and offer Cancel while waiting. Retry starts a fresh extraction without reopening the reader, and interrupted runs never serve unfinished cache files. The installed Linux app passed cancellation and retry, recovery after killing the app mid-extraction, and page retry after replacing a truncated archive. Core tests covered damaged files, ordinary and solid RAR, and a CBR from the RAID library. The Windows target passed a cross-compilation check. [Packaged CBR recovery smoke](../../../desktop/tools/cbr-recovery-smoke-linux.sh)
 
 Cancellation, interruption recovery and retry passed again with the CMX-2 through CMX-6 reader.
 
@@ -245,50 +249,50 @@ Cancellation, interruption recovery and retry passed again with the CMX-2 throug
 - `rar/`, `pages/` and `server-covers/` in the cache folder are capped (proposal: 2 GB, least recently used first). Old PDF and comic entries are removed when a book leaves the library.
 - Open item from plan SD1.3.1.
 
-**Status report.** Implemented a shared 2 GiB cap with least-recently-used eviction across all three cache folders. Active CBR extractions are protected, and an evicted comic rebuilds its cache on demand. The installed Linux package brought a seeded cache back under budget, retained a newer offline cover, and removed PDF and comic derivatives when their shelf was removed. The original files and the saved bookmark survived removal and re-add. The Windows target passed a cross-compilation check. [Packaged cache budget smoke](tools/cache-budget-smoke-linux.sh)
+**Status report.** Implemented a shared 2 GiB cap with least-recently-used eviction across all three cache folders. Active CBR extractions are protected, and an evicted comic rebuilds its cache on demand. The installed Linux package brought a seeded cache back under budget, retained a newer offline cover, and removed PDF and comic derivatives when their shelf was removed. The original files and the saved bookmark survived removal and re-add. The Windows target passed a cross-compilation check. [Packaged cache budget smoke](../../../desktop/tools/cache-budget-smoke-linux.sh)
 
 **SRV-1: Remote PDFs fail safely** (P0 · S)
 
 - Book detail for a server PDF explains that it can't be read or downloaded yet and offers no Download button. Today `download` would save it as `.cbz` and report an unreadable file.
 - A server smoke run confirms EPUB and comic streaming still work (old backlog S4).
 
-**Status report.** Implemented. Server-only PDFs remain visible, but their details explain the limitation and offer neither Read nor Download. A direct reader link shows the same notice, and direct file and download requests are rejected without creating a download. The installed Linux package streamed an EPUB and rendered both CBZ and CBR pages from a real server. A CBR download kept its archive extension, and the local PDF reader still passed its regression smoke. [Packaged server formats smoke](tools/server-formats-smoke-linux.sh)
+**Status report.** Implemented. Server-only PDFs remain visible, but their details explain the limitation and offer neither Read nor Download. A direct reader link shows the same notice, and direct file and download requests are rejected without creating a download. The installed Linux package streamed an EPUB and rendered both CBZ and CBR pages from a real server. A CBR download kept its archive extension, and the local PDF reader still passed its regression smoke. [Packaged server formats smoke](../../../desktop/tools/server-formats-smoke-linux.sh)
 
 SRV-2 supersedes the reading restriction for compatible servers. The SRV-1 fallback is still tested with a legacy catalog that has no revision or byte size.
 
 **PDF-1: Linux PDF association and descriptions** (P0 · S)
 
-- `application/pdf` is added to `fileAssociations` in [tauri.conf.json](app/tauri.conf.json), `MimeType` in [monterrey.desktop](packaging/linux/monterrey.desktop) and `<mediatype>` in the [AppStream file](packaging/linux/dev.monterrey.Monterrey.metainfo.xml).
+- `application/pdf` is added to `fileAssociations` in [tauri.conf.json](../../../desktop/app/tauri.conf.json), `MimeType` in [monterrey.desktop](../../../desktop/packaging/linux/monterrey.desktop) and `<mediatype>` in the [AppStream file](../../../desktop/packaging/linux/dev.monterrey.Monterrey.metainfo.xml).
 - Summaries and the PKGBUILD description mention PDF.
 - Monterrey appears under "Open with" for PDF without becoming the default.
 
-**Status report.** Implemented. Linux file associations, AppStream metadata and the Arch package description now include PDF. Both the `.deb` and `.rpm` advertise PDF support. In Thunar, **Open With Monterrey** rendered a PDF on cold launch and forwarded a second PDF to the running app. The existing default PDF viewer remained selected throughout. [Packaged PDF Open With smoke](tools/pdf-open-with-smoke-linux.sh)
+**Status report.** Implemented. Linux file associations, AppStream metadata and the Arch package description now include PDF. Both the `.deb` and `.rpm` advertise PDF support. In Thunar, **Open With Monterrey** rendered a PDF on cold launch and forwarded a second PDF to the running app. The existing default PDF viewer remained selected throughout. [Packaged PDF Open With smoke](../../../desktop/tools/pdf-open-with-smoke-linux.sh)
 
 **VER-1: Installed-app regression pass** (P0 · M · after SEC-1, SEC-2, EPUB-1, CMX-1)
 
 - **EPUB:** bundled fonts and images, chapter navigation, search, typography changes, highlight and note restore, keyboard-only use, focus return from panels, a book with remote references read offline.
 - **Comics:** nested paths, `2` before `10`, ComicInfo cover, RTL spreads, vertical scroll, each image format, solid RAR with cold and warm cache.
-- **PDF:** the existing reader smoke ([run-linux.sh](spike/pdf/run-linux.sh) `reader`).
+- **PDF:** the existing reader smoke ([run-linux.sh](../../../desktop/spike/pdf/run-linux.sh) `reader`).
 - **Shell:** every menu item clicked, every accelerator pressed, drag and drop, Open With from a file manager, cold and running.
 - Results are recorded per package in the release notes.
 
-**Status report.** Passed on fresh `.deb` and `.rpm` installs under X11, offline. EPUB, CBZ, solid CBR (cold and warm), PDF, every native menu action and accelerator, drag and drop, and cold and running Thunar PDF opens passed. The run fixed EPUB search focus, Ctrl+W in secondary Linux windows, and AVIF rendering on WebKitGTK builds without native decoding. Arch, Flatpak and the real desktop matrix remain under PKG-1. [Per-package release notes](RELEASE_NOTES.md)
+**Status report.** Passed on fresh `.deb` and `.rpm` installs under X11, offline. EPUB, CBZ, solid CBR (cold and warm), PDF, every native menu action and accelerator, drag and drop, and cold and running Thunar PDF opens passed. The run fixed EPUB search focus, Ctrl+W in secondary Linux windows, and AVIF rendering on WebKitGTK builds without native decoding. Arch, Flatpak and the real desktop matrix remain under PKG-1. [Per-package release notes](../../../desktop/RELEASE_NOTES.md)
 
 **A11Y-1: Keyboard and screen-reader pass** (P0 · M · after VER-1)
 
 - With Orca: library, book detail, reader controls, dialogs, notices and error recovery are announced and operable (open in plan SD3.3).
 - Every reader action has a key. No focus trap. Visible focus in all four themes.
 
-**Status report.** Passed on an installed Ubuntu 22.04 `.deb` with Orca 42 and physical X11 keyboard input. Orca spoke the library and book-detail actions, reader dialogs, theme choices, comic navigation, the damaged-PDF reason and retry action, and the last-page notice. Keyboard-only EPUB selection and note saving, PDF zoom and panning, Escape and focus return, and focus rings in Paper, Sepia, Dusk and Night passed. Reading PDF body text remains in PDF-3. [Regression runner](tools/orca-smoke-linux.sh) · [Release notes](RELEASE_NOTES.md#installed-linux-accessibility-a11y-1)
+**Status report.** Passed on an installed Ubuntu 22.04 `.deb` with Orca 42 and physical X11 keyboard input. Orca spoke the library and book-detail actions, reader dialogs, theme choices, comic navigation, the damaged-PDF reason and retry action, and the last-page notice. Keyboard-only EPUB selection and note saving, PDF zoom and panning, Escape and focus return, and focus rings in Paper, Sepia, Dusk and Night passed. Reading PDF body text remains in PDF-3. [Regression runner](../../../desktop/tools/orca-smoke-linux.sh) · [Release notes](../../../desktop/RELEASE_NOTES.md#installed-linux-accessibility-a11y-1)
 
 **PERF-1: Budgets for PDF and comics** (P0 · S · after FIX-1)
 
-- [perf-check.sh](tools/perf-check.sh) gains PDF, CBZ and cold-CBR cases reporting first page and settled memory.
+- [perf-check.sh](../../../desktop/tools/perf-check.sh) gains PDF, CBZ and cold-CBR cases reporting first page and settled memory.
 - Use the first measurements to set the limits proposed in section 5.4.
 - 20 open-and-close cycles show no retained worker and no cache growth beyond the cap.
 - The CI memory limit is recalibrated on GitHub runners.
 
-**Status report.** Local verification passed on Ubuntu 24.04/Xvfb. Median first page was 1,148 ms for the scanned PDF, 834 ms for CBZ and 1,105 ms for cold solid CBR, with settled RSS of 583, 576 and 500 MiB. Across 60 open/turn/close cycles all 21 workers terminated, and cache use levelled off at 25.4 MiB. The 2 GiB pressure test also passed. CI is configured to check the reference memory limits and save raw samples. **Hosted calibration is still open** because the last GitHub Actions run was prevented from starting by an account billing or spending limit. [Measurements and limits](PERFORMANCE.md)
+**Status report.** Local verification passed on Ubuntu 24.04/Xvfb. Median first page was 1,148 ms for the scanned PDF, 834 ms for CBZ and 1,105 ms for cold solid CBR, with settled RSS of 583, 576 and 500 MiB. Across 60 open/turn/close cycles all 21 workers terminated, and cache use levelled off at 25.4 MiB. The 2 GiB pressure test also passed. CI is configured to check the reference memory limits and save raw samples. **Hosted calibration is still open** because the last GitHub Actions run was prevented from starting by an account billing or spending limit. [Measurements and limits](../../../desktop/PERFORMANCE.md)
 
 **LIC-1: Project licence and third-party notices** (P0 · S)
 
@@ -296,15 +300,15 @@ SRV-2 supersedes the reading restriction for compatible servers. The SRV-1 fallb
 - Packages install a notices file covering UnRAR, PDF.js and its bundled fonts and maps, Readium, the reader fonts (OFL texts are in `web/public/fonts`), and Rust crates.
 - A licence scan (for example `cargo deny`) runs in CI.
 
-**Status report.** MIT was selected for Monterrey's own code. Third-party terms are unchanged. Verified the project licence, complete notices and separate UnRAR terms in installed `.deb` and `.rpm` packages and in staged Arch and Flatpak bundles. macOS and Windows packaging includes the same files in configuration but was not built for this check. `cargo deny` and the byte-for-byte notice regeneration check passed locally and are wired into GitHub Actions. The hosted job has not run. [Licence and regeneration instructions](README.md#licences-and-notices)
+**Status report.** MIT was selected for Monterrey's own code. Third-party terms are unchanged. Verified the project licence, complete notices and separate UnRAR terms in installed `.deb` and `.rpm` packages and in staged Arch and Flatpak bundles. macOS and Windows packaging includes the same files in configuration but was not built for this check. `cargo deny` and the byte-for-byte notice regeneration check passed locally and are wired into GitHub Actions. The hosted job has not run. [Licence and regeneration instructions](../../../desktop/README.md#licences-and-notices)
 
 **CI-1: Offline four-format smoke and bundle sizes in CI** (P0 · M · after VER-1, PDF-1)
 
 - The `desktop` job builds a `.deb`, installs it in a container with `--network none`, and runs a scripted open, turn, quit and resume for each format.
-- [size-check.sh](tools/size-check.sh) runs against the bundles, not only the binary.
+- [size-check.sh](../../../desktop/tools/size-check.sh) runs against the bundles, not only the binary.
 - The job fails if the shipped binary exposes `POST /api/local/dev-log` or `POST /api/local/perf/sample`, which would mean test instrumentation leaked.
 
-**Status report.** The CI job builds both Linux bundles and checks their sizes. The unsigned production `.deb` passed all four open, turn, quit and resume sequences in a clean offline Ubuntu 24.04 container with WebKitGTK 2.52.6. Test routes returned 404 on the production build, and the same gate rejected a deliberately instrumented build. The binary was 12.9 MB and both bundles were 8.9 MB, under the 20 MB cap. A 20,000,001-byte test bundle failed as expected. Hosted verification is still blocked by GitHub Actions billing. [Offline release runner](tools/release-smoke-linux.sh)
+**Status report.** The CI job builds both Linux bundles and checks their sizes. The unsigned production `.deb` passed all four open, turn, quit and resume sequences in a clean offline Ubuntu 24.04 container with WebKitGTK 2.52.6. Test routes returned 404 on the production build, and the same gate rejected a deliberately instrumented build. The binary was 12.9 MB and both bundles were 8.9 MB, under the 20 MB cap. A 20,000,001-byte test bundle failed as expected. Hosted verification is still blocked by GitHub Actions billing. [Offline release runner](../../../desktop/tools/release-smoke-linux.sh)
 
 **PKG-1: Fresh packages and the offline install matrix** (P0 · M · after CI-1, DATA-1, CRASH-1)
 
@@ -312,14 +316,14 @@ SRV-2 supersedes the reading restriction for compatible servers. The SRV-1 fallb
 - The gate in 1.2 item 1 passes on an X11 and a Wayland session, including launcher icon, dock matching and the Flatpak portal dialog.
 - The WebKitGTK version is recorded for each run.
 
-**Status report.** All four packages built from one unsigned candidate snapshot. Clean installs passed offline open, turn, quit and resume for all four formats on X11 and native Wayland. The desktop launchers opened all four formats without taking over the default PDF reader. The Flatpak picker now uses the XDG portal and opened an EPUB outside the sandbox through a document grant. The final release commit, real dock checks and remaining entry-point combinations are still open. [Linux install matrix](RELEASE_NOTES.md#linux-install-matrix-pkg-1)
+**Status report.** All four packages built from one unsigned candidate snapshot. Clean installs passed offline open, turn, quit and resume for all four formats on X11 and native Wayland. The desktop launchers opened all four formats without taking over the default PDF reader. The Flatpak picker now uses the XDG portal and opened an EPUB outside the sandbox through a document grant. The final release commit, real dock checks and remaining entry-point combinations are still open. [Linux install matrix](../../../desktop/RELEASE_NOTES.md#linux-install-matrix-pkg-1)
 
 **REL-1: Signed release and documentation** (P0 · M · after PKG-1, LIC-1, A11Y-1)
 
 - Tagged version, changelog, SHA-256 checksums and a detached signature for every artifact; `.rpm` signed.
-- [README](README.md), [plan](plan.md), the project README and AppStream text describe four formats, offline use, password and DRM behaviour, the optional server, current sizes and the revised non-goals.
+- [README](../../../desktop/README.md), [plan](../../../desktop/plan.md), the project README and AppStream text describe four formats, offline use, password and DRM behaviour, the optional server, current sizes and the revised non-goals.
 
-**Status report.** Updated the release notes, plan, READMEs and AppStream. The signing script verified detached signatures and SHA-256 checksums for all four Linux installers, plus the RPM's embedded signature, using a disposable OpenPGP key. It rejected a tampered package. The GitHub workflow is configured to stop before drafting a release without a production key. No production key is configured, and no official tag, draft or release was created. Hosted CI and the remaining PKG-1 checks are still open. [Release instructions](README.md#github-desktop-releases)
+**Status report.** Updated the release notes, plan, READMEs and AppStream. The signing script verified detached signatures and SHA-256 checksums for all four Linux installers, plus the RPM's embedded signature, using a disposable OpenPGP key. It rejected a tampered package. The GitHub workflow is configured to stop before drafting a release without a production key. No production key is configured, and no official tag, draft or release was created. Hosted CI and the remaining PKG-1 checks are still open. [Release instructions](../../../desktop/README.md#github-desktop-releases)
 
 ### 3.3 R2: reader and library depth (P1)
 
@@ -328,76 +332,76 @@ All R2 items depend on REL-1 unless a narrower dependency is listed.
 **Reader**
 
 - **RDR-1: Page-first chrome and full key map** (P1 · S).
-  - Reader chrome hides while reading and returns on pointer movement or a key. Current idle behaviour was not verified in [ReaderShell.tsx](../web/src/reader/ReaderShell.tsx).
+  - Reader chrome hides while reading and returns on pointer movement or a key. Current idle behaviour was not verified in [ReaderShell.tsx](../../../web/src/reader/ReaderShell.tsx).
   - Add Home, End, go-to-page, and zoom keys for comics and PDF.
   - The shortcuts sheet matches the implementation.
-  - **Status report.** Implemented and verified on the installed Linux `.deb` with WebKitGTK 2.52.6 offline. All four formats passed idle fade and reveal without shifting the page. CBZ, CBR and PDF also passed first/last, zoom, invalid-page handling, jump and focus return. The Help sheet lists the page shortcuts. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--reader-keys`).
+  - **Status report.** Implemented and verified on the installed Linux `.deb` with WebKitGTK 2.52.6 offline. All four formats passed idle fade and reveal without shifting the page. CBZ, CBR and PDF also passed first/last, zoom, invalid-page handling, jump and focus return. The Help sheet lists the page shortcuts. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--reader-keys`).
 - **RDR-2: Bookmarks** (P1 · M).
   - Add, list and jump to bookmarks in all formats, stored in `state.json`.
   - EPUB bookmarks sync if the server accepts them; otherwise they stay local and the UI says so.
-  - **Status report.** Implemented. EPUB, CBZ, CBR and PDF can add, jump to and remove bookmarks. The installed Linux `.deb` passed save, restart, jump and removal for all four formats offline. The core tests covered persistence and keeping bookmarks when a local book links to its server record. The server has no bookmark API, so the reader explicitly marks them as local. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--bookmarks`).
+  - **Status report.** Implemented. EPUB, CBZ, CBR and PDF can add, jump to and remove bookmarks. The installed Linux `.deb` passed save, restart, jump and removal for all four formats offline. The core tests covered persistence and keeping bookmarks when a local book links to its server record. The server has no bookmark API, so the reader explicitly marks them as local. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--bookmarks`).
 - **RDR-3: Lookup and notes export work in the shell** (P1 · S).
   - Lookup opens the system browser after a one-time notice that the selected word leaves the computer.
   - Markdown export saves through a native Save dialog on each webview.
-  - **Status report.** Implemented for EPUB. The installed Linux `.deb` passed lookup cancellation, handoff to the default HTTPS handler, and a keyboard lookup after restart without a second notice. Native Save passed cancellation and wrote the selected UTF-8 Markdown file. Windows and the Flatpak feature compile. Installed macOS, Windows and Flatpak GUI checks remain open. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--desktop-notes`).
+  - **Status report.** Implemented for EPUB. The installed Linux `.deb` passed lookup cancellation, handoff to the default HTTPS handler, and a keyboard lookup after restart without a second notice. Native Save passed cancellation and wrote the selected UTF-8 Markdown file. Windows and the Flatpak feature compile. Installed macOS, Windows and Flatpak GUI checks remain open. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--desktop-notes`).
 
 **PDF**
 
 - **PDF-2: Outline and page navigation** (P1 · M).
   - Nested outlines appear in Contents and jump to the right page; without an outline, page numbers are offered.
-  - Fixtures: `field-guide.pdf` and `untitled.pdf` from [fixtures.py](spike/pdf/fixtures.py).
+  - Fixtures: `field-guide.pdf` and `untitled.pdf` from [fixtures.py](../../../desktop/spike/pdf/fixtures.py).
   - From old backlog S6.
-  - **Status report.** Implemented. Contents preserves the outline hierarchy, resolves internal destinations and ignores external actions. Documents without a usable outline offer numbered pages. The offline Linux package jumped to the nested chapter in `field-guide.pdf` and to page 3 in `untitled.pdf`. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--pdf-features`).
+  - **Status report.** Implemented. Contents preserves the outline hierarchy, resolves internal destinations and ignores external actions. Documents without a usable outline offer numbered pages. The offline Linux package jumped to the nested chapter in `field-guide.pdf` and to page 3 in `untitled.pdf`. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--pdf-features`).
 - **PDF-3: Text layer, selection, find and accessible text** (P1 · L · after PDF-2).
   - Text PDFs allow selection and copy. Ctrl+F visits matches with predictable focus.
   - A screen reader reads page text.
   - Scans say that searchable text is unavailable.
-  - **Status report.** Implemented. Text is selectable in the reader. Ctrl+F searches within the document, marks a chosen match and returns focus to the page. The offline Linux package checked selection, search, the highlighted result and the scan message. Orca 42 spoke PDF body text from **Page text**, and real shortcuts copied it to the system clipboard and pasted it into search. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--pdf-features`) · [Orca smoke runner](tools/orca-smoke-linux.sh).
+  - **Status report.** Implemented. Text is selectable in the reader. Ctrl+F searches within the document, marks a chosen match and returns focus to the page. The offline Linux package checked selection, search, the highlighted result and the scan message. Orca 42 spoke PDF body text from **Page text**, and real shortcuts copied it to the system clipboard and pasted it into search. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--pdf-features`) · [Orca smoke runner](../../../desktop/tools/orca-smoke-linux.sh).
 - **PDF-4: Password entry** (P1 · S).
   - A locked PDF prompts for its password, opens with the right one, and re-prompts on the wrong one.
   - The password is never written to disk.
   - Fixture: `locked.pdf`, password `fixture`.
-  - **Status report.** Implemented. The offline Linux package passed cancellation, incorrect-password feedback, successful retry and a fresh prompt after restart. The password stays in the PDF.js session and never enters the library profile or API. Locked PDFs do not cache a decrypted cover. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--pdf-features`).
+  - **Status report.** Implemented. The offline Linux package passed cancellation, incorrect-password feedback, successful retry and a fresh prompt after restart. The password stays in the PDF.js session and never enters the library profile or API. Locked PDFs do not cache a decrypted cover. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--pdf-features`).
 - **PDF-5: PDF covers** (P1 · S).
   - A bounded first-page render is cached by fingerprint. Today `add_file` returns for PDFs before any cover step.
-  - **Status report.** Implemented. The inspector bounds the first-page render to 480 × 640, caches the two library sizes by fingerprint and backfills earlier imports. The offline Linux package loaded both variants before and after restart. Core tests checked backfill, input size validation and reuse when a book is reopened. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--pdf-features`).
+  - **Status report.** Implemented. The inspector bounds the first-page render to 480 × 640, caches the two library sizes by fingerprint and backfills earlier imports. The offline Linux package loaded both variants before and after restart. Core tests checked backfill, input size validation and reuse when a book is reopened. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--pdf-features`).
 
 **Comics**
 
 - **CMX-2: CB7 and CBT** (P1 · M · after SEC-2).
   - Both open, list in natural order, and pass the SEC-2 limits.
   - The size cost of each new crate is recorded against the 20 MB cap, and its licence is added to the notices.
-  - **Status report.** Implemented. The CB7 decoder accepts stored, LZMA and LZMA2 blocks with a bounded dictionary and directory. CBT reads regular entries from uncompressed TAR without extracting their paths. Core tests covered ordering, the CB7 entry cap, the CBT entry-size cap and page reads. In isolated stripped reader probes, `sevenz-rust2` with `lzma-rust2` added about 226 kB and `tar` with `filetime` about 23 kB. The Linux release build is 13.22 MB unbundled and 9.11 MB as a `.deb`, both under 20 MB. The [third-party notices](packaging/THIRD_PARTY_NOTICES.txt) include the new dependencies.
+  - **Status report.** Implemented. The CB7 decoder accepts stored, LZMA and LZMA2 blocks with a bounded dictionary and directory. CBT reads regular entries from uncompressed TAR without extracting their paths. Core tests covered ordering, the CB7 entry cap, the CBT entry-size cap and page reads. In isolated stripped reader probes, `sevenz-rust2` with `lzma-rust2` added about 226 kB and `tar` with `filetime` about 23 kB. The Linux release build is 13.22 MB unbundled and 9.11 MB as a `.deb`, both under 20 MB. The [third-party notices](../../../desktop/packaging/THIRD_PARTY_NOTICES.txt) include the new dependencies.
 - **CMX-3: Image folders and sibling navigation** (P1 · M · after OPEN-2).
   - A folder of images opens as a comic.
   - "Next" and "previous" move between archives in the same folder in natural order, each resuming at its own page.
-  - **Status report.** Implemented. Image folders open directly or from **File → Open Image Folder**. Sibling navigation crosses CBZ, CBR, CB7, CBT and image folders in natural filename order. The installed Linux package opened a folder directly, walked from Issue 2 to Issue 10 to Issue 20, and restored each comic’s own place when revisiting it. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--comic-features`).
+  - **Status report.** Implemented. Image folders open directly or from **File → Open Image Folder**. Sibling navigation crosses CBZ, CBR, CB7, CBT and image folders in natural filename order. The installed Linux package opened a folder directly, walked from Issue 2 to Issue 10 to Issue 20, and restored each comic’s own place when revisiting it. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--comic-features`).
 - **CMX-4: CBR page sizes** (P1 · S · after CMX-1).
   - Sizes are recorded during extraction, so wide pages show alone in spread layout.
-  - **Status report.** Implemented. Page dimensions arrive as the archive extracts, and a completed extraction stores them with the cached pages. Unknown pages stay alone until measured. The installed Linux package rendered the wide CBR page alone, paired the following portraits in RTL order, and restored the spread after restart. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--comic-features`).
+  - **Status report.** Implemented. Page dimensions arrive as the archive extracts, and a completed extraction stores them with the cached pages. Unknown pages stay alone until measured. The installed Linux package rendered the wide CBR page alone, paired the following portraits in RTL order, and restored the spread after restart. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--comic-features`).
 - **CMX-5: Direction, fit and thumbnails** (P1 · M).
   - A per-book reading-direction override exists.
   - Fit-width, fit-height and original-size modes exist.
   - A thumbnail grid exists.
   - Layout, direction, fit and zoom are saved per comic in `state.json`.
-  - **Status report.** Implemented. Reading Settings offers direction override, fit width, fit height and original size. The thumbnail grid jumps to a page and returns focus to its button. The installed Linux package exercised the grid and all fit choices, checked the original width of the wide page, and restored layout, direction, fit, zoom and reading position after quitting. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--comic-features`).
+  - **Status report.** Implemented. Reading Settings offers direction override, fit width, fit height and original size. The thumbnail grid jumps to a page and returns focus to its button. The installed Linux package exercised the grid and all fit choices, checked the original width of the wide page, and restored layout, direction, fit, zoom and reading position after quitting. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--comic-features`).
 - **CMX-6: Image format handling** (P1 · M · after PERF-1).
   - AVIF and BMP pages are downscaled or bounded in memory. ADR 0005 recorded 574–920 MB for an AVIF comic.
   - Unsupported formats show a per-page message that names the format.
-  - **Status report.** Implemented. Desktop AVIF decoding runs one job at a time per reader and downsamples before returning pixels to the page. BMP uses the bounded JPEG variant pipeline. The installed Linux package downscaled synthetic 6.4 MP AVIF and 4.16 MP BMP pages, identified an unsupported TIFF in place, and still opened the next page. [Installed smoke runner](tools/release-smoke-linux.sh) (use `--comic-features`).
+  - **Status report.** Implemented. Desktop AVIF decoding runs one job at a time per reader and downsamples before returning pixels to the page. BMP uses the bounded JPEG variant pipeline. The installed Linux package downscaled synthetic 6.4 MP AVIF and 4.16 MP BMP pages, identified an unsupported TIFF in place, and still opened the next page. [Installed smoke runner](../../../desktop/tools/release-smoke-linux.sh) (use `--comic-features`).
 
 **Library**
 
 - **LIB-2: Folder watching** (P1 · M · after LIB-1). A file added, renamed or removed in a library folder appears within 5 s (proposal). An unmounted drive does not empty the library.
-  - **Status report.** Implemented. Desktop checks registered folders every two seconds while open. Core tests cover add, rename, removal, and a disappearing and returning folder without erasing its catalog. The installed Linux smoke picked up a rename and a new file in about one second. [Catalog integration tests](core/tests/catalog_stories.rs)
+  - **Status report.** Implemented. Desktop checks registered folders every two seconds while open. Core tests cover add, rename, removal, and a disappearing and returning folder without erasing its catalog. The installed Linux smoke picked up a rename and a new file in about one second. [Catalog integration tests](../../../desktop/core/tests/catalog_stories.rs)
 - **LIB-3: Metadata and cover overlay** (P1 · L · after DATA-1). Title, authors, series, index, tags and cover can be edited. Edits are stored in app data, survive rescans, and never modify the file.
-  - **Status report.** Implemented. The local overlay survives rescans and renames, can be reset, and leaves source bytes unchanged. Tests exercise edited metadata and a replacement cover. [Catalog integration tests](core/tests/catalog_stories.rs)
+  - **Status report.** Implemented. The local overlay survives rescans and renames, can be reset, and leaves source bytes unchanged. Tests exercise edited metadata and a replacement cover. [Catalog integration tests](../../../desktop/core/tests/catalog_stories.rs)
 - **LIB-4: Catalog filters** (P1 · M · after LIB-3). Filter by format, folder, tag, status and series; searches can be saved. Results return under 200 ms on 5,000 books (proposal).
-  - **Status report.** Implemented. Saved searches survive restart. A synthetic 5,000-book catalog returned 834 matches for a combined filter in 43 ms median and 51 ms maximum over 12 warm local requests, including response JSON parsing. [Catalog integration tests](core/tests/catalog_stories.rs)
+  - **Status report.** Implemented. Saved searches survive restart. A synthetic 5,000-book catalog returned 834 matches for a combined filter in 43 ms median and 51 ms maximum over 12 warm local requests, including response JSON parsing. [Catalog integration tests](../../../desktop/core/tests/catalog_stories.rs)
 - **LIB-5: Remove one book and reveal in file manager** (P1 · S). Remove hides the book and keeps its state. Nothing deletes a user's file without a confirmation that names the path.
   - **Status report.** Implemented. Hiding keeps the source and reading state, including across rescans and restarts. Opening the source explicitly unhides it. Book actions can reveal the source in the file manager. Only a managed download can be deleted, and its full path must be confirmed.
 - **BKP-1: Backup and restore** (P1 · M · after DATA-1). Export one archive of library index, reading state, overlay metadata and covers. Import merges with newer-wins and is tested across versions. The server token is never exported.
-  - **Status report.** Implemented. Backup exports one versioned ZIP with book references, reading records, metadata overlays, covers and saved searches. Restore accepts versions 1 and 2. Tests cover newer reading progress and deletion records, older ZIP compatibility, and exclusion of the server profile. The installed Linux app passed the native save and open flow. Back up original books separately. [Catalog integration tests](core/tests/catalog_stories.rs)
+  - **Status report.** Implemented. Backup exports one versioned ZIP with book references, reading records, metadata overlays, covers and saved searches. Restore accepts versions 1 and 2. Tests cover newer reading progress and deletion records, older ZIP compatibility, and exclusion of the server profile. The installed Linux app passed the native save and open flow. Back up original books separately. [Catalog integration tests](../../../desktop/core/tests/catalog_stories.rs)
 
 **Server**
 
@@ -405,23 +409,23 @@ All R2 items depend on REL-1 unless a narrower dependency is listed.
   - Ranged reads go through the authenticated proxy.
   - Downloads go through the PDF importer.
   - Page locators round-trip with the server.
-  - [server_sync.rs](core/tests/server_sync.rs) is extended.
+  - [server_sync.rs](../../../desktop/core/tests/server_sync.rs) is extended.
   - From old backlog S7.
-  - **Status report.** Implemented. The installed Linux reader rendered an authenticated remote PDF and its indexed local download. The real-server sync test round-tripped PDF page locators, and Go tests rejected unauthenticated, stale, and changed-file ranges. [Installed server smoke](tools/server-formats-smoke-linux.sh)
+  - **Status report.** Implemented. The installed Linux reader rendered an authenticated remote PDF and its indexed local download. The real-server sync test round-tripped PDF page locators, and Go tests rejected unauthenticated, stale, and changed-file ranges. [Installed server smoke](../../../desktop/tools/server-formats-smoke-linux.sh)
 - **SRV-3: Download progress and linking** (P1 · S). A progress bar with cancel. Local copies are linked on sign-in once the server's book summary carries `fingerprint`, which needs a server change.
-  - **Status report.** Implemented. Transfers show byte counts and can be cancelled without leaving a partial import. The server advertises the fingerprint and size of files it serves as-is. Sign-in links unambiguous matches without writing to the original file. [Server integration tests](core/tests/server_sync.rs)
+  - **Status report.** Implemented. Transfers show byte counts and can be cancelled without leaving a partial import. The server advertises the fingerprint and size of files it serves as-is. Sign-in links unambiguous matches without writing to the original file. [Server integration tests](../../../desktop/core/tests/server_sync.rs)
 - **SRV-4: Cross-device locator check** (P1 · S). A position saved on the iPad opens on the same sentence on the desktop, and back.
-  - **Status report.** Implemented and verified in automation. EPUB text anchors round-tripped through a real server with a second device identity. The installed Linux reader saved a text anchor and restored the visible text from a native-style Locator despite a conflicting page progression. The [physical iPad round trip](README.md#checking-sync-against-a-server) remains open.
+  - **Status report.** Implemented and verified in automation. EPUB text anchors round-tripped through a real server with a second device identity. The installed Linux reader saved a text anchor and restored the visible text from a native-style Locator despite a conflicting page progression. The [physical iPad round trip](../../../desktop/README.md#checking-sync-against-a-server) remains open.
 
 **EPUB**
 
 - **EPUB-2: Manifest parity in CI** (P1 · M). The 19-book comparison with the server becomes an automated job against a running server. Open in plan SD1.2.1.
-- **EPUB-3: Fidelity reference set** (P1 · M · after EPUB-1). MathML, SVG, Arabic RTL, vertical Japanese and fixed layout are compared with screenshots against the web reader on the oldest and newest supported WebKitGTK. The automated reference fixture passed on 2.50.4 and 2.54.4. [Evidence and remaining scope](EPUB-FIDELITY.md)
+- **EPUB-3: Fidelity reference set** (P1 · M · after EPUB-1). MathML, SVG, Arabic RTL, vertical Japanese and fixed layout are compared with screenshots against the web reader on the oldest and newest supported WebKitGTK. The automated reference fixture passed on 2.50.4 and 2.54.4. [Evidence and remaining scope](../../../desktop/EPUB-FIDELITY.md)
 
 ### 3.4 R3: macOS and Windows (P1)
 
 - **MAC-1: Recorded macOS build and smoke** (P1 · M · after REL-1).
-  - [macos-package.sh](tools/macos-package.sh) and [macos-smoke.sh](tools/macos-smoke.sh) pass on Apple Silicon and Intel.
+  - [macos-package.sh](../../../desktop/tools/macos-package.sh) and [macos-smoke.sh](../../../desktop/tools/macos-smoke.sh) pass on Apple Silicon and Intel.
   - Sizes are recorded.
   - Finder open works when cold and when running.
   - Keychain, menus and VoiceOver are checked.
@@ -468,7 +472,7 @@ Keep these workflows in dedicated library, device or publishing views. Use the i
 - **CNV-3: Batch conversion** (P2 · L · after CNV-2). Validate supported DRM-free format pairs against representative fixtures. Save presets, show per-book progress and errors, and reopen successful outputs with contents and metadata intact.
 - **EDT-2: Optional EPUB editor and comparison** (P2 · L · after EDT-1). Prototype chapter, stylesheet and contents editing with preview, validation and a before-and-after comparison. Verify that a checkpoint restores a working copy after an invalid edit.
 - **DEV-2: MTP interoperability** (P2 · L · after DEV-1). Test discovery and transfer on representative devices per desktop platform. Record the support matrix and confirm that unplugging during transfer preserves existing books.
-- **SRV-5: Share and browse an optional library** (P2 · L · after SRV-2, SRV-4). Validate browse, search, open and resume from a second device through authenticated web and OPDS access. Document setup through the optional Monterrey server ([plan §6](plan.md)).
+- **SRV-5: Share and browse an optional library** (P2 · L · after SRV-2, SRV-4). Validate browse, search, open and resume from a second device through authenticated web and OPDS access. Document setup through the optional Monterrey server ([plan §6](../../../desktop/plan.md)).
 - **NEWS-1: Scheduled publications** (P2 · L · after CNV-3). Fetch an explicitly subscribed feed, build an EPUB on schedule, and keep a bounded issue history. Evaluate compatibility with user-supplied recipes before enabling custom code.
 - **EXT-1: Extensibility** (P2 · L · after CLI-1, META-1). Validate versioned metadata-provider and export extension interfaces. Verify users can inspect permissions, disable an extension and restart after a failed extension update.
 - **OCR-1: Searchable scans** (P2 · L · after PDF-3). Evaluate on-device OCR with a multilingual fixture set. Verify that users can cancel indexing, delete the generated text and reopen the original file.
@@ -533,10 +537,10 @@ DRM interoperability and AppImage distribution sit outside the parity roadmap. D
 
 | Feature | Today | Plan |
 |---|---|---|
-| Reading position | Per book, newest write wins. EPUB uses Readium Locators; PDF and comics use page locators ([pdfLocator.ts](../web/src/reader/pdfLocator.ts), [comicPages.ts](../web/src/reader/comicPages.ts)). A newer position from another device prompts to continue | DATA-1 durability; SRV-4 |
+| Reading position | Per book, newest write wins. EPUB uses Readium Locators; PDF and comics use page locators ([pdfLocator.ts](../../../web/src/reader/pdfLocator.ts), [comicPages.ts](../../../web/src/reader/comicPages.ts)). A newer position from another device prompts to continue | DATA-1 durability; SRV-4 |
 | Annotations | EPUB highlights in four colours with notes up to 16,000 bytes; none for PDF or comics | RDR-2, ANN-1 |
 | Export | EPUB notes as Markdown through a native Save dialog | RDR-3; all-books export in BKP-1 |
-| Typography | Four bundled fonts plus publisher's, text size, line height 1.2–2.2, three margins, justify, hyphens, publisher styles, paged or scroll, five page themes, warmth ([readingDefaults.ts](../web/src/reader/readingDefaults.ts)) | TYPO-1 |
+| Typography | Four bundled fonts plus publisher's, text size, line height 1.2–2.2, three margins, justify, hyphens, publisher styles, paged or scroll, five page themes, warmth ([readingDefaults.ts](../../../web/src/reader/readingDefaults.ts)) | TYPO-1 |
 | Dictionary | EPUB selection lookup in the default browser after a first-use notice | RDR-3, DICT-1 |
 | Read-aloud | None found in `web/src` | TTS-1 |
 | Accessibility | Reduced motion and GNOME high contrast (Recorded); labelled controls and live regions (Source); no screen-reader run | A11Y-1, PDF-3, MAC-1, WIN-1 |
@@ -552,23 +556,23 @@ DRM interoperability and AppImage distribution sit outside the parity roadmap. D
 
 | Gate | Requirement | Entry point | Milestone |
 |---|---|---|---|
-| Linux signing | Checksums and detached signatures for every artifact; `.rpm` signed | New release step after [linux-packages.sh](tools/linux-packages.sh) and [flatpak.sh](tools/flatpak.sh) | R1 |
-| macOS signing | Developer ID, notarized, stapled; `codesign --verify --deep --strict` and Gatekeeper pass | [macos-package.sh](tools/macos-package.sh), [macos-smoke.sh](tools/macos-smoke.sh) | R3 |
+| Linux signing | Checksums and detached signatures for every artifact; `.rpm` signed | New release step after [linux-packages.sh](../../../desktop/tools/linux-packages.sh) and [flatpak.sh](../../../desktop/tools/flatpak.sh) | R1 |
+| macOS signing | Developer ID, notarized, stapled; `codesign --verify --deep --strict` and Gatekeeper pass | [macos-package.sh](../../../desktop/tools/macos-package.sh), [macos-smoke.sh](../../../desktop/tools/macos-smoke.sh) | R3 |
 | Windows signing | Authenticode on installer and binary | New | R3 |
 | Updates | None in R1 beyond package managers; opt-in signed updates later | New (UPD-1) | R3 |
-| Size | Binary and every bundle ≤ 20 MB | [size-check.sh](tools/size-check.sh), checks both native bundles in CI-1 | R1 |
+| Size | Binary and every bundle ≤ 20 MB | [size-check.sh](../../../desktop/tools/size-check.sh), checks both native bundles in CI-1 | R1 |
 | Licences | Project licence stated; notices shipped; licence scan clean | CI licence and notices check (LIC-1) | R1 |
 
 ### 5.2 Platform and install
 
 | Gate | Requirement | Entry point | Milestone |
 |---|---|---|---|
-| OS support | Ubuntu 22.04 and 24.04, Debian 12, Fedora 42, Arch, Flatpak (GNOME 51), each on X11 and Wayland | [PKG-1 headless install matrix](RELEASE_NOTES.md#linux-install-matrix-pkg-1); real dock checks still open | R1 |
+| OS support | Ubuntu 22.04 and 24.04, Debian 12, Fedora 42, Arch, Flatpak (GNOME 51), each on X11 and Wayland | [PKG-1 headless install matrix](../../../desktop/RELEASE_NOTES.md#linux-install-matrix-pkg-1); real dock checks still open | R1 |
 | Webview | Minimum tested WebKitGTK: 2.50.4. The smoke log reports the version it used | CI-1 smoke and PKG-1 matrix | R1 |
 | macOS and Windows | macOS 15.0 or later, universal; Windows 10 and 11 with WebView2 | MAC-1, WIN-1 | R3 |
-| Offline first run | Fresh profile, `--network none`: open, read, quit and resume in all four formats; no request leaves the machine | [run-linux.sh](spike/pdf/run-linux.sh) pattern, extended in CI-1 | R1 |
+| Offline first run | Fresh profile, `--network none`: open, read, quit and resume in all four formats; no request leaves the machine | [run-linux.sh](../../../desktop/spike/pdf/run-linux.sh) pattern, extended in CI-1 | R1 |
 | File associations | EPUB, PDF, CBZ, CBR open from a file manager, cold and running; Monterrey does not become the default PDF app | PDF-1, PKG-1 | R1 |
-| Installed-app smoke | Scripted open, turn, quit and resume from the installed package, not from `cargo run` | CI-1 on Linux; [macos-smoke.sh](tools/macos-smoke.sh) on macOS | R1, R3 |
+| Installed-app smoke | Scripted open, turn, quit and resume from the installed package, not from `cargo run` | CI-1 on Linux; [macos-smoke.sh](../../../desktop/tools/macos-smoke.sh) on macOS | R1, R3 |
 
 ### 5.3 Data, privacy and safety
 
@@ -576,7 +580,7 @@ DRM interoperability and AppImage distribution sit outside the parity roadmap. D
 |---|---|---|---|
 | Persistence and migrations | Schema versions; a 0.1.0 profile upgrades intact; a newer profile is refused, not overwritten | New tests in `core/tests` (DATA-1) | R1 |
 | Crash and data recovery | Kill during a write, a full disk, a corrupt file and a crash loop each end in a usable app with the last good state | DATA-1, CRASH-1 tests | R1 |
-| Local privacy | Local reading starts and runs without telemetry or network requests. Verify when mDNS starts in [discovery.rs](core/src/discovery.rs). Server credentials stay in the keychain | Network-namespace check in CI-1 | R1 |
+| Local privacy | Local reading starts and runs without telemetry or network requests. Verify when mDNS starts in [discovery.rs](../../../desktop/core/src/discovery.rs). Server credentials stay in the keychain | Network-namespace check in CI-1 | R1 |
 | Online lookup | Ask before the first use that sends selected text to a lookup provider | RDR-3 | R2 |
 | Untrusted publications | SEC-1 and SEC-2 fixtures pass; no panic on any corrupt fixture | `cargo test -p monterrey-core`; CI-1 smoke | R1 |
 | Shipped features | No `perf` or `pdf-spike` code in release artifacts | CI-1 probe of `/api/local/dev-log` | R1 |
@@ -585,14 +589,14 @@ DRM interoperability and AppImage distribution sit outside the parity roadmap. D
 
 | Gate | Requirement | Entry point | Milestone |
 |---|---|---|---|
-| Performance, EPUB | Resume ≤ 1,000 ms, ≥ 55 fps, ≤ 600 MiB settled RSS on Ubuntu 24.04/Xvfb | [Performance checks](PERFORMANCE.md). CI reports timing and enforces memory. Hosted calibration pending. | R1 |
+| Performance, EPUB | Resume ≤ 1,000 ms, ≥ 55 fps, ≤ 600 MiB settled RSS on Ubuntu 24.04/Xvfb | [Performance checks](../../../desktop/PERFORMANCE.md). CI reports timing and enforces memory. Hosted calibration pending. | R1 |
 | Performance, PDF | First painted page ≤ 1,400 ms and ≤ 720 MiB settled RSS for the 53 MB scan | PERF-1 reference limits | R1 |
 | Performance, comics | CBZ ≤ 1,100 ms and ≤ 700 MiB. Cold solid CBR ≤ 2 s and ≤ 625 MiB. | PERF-1 reference limits | R1 |
 | Performance, repeated opens | 20 rounds per paged format. No live PDF worker after close, cache ≤ 2 GiB, after-close RSS ≤ 1,050 MiB and warm median drift ≤ 64 MiB. | PERF-1 reference limits | R1 |
 | Performance, library | **Proposal:** 5,000 books listed ≤ 200 ms; rescan of an unchanged folder ≤ 1 s. Recorded: 36 ms rescan for 55 books | New case in perf-check | R2 |
 | Fixture coverage | Every format, every error class and the security fixtures are in-repo; tests fail when a fixture is missing | FIX-1; `cargo test`; the web `npm test` | R1 |
 | Accessibility | Keyboard-only and Orca pass recorded; VoiceOver and Narrator on their platforms | A11Y-1, MAC-1, WIN-1 | R1, R3 |
-| Server compatibility | [server_sync.rs](core/tests/server_sync.rs) passes against a current server; manifest parity automated | EPUB-2, manual until then | R2 |
+| Server compatibility | [server_sync.rs](../../../desktop/core/tests/server_sync.rs) passes against a current server; manifest parity automated | EPUB-2, manual until then | R2 |
 
 ---
 

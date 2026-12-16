@@ -1,6 +1,10 @@
 # Monterrey Desktop: parity with the app, and a full standalone reader
 
-Two goals for [Monterrey Desktop](desktop/README.md):
+> **Archived 15 December 2026.** Kept for its history and evidence. Open work moved to the
+> single [backlog.md](../../backlog.md), which cites these story ids. Links were updated for the move; the
+> text is otherwise unchanged.
+
+Two goals for [Monterrey Desktop](../../desktop/README.md):
 
 1. **Parity with the Flutter app.** Anything a reader can do with a Monterrey server on the iPad,
    they can do on the desktop.
@@ -9,7 +13,7 @@ Two goals for [Monterrey Desktop](desktop/README.md):
    common format well.
 
 It includes an epic for a **Manga** landing page: free manga from the major publishers, offered the
-way the [Project Gutenberg gallery](desktop/README.md#project-gutenberg-gallery) offers free
+way the [Project Gutenberg gallery](../../desktop/README.md#project-gutenberg-gallery) offers free
 ebooks.
 
 This backlog sits beside the desktop's others and doesn't repeat them:
@@ -158,7 +162,7 @@ These are the app's own open stories, A1.3 and A1.6. Build them for both clients
 - [x] The table above is checked on each release: installed app and installed desktop, signed in
   to one server, run through the app's main flows.
 
-  The steps are in [desktop/README.md](desktop/README.md#checking-parity-with-the-app). First
+  The steps are in [desktop/README.md](../../desktop/README.md#checking-parity-with-the-app). First
   run 7 December 2026: a local server from the working tree with the sample books and dated test
   comics, the app's debug build on the Android tablet emulator, and the desktop's release build
   on Linux. Passed:
@@ -236,7 +240,7 @@ Calibre-parity items (conversion, editing, devices, full-text search) stay there
 **SA-4 — All notes across books (P2, S)**
 - [ ] One page lists quotes, notes and bookmarks from every book, with search, filters by book
   and colour, and Markdown export (F6.4). It builds on the Quotes sidebar
-  ([desktop/QUOTES.md](desktop/QUOTES.md)).
+  ([desktop/QUOTES.md](../../desktop/QUOTES.md)).
 
 **SA-5 — Sync without a Monterrey server (P2, M)**
 - [ ] KOReader sync (the kosync protocol): progress syncs with KOReader devices through a

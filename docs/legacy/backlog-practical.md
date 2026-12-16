@@ -1,5 +1,9 @@
 # Practical backlog: before reading textbooks and novels on a tablet
 
+> **Archived 15 December 2026.** Kept for its history and evidence. Open work moved to the
+> single [backlog.md](../../backlog.md), which cites these story ids. Links were updated for the move; the
+> text is otherwise unchanged.
+
 The goal is to read textbooks and novels on an **iPad mini** or an **11-inch Android tablet**.
 This backlog lists what to fix first so that reading is pleasant from the first evening. It
 leaves out anything that only matters later, or only on other devices.

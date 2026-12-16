@@ -436,6 +436,10 @@ encoded `.p12`), `DESKTOP_APPLE_CERTIFICATE_PASSWORD`, `DESKTOP_APPLE_SIGNING_ID
 
 ### Generate the production backlog
 
+Open work now lives in the single [backlog.md](../backlog.md). This script wrote the
+[archived desktop backlog](../docs/legacy/desktop/backlog-prod.md) and still writes a separate
+`desktop/backlog-prod.md`, so move anything useful from a new run into the main backlog.
+
 Run the command below from the project root with `uv` installed and `ANTHROPIC_API_KEY` set.
 
 ```bash
@@ -625,8 +629,8 @@ This device check is separate from the automated second-device test.
 
 ### Checking parity with the app
 
-Before each release, check the parity table in [backlog-desktop.md](../backlog-desktop.md)
-(PAR-7) by running the app and the desktop against one server:
+Before each release, check the **Where Cafe stands** table in [backlog.md](../backlog.md)
+(story B2.2) by running the app and the desktop against one server:
 
 1. Start a server from the release commit with the sample library, some dated comics, a PDF and
    a test admin, as for `server_sync` above. Run `server_sync` against it.

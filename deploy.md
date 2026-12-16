@@ -77,7 +77,7 @@ folders appears twice, once in each library.
    relative to the folder that holds them all. `MONTERREY_COMIC_LIBRARIES` lists the
    libraries that show only comics (CBZ and CBR), so the PDFs, pictures and audio among
    them aren't listed as books. For the Marvel comics on freya (see
-   [backlog-comics.md](backlog-comics.md)):
+   [backlog-comics.md](docs/legacy/backlog-comics.md)):
 
    ```yaml
    # compose.override.yaml

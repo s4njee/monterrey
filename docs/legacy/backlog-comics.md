@@ -1,5 +1,9 @@
 # Monterrey backlog: the Marvel comics, browsed by decade
 
+> **Archived 15 December 2026.** Kept for its history and evidence. Open work moved to the
+> single [backlog.md](../../backlog.md), which cites these story ids. Links were updated for the move; the
+> text is otherwise unchanged.
+
 Goal: serve the Marvel collection in `/mnt/raid6/comics` from Monterrey on freya, and let you
 pick a decade (1940s, 1950s … 2010s) on the web and in the iOS app, then read that decade's
 comics in publication order or by series.

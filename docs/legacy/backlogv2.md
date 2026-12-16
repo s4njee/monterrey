@@ -1,6 +1,10 @@
 # Monterrey backlog v2: server and app priorities, then a full-featured book server
 
-M0–M5 of [plan.md](plan.md) are built, and so is group 1 of the reader-quality
+> **Archived 15 December 2026.** Kept for its history and evidence. Open work moved to the
+> single [backlog.md](../../backlog.md), which cites these story ids. Links were updated for the move; the
+> text is otherwise unchanged.
+
+M0–M5 of [plan.md](../../plan.md) are built, and so is group 1 of the reader-quality
 [backlog.md](backlog.md). Monterrey now runs on a VPS and on a Raspberry Pi. This backlog
 covers what comes next for the **server** (Go, plus the web app it serves) and the **Flutter
 app**:
@@ -10,7 +14,7 @@ app**:
   Kavita, Komga, Calibre-Web and BookLore.
 
 Reader-quality stories (typography, footnotes, comics fit and zoom) stay in
-[backlog.md](backlog.md), and the desktop app in [desktop/plan.md](desktop/plan.md). This file
+[backlog.md](backlog.md), and the desktop app in [desktop/plan.md](../../desktop/plan.md). This file
 only points to them where they rank among the top priorities.
 
 - **Priority:** P0 is next, P1 should follow soon after, and P2 is nice to have.
@@ -165,7 +169,7 @@ Today the app has been tested on the Android emulator and on one iPad (plan.md S
 - [ ] What breaks becomes stories here.
 
 *Desktop:* doesn't apply. The desktop's release checks are in
-[desktop/README.md](desktop/README.md#checking-parity-with-the-app).
+[desktop/README.md](../../desktop/README.md#checking-parity-with-the-app).
 
 **A1.2 — Install builds without a cable (P0, M)**
 Today the app is built from source onto each device. Builds signed with the free Apple team
@@ -343,7 +347,7 @@ existing books on their next scan. Web and mobile Library search group up to thr
 passages per book. Chromium verified a jump to visible EPUB text and to the correct PDF page.
 Server tests cover reindexing, replacements, removals and library permissions. Image-only
 comics and scans remain searchable by metadata without OCR. The offline desktop catalog uses
-its existing local search. [Reader setup](README.md#search-inside-your-library)
+its existing local search. [Reader setup](../../README.md#search-inside-your-library)
 
 **F3.2 — Recently added and "on deck" (P1, S)**
 - [ ] The home page gets a "Recently added" row and an "On deck" row: the next unread volume
@@ -393,7 +397,7 @@ The VPS is on the open internet.
 **Status report.** Server integration tests cover both feed formats, pagination, search,
 library and collection permissions, EPUB/PDF/comic downloads, and comic page streaming.
 Chromium verified token creation and revocation through the account screen. Third-party
-reader apps were not exercised on physical devices. [Reader setup](README.md#read-with-another-app-using-opds)
+reader apps were not exercised on physical devices. [Reader setup](../../README.md#read-with-another-app-using-opds)
 
 **F5.2 — KOReader sync (P1, S)**
 - [ ] A kosync-compatible endpoint, so e-ink readers running KOReader keep a position. It
@@ -449,7 +453,7 @@ work.
 ### F7 Storage and operations
 
 **F7.1 — Books in S3-compatible storage (P2, L)**
-- [ ] [ADR 0006](docs/adr/0006-s3-storage.md) / backlog R10.1. Parked while the Pi holds the
+- [ ] [ADR 0006](../adr/0006-s3-storage.md) / backlog R10.1. Parked while the Pi holds the
   library. It becomes P1 if the VPS stays the main server.
 
 **F7.2 — Manage libraries in the web (P1, M)**
@@ -505,7 +509,7 @@ Today libraries are set with `MONTERREY_LIBRARIES` and a restart.
 *Desktop:* web text comes through the shared pages. The native menus and dialogs are its own
 work.
 
-**F8.6 — Desktop app (see [desktop/plan.md](desktop/plan.md))**
+**F8.6 — Desktop app (see [desktop/plan.md](../../desktop/plan.md))**
 - [ ] The Linux packages are done (SD4.1). Windows and macOS builds, and updates, follow there.
 
 ---
