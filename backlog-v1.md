@@ -120,7 +120,7 @@ reference. Replaying that run's samples through `perf-report.py` passes;
 **L1.3 — CI builds every installer (Must, M)** · New
 Since 16 December, each of these runs for pull requests and pushes to `main` that touch its part:
 *App builds* (APK, debug-signed until L5.1; unsigned `.ipa`), *Desktop packages* (four Linux
-packages and the universal `.dmg`; a `desktop-v*` tag still signs and drafts a release),
+packages and the universal `.dmg`),
 *Desktop Windows build* (`.msi`) and CI's *Server binaries* job (Linux and macOS, Intel and ARM,
 with a start-up check). Each keeps its files as a workflow artifact for 14 days.
 - [x] A pull request that touches a part builds that part's installer: APK, unsigned iOS app,

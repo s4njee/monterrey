@@ -126,9 +126,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Only the builds' files: the image build also leaves a build record, which isn't released.
       - uses: actions/download-artifact@v4
         with:
+          pattern: app-*
           path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: desktop-*
+          path: artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-server
+          path: artifacts/release-server
       - name: Collect the files
         run: tools/release/collect.sh "$VERSION" artifacts release/files
       - name: Sign with GPG, if a key is configured
