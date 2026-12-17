@@ -102,6 +102,9 @@ from Docker's ECR mirror, and apt and the smoke image build retry. The PDF, CBZ 
 benchmarks had waited for the library since the desktop began opening on Project Gutenberg.
 The server's 2-second resize check is skipped under the race detector.
 - [ ] Every job passes on GitHub, and a failing job blocks a merge to `main`.
+  *16 December 2026:* every job passed on `main` (`ebe52e1` in the public repository: CI, the
+  Windows build and the desktop packages; the app builds last ran green on `cda244b`, and
+  nothing in `app/` has changed since). Blocking merges needs a branch rule, still to decide.
 - [x] The desktop job's memory limits are set from its first hosted run.
 
 *Limits set 16 December 2026* from the first hosted run of every benchmark (CI run 49932559760 in
