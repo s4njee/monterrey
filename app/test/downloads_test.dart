@@ -71,8 +71,12 @@ class FakeTransport implements DownloadTransport {
   @override
   Future<void> reschedule() async {}
 
-  void status(DownloadTask task, TaskStatus status, {int? code}) =>
-      out.add(TaskStatusUpdate(task, status, null, null, null, code));
+  void status(
+    DownloadTask task,
+    TaskStatus status, {
+    int? code,
+    TaskException? exception,
+  }) => out.add(TaskStatusUpdate(task, status, exception, null, null, code));
   void progress(DownloadTask task, double amount) =>
       out.add(TaskProgressUpdate(task, amount, 1000));
 }
@@ -308,6 +312,42 @@ void main() {
         expect(downloads.item('acct', a)!.error, isNull);
       },
     );
+
+    test('a full device says so and lists no half book', () async {
+      final fake = FakeTransport();
+      final downloads = Downloads(local, transport: fake);
+      final a = book('a', size: 100);
+      final waiting = downloads.get(
+        'acct',
+        a,
+        api('http://192.168.1.10:8080', 'one'),
+        sessionIsCurrent: () => true,
+      );
+      await until(() => fake.lastStarted != null);
+      // What the downloader leaves when the disk fills partway.
+      local.download('acct', a)
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync(List.filled(40, 65));
+      fake.status(
+        fake.lastStarted!,
+        TaskStatus.failed,
+        exception: TaskFileSystemException(
+          'Insufficient space to store the file to be downloaded',
+        ),
+      );
+      await expectLater(
+        waiting,
+        throwsA(
+          isA<AppError>().having(
+            (e) => e.message,
+            'message',
+            startsWith('This device doesn’t have room for this book.'),
+          ),
+        ),
+      );
+      expect(downloads.item('acct', a)!.state, DownloadState.failed);
+      expect(downloads.has('acct', a), isFalse, reason: 'a part is not a book');
+    });
 
     test('cancel takes the book out of the queue', () async {
       final fake = FakeTransport();

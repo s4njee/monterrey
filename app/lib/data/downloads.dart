@@ -100,7 +100,11 @@ class PluginTransport implements DownloadTransport {
   Future<void> start() async {
     // A queue: two books at a time, the rest wait (and are listed as waiting).
     await _downloader.configure(
-      globalConfig: (Config.holdingQueue, (2, null, null)),
+      globalConfig: [
+        (Config.holdingQueue, (2, null, null)),
+        // A book that wouldn't leave 200 MB free fails before it writes anything.
+        (Config.checkAvailableSpace, 200),
+      ],
     );
     await _downloader.trackTasks();
     await _downloader.resumeFromBackground();
@@ -446,6 +450,20 @@ class Downloads extends ChangeNotifier {
   AppError _message(TaskException? error, [int? code]) {
     final status =
         code ?? (error is TaskHttpException ? error.httpResponseCode : null);
+    if (error is TaskFileSystemException) {
+      // Before writing (the downloader checks free space) or while writing.
+      final full = RegExp(
+        'space|ENOSPC|No space|full',
+        caseSensitive: false,
+      ).hasMatch(error.description);
+      return AppError(
+        full
+            ? 'This device doesn’t have room for this book. Free some space, '
+                  'or remove downloaded books in Settings, then try again.'
+            : 'The book couldn’t be saved on this device. Check its free '
+                  'space, then try again.',
+      );
+    }
     return AppError(
       status == 401 ? 'Your session expired. Sign in again.' : 'The download stopped. Check your connection or available storage and try again.',
       status: status,

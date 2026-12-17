@@ -450,6 +450,12 @@ changes if it does.
 - [ ] A download continues or restarts cleanly after each of: the app being closed by the
   system, a restart of the device, a restart of the server, and a move between home and away.
 - [ ] A full device stops the download with a message and leaves no half file listed as a book.
+  *(17 Dec, in code: the app has the downloader refuse a book that wouldn't leave 200 MB free
+  before it writes anything, and says the device has no room (`downloads_test.dart`, which also
+  checks a part file isn't a book); the desktop says its disk is full instead of "can't be
+  reached". Already tested: the app's queue comes back from the downloader's records after the
+  app is killed, and a paused download resumes from its part with the new address and sign-in.
+  Not yet seen on a device, nor a device restart or a server restart.)*
 
 **L7.6 — The Android landscape PDF bug (Must, S)** · from B6.1
 - [ ] Reproduce the PDF that drew below its frame on 9 December. Fix it or report it to the
