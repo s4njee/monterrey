@@ -76,7 +76,9 @@ if reopen.exists():
     late = [row for row in cycles if row['n'] > 15]
     drift = max(0, statistics.median(row['memoryMiB'] for row in late) - statistics.median(row['memoryMiB'] for row in warmed))
     row('Open/close peak RSS', max(settled_memory), 'MiB', limit('PERF_CYCLE_MEMORY_MIB', 1440), report=memory_report)
-    row('Open/close RSS drift after warmup', drift, 'MiB', limit('PERF_CYCLE_DRIFT_MIB', 64), report=memory_report)
+    # About 20% over the largest hosted sample, like the other memory limits (PERFORMANCE.md):
+    # still fails a leak of 3.5 MiB per open, added to the quietest hosted run's samples.
+    row('Open/close RSS drift after warmup', drift, 'MiB', limit('PERF_CYCLE_DRIFT_MIB', 96), report=memory_report)
     print(f"{len(cycles)} open/turn/close cycles in one webview. {result['workersTerminated']} workers terminated, none live.")
     print(f"Managed cache peaked at {peak / (1 << 20):.1f} MiB of {cycles[-1]['cacheCapBytes'] / (1 << 20):.0f} MiB. "
           f"After close RSS {settled_memory[0]:.0f}–{max(settled_memory):.0f} MiB, last {settled_memory[-1]:.0f} MiB.")
