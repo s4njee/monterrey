@@ -102,7 +102,13 @@ from Docker's ECR mirror, and apt and the smoke image build retry. The PDF, CBZ 
 benchmarks had waited for the library since the desktop began opening on Project Gutenberg.
 The server's 2-second resize check is skipped under the race detector.
 - [ ] Every job passes on GitHub, and a failing job blocks a merge to `main`.
-- [ ] The desktop job's memory limits are set from its first hosted run.
+- [x] The desktop job's memory limits are set from its first hosted run.
+
+*Limits set 16 December 2026* from the first hosted run of every benchmark (CI run 49932559760 in
+the public repository), about 20% over each case's largest sample: EPUB 720, PDF 980, CBZ 970,
+CBR 850 and open/close 1,440 MiB. The hosted runner used 110–230 MiB more than the local
+reference. Replaying that run's samples through `perf-report.py` passes;
+[PERFORMANCE.md](desktop/PERFORMANCE.md) has the numbers.
 
 **L1.3 — CI builds every installer (Must, M)** · New
 Since 16 December, each of these runs for pull requests and pushes to `main` that touch its part:

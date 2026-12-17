@@ -197,9 +197,9 @@ jobs:
           debs=(target/release/bundle/deb/*.deb)
           test "${#debs[@]}" -eq 1
           tools/release-smoke-linux.sh "${debs[0]}"
-      # Time and fps depend on the host CPU, so only report them. Memory uses
-      # the provisional Ubuntu 24.04/Xvfb reference limits in perf-report.py.
-      # Keep the raw samples to recalibrate when hosted runner measurements exist.
+      # Time and fps depend on the host CPU, so only report them. Memory uses the
+      # limits in perf-report.py, set from the first hosted run (PERFORMANCE.md).
+      # The raw samples are kept to recalibrate when the runner image changes.
       - name: Performance budgets
         run: |
           set -o pipefail

@@ -1,5 +1,27 @@
 # Desktop reader performance
 
+## GitHub-hosted reference run
+
+On December 16, 2026 the suite ran for the first time on a GitHub-hosted runner (image
+`ubuntu-24.04`, version 20261129.29) with WebKitGTK 2.52.6 and software rendering on a
+1440 × 1024 Xvfb display. CI's memory limits come from this run: about 20% over the
+largest single sample of each case, the method the local reference below used.
+
+| Case | Time, median | Settled RSS, median (runs) | Memory limit |
+|---|---:|---:|---:|
+| EPUB, Middlemarch resume | 1,264 ms | 594 MiB (603, 594, 581) | 720 MiB |
+| PDF, 48-page 53 MB image scan | 969 ms | 764 MiB (760, 820, 764) | 980 MiB |
+| CBZ, 16 × 1,200 × 1,800-pixel JPEG pages | 1,008 ms | 803 MiB (803, 809, 799) | 970 MiB |
+| CBR, same pages in a cold solid RAR5 | 1,015 ms | 709 MiB (709, 712, 700) | 850 MiB |
+
+EPUB turns measured 63 fps, with a 59 ms median turn and 98 ms p95. The 60 open, turn and
+close cycles peaked at 1,200 MiB after close (limit 1,440 MiB) and grew 30 MiB after warmup
+(limit 64 MiB). All 21 workers terminated, and the derived cache peaked at 25.5 MiB.
+Timing stays report-only on CI; EPUB resume, at 1,264 ms, is over its 1,000 ms budget.
+
+The hosted runner uses about 110 MiB more than the local reference below for EPUB, and 180 to
+230 MiB more for each paged format. The local limits would have failed every paged case.
+
 ## Ubuntu 24.04 reference run
 
 The suite ran offline on December 4, 2026 in Ubuntu 24.04 with WebKitGTK 2.52.6 and software rendering on a 1440 × 1024 Xvfb display. The confirmation container was limited to two CPUs and 8 GiB. This is a local reference, not a GitHub-hosted measurement.

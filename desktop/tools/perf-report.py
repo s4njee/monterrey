@@ -14,12 +14,13 @@ def limit(env, default):
 
 root = Path(sys.argv[1])
 # Use dedicated memory limits per format. PERF_MEMORY_MB is the legacy name
-# for the EPUB budget. RSS has always been measured in MiB.
+# for the EPUB budget. RSS has always been measured in MiB. The memory limits are
+# about 20% over the largest sample of the first GitHub-hosted run (PERFORMANCE.md).
 budgets = {
-    'epub': (limit('PERF_FIRST_PAGE_MS', 1000), limit('PERF_MEMORY_MB', 600)),
-    'pdf': (limit('PERF_PDF_FIRST_PAGE_MS', 1400), limit('PERF_PDF_MEMORY_MIB', 720)),
-    'cbz': (limit('PERF_CBZ_FIRST_PAGE_MS', 1100), limit('PERF_CBZ_MEMORY_MIB', 700)),
-    'cbr': (limit('PERF_CBR_FIRST_PAGE_MS', 2000), limit('PERF_CBR_MEMORY_MIB', 625)),
+    'epub': (limit('PERF_FIRST_PAGE_MS', 1000), limit('PERF_MEMORY_MB', 720)),
+    'pdf': (limit('PERF_PDF_FIRST_PAGE_MS', 1400), limit('PERF_PDF_MEMORY_MIB', 980)),
+    'cbz': (limit('PERF_CBZ_FIRST_PAGE_MS', 1100), limit('PERF_CBZ_MEMORY_MIB', 970)),
+    'cbr': (limit('PERF_CBR_FIRST_PAGE_MS', 2000), limit('PERF_CBR_MEMORY_MIB', 850)),
 }
 record = {
     'environment': {'platform': platform.platform(), 'runner': os.environ.get('RUNNER_OS'),
@@ -74,7 +75,7 @@ if reopen.exists():
     warmed = [row for row in cycles if 6 <= row['n'] <= 10]
     late = [row for row in cycles if row['n'] > 15]
     drift = max(0, statistics.median(row['memoryMiB'] for row in late) - statistics.median(row['memoryMiB'] for row in warmed))
-    row('Open/close peak RSS', max(settled_memory), 'MiB', limit('PERF_CYCLE_MEMORY_MIB', 1050), report=memory_report)
+    row('Open/close peak RSS', max(settled_memory), 'MiB', limit('PERF_CYCLE_MEMORY_MIB', 1440), report=memory_report)
     row('Open/close RSS drift after warmup', drift, 'MiB', limit('PERF_CYCLE_DRIFT_MIB', 64), report=memory_report)
     print(f"{len(cycles)} open/turn/close cycles in one webview. {result['workersTerminated']} workers terminated, none live.")
     print(f"Managed cache peaked at {peak / (1 << 20):.1f} MiB of {cycles[-1]['cacheCapBytes'] / (1 << 20):.0f} MiB. "
