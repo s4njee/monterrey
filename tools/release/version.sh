@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The one version of Cafe. Every part has the same number: the app's pubspec.yaml and the
-# desktop's Cargo.toml hold it (Tauri reads Cargo's), and the server takes it from the tag.
+# desktop's Cargo.toml hold it (Tauri reads Cargo's), the Linux AppStream metainfo lists it as
+# its newest release (app stores and `flatpak list` show that), and the server takes it from
+# the tag.
 #
 #   tools/release/version.sh                 # print the version the files hold
 #   tools/release/version.sh set 1.2.3       # set it everywhere
@@ -18,14 +20,17 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 pubspec=$root/app/pubspec.yaml
 cargo=$root/desktop/Cargo.toml
+metainfo=$root/desktop/packaging/linux/dev.monterrey.Monterrey.metainfo.xml
 
 held() {
     local app desktop
     app=$(sed -n 's/^version: *\([0-9][0-9.]*\).*/\1/p' "$pubspec")
     desktop=$(awk '/^\[workspace.package\]/ { on = 1; next } /^\[/ { on = 0 }
         on && /^version *=/ { gsub(/[" ]/, "", $0); sub(/^version=/, "", $0); print; exit }' "$cargo")
-    if [[ -z $app || $app != "$desktop" ]]; then
-        echo "The versions disagree: app/pubspec.yaml has '$app', desktop/Cargo.toml has '$desktop'." >&2
+    linux=$(sed -n 's/.*<release version="\([^"]*\)".*/\1/p' "$metainfo" | head -1)
+    if [[ -z $app || $app != "$desktop" || $app != "$linux" ]]; then
+        echo "The versions disagree: app/pubspec.yaml has '$app', desktop/Cargo.toml has '$desktop'," >&2
+        echo "and the newest release in ${metainfo#"$root"/} is '$linux'." >&2
         echo "Set one with: tools/release/version.sh set X.Y.Z" >&2
         return 1
     fi
@@ -44,6 +49,10 @@ set)
     awk -v v="$v" '/^\[workspace.package\]/ { on = 1 } /^\[/ && !/^\[workspace.package\]/ { on = 0 }
         on && /^version *=/ { print "version = \"" v "\""; next } { print }' "$cargo" >"$cargo.tmp"
     mv "$cargo.tmp" "$cargo"
+    # A new version is a new release at the top of the list; the same version keeps its date.
+    if ! grep -q "<release version=\"$v\"" "$metainfo"; then
+        sed -i "s|^\( *\)<releases>|&\n\1  <release version=\"$v\" date=\"$(date -u +%F)\"/>|" "$metainfo"
+    fi
     (cd "$root/desktop" && { cargo update -q --workspace --offline 2>/dev/null || cargo update -q --workspace; })
     echo "Set every part to $(held)."
     ;;

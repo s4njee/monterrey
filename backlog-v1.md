@@ -273,6 +273,32 @@ The four packages passed offline on X11 and Wayland from a candidate build.
 - [ ] Check the launcher icon, opening a book from a file manager, and the Flatpak's file dialog.
 - [ ] Installing a newer package over an older one keeps the library, settings and notes.
 
+*17 December 2026, on Arch with KDE Plasma 6 (Wayland):* the release's Arch package and Flatpak
+installed from `v1.0.0-rc.1`. Opening an EPUB, a PDF and a CBR through the file manager's
+launcher worked with the app closed and with it running (the running app took the files).
+Building from this commit and installing over rc.1 kept the library and the settings store
+byte for byte, for both the Arch package (a real pacman upgrade) and the Flatpak.
+
+Two bugs found and fixed (next candidate):
+- **Wrong window icon.** The window showed Wayland's generic icon in its title bar. Its app id
+  was `monterrey`, which no desktop file is named after. The app now calls itself
+  `dev.monterrey.Monterrey`, and every package installs a desktop file of that name. The `.deb`
+  and `.rpm` now also ship the AppStream metainfo.
+- **Logout looked like a crash.** Logging out or shutting down (SIGTERM) killed the app. The next
+  start said it had not closed cleanly and didn't reopen the book. It now quits as Quit does.
+  Checked with the Arch package and inside the Flatpak.
+
+Also fixed: AppStream, and so `flatpak list` and app stores, said 0.1.0. `version.sh` now keeps
+the metainfo's newest release in step.
+
+Still to do:
+- The `.deb` and `.rpm` on a real Ubuntu and Fedora desktop. So far they have run only in CI's
+  container smoke.
+- The Flatpak's file dialog and drag and drop, by a person.
+- Candidates of one version share the package version (`1.0.0`), so `rpm -U` won't install rc.2
+  over rc.1. Use `dnf reinstall`.
+- The Arch package is still named `monterrey-desktop-git` (L9.6).
+
 **L4.2 — macOS, unsigned (Must, M)** · from B1.5
 A universal `.dmg` builds with an ad-hoc signature and reads all four formats. It is a workflow
 artifact, not part of a release. It has only been run from a local build, which Gatekeeper
@@ -284,7 +310,16 @@ doesn't question.
   a book while the app is closed and while it's running.
 - [ ] Replacing the app with a newer one keeps the library and the saved sign-in.
 
-**L4.3 — Windows, as a preview (Should, M)** · from B1.6
+*17 December 2026, macOS 26.6.2 over SSH:* the downloaded `.dmg` matches `SHA256SUMS`, and
+`spctl` rejects the ad-hoc app ("no usable signature"). Opening it held the launch, which is what
+macOS does while its dialog is on screen. The dialog's wording needs a person at the Mac.
+
+The planned terminal route, `xattr -dr com.apple.quarantine /Applications/Monterrey.app`, fails
+with "Operation not permitted" for every file: macOS's App Management protection guards
+/Applications. Clearing the flag on the downloaded `.dmg` before opening it,
+`xattr -d com.apple.quarantine ~/Downloads/cafe-desktop_*.dmg`, does work, and the app copied
+from it carries no flag. Its launch over SSH was still held, so it needs checking by hand.
+ — Windows, as a preview (Should, M)** · from B1.6
 An unsigned `.msi` builds in CI. The installed app has never been checked.
 - [ ] The `.msi` is on the release page, labelled a preview.
 - [ ] On a clean Windows 11 machine: get past SmartScreen, open each format from Explorer, close
