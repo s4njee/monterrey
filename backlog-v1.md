@@ -397,11 +397,21 @@ allows it and the app checks the address itself. Not checked: the message in eac
 
 **L7.2 — A bad file never takes the app down (Must, M)** · New
 The server lists files it can't read in Admin.
-- [ ] Add a set of broken files to the sample library: empty, cut short, the wrong extension, an
+- [x] Add a set of broken files to the sample library: empty, cut short, the wrong extension, an
   EPUB with DRM, a PDF with a password, a comic with no images, and one page 20,000 pixels wide.
-- [ ] The server scans the whole set without stopping and lists each with a reason.
+  *(17 Dec: `make_fixtures.py` writes them to `Books/Fixtures/Broken` and `Comics/Broken`.)*
+- [x] The server scans the whole set without stopping and lists each with a reason.
+  *(17 Dec: `TestScanListsBrokenFiles`. Before, an empty EPUB was skipped without a word and the
+  DRM book was listed as readable. Reasons now say what is wrong and what to do, with the
+  parser's words in brackets; empty comic archives stay placeholders. The comic with the wide
+  page is listed and opens.)*
 - [ ] On every client, opening any of them shows a message and returns to the library. The DRM
   message says Cafe doesn't open protected books.
+  *(17 Dec, in part: the desktop names each one (`tests/broken_files.rs`); it refuses the wide
+  page comic by its own 16,384-pixel limit, with a message. The app checks an EPUB for DRM
+  before opening it, and the server answers a DRM book indexed by an older version with the
+  DRM message, which the web reader now shows. The app and web never see the other files,
+  since the scan doesn't list them. Not yet seen on a device.)*
 
 **L7.3 — The place never moves (Must, S)** · from B2.3
 - [ ] An automated test opens an EPUB mid-chapter, then rotates, resizes and opens the sidebar

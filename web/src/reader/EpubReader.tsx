@@ -148,7 +148,10 @@ async function jsonAt(url: string | URL, signal: AbortSignal) {
   const response = await fetch(url, { signal, credentials: 'same-origin' })
   if (!response.ok) {
     if (response.status === 401) window.dispatchEvent(new Event('monterrey:session-expired'))
-    throw new Error('The publication could not be loaded.')
+    // The server says why a book can't be opened, such as DRM (backlog-v1.md L7.2).
+    const said = response.status === 422 ? await response.json().catch(() => null) : null
+    throw new Error(typeof said?.error === 'string' && !said.error.startsWith('cannot open publication')
+      ? said.error : 'The publication could not be loaded.')
   }
   return response.json()
 }

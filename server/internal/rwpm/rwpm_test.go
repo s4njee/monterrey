@@ -1,6 +1,7 @@
 package rwpm
 
 import (
+	"archive/zip"
 	"context"
 	"encoding/json"
 	"io"
@@ -29,7 +30,7 @@ func TestOpenEPUBAndCBZ(t *testing.T) {
 	ctx := context.Background()
 
 	cases := []struct {
-		file, title string
+		file, title  string
 		minPositions int
 	}{
 		{"Books/george-eliot_middlemarch.epub", "Middlemarch", 500},
@@ -166,5 +167,49 @@ func TestSearch(t *testing.T) {
 	}
 	if hits, total := Search(context.Background(), p, "zzqxv-not-in-the-book", 5); len(hits) != 0 || total != 0 {
 		t.Fatal("expected no hits")
+	}
+}
+
+// Font obfuscation only scrambles fonts (readers undo it); any other cipher in
+// encryption.xml, or an LCP licence, means the book is protected.
+func TestProtectedLooksAtTheCipher(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, files map[string]string) string {
+		p := filepath.Join(dir, name)
+		f, err := os.Create(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		z := zip.NewWriter(f)
+		for n, body := range files {
+			w, _ := z.Create(n)
+			w.Write([]byte(body))
+		}
+		z.Close()
+		f.Close()
+		return p
+	}
+	enc := func(alg string) string {
+		return `<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+<enc:EncryptedData><enc:EncryptionMethod Algorithm="` + alg + `"/><enc:CipherData><enc:CipherReference URI="OEBPS/a"/></enc:CipherData></enc:EncryptedData></encryption>`
+	}
+	cases := map[string]struct {
+		files map[string]string
+		want  bool
+	}{
+		"plain":   {map[string]string{"mimetype": "application/epub+zip"}, false},
+		"idpf":    {map[string]string{"META-INF/encryption.xml": enc("http://www.idpf.org/2008/embedding")}, false},
+		"adobe":   {map[string]string{"META-INF/encryption.xml": enc("http://ns.adobe.com/pdf/enc#RC")}, false},
+		"aes":     {map[string]string{"META-INF/encryption.xml": enc("http://www.w3.org/2001/04/xmlenc#aes128-cbc")}, true},
+		"lcp":     {map[string]string{"META-INF/license.lcpl": "{}"}, true},
+		"garbled": {map[string]string{"META-INF/encryption.xml": "<encry"}, false},
+	}
+	for name, c := range cases {
+		if got := protected(write(name+".epub", c.files)); got != c.want {
+			t.Errorf("%s: protected = %v", name, got)
+		}
+	}
+	if protected(filepath.Join(dir, "missing.epub")) {
+		t.Error("a missing file is protected")
 	}
 }

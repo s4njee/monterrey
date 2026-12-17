@@ -10,6 +10,7 @@
 //! 4. XML entities in titles arrive as separate events and must be joined.
 
 use std::collections::{HashMap, HashSet};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use quick_xml::Reader;
@@ -86,7 +87,14 @@ struct MetaElement {
 
 impl Epub {
     pub fn open(path: &Path) -> Result<Self, String> {
-        let mut zip = Zip::open(path)?;
+        let mut zip = Zip::open(path).map_err(|error| match fs::metadata(path) {
+            Ok(meta) if meta.len() == 0 => EMPTY.to_string(),
+            Ok(_) if error.starts_with("invalid Zip archive") => NOT_EPUB.to_string(),
+            _ => error,
+        })?;
+        if protected(&mut zip)? {
+            return Err(PROTECTED.into());
+        }
         let container = read_markup(&mut zip, "META-INF/container.xml")?.ok_or("no META-INF/container.xml")?;
         let opf_path = first_attr(&container, b"rootfile", "full-path").ok_or("no rootfile in container.xml")?;
         let opf = read_markup(&mut zip, &opf_path)?.ok_or("the package document (OPF) is missing")?;
@@ -729,6 +737,38 @@ fn toc_json(entries: &[TocEntry]) -> Value {
             })
             .collect(),
     )
+}
+
+/// Messages for files that can't be read as EPUBs (backlog-v1.md L7.2).
+pub const EMPTY: &str = "This file is empty. Copy the book again.";
+pub const NOT_EPUB: &str =
+    "This file isn't a readable EPUB. It may be damaged, cut short or another kind of file. Open a complete copy.";
+pub const PROTECTED: &str =
+    "This book is protected by DRM, and Monterrey doesn't open protected books. Open a copy without DRM.";
+
+/// Whether the container says the book is encrypted with anything but font
+/// obfuscation, which only scrambles embedded fonts and is undone as they load.
+/// An LCP licence alone also means the book is protected.
+fn protected(zip: &mut Zip) -> Result<bool, String> {
+    if zip.read("META-INF/license.lcpl", MAX_MARKUP)?.is_some() {
+        return Ok(true);
+    }
+    let Some(xml) = read_markup(zip, "META-INF/encryption.xml")? else {
+        return Ok(false);
+    };
+    const FONTS: [&str; 2] = ["http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"];
+    let mut reader = Reader::from_str(&xml);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) if e.local_name().as_ref() == b"EncryptionMethod" => {
+                if attrs(&e).get("Algorithm").is_none_or(|a| !FONTS.contains(&a.as_str())) {
+                    return Ok(true);
+                }
+            }
+            Ok(Event::Eof) | Err(_) => return Ok(false),
+            _ => {}
+        }
+    }
 }
 
 fn read_markup(zip: &mut Zip, name: &str) -> Result<Option<String>, String> {

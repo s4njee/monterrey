@@ -147,7 +147,7 @@ pub fn scan(path: &Path, kind: Kind) -> Result<Scanned, String> {
             let mut names: Vec<String> = zip.names().filter(|n| is_image(n)).map(|name| name.into_owned()).collect();
             names.sort_by_key(|n| natural_key(n));
             if names.is_empty() {
-                return Err("no images in archive".into());
+                return Err("This archive has no page images.".into());
             }
             let info_name = zip.names().find(|name| is_comic_info(name)).map(|name| name.into_owned());
             let info = match info_name {
@@ -184,7 +184,7 @@ pub fn scan(path: &Path, kind: Kind) -> Result<Scanned, String> {
             drop(listing);
             names.sort_by_key(|n| natural_key(n));
             if names.is_empty() {
-                return Err("no images in archive".into());
+                return Err("This archive has no page images.".into());
             }
             // One pass in archive order: ComicInfo.xml (if any) and the first page.
             let mut info = None;

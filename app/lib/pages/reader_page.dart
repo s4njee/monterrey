@@ -15,6 +15,7 @@ import '../data/reading_sync.dart';
 import '../data/sync_journal.dart';
 import '../data/session.dart';
 import '../reader/comic_engine.dart';
+import '../reader/epub_check.dart';
 import '../reader/epub_engine.dart';
 import '../reader/footnotes.dart';
 import '../reader/go_to_page.dart';
@@ -331,6 +332,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         opening = engine;
         await engine.open(file!, widget.chapter, widget.restart);
       } else {
+        if (file != null && await epubProtected(file.path)) {
+          throw const AppError(protectedMessage);
+        }
+        if (!mounted || _closing) return;
         const key = 'epub.pages';
         final pages = await session.local.setting(_account, key);
         if (!mounted || _closing) return;

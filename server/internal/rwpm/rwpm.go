@@ -8,10 +8,12 @@
 package rwpm
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -34,6 +36,57 @@ import (
 	"github.com/readium/go-toolkit/pkg/util/url"
 )
 
+// ErrProtected is returned for an EPUB locked with DRM (Adobe ADEPT, Readium
+// LCP, or any other cipher): Cafe has no keys, so its text can't be read.
+var ErrProtected = errors.New("the book is protected by DRM")
+
+// fontObfuscation names the two schemes that only scramble embedded fonts. A
+// book that uses them alone is not protected: readers undo them as they go.
+var fontObfuscation = map[string]bool{
+	"http://www.idpf.org/2008/embedding": true,
+	"http://ns.adobe.com/pdf/enc#RC":     true,
+}
+
+// protected reports whether an EPUB's container says its resources are
+// encrypted with anything but font obfuscation. A file that isn't a readable
+// ZIP is left to the parser, which says what is wrong with it.
+func protected(file string) bool {
+	z, err := zip.OpenReader(file)
+	if err != nil {
+		return false
+	}
+	defer z.Close()
+	for _, f := range z.File {
+		switch strings.ToLower(f.Name) {
+		case "meta-inf/license.lcpl":
+			return true
+		case "meta-inf/encryption.xml":
+			r, err := f.Open()
+			if err != nil {
+				return false
+			}
+			var doc struct {
+				Data []struct {
+					Method struct {
+						Algorithm string `xml:"Algorithm,attr"`
+					} `xml:"EncryptionMethod"`
+				} `xml:"EncryptedData"`
+			}
+			err = xml.NewDecoder(r).Decode(&doc)
+			r.Close()
+			if err != nil {
+				return false
+			}
+			for _, d := range doc.Data {
+				if !fontObfuscation[d.Method.Algorithm] {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // Open parses a local EPUB. Panics inside the toolkit are turned into errors so
 // one malformed book can't take the server down.
 func Open(ctx context.Context, file string) (p *pub.Publication, err error) {
@@ -42,6 +95,9 @@ func Open(ctx context.Context, file string) (p *pub.Publication, err error) {
 			p, err = nil, fmt.Errorf("readium parser panic: %v", r)
 		}
 	}()
+	if protected(file) {
+		return nil, ErrProtected
+	}
 	abs, err := filepath.Abs(file)
 	if err != nil {
 		return nil, err

@@ -20,6 +20,16 @@ Writes into DEST/Books and DEST/Comics:
                           caption render; the 14-column table and the long code line (today they
                           break up on a tablet); inline and display MathML; a bordered sidebar
 
+Books/Fixtures/Broken and Comics/Broken hold files no reader can open (backlog-v1.md L7.2).
+A scan must list each with a reason and carry on; every client must show a message:
+  empty.epub              zero bytes
+  cut-short.pdf           the first half of field-guide.pdf
+  wrong-extension.epub    a PNG image named .epub
+  drm-protected.epub      Adobe DRM: encryption.xml for every chapter, rights.xml, scrambled text
+  password.pdf            needs a password to open (desktop/spike/pdf/testdata/locked.pdf)
+  Comics/Broken/no-images.cbz   a ComicInfo.xml and a text file, no pages
+  Comics/Broken/wide-page.cbz   readable, but page 2 is 20,000 x 1,200 pixels
+
 Requires Pillow (`python3 -m pip install pillow`) to draw comic pages.
 """
 
@@ -334,6 +344,67 @@ def corrupt(dest):
         f.write(data[: len(data) // 2])  # truncated: central directory missing
 
 
+DRM_ENCRYPTION = """<?xml version="1.0" encoding="UTF-8"?>
+<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container"
+            xmlns:enc="http://www.w3.org/2001/04/xmlenc#" xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+{entries}
+</encryption>"""
+DRM_ENTRY = """  <enc:EncryptedData>
+    <enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/>
+    <ds:KeyInfo><ds:KeyName>urn:uuid:00000000-0000-4000-8000-000000000000</ds:KeyName></ds:KeyInfo>
+    <enc:CipherData><enc:CipherReference URI="{uri}"/></enc:CipherData>
+  </enc:EncryptedData>"""
+DRM_RIGHTS = """<?xml version="1.0"?>
+<adept:rights xmlns:adept="http://ns.adobe.com/adept">
+  <adept:licenseToken><adept:resource>urn:uuid:00000000-0000-4000-8000-000000000000</adept:resource></adept:licenseToken>
+</adept:rights>"""
+
+
+def broken(books, comics):
+    """Files no reader can open, and one comic that should open despite a huge page."""
+    d = os.path.join(books, "Broken")
+    c = os.path.join(comics, "Broken")
+    os.makedirs(d)
+    os.makedirs(c)
+    open(os.path.join(d, "empty.epub"), "wb").close()
+
+    pdf_field_guide(d)
+    whole = os.path.join(d, "field-guide.pdf")
+    with open(whole, "rb") as f:
+        data = f.read()
+    os.remove(whole)
+    with open(os.path.join(d, "cut-short.pdf"), "wb") as f:
+        f.write(data[: len(data) // 2])
+
+    with open(os.path.join(d, "wrong-extension.epub"), "wb") as f:
+        f.write(page_image("Not a book", (300, 400), fmt="PNG"))
+
+    # A readable EPUB, then the same files as a DRM-protected copy: the chapters are listed in
+    # encryption.xml with a real cipher (not font obfuscation) and their bytes are scrambled.
+    epub3(d, "drm-source.epub", title="A Protected Book", author="Ada Fixture")
+    source = os.path.join(d, "drm-source.epub")
+    with zipfile.ZipFile(source) as z:
+        entries = [(i.filename, z.read(i)) for i in z.infolist() if i.filename != "mimetype"]
+    os.remove(source)
+    chapters = [name for name, _ in entries if name.endswith(".xhtml") and "/ch" in name]
+    scrambled = [(name, bytes((b * 131 + 7) % 256 for b in data) if name in chapters else data) for name, data in entries]
+    encryption = DRM_ENCRYPTION.format(entries="\n".join(DRM_ENTRY.format(uri=name) for name in chapters))
+    _write_epub(os.path.join(d, "drm-protected.epub"),
+                scrambled + [("META-INF/encryption.xml", encryption), ("META-INF/rights.xml", DRM_RIGHTS)])
+
+    locked = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "desktop", "spike", "pdf", "testdata", "locked.pdf")
+    shutil.copyfile(locked, os.path.join(d, "password.pdf"))
+
+    with zipfile.ZipFile(os.path.join(c, "no-images.cbz"), "w", zipfile.ZIP_STORED) as z:
+        z.writestr("ComicInfo.xml", COMICINFO.format(title="No Pages", series="Broken", number=1, manga="No", pages=0))
+        z.writestr("readme.txt", "This archive has no page images.")
+
+    with zipfile.ZipFile(os.path.join(c, "wide-page.cbz"), "w", zipfile.ZIP_STORED) as z:
+        z.writestr("001.jpg", page_image("1"))
+        z.writestr("002.jpg", page_image("A very wide page", (20000, 1200)))
+        z.writestr("003.jpg", page_image("3"))
+
+
 # ---------------------------------------------------------------------------
 # Images
 
@@ -613,6 +684,7 @@ def main():
     cbz_with_comicinfo(comics)
     cbz_nested_natural_sort(comics)
     cbz_manga(comics)
+    broken(books, comics)
     print(f"fixtures written to {books} and {comics}")
 
 

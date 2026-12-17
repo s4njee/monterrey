@@ -280,8 +280,8 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress
 		if comicFormats[format] {
 			dates.add(root.Path, abs, info.Size() == 0)
 		}
-		if info.Size() == 0 {
-			return nil // empty files are placeholders, not books
+		if info.Size() == 0 && comicFormats[format] {
+			return nil // empty comic archives are placeholders for issues to come
 		}
 		rel, _ := filepath.Rel(root.Path, abs)
 		rel = filepath.ToSlash(rel)
@@ -399,7 +399,7 @@ func (s *Scanner) process(ctx context.Context, root Root, jobs []job, stats *Sta
 				if err != nil {
 					stats.Failed++
 					s.Log.Warn("cannot read book", "library", root.Name, "path", j.rel, "err", err)
-					_ = s.Store.RecordScanError(ctx, root.ID, j.rel, j.size, j.mtime, err.Error())
+					_ = s.Store.RecordScanError(ctx, root.ID, j.rel, j.size, j.mtime, scanReason(j.format, err))
 				} else {
 					stats.Saved++
 				}
@@ -430,6 +430,9 @@ func extractBook(ctx context.Context, j job) (_ []*extracted, err error) {
 			return nil, err
 		}
 		return []*extracted{ex}, nil
+	}
+	if j.size == 0 {
+		return nil, ErrEmpty
 	}
 	switch j.format {
 	case "epub":

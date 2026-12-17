@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/jpeg"
 	"io"
@@ -860,6 +861,11 @@ func (a *api) publicationOf(w http.ResponseWriter, r *http.Request, b *store.Boo
 		return nil, false
 	}
 	p, err := a.pubs.Get(r.Context(), b.ID+b.Fingerprint, src)
+	if errors.Is(err, rwpm.ErrProtected) {
+		// Indexed before the scan checked for DRM (backlog-v1.md L7.2).
+		writeError(w, http.StatusUnprocessableEntity, "This book is protected by DRM. Cafe doesn't open protected books.")
+		return nil, false
+	}
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "cannot open publication: "+err.Error())
 		return nil, false
