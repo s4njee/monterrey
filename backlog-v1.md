@@ -421,9 +421,14 @@ The server lists files it can't read in Admin.
   since the scan doesn't list them. Not yet seen on a device.)*
 
 **L7.3 — The place never moves (Must, S)** · from B2.3
-- [ ] An automated test opens an EPUB mid-chapter, then rotates, resizes and opens the sidebar
+- [x] An automated test opens an EPUB mid-chapter, then rotates, resizes and opens the sidebar
   20 times. It ends in the paragraph where it started.
-- [ ] A PDF, a comic and a fixed-layout EPUB end on the same page.
+- [x] A PDF, a comic and a fixed-layout EPUB end on the same page.
+  *(17 Dec: `web/e2e/place-holds.mjs`, in the web reader, which is also the desktop's. Each
+  round turns the window to portrait and back and opens and closes the sidebar, checking the
+  place after every step; all four formats held for 20 rounds, and the saved EPUB place didn't
+  move. Run it against a disposable server with the sample library. The app's reader is
+  separate and isn't covered by this.)*
 
 **L7.4 — Offline for a long time, then back (Must, M)** · New
 The app queues changes made offline, and tests cover replaying them. Sessions last 30 days by
@@ -475,6 +480,12 @@ changes if it does.
 **L7.8 — A library of ordinary size (Should, S)** · from B16.11
 - [ ] With 5,000 books, the first scan finishes without help, and the library opens within
   2 seconds and scrolls without stalling on the web, the app and the desktop. Record the numbers.
+  *(17 Dec, on the development machine: the first scan of 5,000 EPUBs with covers took 34 s
+  (10 s without covers, `TestPerformance5000`), and an unchanged rescan 20 ms; `/api/books`
+  answers in 6–27 ms. The web library showed its first 32 books in 80–105 ms, each further page
+  of 32 in 67 ms, with no main-thread task over 50 ms while scrolling 352 books
+  (`web/e2e/library-5000.mjs`). The desktop's catalog filters 5,000 books in 23 ms (median);
+  its library screen is the web one. The app is not yet measured.)*
 
 ---
 
