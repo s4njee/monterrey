@@ -19,7 +19,10 @@ fn broken_files_each_say_what_is_wrong() {
     let cases = [
         ("Books/Fixtures/Broken/empty.epub", Some("This file is empty.")),
         ("Books/Fixtures/Broken/wrong-extension.epub", Some("This file isn't a readable EPUB.")),
-        ("Books/Fixtures/Broken/drm-protected.epub", Some("This book is protected by DRM, and Monterrey doesn't open protected books.")),
+        (
+            "Books/Fixtures/Broken/drm-protected.epub",
+            Some("This book is protected by DRM, and Monterrey doesn't open protected books."),
+        ),
         ("Comics/Broken/no-images.cbz", Some("This archive has no page images.")),
         ("Comics/Broken/wide-page.cbz", Some("An image exceeds the 16384-pixel side")),
         ("Books/Fixtures/Broken/cut-short.pdf", None),

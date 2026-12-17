@@ -484,7 +484,10 @@ mod network_message_tests {
             ("io: Connection refused (os error 111)", "Nothing answered"),
             ("io: failed to lookup address information: Name or service not known", "That server name wasn't found"),
             ("timeout: connect", "The server didn't answer in time"),
-            ("io: invalid peer certificate: Other(OtherError(CaUsedAsEndEntity))", "The server's HTTPS certificate isn't trusted"),
+            (
+                "io: invalid peer certificate: Other(OtherError(CaUsedAsEndEntity))",
+                "The server's HTTPS certificate isn't trusted",
+            ),
             ("io: invalid peer certificate: UnknownIssuer", "The server's HTTPS certificate isn't trusted"),
             ("io: received corrupt message of type InvalidContentType", "That address doesn't speak HTTPS"),
             ("No space left on device (os error 28)", "This computer's disk is full"),

@@ -49,7 +49,7 @@ fn a_first_release_candidate_profile_stays_signed_in_and_downloaded() {
     fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/epub3.epub"), &copy).unwrap();
     {
         let core = open(root.path());
-        let local = core.store.add_file(&copy, Some(&downloads.canonicalize().unwrap())).unwrap();
+        let local = core.store.add_file(&copy, Some(&downloads)).unwrap(); // the folder as given, as the app does
         core.store.link_server_id(&local, "b1").unwrap();
     }
     let library = fs::read(data.join("library.json")).unwrap();
