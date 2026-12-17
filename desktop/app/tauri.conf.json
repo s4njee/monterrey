@@ -30,8 +30,10 @@
     "linux": {
       "deb": {
         "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libdbus-1-3"],
-        "desktopTemplate": "../packaging/linux/monterrey.desktop",
+        "desktopTemplate": "../packaging/linux/tauri-placeholder.desktop",
         "files": {
+          "/usr/share/applications/dev.monterrey.Monterrey.desktop": "../packaging/linux/monterrey.desktop",
+          "/usr/share/metainfo/dev.monterrey.Monterrey.metainfo.xml": "../packaging/linux/dev.monterrey.Monterrey.metainfo.xml",
           "/usr/share/doc/monterrey/LICENSE": "../../LICENSE",
           "/usr/share/doc/monterrey/THIRD_PARTY_NOTICES.txt": "../packaging/THIRD_PARTY_NOTICES.txt",
           "/usr/share/doc/monterrey/UnRAR-license.txt": "../packaging/UnRAR-license.txt"
@@ -39,8 +41,10 @@
       },
       "rpm": {
         "depends": ["webkit2gtk4.1", "gtk3", "dbus-libs"],
-        "desktopTemplate": "../packaging/linux/monterrey.desktop",
+        "desktopTemplate": "../packaging/linux/tauri-placeholder.desktop",
         "files": {
+          "/usr/share/applications/dev.monterrey.Monterrey.desktop": "../packaging/linux/monterrey.desktop",
+          "/usr/share/metainfo/dev.monterrey.Monterrey.metainfo.xml": "../packaging/linux/dev.monterrey.Monterrey.metainfo.xml",
           "/usr/share/doc/monterrey/LICENSE": "../../LICENSE",
           "/usr/share/doc/monterrey/THIRD_PARTY_NOTICES.txt": "../packaging/THIRD_PARTY_NOTICES.txt",
           "/usr/share/doc/monterrey/UnRAR-license.txt": "../packaging/UnRAR-license.txt"

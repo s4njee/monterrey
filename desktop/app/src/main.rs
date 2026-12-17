@@ -28,6 +28,8 @@ mod palette_actions;
 mod pdf_spike;
 #[cfg(feature = "perf")]
 mod perf;
+#[cfg(unix)]
+mod quit_signal;
 mod renderer;
 mod security;
 #[cfg(unix)]
@@ -86,7 +88,16 @@ impl StartupOpens {
     }
 }
 
+/// The Linux app id, as Wayland compositors and docks see it. It names the desktop file
+/// every Linux package installs (and the Flatpak), so the window gets the app's icon and
+/// groups with its launcher.
+#[cfg(target_os = "linux")]
+pub const LINUX_APP_ID: &str = "dev.monterrey.Monterrey";
+
 fn main() {
+    // Before GTK starts: GTK takes the window's app id (and the X11 class) from it.
+    #[cfg(target_os = "linux")]
+    webkit2gtk::glib::set_prgname(Some(LINUX_APP_ID));
     let context = tauri::generate_context!();
     #[cfg(feature = "pdf-spike")]
     let probe = match typography_probe::Probe::from_env(&context.config().identifier) {
@@ -155,6 +166,10 @@ fn main() {
             let guard = Diagnostics::begin(data.clone());
             guard.install_panic_hook();
             app.manage(guard.clone());
+            #[cfg(unix)]
+            if !probe_active {
+                quit_signal::quit_on_signals(app.handle());
+            }
             let secrets: Box<dyn monterrey_core::Secrets> = if probe_active {
                 Box::<monterrey_core::MemorySecrets>::default()
             } else {

@@ -10,6 +10,6 @@ Terminal=false
 Categories=Office;Viewer;
 MimeType=application/epub+zip;application/pdf;application/vnd.comicbook+zip;application/vnd.comicbook-rar;application/x-cb7;application/x-cbt;
 StartupNotify=true
-# Tauri doesn't set a GTK application id, so on Wayland the window's app id is the
-# program name. This lets docks match the window to this file whatever it's called.
-StartupWMClass=monterrey
+# The window's app id (the program name the app sets, LINUX_APP_ID in app/src/main.rs).
+# Every Linux package installs this file as dev.monterrey.Monterrey.desktop to match it.
+StartupWMClass=dev.monterrey.Monterrey

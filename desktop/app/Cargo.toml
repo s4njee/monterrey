@@ -34,6 +34,9 @@ tauri-plugin-dialog = { version = "2", default-features = false }
 # The server sign-in lives in the OS keychain, never in a file (D2).
 keyring-core = "1.1"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus-secret-service-keyring-store = { version = "1.1", features = ["crypto-rust"] }
 webkit2gtk = "3"

@@ -2404,6 +2404,7 @@ dependencies = [
  "apple-native-keyring-store",
  "dbus-secret-service-keyring-store",
  "keyring-core",
+ "libc",
  "monterrey-core",
  "serde",
  "serde_json",

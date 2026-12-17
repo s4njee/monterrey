@@ -1,0 +1,9 @@
+[Desktop Entry]
+# Tauri always installs {{name}}.desktop in the .deb and .rpm. The real entry is
+# dev.monterrey.Monterrey.desktop (packaging/linux/monterrey.desktop), named after the app id
+# the window has, so this one stays out of menus and file associations.
+Type=Application
+Name={{name}}
+Exec={{exec}}
+NoDisplay=true
+Hidden=true
