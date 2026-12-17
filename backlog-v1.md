@@ -101,10 +101,14 @@ run. Docker Hub's pull limit and a flaky Ubuntu archive broke image builds: base
 from Docker's ECR mirror, and apt and the smoke image build retry. The PDF, CBZ and CBR
 benchmarks had waited for the library since the desktop began opening on Project Gutenberg.
 The server's 2-second resize check is skipped under the race detector.
-- [ ] Every job passes on GitHub, and a failing job blocks a merge to `main`.
-  *16 December 2026:* every job passed on `main` (`ebe52e1` in the public repository: CI, the
-  Windows build and the desktop packages; the app builds last ran green on `cda244b`, and
-  nothing in `app/` has changed since). Blocking merges needs a branch rule, still to decide.
+- [x] Every job passes on GitHub, and a failing job blocks a merge to `main`.
+  *Done 16 December 2026:* every job passed on `main` (`ebe52e1` in the public repository: CI,
+  the Windows build and the desktop packages; the app builds on `cda244b` and `b126d26`). The
+  public repository's ruleset "main: CI must pass" requires the seven CI jobs and one
+  "… passed" check from each installer workflow, and blocks force pushes and deleting `main`.
+  Those workflows now start for every pull request and skip their builds when it touches none
+  of their files, so the required checks always report. Repository admins can bypass the rule,
+  which keeps publishing by direct push working; no pull request has been through it yet.
 - [x] The desktop job's memory limits are set from its first hosted run.
 
 *Limits set 16 December 2026* from the first hosted run of every benchmark (CI run 49932559760 in

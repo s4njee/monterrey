@@ -85,12 +85,14 @@ which performance work matters. B5.5 decides six other stories at once.
 
 ## Epic 1 — Releases people can install
 
-**B1.1 — Green CI (P0, S)** · New · *in progress as [L1.2](backlog-v1.md#area-1--land-the-work)*
-Today the public repository's run of 9 December failed in two jobs: the Go tests (`httpapi`,
+**B1.1 — Green CI (P0, S)** · New · *done as [L1.2](backlog-v1.md#area-1--land-the-work)*
+The public repository's run of 9 December failed in two jobs: the Go tests (`httpapi`,
 `library` and `rwpm`) and the desktop's `cargo fmt --check`. The Docker job was skipped.
-- [ ] Every CI job passes on GitHub, and a failing job blocks a merge.
-- [ ] The desktop job's first hosted run sets the memory limits that were only measured on the
+- [x] Every CI job passes on GitHub, and a failing job blocks a merge.
+- [x] The desktop job's first hosted run sets the memory limits that were only measured on the
   owner's machine. *(Was desktop PERF-1, CI-1, LIC-1.)*
+
+*Done 16 December 2026:* see L1.2 in backlog-v1.md for what was checked and where.
 
 **B1.2 — The first published server image (P0, S)** · was SRV-1
 The workflow, Compose file and quick start are written but not committed, and no tag exists.
