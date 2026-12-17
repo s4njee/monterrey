@@ -2,7 +2,6 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Monterrey",
   "mainBinaryName": "monterrey",
-  "version": "0.1.0",
   "identifier": "dev.monterrey.desktop",
   "build": {
     "beforeBuildCommand": "npm --prefix ../web run build",

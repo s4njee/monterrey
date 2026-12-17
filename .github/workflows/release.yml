@@ -1,0 +1,208 @@
+name: Release
+
+# One tag, one release page (backlog-v1.md L2). Pushing vX.Y.Z, or vX.Y.Z-rc.N for a candidate:
+#   1. checks the tag against the version the files hold (tools/release/version.sh);
+#   2. builds every installer with the release's version in its file name and About box;
+#   3. publishes the server image (a candidate doesn't move latest);
+#   4. drafts one release with every file, SHA256SUMS and a GitHub build attestation for each
+#      file, and GPG signatures when a key is configured.
+# The release stays a draft: a person publishes it. If a platform fails, the draft says what is
+# missing and the run fails.
+#
+# Run it by hand (Actions ▸ Release ▸ Run workflow) to rehearse a version: everything is built
+# and collected into a workflow artifact, and nothing is pushed, attested or released.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to rehearse, such as 1.0.0-rc.1. Nothing is published.
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          REHEARSAL: ${{ inputs.version }}
+        run: |
+          if [[ $GITHUB_EVENT_NAME == push ]]; then
+            tag=$GITHUB_REF_NAME publish=true
+          else
+            tag=v${REHEARSAL#v} publish=false
+          fi
+          tools/release/version.sh check "$tag" | tee -a "$GITHUB_OUTPUT"
+          echo "publish=$publish" | tee -a "$GITHUB_OUTPUT"
+
+  app:
+    needs: version
+    uses: ./.github/workflows/app-builds.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    permissions:
+      contents: read
+      pull-requests: read
+
+  desktop:
+    needs: version
+    uses: ./.github/workflows/desktop-packages.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    permissions:
+      contents: read
+      pull-requests: read
+
+  windows:
+    needs: version
+    uses: ./.github/workflows/desktop-windows.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+    permissions:
+      contents: read
+      pull-requests: read
+
+  image:
+    needs: version
+    uses: ./.github/workflows/server-image.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+      publish: ${{ needs.version.outputs.publish == 'true' }}
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+
+  server:
+    name: Server binaries
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: server/go.sum
+      - run: tools/release/server-binaries.sh "$VERSION" "${GITHUB_SHA::7}" dist
+      - run: tools/release/server-smoke.sh "dist/cafe-server_${VERSION}_linux_amd64" "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-server
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: Draft the release
+    needs: [version, app, desktop, windows, image, server]
+    # Also when a platform failed: the draft then says what is missing.
+    if: always() && needs.version.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      attestations: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+      PUBLISH: ${{ needs.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Collect the files
+        run: tools/release/collect.sh "$VERSION" artifacts release/files
+      - name: Sign with GPG, if a key is configured
+        env:
+          DESKTOP_RELEASE_GPG_PRIVATE_KEY: ${{ secrets.DESKTOP_RELEASE_GPG_PRIVATE_KEY }}
+          DESKTOP_RELEASE_GPG_PASSPHRASE: ${{ secrets.DESKTOP_RELEASE_GPG_PASSPHRASE }}
+          DESKTOP_RELEASE_GPG_FINGERPRINT: ${{ vars.DESKTOP_RELEASE_GPG_FINGERPRINT }}
+        run: |
+          if [[ -z $DESKTOP_RELEASE_GPG_PRIVATE_KEY || -z $DESKTOP_RELEASE_GPG_FINGERPRINT ]]; then
+            echo "No signing key configured: the release relies on SHA256SUMS and attestations."
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq rpm gnupg
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
+          trap 'gpgconf --kill gpg-agent; rm -r -- "$GNUPGHOME"' EXIT
+          printf '%s\n' "$DESKTOP_RELEASE_GPG_PRIVATE_KEY" | gpg --batch --import
+          unset DESKTOP_RELEASE_GPG_PRIVATE_KEY
+          shopt -s nullglob
+          linux=(release/files/*.{deb,rpm,pkg.tar.zst,flatpak})
+          if ((${#linux[@]})); then
+            # Signed copies (the .rpm carries its signature inside) and a detached .asc for each.
+            desktop/tools/sign-release.sh release/signed "${linux[@]}"
+            find release/signed -maxdepth 1 -type f ! -name SHA256SUMS -exec cp {} release/files/ \;
+          fi
+          (cd release/files && find . -maxdepth 1 -type f -name 'cafe-*' ! -name '*.asc' -printf '%f\n' |
+            sort | xargs -r sha256sum >SHA256SUMS)
+          gpg --batch --pinentry-mode loopback --passphrase-fd 3 --local-user "$DESKTOP_RELEASE_GPG_FINGERPRINT" \
+            --armor --detach-sign --output release/files/SHA256SUMS.asc release/files/SHA256SUMS \
+            3<<<"${DESKTOP_RELEASE_GPG_PASSPHRASE:-}"
+      - name: Attest every file
+        if: env.PUBLISH == 'true' && hashFiles('release/files/cafe-*') != ''
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: release/files/cafe-*
+      - name: Write the release page
+        env:
+          IMAGE: ${{ needs.image.result == 'success' && (env.PUBLISH == 'true' && 'pushed' || 'rehearsal') || 'failed' }}
+        run: |
+          tools/release/notes.sh "$VERSION" "$PRERELEASE" "$GITHUB_REPOSITORY" "$IMAGE" release/missing.txt >release/notes.md
+          cat release/notes.md >>"$GITHUB_STEP_SUMMARY"
+      - name: Keep the rehearsal
+        if: env.PUBLISH != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-rehearsal-${{ env.VERSION }}
+          path: release/
+          retention-days: 7
+      - name: Create or update the draft release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          files=(release/files/*)
+          if [[ $state == none ]]; then
+            flags=(--draft --verify-tag --title "Cafe $VERSION" --notes-file release/notes.md)
+            [[ $PRERELEASE == true ]] && flags+=(--prerelease)
+            gh release create "$TAG" "${flags[@]}" "${files[@]}"
+          elif [[ $state == true ]]; then
+            # A rerun refreshes the draft.
+            gh release edit "$TAG" --notes-file release/notes.md
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            echo "::error::$TAG is already published; it is left as it is."
+            exit 1
+          fi
+      - name: Fail when anything is missing
+        env:
+          IMAGE_RESULT: ${{ needs.image.result }}
+        run: |
+          if [[ -s release/missing.txt || $IMAGE_RESULT != success ]]; then
+            echo "::error::The release is incomplete; see the release page or the summary for what is missing."
+            exit 1
+          fi

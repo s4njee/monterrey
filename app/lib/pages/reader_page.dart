@@ -36,6 +36,7 @@ import 'highlight_editor.dart';
 import 'reader_side_panel.dart';
 import 'reading_marks_sheet.dart';
 import 'reading_settings_sheet.dart';
+import '../build_info.dart';
 
 class ReaderPage extends StatefulWidget {
   const ReaderPage({
@@ -816,7 +817,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Future<void> _report() async {
     final failure = _failure;
     final diagnostic = [
-      'Monterrey reader 1.0.0',
+      'Cafe $appVersionLabel',
       'Format: ${_book.format}',
       'Book ID: ${_book.id}',
       'Failure: ${failure.runtimeType}',

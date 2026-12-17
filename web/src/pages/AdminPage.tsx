@@ -444,7 +444,7 @@ function ServerSection({ status, onBackup }: { status: ServerStatus; onBackup: (
       <dl className={styles.facts}>
         <dt>Version</dt>
         <dd>
-          {status.version} · database {bytes(status.databaseSize)} (schema {status.schema}) · running since{' '}
+          {status.version}{status.commit && ` (${status.commit})`} · database {bytes(status.databaseSize)} (schema {status.schema}) · running since{' '}
           {when(status.startedAt)}
         </dd>
         {status.disks.map((d) => (

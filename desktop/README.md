@@ -395,37 +395,40 @@ and keyboard navigation with Narrator. An unsigned preview may prompt under Smar
 
 ### GitHub desktop releases
 
-Run **Desktop release** from the repository’s Actions tab to build Linux x86_64 `.deb`, `.rpm`,
-Arch and Flatpak installers and a universal macOS preview `.dmg` as downloadable workflow
-artifacts. The `.deb` and `.rpm` use the Ubuntu 22.04 build environment from `make desktop-packages`.
+**Desktop packages** builds the Linux x86_64 `.deb`, `.rpm`, Arch and Flatpak installers and a
+universal macOS `.dmg` for every change to the desktop. **Desktop Windows build** builds the
+`.msi`. Both run as downloadable workflow artifacts. The `.deb` and `.rpm` use the Ubuntu 22.04
+build environment from `make desktop-packages`.
 
-Once the workflow and release source are on GitHub, push a `desktop-v<version>` tag on the
-release commit. The version must match both `desktop/Cargo.toml` and
-`desktop/app/tauri.conf.json`. The tag run tests the production `.deb` offline, signs the four Linux
-installers and creates a draft with the release notes, `SHA256SUMS`, detached signatures and the public
-verification key. The RPM also carries an embedded signature. macOS stays a separate preview artifact.
-Reruns refresh the draft. Published releases are left intact. [Desktop release workflow](../.github/workflows/desktop-release.yml)
+The desktop ships with the rest of Cafe: one `v<version>` tag builds every platform and drafts
+one release ([Release workflow](../.github/workflows/release.yml)). The version comes from
+`desktop/Cargo.toml` and `app/pubspec.yaml`, which `tools/release/version.sh` keeps in step:
 
 ```bash
-git tag -a desktop-v0.1.0 -m "Monterrey Desktop 0.1.0"
-git push origin desktop-v0.1.0
+tools/release/version.sh set 1.1.0                 # both files
+tools/release/publish.sh --dry-run v1.1.0-rc.1     # what would be published
+tools/release/publish.sh v1.1.0-rc.1               # publish main and tag it
 ```
 
-Configure `DESKTOP_RELEASE_GPG_PRIVATE_KEY` as a GitHub Actions secret containing the armored OpenPGP
-private key, `DESKTOP_RELEASE_GPG_PASSPHRASE` if it is protected, and the public fingerprint as the
-Actions variable `DESKTOP_RELEASE_GPG_FINGERPRINT`. Without the key and fingerprint the workflow
-stops before preparing a draft. Do not put the private key or passphrase in the repository.
+A candidate tag (`-rc.N`) keeps the packages' own version digits-only (`1.1.0`) and shows the
+full version in the About box. The draft holds every file, `SHA256SUMS` and a GitHub build
+attestation for each file. Reruns refresh the draft. Published releases are left intact.
 
-Before installing, compare the fingerprint from `gpg --show-keys --with-fingerprint MONTERREY-RELEASE-KEY.asc`
-with the one supplied by the maintainer. Verify with only that key in the verification keyring.
+To sign with GPG as well, configure `DESKTOP_RELEASE_GPG_PRIVATE_KEY` as a GitHub Actions secret
+containing the armored OpenPGP private key, `DESKTOP_RELEASE_GPG_PASSPHRASE` if it is protected, and
+the public fingerprint as the Actions variable `DESKTOP_RELEASE_GPG_FINGERPRINT`. The release then
+also holds signed Linux packages (the RPM carries an embedded signature), a detached `.asc` beside
+each, and `SHA256SUMS.asc`. Without the key the release relies on checksums and attestations. Do
+not put the private key or passphrase in the repository.
+
+Before installing a signed release, compare the key's fingerprint with the one supplied by the
+maintainer, and verify with only that key in the verification keyring:
 
 ```bash
-gpg --dearmor --output monterrey-release.gpg MONTERREY-RELEASE-KEY.asc
-gpgv --keyring "$PWD/monterrey-release.gpg" SHA256SUMS.asc SHA256SUMS
-sha256sum --check --strict SHA256SUMS
+gpg --dearmor --output cafe-release.gpg cafe-release-key.asc
+gpgv --keyring "$PWD/cafe-release.gpg" SHA256SUMS.asc SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
 ```
-
-There is also a detached `.asc` signature beside each installer if you download it on its own.
 
 Without Apple signing secrets, the macOS preview is ad-hoc signed for local testing.
 For a Developer ID build, set the repository secrets `DESKTOP_APPLE_CERTIFICATE` (base64

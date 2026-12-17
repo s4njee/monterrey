@@ -6,6 +6,7 @@ import '../theme/accent.dart';
 import 'change_password_page.dart';
 import 'common.dart';
 import 'download_widgets.dart';
+import '../build_info.dart';
 
 /// Storage limits offered for downloads, in bytes (0: no limit).
 const storageLimits = [
@@ -447,7 +448,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onTap: () => showAboutDialog(
                 context: context,
                 applicationName: 'Cafe',
-                applicationVersion: '1.0.0',
+                applicationVersion: appVersionLabel,
                 applicationLegalese: 'A self-hosted EPUB and comic reader.',
               ),
             ),

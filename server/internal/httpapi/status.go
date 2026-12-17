@@ -50,6 +50,7 @@ type diskStatus struct {
 
 type serverStatus struct {
 	Version      string       `json:"version"`
+	Commit       string       `json:"commit"`
 	StartedAt    int64        `json:"startedAt"`
 	Schema       int          `json:"schema"`
 	DatabaseSize int64        `json:"databaseSize"`
@@ -65,7 +66,7 @@ type serverStatus struct {
 
 // adminStatus is the admin page's Server section: version, disk, cache and backups.
 func (a *api) adminStatus(w http.ResponseWriter, r *http.Request) {
-	out := serverStatus{Version: Version, StartedAt: a.StartedAt.Unix(), MinFree: a.MinFree, Warnings: []string{}}
+	out := serverStatus{Version: Version, Commit: Commit, StartedAt: a.StartedAt.Unix(), MinFree: a.MinFree, Warnings: []string{}}
 	var err error
 	if out.Schema, err = a.Store.SchemaVersion(r.Context()); err != nil {
 		a.internal(w, r, err)

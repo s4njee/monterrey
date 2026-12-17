@@ -248,6 +248,8 @@ export type BackupInfo = { name: string; size: number; createdAt: number }
 /** GET /api/admin/status: the admin page's Server section. */
 export type ServerStatus = {
   version: string
+  /** The short commit hash the server was built from; empty in a local build. */
+  commit: string
   startedAt: number
   schema: number
   databaseSize: number

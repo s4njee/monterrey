@@ -41,3 +41,6 @@ pi.env.tmp
 
 # Python bytecode
 __pycache__/
+
+# The publish script's private replacements (tools/release/publish.sh).
+tools/release/publish.private

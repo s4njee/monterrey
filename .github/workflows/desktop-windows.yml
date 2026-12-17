@@ -9,6 +9,12 @@ on:
       - web/**
       - design/*.json
   pull_request:
+  workflow_call:
+    inputs:
+      version:
+        description: The release version, such as 1.2.3 or 1.2.3-rc.1 (the release workflow passes it).
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -53,6 +59,20 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Version and commit
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          # A release names its files and About boxes with its version; other builds with the commit.
+          commit=${GITHUB_SHA::7}
+          echo "MONTERREY_COMMIT=$commit" >> "$GITHUB_ENV"
+          if [[ -n $RELEASE_VERSION ]]; then
+            echo "MONTERREY_VERSION=$RELEASE_VERSION" >> "$GITHUB_ENV"
+            echo "FILE_VERSION=$RELEASE_VERSION" >> "$GITHUB_ENV"
+          else
+            echo "FILE_VERSION=dev-$commit" >> "$GITHUB_ENV"
+          fi
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -75,7 +95,9 @@ jobs:
           $release = 'desktop/target/x86_64-pc-windows-msvc/release'
           $dist = New-Item -ItemType Directory -Path windows-dist
           Copy-Item -LiteralPath "$release/monterrey.exe", 'LICENSE', 'desktop/packaging/THIRD_PARTY_NOTICES.txt', 'desktop/packaging/UnRAR-license.txt' -Destination $dist.FullName
-          Copy-Item "$release/bundle/msi/*.msi" -Destination $dist.FullName
+          $msi = @(Get-ChildItem "$release/bundle/msi/*.msi")
+          if ($msi.Count -ne 1) { throw "Expected one MSI, found $($msi.Count)." }
+          Copy-Item -LiteralPath $msi[0].FullName -Destination (Join-Path $dist.FullName "cafe-desktop_$($env:FILE_VERSION)_windows_x64.msi")
           Get-ChildItem -LiteralPath $dist.FullName -File | Sort-Object Name | ForEach-Object {
             $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $_.FullName).Hash.ToLowerInvariant()
             "$hash  $($_.Name)"

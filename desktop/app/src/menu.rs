@@ -12,6 +12,18 @@ use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 use crate::windows::{self, Windows};
 
+/// The version and commit, as About shows them. Release builds set `MONTERREY_VERSION` (which
+/// can name a candidate, 1.2.3-rc.1) and `MONTERREY_COMMIT`; a local build says `<version>-dev`.
+pub fn version_label() -> String {
+    let version = option_env!("MONTERREY_VERSION")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| format!("{}-dev", env!("CARGO_PKG_VERSION")), str::to_string);
+    match option_env!("MONTERREY_COMMIT").filter(|c| !c.is_empty()) {
+        Some(commit) => format!("{version} ({commit})"),
+        None => version,
+    }
+}
+
 pub fn build<R: Runtime>(app: &AppHandle<R>, window: Option<&str>) -> tauri::Result<Menu<R>> {
     let item = |id: &str, label: &str, accel: Option<&str>| {
         let id = window.map_or_else(|| id.to_string(), |window| format!("{window}:{id}"));
@@ -19,7 +31,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>, window: Option<&str>) -> tauri::Res
     };
     let about = AboutMetadata {
         name: Some("Monterrey".into()),
-        version: Some(env!("CARGO_PKG_VERSION").into()),
+        version: Some(version_label()),
         comments: Some("A small EPUB, PDF and comic reader.".into()),
         ..Default::default()
     };

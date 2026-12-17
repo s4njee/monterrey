@@ -1,13 +1,22 @@
 name: Server image
 
-# Publishes the server image (backlog-server.md SRV-1) to ghcr.io/<owner>/<repo> for
-# linux/amd64 and linux/arm64 when a release is tagged (v1.2.3 → 1.2.3, 1.2, 1, latest).
-# Pull requests that touch the image build it without publishing.
+# Publishes the server image to ghcr.io/<owner>/<repo> for linux/amd64 and linux/arm64 when
+# the release workflow calls it (release.yml): v1.2.3 → 1.2.3, 1.2, 1 and latest; a candidate,
+# v1.2.3-rc.1, only → 1.2.3-rc.1, so latest stays on the last release.
+# Pull requests that touch the image, and release rehearsals, build it without publishing.
 on:
-  push:
-    tags: ['v*']
   pull_request:
     paths: ['docker/**', 'server/**', 'web/**', '.github/workflows/server-image.yml']
+  workflow_call:
+    inputs:
+      version:
+        description: The release version, such as 1.2.3 or 1.2.3-rc.1.
+        type: string
+        required: true
+      publish:
+        description: Push the image and its attestation (false for a rehearsal).
+        type: boolean
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -30,7 +39,7 @@ jobs:
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - name: Sign in to GitHub Container Registry
-        if: github.event_name != 'pull_request'
+        if: inputs.publish
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -40,36 +49,44 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          # A candidate (with a -) gets only its own version: metadata-action leaves out
+          # major.minor and major for pre-releases, and latest is off for them here.
+          flavor: |
+            latest=${{ inputs.version != '' && !contains(inputs.version, '-') }}
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}},enable=${{ !startsWith(github.ref, 'refs/tags/v0.') }}
-            type=sha,enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=semver,pattern={{version}},value=v${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=semver,pattern={{major}},value=v${{ inputs.version }},enable=${{ inputs.version != '' && !startsWith(inputs.version, '0.') }}
             type=ref,event=pr
+            type=sha,enable=${{ inputs.version == '' && github.event_name != 'pull_request' }}
           labels: |
             org.opencontainers.image.title=Cafe
             org.opencontainers.image.description=A self-hosted reader for books, comics and manga
       - name: Version
         id: version
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then v=${GITHUB_REF_NAME#v}; else v=dev-${GITHUB_SHA::7}; fi
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "version=${RELEASE_VERSION:-dev-${GITHUB_SHA::7}}" >> "$GITHUB_OUTPUT"
+          echo "commit=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
       - id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           file: docker/Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ inputs.publish == true }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: VERSION=${{ steps.version.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            COMMIT=${{ steps.version.outputs.commit }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Attest the image
-        if: github.event_name != 'pull_request'
+        if: inputs.publish
         uses: actions/attest-build-provenance@v2
         with:
           subject-name: ghcr.io/${{ github.repository }}

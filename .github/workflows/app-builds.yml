@@ -1,9 +1,11 @@
 name: App builds
 
 # Builds the phone and tablet app's installers for pull requests and pushes to main that
-# touch the app, so a release is never their first build (backlog-v1.md L1.3):
-#   - an Android APK. Until L5.1 adds a release key it is signed with a throwaway debug
-#     key, so it can't update an install from another build.
+# touch the app, so a release is never their first build (backlog-v1.md L1.3), and for each
+# release, which calls this workflow (release.yml):
+#   - Android APKs, one per processor (arm64, armv7, x86_64). Until L5.1 adds a release key
+#     they are signed with a throwaway debug key, so they can't update an install from
+#     another build.
 #   - an unsigned iOS app, packaged as an .ipa for sideloading tools to sign (L6.1).
 on:
   push:
@@ -13,6 +15,12 @@ on:
       - app/**
       - design/*.json
   pull_request:
+  workflow_call:
+    inputs:
+      version:
+        description: The release version, such as 1.2.3 or 1.2.3-rc.1 (the release workflow passes it).
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -74,13 +82,33 @@ jobs:
           cache: true
       - name: Android platform 37 (the app's compileSdk)
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" >/dev/null
-      - run: flutter pub get
-      - run: flutter build apk --release
-      - name: Name the APK
+      - name: Version and commit
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          version=$(sed -n 's/^version: *//p' pubspec.yaml)
+          # A release passes its version, Android version code and commit into the build and
+          # names its files with the version; other builds use the commit.
+          commit=${GITHUB_SHA::7}
+          args="--dart-define=MONTERREY_COMMIT=$commit"
+          if [[ -n $RELEASE_VERSION ]]; then
+            while IFS='=' read -r key value; do declare "$key=$value"; done < <(../tools/release/version.sh check "v$RELEASE_VERSION")
+            args+=" --dart-define=MONTERREY_VERSION=$RELEASE_VERSION --build-name=$base --build-number=$code"
+            echo "FILE_VERSION=$RELEASE_VERSION" >> "$GITHUB_ENV"
+          else
+            echo "FILE_VERSION=dev-$commit" >> "$GITHUB_ENV"
+          fi
+          echo "BUILD_ARGS=$args" | tee -a "$GITHUB_ENV"
+      - run: flutter pub get
+      # One APK per processor. Every one has the same version code (gradle.properties).
+      - run: |
+          # shellcheck disable=SC2086 # BUILD_ARGS is several arguments
+          flutter build apk --release --split-per-abi $BUILD_ARGS
+      - name: Name the APKs
+        run: |
           mkdir -p ../dist
-          cp build/app/outputs/flutter-apk/app-release.apk "../dist/cafe-android_${version}_universal-debug-signed.apk"
+          for abi in arm64-v8a:arm64 armeabi-v7a:armv7 x86_64:x86_64; do
+            cp "build/app/outputs/flutter-apk/app-${abi%%:*}-release.apk" "../dist/cafe-android_${FILE_VERSION}_${abi#*:}.apk"
+          done
           ls -la ../dist
       - uses: actions/upload-artifact@v4
         with:
@@ -102,16 +130,33 @@ jobs:
           flutter-version: 3.50.0
           channel: stable
           cache: true
+      - name: Version and commit
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          # A release passes its version, Android version code and commit into the build and
+          # names its files with the version; other builds use the commit.
+          commit=${GITHUB_SHA::7}
+          args="--dart-define=MONTERREY_COMMIT=$commit"
+          if [[ -n $RELEASE_VERSION ]]; then
+            while IFS='=' read -r key value; do declare "$key=$value"; done < <(../tools/release/version.sh check "v$RELEASE_VERSION")
+            args+=" --dart-define=MONTERREY_VERSION=$RELEASE_VERSION --build-name=$base --build-number=$code"
+            echo "FILE_VERSION=$RELEASE_VERSION" >> "$GITHUB_ENV"
+          else
+            echo "FILE_VERSION=dev-$commit" >> "$GITHUB_ENV"
+          fi
+          echo "BUILD_ARGS=$args" | tee -a "$GITHUB_ENV"
       - run: flutter pub get
-      - run: flutter build ios --release --no-codesign
+      - run: |
+          # shellcheck disable=SC2086 # BUILD_ARGS is several arguments
+          flutter build ios --release --no-codesign $BUILD_ARGS
       - name: Package as an unsigned .ipa
         run: |
-          version=$(sed -n 's/^version: *//p' pubspec.yaml)
           staging=$(mktemp -d)
           mkdir "$staging/Payload"
           cp -R build/ios/iphoneos/Runner.app "$staging/Payload/"
           mkdir -p ../dist
-          (cd "$staging" && zip -qry "$GITHUB_WORKSPACE/dist/cafe-ios_${version}_unsigned.ipa" Payload)
+          (cd "$staging" && zip -qry "$GITHUB_WORKSPACE/dist/cafe-ios_${FILE_VERSION}_unsigned.ipa" Payload)
           ls -la ../dist
       - uses: actions/upload-artifact@v4
         with:

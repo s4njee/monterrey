@@ -43,7 +43,9 @@ echo "== packages (Ubuntu 22.04)"
 # One target folder per Rust version: a new compiler rebuilds everything anyway.
 TARGET="target-rust$RUST"
 mkdir -p "$CACHE/cargo" "$CACHE/$TARGET"
+# MONTERREY_VERSION and MONTERREY_COMMIT, when set, name the release in About.
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e CARGO_HOME=/cache/cargo \
+  -e MONTERREY_VERSION -e MONTERREY_COMMIT \
   -e CARGO_TARGET_DIR="/cache/$TARGET" -v "$CACHE:/cache" -v "$ROOT:/src" -w /src/desktop/app "$IMAGE" \
   /usr/local/cargo/bin/cargo tauri build --ci --config '{"build":{"beforeBuildCommand":""}}' -- --locked
 

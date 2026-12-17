@@ -1,18 +1,23 @@
 name: Desktop packages
 
-# Builds every desktop installer (four Linux packages and the macOS .dmg) for pull requests
-# and pushes to main that touch the desktop, so a release is never their first build.
-# A desktop-v* tag also signs the Linux packages and drafts a release.
+# Builds every desktop installer but Windows' (four Linux packages and the universal macOS
+# .dmg) for pull requests and pushes to main that touch the desktop, so a release is never
+# their first build, and for each release, which calls this workflow (release.yml).
 on:
   push:
     branches: [main]
-    tags: ['desktop-v*']
     paths:
-      - .github/workflows/desktop-release.yml
+      - .github/workflows/desktop-packages.yml
       - desktop/**
       - web/**
       - design/*.json
   pull_request:
+  workflow_call:
+    inputs:
+      version:
+        description: The release version, such as 1.2.3 or 1.2.3-rc.1 (the release workflow passes it).
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -24,7 +29,7 @@ defaults:
     shell: bash
 
 concurrency:
-  group: desktop-release-${{ github.ref }}
+  group: desktop-packages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -50,7 +55,7 @@ jobs:
           if [[ -n $PR ]]; then
             build=false
             while read -r file; do
-              case $file in .github/workflows/desktop-release.yml|desktop/*|web/*|design/*.json) build=true ;; esac
+              case $file in .github/workflows/desktop-packages.yml|desktop/*|web/*|design/*.json) build=true ;; esac
             done < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
           fi
           echo "build=$build" | tee -a "$GITHUB_OUTPUT"
@@ -68,38 +73,30 @@ jobs:
           - platform: Linux x86_64
             runner: ubuntu-24.04
             artifact: desktop-linux-x86_64
-            packages: |
-              desktop/target/packages/*.deb
-              desktop/target/packages/*.rpm
-              desktop/target/packages/*.pkg.tar.zst
-              desktop/target/packages/*.flatpak
           - platform: macOS universal
             runner: macos-15
             artifact: desktop-macos-universal
-            packages: desktop/target/universal-apple-darwin/release/bundle/dmg/*.dmg
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Check desktop version
+      - name: Version and commit
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
         run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import tomllib
-          from pathlib import Path
-
-          desktop = Path("desktop")
-          cargo = tomllib.loads((desktop / "Cargo.toml").read_text())["workspace"]["package"]["version"]
-          bundle = json.loads((desktop / "app/tauri.conf.json").read_text())["version"]
-          if cargo != bundle:
-              raise SystemExit(f"Desktop Cargo version {cargo} differs from Tauri version {bundle}.")
-          if os.environ["GITHUB_REF_TYPE"] == "tag":
-              tag = os.environ["GITHUB_REF_NAME"]
-              if tag != f"desktop-v{bundle}":
-                  raise SystemExit(f"Tag {tag} must match desktop-v{bundle}.")
-          PY
+          # A release names its files and About boxes with its version; other builds with the commit.
+          commit=${GITHUB_SHA::7}
+          echo "MONTERREY_COMMIT=$commit" >> "$GITHUB_ENV"
+          if [[ -n $RELEASE_VERSION ]]; then
+            echo "MONTERREY_VERSION=$RELEASE_VERSION" >> "$GITHUB_ENV"
+            echo "FILE_VERSION=$RELEASE_VERSION" >> "$GITHUB_ENV"
+          else
+            echo "FILE_VERSION=dev-$commit" >> "$GITHUB_ENV"
+          fi
+      - name: The app and the desktop have one version
+        run: tools/release/version.sh
       - uses: actions/setup-node@v7
         with:
           node-version: '26'
@@ -130,6 +127,11 @@ jobs:
           flatpaks=(desktop/target/packages/*.flatpak)
           test "${#debs[@]} ${#rpms[@]} ${#archs[@]} ${#flatpaks[@]}" = "1 1 1 1"
           desktop/tools/release-smoke-linux.sh "${debs[0]}"
+          mkdir -p dist
+          cp "${debs[0]}" "dist/cafe-desktop_${FILE_VERSION}_amd64.deb"
+          cp "${rpms[0]}" "dist/cafe-desktop_${FILE_VERSION}_x86_64.rpm"
+          cp "${archs[0]}" "dist/cafe-desktop_${FILE_VERSION}_x86_64.pkg.tar.zst"
+          cp "${flatpaks[0]}" "dist/cafe-desktop_${FILE_VERSION}_x86_64.flatpak"
       - name: Rust, the version pinned in desktop/rust-toolchain.toml
         if: runner.os == 'macOS'
         working-directory: desktop
@@ -169,76 +171,14 @@ jobs:
           if (( configured > 0 )); then
             xcrun stapler validate "$app"
           fi
+          mkdir -p dist
+          cp "$bundle"/dmg/*.dmg "dist/cafe-desktop_${FILE_VERSION}_macos_universal.dmg"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.packages }}
+          path: dist/
           if-no-files-found: error
           overwrite: true
-
-  release:
-    name: Sign and attach Linux installers to a draft release
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: desktop-linux-x86_64
-          path: release-packages
-      - name: Sign Linux release packages
-        env:
-          DESKTOP_RELEASE_GPG_PRIVATE_KEY: ${{ secrets.DESKTOP_RELEASE_GPG_PRIVATE_KEY }}
-          DESKTOP_RELEASE_GPG_PASSPHRASE: ${{ secrets.DESKTOP_RELEASE_GPG_PASSPHRASE }}
-          DESKTOP_RELEASE_GPG_FINGERPRINT: ${{ vars.DESKTOP_RELEASE_GPG_FINGERPRINT }}
-        run: |
-          test -n "$DESKTOP_RELEASE_GPG_PRIVATE_KEY" && test -n "$DESKTOP_RELEASE_GPG_FINGERPRINT" || {
-            echo '::error::Configure the desktop release signing key and its full public fingerprint.'
-            exit 1
-          }
-          sudo apt-get update -qq
-          sudo apt-get install -y rpm gnupg
-          export GNUPGHOME=$(mktemp -d)
-          trap 'gpgconf --kill gpg-agent; rm -r -- "$GNUPGHOME"' EXIT
-          printf '%s\n' "$DESKTOP_RELEASE_GPG_PRIVATE_KEY" | gpg --batch --import
-          unset DESKTOP_RELEASE_GPG_PRIVATE_KEY
-          shopt -s failglob
-          desktop/tools/sign-release.sh signed-packages release-packages/*.{deb,rpm,pkg.tar.zst,flatpak}
-      - name: Create or update the draft release
-        working-directory: signed-packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          shopt -s failglob
-          files=(*.{deb,rpm,pkg.tar.zst,flatpak} *.asc SHA256SUMS)
-
-          existing=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-            --jq '.[] | [.tag_name, .draft] | @tsv' |
-            awk -F '\t' -v tag="$TAG" '$1 == tag { print $2 }')
-          if [[ -z $existing ]]; then
-            gh release create "$TAG" "${files[@]}" --verify-tag --draft \
-              --notes-file "$GITHUB_WORKSPACE/desktop/RELEASE_NOTES.md" --title "Monterrey Desktop ${TAG#desktop-v}"
-          elif [[ $existing == true ]]; then
-            attached_assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
-            while IFS= read -r attached; do
-              [[ -z $attached || -f $attached ]] || {
-                echo "::error::The draft already contains an unexpected asset: $attached"
-                exit 1
-              }
-            done <<< "$attached_assets"
-            gh release edit "$TAG" --notes-file "$GITHUB_WORKSPACE/desktop/RELEASE_NOTES.md"
-            gh release upload "$TAG" "${files[@]}" --clobber
-          else
-            echo "::error::A published or ambiguous release already exists for $TAG."
-            exit 1
-          fi
 
   # The check a branch rule requires: green when every build passed, or none was needed.
   passed:

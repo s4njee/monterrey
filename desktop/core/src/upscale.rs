@@ -418,7 +418,7 @@ mod tests {
         }
         let work = tempfile::tempdir().unwrap();
         let state = Upscale::default();
-        let token = "0123456789abcdef0123456789abcdef";
+        let token = "0123456789abcdef0123456789abcdef"; // gitleaks:allow (a test value)
         assert!(Upscale::valid_token(token));
         assert!(!Upscale::valid_token("../scale2.0x_model.bin"));
         state.cancel("comic", token);

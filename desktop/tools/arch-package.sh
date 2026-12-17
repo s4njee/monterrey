@@ -16,7 +16,7 @@ FROM public.ecr.aws/docker/library/archlinux:latest
 RUN pacman -Syu --noconfirm --needed base-devel git rust npm webkit2gtk-4.1 dbus libgcc libstdc++ hicolor-icon-theme \
     && pacman -Scc --noconfirm
 IMAGE
-docker run --rm -e "BUILD_UID=$(id -u)" -e "BUILD_GID=$(id -g)" \
+docker run --rm -e "BUILD_UID=$(id -u)" -e "BUILD_GID=$(id -g)" -e MONTERREY_VERSION -e MONTERREY_COMMIT \
     -v "$scratch/source:/source:ro" -v "$scratch/build:/build" -w /build "$image" bash -euc '
     if (( BUILD_UID == 0 )); then
         useradd -m packager
@@ -26,7 +26,8 @@ docker run --rm -e "BUILD_UID=$(id -u)" -e "BUILD_GID=$(id -g)" \
         useradd -m -o -u "$BUILD_UID" -g packager packager
     fi
     runuser -u packager -- git config --global --add safe.directory /source
-    runuser -u packager -- env MONTERREY_GIT=file:///source makepkg --noconfirm
+    runuser -u packager -- env MONTERREY_GIT=file:///source MONTERREY_VERSION="${MONTERREY_VERSION:-}" \
+        MONTERREY_COMMIT="${MONTERREY_COMMIT:-}" makepkg --noconfirm
 '
 shopt -s nullglob
 packages=("$scratch/build/"*.pkg.tar.zst)

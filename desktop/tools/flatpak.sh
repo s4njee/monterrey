@@ -30,6 +30,7 @@ mkdir -p "$CACHE/home" "$OUT"
 # The manifest, pointed at the mounted source.
 BRANCH=$(git -C "$SOURCE" symbolic-ref --short HEAD)
 sed -e 's|url: \.\./\.\./\.\.|url: file:///src|' -e "s|branch: main|branch: $BRANCH|" \
+  -e "s|^\(        \)CARGO_HOME: \(.*\)|\1CARGO_HOME: \2\n\1MONTERREY_VERSION: '${MONTERREY_VERSION:-}'\n\1MONTERREY_COMMIT: '${MONTERREY_COMMIT:-}'|" \
   "$ROOT/desktop/packaging/flatpak/$APP.yml" >"$CACHE/$APP.yml"
 echo "== $APP from the last commit on $BRANCH"
 

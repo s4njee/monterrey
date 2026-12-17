@@ -22,8 +22,12 @@ import (
 	"monterrey/server/internal/store"
 )
 
-// Version is overridden at build time with -ldflags "-X monterrey/server/internal/httpapi.Version=...".
-var Version = "dev"
+// Version and Commit are set at build time with -ldflags "-X monterrey/server/internal/httpapi.Version=..."
+// (and .Commit=...): the release version, such as 1.2.3 or 1.2.3-rc.1, and the short commit hash.
+var (
+	Version = "dev"
+	Commit  = ""
+)
 
 // APIVersion is bumped on breaking API changes; clients compare it on connect.
 const APIVersion = 1
@@ -212,6 +216,7 @@ func (a *api) info(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"service":           "monterrey",
 		"version":           Version,
+		"commit":            Commit,
 		"apiVersion":        APIVersion,
 		"allowRegistration": a.AllowRegistration,
 	})

@@ -29,11 +29,12 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     for try in 1 2 3 4 5; do go mod download && exit 0; sleep 5; done; exit 1
 COPY server/ ./
 ARG VERSION=dev
+ARG COMMIT=
 ARG TARGETOS=linux
 ARG TARGETARCH
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-    -ldflags "-s -w -X monterrey/server/internal/httpapi.Version=${VERSION}" \
+    -ldflags "-s -w -X monterrey/server/internal/httpapi.Version=${VERSION} -X monterrey/server/internal/httpapi.Commit=${COMMIT}" \
     -o /out/monterrey ./cmd/monterrey \
  && mkdir -p /out/data /out/books
 

@@ -58,9 +58,6 @@ jobs:
   server-binaries:
     name: Server binaries
     runs-on: ubuntu-latest
-    env:
-      CGO_ENABLED: '0'
-      GOFLAGS: -tags=readium_nocloud,nodynamic
     defaults:
       run:
         working-directory: server
@@ -71,22 +68,9 @@ jobs:
           go-version: '1.27'
           cache-dependency-path: server/go.sum
       - name: Build for Linux and macOS, Intel and ARM
-        run: |
-          mkdir -p ../dist
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
-            GOOS=${target%/*} GOARCH=${target#*/} go build -trimpath \
-              -ldflags "-s -w -X monterrey/server/internal/httpapi.Version=dev-${GITHUB_SHA::7}" \
-              -o "../dist/cafe-server_${target%/*}_${target#*/}" ./cmd/monterrey
-          done
-          ls -la ../dist
+        run: ../tools/release/server-binaries.sh "dev-${GITHUB_SHA::7}" "${GITHUB_SHA::7}" ../dist
       - name: The Linux binary starts and answers
-        run: |
-          data=$(mktemp -d)
-          MONTERREY_LISTEN=127.0.0.1:8099 MONTERREY_DATA_DIR="$data" MONTERREY_LIBRARY_ROOT="$data" \
-            MONTERREY_DISCOVERY=false ../dist/cafe-server_linux_amd64 &
-          for _ in $(seq 1 20); do curl -fs 127.0.0.1:8099/healthz >/dev/null && break; sleep 1; done
-          curl -fs 127.0.0.1:8099/api/info | tee /dev/stderr | grep -q "dev-${GITHUB_SHA::7}"
-          kill %1
+        run: ../tools/release/server-smoke.sh "../dist/cafe-server_dev-${GITHUB_SHA::7}_linux_amd64" "dev-${GITHUB_SHA::7}"
       - uses: actions/upload-artifact@v4
         with:
           name: server-binaries
