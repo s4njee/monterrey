@@ -398,7 +398,9 @@ allows it and the app checks the address itself. Not checked: the message in eac
   Before, a server with no account yet said the password was wrong; now both say to create the
   administrator account in a browser. When the server ends an app's sign-in, the sign-in screen
   says why and that downloads and unsent reading are kept. The desktop keeps the client's own
-  words in brackets after its message. Not yet seen on the devices.)*
+  words in brackets after its message. Seen on an Android 16 emulator for a wrong port, `https`
+  to an `http` server, a self-signed certificate, `http` to a public name, a wrong password and
+  a server with no account: each showed its message. Not yet on iOS or the desktop app.)*
 - [ ] When the home address stops answering and there's an away address, the switch needs no
   action.
 
@@ -418,7 +420,8 @@ The server lists files it can't read in Admin.
   page comic by its own 16,384-pixel limit, with a message. The app checks an EPUB for DRM
   before opening it, and the server answers a DRM book indexed by an older version with the
   DRM message, which the web reader now shows. The app and web never see the other files,
-  since the scan doesn't list them. Not yet seen on a device.)*
+  since the scan doesn't list them. On an Android 16 emulator the comic's 20,000-pixel page
+  opens, fitted to the width.)*
 
 **L7.3 — The place never moves (Must, S)** · from B2.3
 - [x] An automated test opens an EPUB mid-chapter, then rotates, resizes and opens the sidebar
@@ -465,6 +468,11 @@ changes if it does.
 **L7.6 — The Android landscape PDF bug (Must, S)** · from B6.1
 - [ ] Reproduce the PDF that drew below its frame on 9 December. Fix it or report it to the
   plugin, with a test file in the sample library.
+  *(17 Dec: reproduced with the sample library's `field-guide.pdf` on an Android 16 emulator.
+  In landscape the page fills the width and its lower two thirds are below the screen. Cause:
+  the plugin maps "fit page" to Readium's `Fit.CONTAIN`, which `readium-adapter-pdfium` 3.4.0
+  ignores, leaving the viewer's fit-width default. The fix belongs in the plugin; the report is
+  drafted in `docs/upstream/flutter-readium-pdf-fit-contain.md`, not filed yet.)*
 
 **L7.7 — Updates keep what's on the device (Must, S)** · New
 - [x] The app's local database has a migration test from the first release candidate's schema
