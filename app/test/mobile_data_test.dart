@@ -20,6 +20,7 @@ void main() {
       expect(serverAddress('reader.local').scheme, 'http');
       expect(serverAddress('100.64.0.5').scheme, 'http');
       expect(serverAddress('[fd00::1]:8080').scheme, 'http');
+      expect(serverAddress('http://127.0.0.1:8080').scheme, 'http');
       expect(serverAddress('reading.example').scheme, 'https');
       for (final address in [
         'http://100.128.0.5',

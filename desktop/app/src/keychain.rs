@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use keyring_core::Entry;
 use monterrey_core::Secrets;
 
+/// Names every saved sign-in: changing it signs every computer out on update
+/// (backlog-v1.md L7.7). The entry inside it is "username@address".
 const SERVICE: &str = "dev.monterrey.desktop";
 
 pub struct Keychain {
@@ -70,4 +72,12 @@ fn default_store() -> Result<std::sync::Arc<keyring_core::CredentialStore>, Stri
 fn default_store() -> Result<std::sync::Arc<keyring_core::CredentialStore>, String> {
     let _ = HashMap::<&str, &str>::new();
     Ok(windows_native_keyring_store::Store::new().map_err(|e| e.to_string())?)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_service_name_never_changes() {
+        assert_eq!(super::SERVICE, "dev.monterrey.desktop");
+    }
 }

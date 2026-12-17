@@ -429,12 +429,22 @@ The server lists files it can't read in Admin.
 The app queues changes made offline, and tests cover replaying them. Sessions last 30 days by
 default. Not checked: whether an app's token expires the same way, and what happens to unsent
 changes if it does.
-- [ ] A device kept offline for a week, with reading, highlights and a bookmark, sends everything
+- [x] A device kept offline for a week, with reading, highlights and a bookmark, sends everything
   when it returns.
-- [ ] A device whose sign-in expired or was revoked while offline asks to sign in again, then
+- [x] A device whose sign-in expired or was revoked while offline asks to sign in again, then
   sends its unsent changes. Its downloads stay.
-- [ ] Two devices that read the same book offline meet at **Jump or Stay**, and neither place is
+  *(17 Dec, both in `app/test/offline_return_test.dart`: the app's own session and database
+  against a local server. Changes a week old, retried 40 times, are all sent; a revoked token
+  signs the app out with a reason, keeps the queue and the download, and sends all three after
+  signing in again. App tokens never expire on their own: device tokens have no expiry, only
+  revocation (`server/internal/httpapi/auth.go`). The test found that the app refused `http` to
+  `127.0.0.1`; loopback now counts as local.)*
+- [x] Two devices that read the same book offline meet at **Jump or Stay**, and neither place is
   lost without that question.
+  *(17 Dec, in tests: the server keeps the place read last whatever order they arrive in
+  (`TestSyncAcrossSessions`); the app asks when the server's place is newer and differs by more
+  than a page (`sync_test.dart`); Stay saves this place after the other device's even with a
+  slow clock (`offline_return_test.dart`). Not yet tried with two devices.)*
 
 **L7.5 — Downloads survive interruptions (Must, S)** · New
 - [ ] A download continues or restarts cleanly after each of: the app being closed by the
@@ -446,9 +456,15 @@ changes if it does.
   plugin, with a test file in the sample library.
 
 **L7.7 — Updates keep what's on the device (Must, S)** · New
-- [ ] The app's local database has a migration test from the first release candidate's schema
+- [x] The app's local database has a migration test from the first release candidate's schema
   onward. The desktop's profile has the same.
-- [ ] No update asks for a sign-in again or downloads a book again.
+- [x] No update asks for a sign-in again or downloads a book again.
+  *(17 Dec: `app/test/upgrade_test.dart` opens `test/fixtures/rc1-library.sql` (schema 3, one
+  of each record) with an rc.1 sign-in, offline: still signed in, the book still downloaded,
+  the queue, marks, settings and place intact. `desktop/core/tests/upgrade.rs` does the same for
+  a schema 1 profile with its keychain entry and a downloaded server book; renaming the keychain
+  entry fails it, and `keychain.rs` pins the service name. A schema change must keep both
+  passing.)*
 
 **L7.8 — A library of ordinary size (Should, S)** · from B16.11
 - [ ] With 5,000 books, the first scan finishes without help, and the library opens within

@@ -49,6 +49,8 @@ Uri serverAddress(String input) {
 bool _localHost(String host) {
   final address = InternetAddress.tryParse(host);
   if (address == null) return host.endsWith('.local');
+  // Loopback never leaves the device, so plain HTTP to it is safe.
+  if (address.isLoopback) return true;
   final bytes = address.rawAddress;
   if (bytes.length == 4) {
     return bytes[0] == 10 ||
