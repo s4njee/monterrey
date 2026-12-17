@@ -143,39 +143,70 @@ macOS (retried), and a Windows bug where the desktop never recognised its downlo
 Today a `v*` tag publishes only the server image. A `desktop-v*` tag drafts a release with the
 Linux packages. The `.dmg` and `.msi` are workflow artifacts, which expire and need a GitHub
 sign-in to download. There are no tags and no releases.
-- [ ] Pushing `v1.2.3` produces one draft release holding the server binaries, the four Linux
+- [x] Pushing `v1.2.3` produces one draft release holding the server binaries, the four Linux
   packages, the `.dmg`, the `.msi`, the APKs, the `.ipa` and `SHA256SUMS`, and pushes the image.
-- [ ] If one platform fails, the draft stays a draft and says what is missing.
-- [ ] File names say what they are without reading the docs, for example
+- [x] If one platform fails, the draft stays a draft and says what is missing.
+- [x] File names say what they are without reading the docs, for example
   `cafe-desktop_1.2.3_amd64.deb` and `cafe-android_1.2.3_arm64.apk`.
+
+*Done 17 December 2026:* [release.yml](.github/workflows/release.yml) runs on `v*` tags and calls
+each installer workflow with the version. Running it by hand rehearses a version without
+publishing. The `1.0.0-rc.1` rehearsal on the public repository built all 14 files with no
+platform missing, and its checksums verified. An earlier rehearsal stopped at the last step, and
+its notes listed what was missing. The first draft and image push come with the first candidate
+tag (L2.5).
 
 **L2.2 — One version number (Must, S)** · New
 Today the app is `1.0.0+1`, the desktop is `0.1.0`, and the server takes its version from the
 tag. The app's About box has `1.0.0` typed in.
-- [ ] One version is set in one place. The tag fails early if `pubspec.yaml`, `Cargo.toml` or
+- [x] One version is set in one place. The tag fails early if `pubspec.yaml`, `Cargo.toml` or
   `tauri.conf.json` disagree with it.
-- [ ] Android's version code rises with every release, without anyone editing it.
-- [ ] Every client shows its real version and commit. The server's shows in Admin and
+- [x] Android's version code rises with every release, without anyone editing it.
+- [x] Every client shows its real version and commit. The server's shows in Admin and
   `/api/info`.
+
+*Done 17 December 2026:* `tools/release/version.sh set 1.2.3` writes `pubspec.yaml` and
+`desktop/Cargo.toml`. `tauri.conf.json` no longer has a version of its own. The release's first
+job fails if the tag and the files disagree. The version code comes from the tag: X·1000000 +
+Y·10000 + Z·100, plus the rc number, or 99 for the release itself. `1.0.0-rc.1` is 1000001 and
+`1.0.0` is 1000099. All three APKs carry it, and so does the `.ipa`. Packages keep the
+digits-only version (`1.0.0`), as MSI and iOS require. The About boxes, Admin and `/api/info`
+show the full version and the commit, for example `1.0.0-rc.1 (ba89c90)`. Other builds show
+`dev` or `1.0.0-dev` with the commit.
 
 **L2.3 — Checksums instead of signing keys (Must, S)** · from B1.4
 Today the desktop release job stops unless a GPG key is configured.
 - [ ] The release carries `SHA256SUMS` and GitHub build attestations, so
   `gh attestation verify <file> --repo <owner>/<repo>` proves a file came from this workflow.
-- [ ] GPG signing becomes optional: used when a key is configured, skipped when not.
+- [x] GPG signing becomes optional: used when a key is configured, skipped when not.
+
+*17 December 2026:* every file is attested in the release job. The rehearsal skipped GPG with no
+key configured. Attestation runs only for a real tag, so the first box waits for the first
+candidate.
 
 **L2.4 — Release candidates (Must, S)** · New
 - [ ] A tag such as `v1.0.0-rc.1` makes a pre-release and doesn't move the image's `latest`.
+  *Set up 17 December 2026; proven by the first candidate tag.*
 - [ ] Every story in step 4 is checked on a candidate, not on a build from source.
 
 **L2.5 — Released from the public repository (Must, S)** · New
 People download from the public repository, so the tag, the workflow run and the secrets must
 live there. Today publishing to it is a manual step.
-- [ ] One script publishes: it prepares the public history, scans for secrets and private
+- [x] One script publishes: it prepares the public history, scans for secrets and private
   addresses, pushes, and tags.
 - [ ] The Android key is an Actions secret on the public repository, and the image package is
   public.
 - [ ] The first candidate proves the whole path before `v1.0.0` is tagged.
+
+*17 December 2026:* `tools/release/publish.sh [--dry-run] [vX.Y.Z]` does the following:
+- Clones `main` and rewrites the private text from a local, ignored file.
+- Checks that none of that text is left.
+- Scans the new commits with gitleaks.
+- Pushes only if the public `main` fast-forwards.
+- With a version, tags the release on both repositories.
+
+It published L2's three commits. The tag, the package's visibility and the Android key are still
+to do.
 
 ---
 
