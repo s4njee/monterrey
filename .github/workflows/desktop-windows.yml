@@ -3,21 +3,50 @@ name: Desktop Windows build
 on:
   push:
     branches: [main]
-    paths: &windows-paths
+    paths:
       - .github/workflows/desktop-windows.yml
       - desktop/**
       - web/**
       - design/*.json
   pull_request:
-    paths: *windows-paths
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  # A branch rule requires the "passed" job below, which must report on every pull request.
+  # So the workflow starts for all of them, and this job decides whether to build: only when
+  # the pull request touches the desktop (keep the patterns in step with the push paths above).
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          build=true
+          if [[ -n $PR ]]; then
+            build=false
+            while read -r file; do
+              case $file in .github/workflows/desktop-windows.yml|desktop/*|web/*|design/*.json) build=true ;; esac
+            done < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
+          fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
   windows:
     name: Build and test Windows x64
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -56,3 +85,20 @@ jobs:
           name: desktop-windows-x64
           path: windows-dist/
           if-no-files-found: error
+
+  # The check a branch rule requires: green when every build passed, or none was needed.
+  passed:
+    name: Desktop Windows build passed
+    if: always()
+    needs: [changes, windows]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - run: |
+          [[ "${{ needs.changes.result }}" == success ]] || exit 1
+          for result in "${{ needs.windows.result }}"; do
+            [[ $result == success || $result == skipped ]] || exit 1
+          done

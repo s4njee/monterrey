@@ -8,16 +8,16 @@ name: App builds
 on:
   push:
     branches: [main]
-    paths: &app-paths
+    paths:
       - .github/workflows/app-builds.yml
       - app/**
       - design/*.json
   pull_request:
-    paths: *app-paths
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: app-builds-${{ github.ref }}
@@ -28,8 +28,37 @@ defaults:
     working-directory: app
 
 jobs:
+  # A branch rule requires the "passed" job below, which must report on every pull request.
+  # So the workflow starts for all of them, and this job decides whether to build: only when
+  # the pull request touches the app (keep the patterns in step with the push paths above).
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          build=true
+          if [[ -n $PR ]]; then
+            build=false
+            while read -r file; do
+              case $file in .github/workflows/app-builds.yml|app/*|design/*.json) build=true ;; esac
+            done < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
+          fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
   android:
     name: Android APK
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -62,6 +91,8 @@ jobs:
 
   ios:
     name: iOS app (unsigned)
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -88,3 +119,20 @@ jobs:
           path: dist/*.ipa
           if-no-files-found: error
           retention-days: 14
+
+  # The check a branch rule requires: green when every build passed, or none was needed.
+  passed:
+    name: App builds passed
+    if: always()
+    needs: [changes, android, ios]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - run: |
+          [[ "${{ needs.changes.result }}" == success ]] || exit 1
+          for result in "${{ needs.android.result }}" "${{ needs.ios.result }}"; do
+            [[ $result == success || $result == skipped ]] || exit 1
+          done

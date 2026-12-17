@@ -7,17 +7,17 @@ on:
   push:
     branches: [main]
     tags: ['desktop-v*']
-    paths: &desktop-paths
+    paths:
       - .github/workflows/desktop-release.yml
       - desktop/**
       - web/**
       - design/*.json
   pull_request:
-    paths: *desktop-paths
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 defaults:
   run:
@@ -28,8 +28,37 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A branch rule requires the "passed" job below, which must report on every pull request.
+  # So the workflow starts for all of them, and this job decides whether to build: only when
+  # the pull request touches the desktop (keep the patterns in step with the push paths above).
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          build=true
+          if [[ -n $PR ]]; then
+            build=false
+            while read -r file; do
+              case $file in .github/workflows/desktop-release.yml|desktop/*|web/*|design/*.json) build=true ;; esac
+            done < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename')
+          fi
+          echo "build=$build" | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.platform }}
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -210,3 +239,20 @@ jobs:
             echo "::error::A published or ambiguous release already exists for $TAG."
             exit 1
           fi
+
+  # The check a branch rule requires: green when every build passed, or none was needed.
+  passed:
+    name: Desktop packages passed
+    if: always()
+    needs: [changes, build]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - run: |
+          [[ "${{ needs.changes.result }}" == success ]] || exit 1
+          for result in "${{ needs.build.result }}"; do
+            [[ $result == success || $result == skipped ]] || exit 1
+          done
