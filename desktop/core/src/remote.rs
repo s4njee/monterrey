@@ -22,7 +22,7 @@ pub enum Error {
 impl Error {
     pub fn message(&self) -> String {
         match self {
-            Error::Network(e) => format!("The server can't be reached ({e})."),
+            Error::Network(e) => network_message(e),
             Error::Status(_, m) => m.clone(),
         }
     }
@@ -292,6 +292,30 @@ impl Client {
     }
 }
 
+/// Says what went wrong reaching a server and what to try (backlog-v1.md L7.1),
+/// from the HTTP client's own words, which follow in brackets for a bug report.
+pub(crate) fn network_message(raw: &str) -> String {
+    let has = |words: &[&str]| words.iter().any(|w| raw.contains(w));
+    let said = if has(&["No space left", "os error 28", "os error 112", "not enough space"]) {
+        "This computer's disk is full. Free some space, then try again."
+    } else if has(&["certificate", "Certificate"]) {
+        "The server's HTTPS certificate isn't trusted. A self-signed certificate won't work: use an \
+         address with a trusted certificate, or the server's http:// address on your home network."
+    } else if has(&["InvalidContentType", "corrupt message"]) {
+        "That address doesn't speak HTTPS. Try it with http:// instead."
+    } else if has(&["Connection refused", "os error 111", "os error 61", "os error 10061"]) {
+        "Nothing answered at that address. Check the port number, and that the server is running."
+    } else if has(&["lookup address", "Name or service not known", "nodename nor servname", "No such host"]) {
+        "That server name wasn't found. Check the address for typing mistakes."
+    } else if has(&["timeout", "timed out", "Timeout"]) {
+        "The server didn't answer in time. Check that it is running and that this computer is on \
+         its network, or add an away address."
+    } else {
+        "The server can't be reached. Check the address, and that the server is running."
+    };
+    format!("{said} ({raw})")
+}
+
 fn short(message: &str) -> String {
     message.chars().take(160).collect()
 }
@@ -446,5 +470,29 @@ mod tests {
         assert_eq!(disposition_filename("attachment; filename=\"../../etc/passwd\""), Some("passwd".into()));
         assert_eq!(disposition_filename("attachment; filename=\"..\""), None);
         assert_eq!(disposition_filename("attachment"), None);
+    }
+}
+
+#[cfg(test)]
+mod network_message_tests {
+    use super::network_message;
+
+    // The client's words for each case, as seen on Linux (backlog-v1.md L7.1).
+    #[test]
+    fn each_failure_names_its_next_step() {
+        let cases = [
+            ("io: Connection refused (os error 111)", "Nothing answered"),
+            ("io: failed to lookup address information: Name or service not known", "That server name wasn't found"),
+            ("timeout: connect", "The server didn't answer in time"),
+            ("io: invalid peer certificate: Other(OtherError(CaUsedAsEndEntity))", "The server's HTTPS certificate isn't trusted"),
+            ("io: invalid peer certificate: UnknownIssuer", "The server's HTTPS certificate isn't trusted"),
+            ("io: received corrupt message of type InvalidContentType", "That address doesn't speak HTTPS"),
+            ("No space left on device (os error 28)", "This computer's disk is full"),
+            ("something new", "The server can't be reached"),
+        ];
+        for (raw, want) in cases {
+            let said = network_message(raw);
+            assert!(said.starts_with(want) && said.ends_with(&format!("({raw})")), "{raw}: {said}");
+        }
     }
 }

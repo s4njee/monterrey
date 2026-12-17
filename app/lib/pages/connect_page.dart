@@ -37,7 +37,7 @@ class _ConnectPageState extends State<ConnectPage> {
   final _password = TextEditingController();
   bool _busy = false;
   bool _obscure = true;
-  String? _error;
+  late String? _error = widget.signIn ? widget.session.signedOutReason : null;
 
   StreamSubscription<List<DiscoveredServer>>? _discovering;
   List<DiscoveredServer> _found = const [];

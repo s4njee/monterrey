@@ -115,17 +115,21 @@ class MonterreyApi {
       final status = error.response?.statusCode;
       if (status == 401 && token != null) onUnauthorized?.call();
       if (status == null) {
+        if (_notHttps(error)) {
+          throw const AppError(
+            'That address doesn’t use HTTPS. Try it with http:// instead.',
+          );
+        }
         if (error.type == DioExceptionType.badCertificate ||
             error.error is HandshakeException) {
           throw const AppError(
-            'The server’s HTTPS certificate could not be verified.',
+            'The server’s HTTPS certificate isn’t trusted. A self-signed '
+            'certificate won’t work: use an address with a trusted '
+            'certificate, or the server’s http:// address on your home network.',
           );
         }
         onUnreachable?.call();
-        throw const AppError(
-          'Could not reach the server. Check your connection and try again.',
-          unreachable: true,
-        );
+        throw AppError(unreachableMessage(error), unreachable: true);
       }
       final message = switch (status) {
         401 when token == null => 'Check your username and password.',
@@ -139,6 +143,16 @@ class MonterreyApi {
       throw AppError(message, status: status);
     } on TypeError {
       throw const AppError('The server returned an unexpected response.');
+    }
+  }
+
+  /// Whether the server has no accounts yet, so every sign-in fails until
+  /// someone creates the first one in a browser.
+  Future<bool> needsSetup() async {
+    try {
+      return (await _request<Json>('/api/setup'))['needsSetup'] == true;
+    } on AppError {
+      return false;
     }
   }
 
@@ -160,7 +174,7 @@ class MonterreyApi {
       }
     } on AppError catch (error) {
       if (error.unreachable ||
-          error.message.contains('certificate') ||
+          error.message.contains('HTTPS') ||
           error.message.contains('version')) {
         rethrow;
       }
@@ -346,4 +360,34 @@ class MonterreyApi {
   );
 
   void close() => _http.close();
+}
+
+/// Whether a TLS handshake failed because the address answers plain HTTP.
+bool _notHttps(DioException error) {
+  final cause = error.error;
+  return cause is HandshakeException &&
+      '$cause'.toUpperCase().contains('WRONG_VERSION_NUMBER');
+}
+
+/// What to try when the server can't be reached (backlog-v1.md L7.1).
+String unreachableMessage(DioException error) {
+  final cause = error.error;
+  if (error.type == DioExceptionType.connectionTimeout ||
+      error.type == DioExceptionType.receiveTimeout) {
+    return 'The server didn’t answer in time. Check that it is running and '
+        'that this device is on its network.';
+  }
+  if (cause is SocketException) {
+    final code = cause.osError?.errorCode;
+    final said = '${cause.message} ${cause.osError?.message}';
+    if (said.contains('Failed host lookup') || said.contains('nodename')) {
+      return 'That server name wasn’t found. Check the address for typing '
+          'mistakes.';
+    }
+    if (code == 111 || code == 61 || said.contains('refused')) {
+      return 'Nothing answered at that address. Check the port number, and '
+          'that the server is running.';
+    }
+  }
+  return 'Could not reach the server. Check your connection and try again.';
 }

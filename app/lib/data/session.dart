@@ -70,6 +70,10 @@ class Session extends ChangeNotifier {
   /// Asks an address for /healthz; tests replace it.
   Future<bool> Function(Uri) healthy = answersHealthz;
   String? username;
+
+  /// Why this device was signed out, shown on the sign-in screen; null when
+  /// the person signed out themselves.
+  String? signedOutReason;
   String? _token;
   int? _userId;
   MonterreyApi? api;
@@ -308,11 +312,20 @@ class Session extends ChangeNotifier {
     final login = MonterreyApi(active ?? server!);
     try {
       final model = await deviceModel();
-      final result = await login.login(
-        name.trim(),
-        password,
-        deviceName: model,
-      );
+      final Json result;
+      try {
+        result = await login.login(name.trim(), password, deviceName: model);
+      } on AppError catch (error) {
+        if (error.status == 401 && await login.needsSetup()) {
+          throw AppError(
+            'This server has no accounts yet. Open ${login.server} in a browser '
+            'to create the administrator account, then sign in here.',
+            status: 409,
+          );
+        }
+        rethrow;
+      }
+      signedOutReason = null;
       final user = result['user'] as Json;
       _userId = user['id'] as int;
       username = user['username'] as String;
@@ -334,7 +347,12 @@ class Session extends ChangeNotifier {
       active ?? server!,
       token: token,
       onUnauthorized: () {
-        if (_token == token) unawaited(_expire().catchError((Object _) {}));
+        if (_token == token) {
+          signedOutReason =
+              'The server ended this device’s sign-in. Sign in again: your '
+              'downloads and the reading not yet sent are kept.';
+          unawaited(_expire().catchError((Object _) {}));
+        }
       },
       onUnreachable: _unreachable,
     );

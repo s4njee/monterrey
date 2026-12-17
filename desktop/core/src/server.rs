@@ -986,7 +986,20 @@ impl Core {
         }
         let reply = match attempt {
             Ok(r) => r,
-            Err(Error::Status(401, _)) => return Response::error(401, "The username or password isn't right."),
+            Err(Error::Status(401, _)) => {
+                // A new server has no accounts: every sign-in fails until one is made.
+                let setup = Client::new(&used, None).json("GET", "/api/setup", None);
+                if setup.is_ok_and(|s| s["needsSetup"] == true) {
+                    return Response::error(
+                        409,
+                        &format!(
+                            "This server has no accounts yet. Open {used} in a browser to create the \
+                             administrator account, then sign in here."
+                        ),
+                    );
+                }
+                return Response::error(401, "The username or password isn't right.");
+            }
             Err(Error::Status(404 | 405, _)) => return Response::error(422, "That address isn't a Monterrey server."),
             Err(Error::Status(s, m)) => return Response::error(s, &m),
             Err(e) => return Response::error(502, &e.message()),

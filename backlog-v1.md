@@ -392,6 +392,13 @@ allows it and the app checks the address itself. Not checked: the message in eac
   name, a self-signed certificate, a wrong password, and a server that has no account yet.
 - [ ] Each message names the problem and the next step. None is a raw exception or a spinner
   that never ends.
+  *(17 Dec, in code: the app and the desktop now tell apart a refused port, a name that isn't
+  found, a timeout, a self-signed certificate and `https` to an `http` server, each with what to
+  try (`app/test/connection_messages_test.dart`, `desktop/core/tests/connection_messages.rs`).
+  Before, a server with no account yet said the password was wrong; now both say to create the
+  administrator account in a browser. When the server ends an app's sign-in, the sign-in screen
+  says why and that downloads and unsent reading are kept. The desktop keeps the client's own
+  words in brackets after its message. Not yet seen on the devices.)*
 - [ ] When the home address stops answering and there's an away address, the switch needs no
   action.
 
