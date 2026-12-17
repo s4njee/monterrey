@@ -153,8 +153,9 @@ sign-in to download. There are no tags and no releases.
 each installer workflow with the version. Running it by hand rehearses a version without
 publishing. The `1.0.0-rc.1` rehearsal on the public repository built all 14 files with no
 platform missing, and its checksums verified. An earlier rehearsal stopped at the last step, and
-its notes listed what was missing. The first draft and image push come with the first candidate
-tag (L2.5).
+its notes listed what was missing. Tagging `v1.0.0-rc.1` then drafted
+[the release](https://github.com/s4njee/cafe/releases/tag/v1.0.0-rc.1) with the 14 files and
+`SHA256SUMS`, and pushed the image.
 
 **L2.2 — One version number (Must, S)** · New
 Today the app is `1.0.0+1`, the desktop is `0.1.0`, and the server takes its version from the
@@ -176,17 +177,18 @@ show the full version and the commit, for example `1.0.0-rc.1 (ba89c90)`. Other 
 
 **L2.3 — Checksums instead of signing keys (Must, S)** · from B1.4
 Today the desktop release job stops unless a GPG key is configured.
-- [ ] The release carries `SHA256SUMS` and GitHub build attestations, so
+- [x] The release carries `SHA256SUMS` and GitHub build attestations, so
   `gh attestation verify <file> --repo <owner>/<repo>` proves a file came from this workflow.
 - [x] GPG signing becomes optional: used when a key is configured, skipped when not.
 
-*17 December 2026:* every file is attested in the release job. The rehearsal skipped GPG with no
-key configured. Attestation runs only for a real tag, so the first box waits for the first
-candidate.
+*Done 17 December 2026:* on `v1.0.0-rc.1`, `sha256sum -c` passed, and `gh attestation verify`
+traced the `.deb` and the Linux server to `release.yml` at the tag. No GPG key is configured, so
+the release went ahead without signatures.
 
 **L2.4 — Release candidates (Must, S)** · New
-- [ ] A tag such as `v1.0.0-rc.1` makes a pre-release and doesn't move the image's `latest`.
-  *Set up 17 December 2026; proven by the first candidate tag.*
+- [x] A tag such as `v1.0.0-rc.1` makes a pre-release and doesn't move the image's `latest`.
+  *17 December 2026:* `v1.0.0-rc.1` is a draft pre-release. Its image has only the
+  `1.0.0-rc.1` tag; `latest`, `1.0` and `1` don't exist yet.
 - [ ] Every story in step 4 is checked on a candidate, not on a build from source.
 
 **L2.5 — Released from the public repository (Must, S)** · New
@@ -195,8 +197,11 @@ live there. Today publishing to it is a manual step.
 - [x] One script publishes: it prepares the public history, scans for secrets and private
   addresses, pushes, and tags.
 - [ ] The Android key is an Actions secret on the public repository, and the image package is
-  public.
-- [ ] The first candidate proves the whole path before `v1.0.0` is tagged.
+  public. *The package is public: it took the repository's visibility, and an anonymous pull
+  of `ghcr.io/s4njee/cafe:1.0.0-rc.1` ran and reported its version. The Android key waits for
+  L5.1.*
+- [ ] The first candidate proves the whole path before `v1.0.0` is tagged. *`v1.0.0-rc.1` proved
+  tag → builds → draft → image. A candidate with the Android key (L5.1) still has to.*
 
 *17 December 2026:* `tools/release/publish.sh [--dry-run] [vX.Y.Z]` does the following:
 - Clones `main` and rewrites the private text from a local, ignored file.
@@ -205,8 +210,7 @@ live there. Today publishing to it is a manual step.
 - Pushes only if the public `main` fast-forwards.
 - With a version, tags the release on both repositories.
 
-It published L2's three commits. The tag, the package's visibility and the Android key are still
-to do.
+It published L2's commits and tagged `v1.0.0-rc.1`.
 
 ---
 

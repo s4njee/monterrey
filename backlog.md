@@ -95,8 +95,9 @@ The public repository's run of 9 December failed in two jobs: the Go tests (`htt
 *Done 16 December 2026:* see L1.2 in backlog-v1.md for what was checked and where.
 
 **B1.2 — The first published server image (P0, S)** · was SRV-1
-The workflow, Compose file and quick start are written but not committed, and no tag exists.
-- [ ] Commit the work, push the first `v*` tag, and make the package public.
+- [x] Commit the work, push the first `v*` tag, and make the package public.
+  *17 December 2026:* `v1.0.0-rc.1` published `ghcr.io/s4njee/cafe:1.0.0-rc.1` (amd64 and
+  arm64). It is public and pulls without signing in.
 - [ ] Follow the README's quick start on a clean machine, on Intel and on ARM.
 
 **B1.3 — An app install that lasts (P0, M)** · was A1.2, PR-1, S6.3.1, S6.3.2
