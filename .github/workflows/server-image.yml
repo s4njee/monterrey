@@ -23,7 +23,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: server-image-${{ github.ref }}
+  # A release (release.yml) runs in a group of its own: never cancelled by, or queued behind,
+  # the builds of a push.
+  group: server-image-${{ github.ref }}${{ inputs.version && format('-release-{0}', inputs.version) || '' }}
   cancel-in-progress: true
 
 jobs:
