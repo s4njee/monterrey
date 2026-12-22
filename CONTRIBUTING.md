@@ -3,9 +3,10 @@
 Bug reports and ideas are welcome. Please [open an issue](https://github.com/s4njee/cafe/issues)
 instead of a pull request.
 
-Cafe is developed in a separate repository, and each update here is published from it. A pull
-request merged here would block the next update, so pull requests can't be merged. If you've
-already worked out a fix, describe it in an issue or link to your branch.
+Cafe is developed in [s4njee/monterrey](https://github.com/s4njee/monterrey) and published to
+[s4njee/cafe](https://github.com/s4njee/cafe). A pull request merged into `cafe` would block the next
+update, so pull requests can't be merged there. If you've already worked out a fix, describe it in
+an issue or link to your branch.
 
 ## Reporting a bug
 

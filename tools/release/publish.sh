@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Publishes main to the public repository, and optionally tags a release there:
+# Publishes main from s4njee/monterrey, where Cafe is developed, to s4njee/cafe, and optionally
+# tags a release there:
 #   tools/release/publish.sh                 # publish main
 #   tools/release/publish.sh v1.0.0-rc.1     # publish main and tag it (the tag starts release.yml)
 #   tools/release/publish.sh --dry-run [vX]  # do everything but push
 #
-# Local branches never go to the public repository directly. This script clones main, rewrites
+# Both repositories are public, so this hides nothing that monterrey already shows. The rewrite
+# stays because cafe's history was made with it: without it, the push would not fast-forward.
+#
+# Local branches never go to cafe directly. This script clones main, rewrites
 # its whole history to replace private text (tools/release/publish.private: file, text and
 # replacement, tab-separated; not committed), checks that none of that text is left, scans the
 # new commits for secrets with gitleaks, and pushes only if the public main fast-forwards.
 # The rewrite is deterministic, so commits published before keep their hashes.
-# A tag is also pushed to origin, on the private commit it was made from.
+# A tag is also pushed to origin, on the commit it was made from. Only cafe builds the release.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 public=${CAFE_PUBLIC_REPO:-git@github.com:s4njee/cafe.git}
@@ -66,7 +70,7 @@ say "rewriting history"
 FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch -f --tree-filter "sh $filter" -- main >/dev/null 2>&1 ||
     die "git filter-branch failed"
 # Only the rewritten main stays: not filter-branch's backup of the original, nor the clone's
-# references to the private repository.
+# references to the development repository.
 git update-ref -d refs/original/refs/heads/main
 git remote remove origin
 

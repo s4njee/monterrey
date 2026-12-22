@@ -384,9 +384,8 @@ reading tools on every client.
 
 ## Contributing
 
-Bug reports and ideas are welcome as [issues](https://github.com/s4njee/cafe/issues). Pull requests
-can't be merged here, because this repository is published from another one:
-[CONTRIBUTING.md](CONTRIBUTING.md) explains.
+Bug reports and ideas are welcome as [issues](https://github.com/s4njee/cafe/issues). Please
+open one instead of a pull request: [CONTRIBUTING.md](CONTRIBUTING.md) explains why.
 
 ## License
 
