@@ -30,8 +30,8 @@ There are also `make deploy-server`, `make deploy-ios` and `make deploy-status` 
 | Data | `./data` (SQLite database, covers, cache) |
 | Mac | `192.168.50.248`, which builds and installs the app on the iPad Air (M2) |
 
-The server indexes **EPUB, CBZ, CBR and PDF** files only. Everything else in the books folder
-is ignored, including audiobooks and CB7 comics. Since PDF support (backlog F1.1) the piano
+The server indexes **EPUB, PDF, CBZ, CBR, CB7 and CBT** files. Files it can't read in the books folder
+are ignored, including audiobooks. Since PDF support (backlog F1.1) the piano
 scores and other PDFs in these folders are indexed as books too. A book that is in both
 folders appears twice, once in each library.
 
@@ -459,4 +459,4 @@ once.
 | Server isn't listed under **On this network** | The device must be on the same network, and multicast must not be blocked (some guest or mesh Wi-Fi networks isolate clients). On iOS, check **Settings → Privacy & Security → Local Network → Monterrey**. Check from a computer with `avahi-browse -rt _monterrey._tcp`. You can always type the address instead. |
 | Port already in use after updating | With host networking, the server binds `MONTERREY_PORT` on the machine itself. Pick a free port in `.env` and redeploy. |
 | App can't reach the server | The iPad must be on the same network. Check `tools/deploy.sh status`, and that the address has the port (`:8080`). Plain `http://` works only for LAN IP addresses and `.local` names. Use `https://` for anything else. |
-| A book is missing | Only EPUB, CBZ and PDF are indexed. **Admin → Libraries** lists files that failed to open. |
+| A book is missing | The server indexes EPUB, PDF, CBZ, CBR, CB7 and CBT. **Admin → Libraries** lists files that failed to open. |

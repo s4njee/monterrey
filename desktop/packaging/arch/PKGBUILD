@@ -13,7 +13,7 @@ pkgver=0.1.0.r0.g0000000
 pkgrel=1
 pkgdesc='A small EPUB, PDF and comic reader'
 arch=('x86_64' 'aarch64')
-url='https://github.com/s4njee/monterrey'
+url='https://github.com/s4njee/cafe'
 # CBR support compiles in UnRAR's source, under its own licence (installed below).
 license=('MIT' 'LicenseRef-UnRAR')
 depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'gdk-pixbuf2' 'libsoup3' 'dbus'
@@ -25,7 +25,7 @@ conflicts=('monterrey-desktop')
 # makepkg's LTO flags clash with the C++ UnRAR objects Cargo links; Cargo does its own LTO.
 # The release profile strips symbols, so a -debug package would be empty.
 options=('!lto' '!debug')
-source=("monterrey::git+${MONTERREY_GIT:-https://github.com/s4njee/monterrey.git}")
+source=("monterrey::git+${MONTERREY_GIT:-https://github.com/s4njee/cafe.git}")
 sha256sums=('SKIP')
 
 pkgver() {

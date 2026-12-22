@@ -1,5 +1,7 @@
 # Runtime data (database, covers, backups)
 /data/
+# make server-dev
+/data-dev/
 .env
 
 # Sample library downloads

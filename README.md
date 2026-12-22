@@ -329,19 +329,20 @@ cafe/
 
 | Tool | Version | Notes |
 |---|---|---|
-| Go | 1.27 | Optional: `tools/go` runs it in Docker when it isn't installed |
+| Go | 1.27 | Needed for `make server-dev`. For tests and checks, `tools/go` runs it in Docker when it isn't installed |
 | Node | 26 | Web reader |
 | Flutter | 3.50 (Dart 3.14) | App. Android needs the API 37 platform; iOS needs Xcode on a Mac |
 | Rust | stable | Desktop, with the WebKitGTK 4.1 development packages on Linux |
 | Docker | 29+ | Server image, and the clean-room CI run |
+| Python | 3 with [Pillow](https://pypi.org/project/pillow/) | `make sample-library` builds its test books with it |
 
 ```bash
 make sample-library   # download public-domain EPUBs and build EPUB, PDF and comic fixtures
-make server-dev       # the server on :8080, serving web/dist if built
+make server-dev       # the server on :8080, serving web/dist if built; add the sample library in Admin
 make web-dev          # Vite dev server, proxying /api to :8080
 make app-run          # the app on a connected device or emulator
 make desktop-run      # the desktop reader
-make test             # Go, web and Flutter tests
+make test             # Go, web and Flutter tests (the Go tests need the sample library)
 make lint             # token check, go vet + staticcheck, tsc + oxlint, flutter analyze
 make ci-local         # every CI job in fresh containers, against a clean checkout
 ```
@@ -359,13 +360,13 @@ recorded in [docs/adr](docs/adr/).
 The first release is about trust, not features: installers people can download, upgrades that keep
 everything, and a reading loop that survives bad files, bad networks and expired sign-ins.
 
-| Step | What it gives |
-|---|---|
-| **1. Land and go green** | Every CI job passes on GitHub |
-| **2. One tag, one release page** | Server binaries and image, Linux packages, a `.dmg`, an `.msi`, an Android APK and an iOS `.ipa`, with checksums |
-| **3. The basic loop holds** | Upgrades, broken files, bad networks and expired sign-ins all end well |
-| **4. Proven by use** | Real devices, a fortnight of daily reading, and one person who isn't the author |
-| **5. Written down, then tagged** | An install guide that matches the release, then `v1.0.0` |
+| Step | What it gives | Status |
+|---|---|---|
+| **1. Land and go green** | Every CI job passes on GitHub | Done |
+| **2. One tag, one release page** | Server binaries and image, Linux packages, a `.dmg`, an `.msi`, an Android APK and an iOS `.ipa`, with checksums | Rehearsed with a draft `v1.0.0-rc.1`; Android signing is left |
+| **3. The basic loop holds** | Upgrades, broken files, bad networks and expired sign-ins all end well | Under way |
+| **4. Proven by use** | Real devices, a fortnight of daily reading, and one person who isn't the author | Next |
+| **5. Written down, then tagged** | An install guide that matches the release, then `v1.0.0` | Next |
 
 Every story is in [backlog-v1.md](backlog-v1.md). After that, [backlog.md](backlog.md) holds the
 work toward a full-featured reader: series, reading lists, read aloud, PDF highlights, and the same
