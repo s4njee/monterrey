@@ -2,7 +2,7 @@
 
 Monterrey runs in two places:
 
-- **The server** runs in Docker on this Linux machine. It serves the library, the API and the
+- **The server** runs in Docker on a Linux machine. It serves the library, the API and the
   web reader (open it in any browser on the LAN).
 - **The iOS app** is built on a Mac and installed on an iPad or iPhone. Linux can't build iOS apps,
   so `tools/deploy.sh` copies the app to the Mac over SSH, builds it there with Xcode, and
@@ -18,17 +18,19 @@ tools/deploy.sh devices   # devices connected to the Mac, and your Apple signing
 
 There are also `make deploy-server`, `make deploy-ios` and `make deploy-status` aliases.
 
-## Current setup
+## Example setup
+
+The names, addresses and folders in this guide are examples. Put your own in their place.
 
 | | |
 |---|---|
-| Server | <http://192.168.50.4:8080>, Docker Compose project `monterrey`, restarts automatically |
+| Server | <http://192.168.1.10:8080>, Docker Compose project `monterrey`, restarts automatically |
 | Admin | `root`, created on first start from `MONTERREY_ADMIN_USER`/`MONTERREY_ADMIN_PASSWORD` in `.env` |
-| Discovery | Advertised on the LAN as **"Monterrey on freya"** (`_monterrey._tcp`, host `monterrey-freya.local`) |
-| Books | `/mnt/raid6/ebooks` as the library "Library", and `~/ebooks` as "Home ebooks", both mounted read-only |
-| Comics | `/mnt/raid6/comics` mounted read-only at `/comics`. "Marvel" is `Marvel/` plus chronology parts 01–04 (1939–1979), comics only (see below) |
+| Discovery | Advertised on the LAN as **"Monterrey on homeserver"** (`_monterrey._tcp`, host `monterrey-homeserver.local`) |
+| Books | `/mnt/media/ebooks` as the library "Library", and `~/ebooks` as "Home ebooks", both mounted read-only |
+| Comics | `/mnt/media/comics` mounted read-only at `/comics`. "Marvel" is `Marvel/` plus chronology parts 01–04 (1939–1979), comics only (see below) |
 | Data | `./data` (SQLite database, covers, cache) |
-| Mac | `192.168.50.248`, which builds and installs the app on the iPad Air (M2) |
+| Mac | `192.168.1.20`, which builds and installs the app on the iPad Air (M2) |
 
 The server indexes **EPUB, PDF, CBZ, CBR, CB7 and CBT** files. Files it can't read in the books folder
 are ignored, including audiobooks. Since PDF support (backlog F1.1) the piano
@@ -64,7 +66,7 @@ folders appears twice, once in each library.
    services:
      monterrey:
        volumes:
-         - /home/sanjee/ebooks:/ebooks:ro
+         - /home/you/ebooks:/ebooks:ro
    ```
 
    ```bash
@@ -78,7 +80,7 @@ folders appears twice, once in each library.
    **A library from several folders.** Separate the folders with `;`. Book paths are kept
    relative to the folder that holds them all. `MONTERREY_COMIC_LIBRARIES` lists the
    libraries that show only comics (CBZ and CBR), so the PDFs, pictures and audio among
-   them aren't listed as books. For the Marvel comics on freya (see
+   them aren't listed as books. For the Marvel comics on the home server (see
    [backlog-comics.md](docs/legacy/backlog-comics.md)):
 
    ```yaml
@@ -86,7 +88,7 @@ folders appears twice, once in each library.
    services:
      monterrey:
        volumes:
-         - /mnt/raid6/comics:/comics:ro
+         - /mnt/media/comics:/comics:ro
    ```
 
    ```bash
@@ -101,7 +103,7 @@ folders appears twice, once in each library.
    never listed as books.
 
    The first scan of a big comics library reads every page's size (for two-page
-   spreads) and makes covers. On freya, 1,538 of the Marvel comics (58 GB) took 3 minutes,
+   spreads) and makes covers. On the home server, 1,538 of the Marvel comics (58 GB) took 3 minutes,
    with a 16 MB database and 242 MB of covers, so the whole set (about 23,000 comics) should
    take under an hour, with about 250 MB of database and 4 GB of covers in `./data`. Comics
    appear as they're read, and the admin page shows how far the scan has got.
@@ -112,7 +114,7 @@ folders appears twice, once in each library.
    tools/deploy.sh server
    ```
 
-3. Open the URL it prints (the machine's LAN address, e.g. `http://192.168.50.4:8080`) and
+3. Open the URL it prints (the machine's LAN address, e.g. `http://192.168.1.10:8080`) and
    create the admin account. That account is also used to sign in from the app. You can add more
    readers in **Admin → Readers**.
 
@@ -263,12 +265,12 @@ uploads are refused, pages stop being cached, and **Admin → Server** says so.
 
 `tools/deploy-vps.sh` runs a second, separate server on a VPS, behind
 [Caddy](https://caddyserver.com) with an automatic Let's Encrypt certificate. It uses an
-`sslip.io` name (`77-90-40-224.sslip.io` resolves to `77.90.40.224`), so no DNS setup is needed.
+`sslip.io` name (`203-0-113-10.sslip.io` resolves to `203.0.113.10`), so no DNS setup is needed.
 
 | | |
 |---|---|
-| Server | <https://77-90-40-224.sslip.io>, containers `monterrey` and `caddy`, restart automatically |
-| VPS | `root@77.90.40.224` (Ubuntu, Docker), everything in `/srv/monterrey` |
+| Server | <https://203-0-113-10.sslip.io>, containers `monterrey` and `caddy`, restart automatically |
+| VPS | `root@203.0.113.10` (Ubuntu, Docker), everything in `/srv/monterrey` |
 | Books | `/srv/monterrey/books` as "Library", plus **Uploads** (Admin → Libraries → upload EPUB/CBZ/PDF) |
 | Accounts | `admin`, and readers made with `tools/deploy-vps.sh reader NAME`; passwords are in `vps.env` |
 
@@ -368,7 +370,7 @@ tools/deploy-pi.sh tunnel-logs   # cloudflared log
 
 ### One-time Mac setup
 
-On the Mac (`192.168.50.248`):
+On the Mac (`192.168.1.20`):
 
 1. Install **Xcode**, **Flutter** (`brew install --cask flutter`) and **CocoaPods** (`brew install cocoapods`).
 2. Make Xcode the active toolchain. Flutter's build hooks need it, and the Command Line
@@ -384,7 +386,7 @@ On the Mac (`192.168.50.248`):
    so `ssh you@mac true` works without a password:
 
    ```bash
-   ssh-copy-id sanjee@192.168.50.248
+   ssh-copy-id you@192.168.1.20
    ```
 
 ### One-time device setup
@@ -434,7 +436,7 @@ On the Mac (`192.168.50.248`):
 
 5. In the app, tap the server under **On this network** (iOS asks once for Local Network
    access; allow it). If it isn't listed, type the address **without** `http://`, for example
-   `192.168.50.4:8080`.
+   `192.168.1.10:8080`.
    Then sign in with your Monterrey account.
 
 ### The 7-day limit

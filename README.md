@@ -382,6 +382,12 @@ reading tools on every client.
 - **[docs/adr](docs/adr/):** why Readium, the web reader, the server core, sync and the desktop
   toolkit were chosen
 
+## Contributing
+
+Bug reports and ideas are welcome as [issues](https://github.com/s4njee/cafe/issues). Pull requests
+can't be merged here, because this repository is published from another one:
+[CONTRIBUTING.md](CONTRIBUTING.md) explains.
+
 ## License
 
 Cafe's own code is under the [MIT License](LICENSE). Included dependencies and assets keep their own

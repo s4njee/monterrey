@@ -18,7 +18,7 @@ const IDLE: Duration = Duration::from_secs(45);
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Found {
-    /// The server's name (MONTERREY_NAME), e.g. "Monterrey on freya".
+    /// The server's name (MONTERREY_NAME), e.g. "Monterrey on attic".
     pub name: String,
     /// Where to connect, already normalized.
     pub address: String,
@@ -155,9 +155,9 @@ mod tests {
         let v4: IpAddr = "192.168.1.10".parse().unwrap();
         let ll: IpAddr = "fe80::1".parse().unwrap();
         let ula: IpAddr = "fd00::5".parse().unwrap();
-        assert_eq!(pick_address(&[ll, v4], "freya.local.", 8080, None).as_deref(), Some("http://192.168.1.10:8080"));
-        assert_eq!(pick_address(&[ll, ula], "freya.local.", 8080, None).as_deref(), Some("http://[fd00::5]:8080"));
-        assert_eq!(pick_address(&[ll], "freya.local.", 8080, None).as_deref(), Some("http://freya.local:8080"));
+        assert_eq!(pick_address(&[ll, v4], "attic.local.", 8080, None).as_deref(), Some("http://192.168.1.10:8080"));
+        assert_eq!(pick_address(&[ll, ula], "attic.local.", 8080, None).as_deref(), Some("http://[fd00::5]:8080"));
+        assert_eq!(pick_address(&[ll], "attic.local.", 8080, None).as_deref(), Some("http://attic.local:8080"));
         assert_eq!(
             pick_address(&[v4], "", 8080, Some("https://books.example.com")).as_deref(),
             Some("https://books.example.com")

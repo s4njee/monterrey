@@ -4,7 +4,7 @@
 > single [backlog.md](../../backlog.md), which cites these story ids. Links were updated for the move; the
 > text is otherwise unchanged.
 
-Goal: serve the Marvel collection in `/mnt/raid6/comics` from Monterrey on freya, and let you
+Goal: serve the Marvel collection in `/mnt/media/comics` from Monterrey on the home server, and let you
 pick a decade (1940s, 1950s … 2010s) on the web and in the iOS app, then read that decade's
 comics in publication order or by series.
 
@@ -22,7 +22,7 @@ Marvel collection depends on them.
 
 ## The collection today
 
-Measured on freya on 2026-12-04:
+Measured on the home server on 2026-12-04:
 
 | Folder | What's there | Size |
 |---|---|---|
@@ -73,12 +73,12 @@ What the server can't do yet:
 
 ## C1 Mount the collection
 
-**C1.1 — A Marvel library on freya (P0, S)**
-- [ ] `compose.override.yaml` on freya mounts `/mnt/raid6/comics` read-only, and
+**C1.1 — A Marvel library on the home server (P0, S)**
+- [ ] `compose.override.yaml` on the home server mounts `/mnt/media/comics` read-only, and
   `MONTERREY_LIBRARIES` adds a **Marvel** library. Readers can be limited to it, as with other
   libraries.
 - [x] `deploy.md` shows the mount and the library settings for it.
-- Waiting on: redeploying freya, which also brings its database from schema 4 to 7 (checked
+- Waiting on: redeploying the home server, which also brings its database from schema 4 to 7 (checked
   on a copy).
 
 **C1.2 — One library from several folders (P0, S)**
@@ -116,7 +116,7 @@ What the server can't do yet:
 
 **C1.6 — A scan this size (P1, M)**
 - [x] The first scan reads each archive's directory, every page's size and its cover. On
-  freya, 1,538 of the comics (58 GB) took 3 minutes with no failures, so the whole set should
+  the home server, 1,538 of the comics (58 GB) took 3 minutes with no failures, so the whole set should
   take under an hour. Each uncached page costs a seek (25–50 ms on the raid).
 - [x] Later scans skip unchanged archives (as before, by size and modification time).
 - [x] The admin page shows a running scan's progress, "Scanning: read 300 of 23,000", and
@@ -151,7 +151,7 @@ What the server can't do yet:
 - [x] The rules and their cases are shared between the server's tests and a spec in `design/`,
   as for `design/lookup.json`.
 - [x] Target: at least 90% of issues dated. The admin page lists undated ones.
-  Surveyed on freya's whole set (archive directories only): 30,333 comics, 2,205 duplicates,
+  Surveyed on the home server's whole set (archive directories only): 30,333 comics, 2,205 duplicates,
   97.1% of the 28,128 listed are dated. Most of the 813 undated are whole-series archives
   without dated folders, such as `Marvel/Age of Ultron/Age of Ultron.cbz`.
 
@@ -184,7 +184,7 @@ What the server can't do yet:
 
   Done 7 December 2026 (`web/src/components/DecadeRow.tsx`), and on the desktop. A year chip
   shows that year's comics rather than scrolling, since the grid loads a page at a time. Not yet
-  checked on freya's Marvel library.
+  checked on the home server's Marvel library.
 
 **C3.3 — Decades in the iOS app (P0, M)**
 - [ ] The same decade row in the app's library on iPad and iPhone, with In order and By series

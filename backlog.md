@@ -970,7 +970,7 @@ The desktop can upscale local comics with Waifu2x.
 **B9.1 — The Marvel collection, served (P1, S)** · was C1.1, C1.6, C3.2, PAR-1
 Multi-folder libraries, CBR, AVIF, dates and decades are built and were surveyed on the real
 collection.
-- [ ] Deploy to freya with the collection mounted read-only, and finish the first full scan.
+- [ ] Deploy to the home server with the collection mounted read-only, and finish the first full scan.
 - [ ] Record the scan time and the size of the database and covers in [deploy.md](deploy.md).
 - [x] The web's and desktop's decade counts match for the same files.
   *21 December 2026:* six real year folders on either side of each decade's edge (1949, 1950, 1959,
@@ -1531,7 +1531,7 @@ Built and checked on Linux, apart from what's below.
 | Do comic and manga libraries show series by default? | B10.1 | Yes for comics and manga, no for books. |
 | Should a book's own font and styles be the default? | B3.1 | Test it in B2.7 before changing it. The current default is what readers know. |
 | Fork flutter_readium? | B5.5 and what waits on it | The spike (21 December 2026) says no: send small changes to the plugin and to Readium. |
-| Which machine is the main server: the Pi, freya or the VPS? | B9.1, B14.7, B1.10 | Wherever the books already are. |
+| Which machine is the main server: the Pi, the home server or the VPS? | B9.1, B14.7, B1.10 | Wherever the books already are. |
 | Which metadata sources may the server call? | B10.10 | Only those an admin turns on. |
 | Does the app read OPDS feeds itself, or through the server? | B13.3, B13.9 | Through the server, so keys stay off phones. |
 | Should tap zones and fit sync between devices? | B5.3, B8.1 | Keep them per device. |

@@ -89,7 +89,7 @@ and the app. The desktop needs the same for server libraries and for its own fol
   shared library page needs no desktop-only code.
 
   `GET /api/books/decades`, `decade`, `year`, and `sort=published` or `grouped`, as on the server.
-- [ ] Checked on a copy of the Marvel set mounted from freya: same counts per decade as the
+- [ ] Checked on a copy of the Marvel set mounted from the home server: same counts per decade as the
   server, within the duplicates the server hides (C2.3).
 
 **PAR-2 — Account on the server (P1, S)**
@@ -371,7 +371,7 @@ reuse. Current manga is neither.
 
 ## Suggested order
 
-1. **PAR-7, then PAR-1.** Done, apart from PAR-1's check on freya's Marvel set. PAR-7 repeats
+1. **PAR-7, then PAR-1.** Done, apart from PAR-1's check on the home server's Marvel set. PAR-7 repeats
    before each release.
 2. **MNG-1, then MNG-2.** Done, apart from asking VIZ and Shueisha, and the Free to keep shelves
    that wait on MNG-3.
