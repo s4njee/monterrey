@@ -18,11 +18,11 @@ void main() {
   group('discoveredAddress', () {
     test('prefers IPv4 over IPv6 and skips link-local', () {
       final uri = discoveredAddress(
-        addresses: ['fe80::1%en0', 'fd00::4', '192.168.1.10'],
+        addresses: ['fe80::1%en0', 'fd00::4', '192.168.1.20'],
         hostname: 'monterrey-attic.local.',
         port: 8080,
       );
-      expect(uri.toString(), 'http://192.168.1.10:8080');
+      expect(uri.toString(), 'http://192.168.1.20:8080');
     });
 
     test('uses routable IPv6, then the .local host name', () {
@@ -45,7 +45,7 @@ void main() {
 
     test('an advertised public URL wins', () {
       final uri = discoveredAddress(
-        addresses: ['192.168.1.10'],
+        addresses: ['192.168.1.20'],
         port: 8080,
         attributes: {'url': 'https://books.example.ts.net'},
       );
@@ -61,9 +61,9 @@ void main() {
       expect(
         DiscoveredServer(
           name: 'a',
-          address: Uri.parse('http://192.168.1.10:8080'),
+          address: Uri.parse('http://192.168.1.20:8080'),
         ).label,
-        '192.168.1.10:8080',
+        '192.168.1.20:8080',
       );
       expect(
         DiscoveredServer(
@@ -89,7 +89,7 @@ void main() {
       discovery.emit([
         DiscoveredServer(
           name: 'Monterrey on attic',
-          address: Uri.parse('http://192.168.1.10:8080'),
+          address: Uri.parse('http://192.168.1.20:8080'),
         ),
         DiscoveredServer(
           name: 'Attic',
@@ -103,9 +103,9 @@ void main() {
 
       await tester.tap(find.text('Monterrey on attic'));
       await tester.pump();
-      expect(session.connected, 'http://192.168.1.10:8080');
+      expect(session.connected, 'http://192.168.1.20:8080');
       expect(
-        find.widgetWithText(TextField, '192.168.1.10:8080'),
+        find.widgetWithText(TextField, '192.168.1.20:8080'),
         findsOneWidget,
       );
 
@@ -144,7 +144,7 @@ void main() {
       );
       await tester.enterText(
         find.widgetWithText(TextField, 'Server address'),
-        '192.168.1.10:8080',
+        '192.168.1.20:8080',
       );
       await tester.enterText(
         find.widgetWithText(TextField, 'Away address (optional)'),
@@ -152,7 +152,7 @@ void main() {
       );
       await tester.tap(find.text('Connect'));
       await tester.pump();
-      expect(session.connected, '192.168.1.10:8080');
+      expect(session.connected, '192.168.1.20:8080');
       expect(session.connectedAway, 'books.tail1234.ts.net');
       await tester.pumpWidget(const SizedBox());
     });
@@ -160,7 +160,7 @@ void main() {
     testWidgets('signing in again does not browse', (tester) async {
       final discovery = _FakeDiscovery();
       final session = _RecordingSession()
-        ..server = Uri.parse('http://192.168.1.10:8080');
+        ..server = Uri.parse('http://192.168.1.20:8080');
       await tester.pumpWidget(
         _app(ConnectPage(session: session, signIn: true, discovery: discovery)),
       );
