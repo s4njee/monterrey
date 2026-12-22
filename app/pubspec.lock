@@ -917,10 +917,9 @@ packages:
   unrar:
     dependency: "direct main"
     description:
-      name: unrar
-      sha256: "790ab0aacf683a8e620ce87314e7bc8355e9bca2d47309f35f4a4d4d5cddd4c0"
-      url: "https://pub.dev"
-    source: hosted
+      path: "vendor/unrar"
+      relative: true
+    source: path
     version: "0.2.0"
   url_launcher_linux:
     dependency: transitive

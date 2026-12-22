@@ -29,7 +29,7 @@ void main() {
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(const [
       'UnRAR',
-    ], await rootBundle.loadString('assets/licenses/UnRAR.txt'));
+    ], await rootBundle.loadString('vendor/unrar/third_party/unrar/license.txt'));
   });
   runApp(const ProviderScope(child: _Launch()));
 }
