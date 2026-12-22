@@ -3,14 +3,20 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/page_schedule.dart';
+import '../data/reading_defaults.g.dart';
 import '../data/reading_settings.dart';
+import '../data/server_fonts.dart';
 import '../data/session.dart';
 import '../reader/comic_engine.dart';
 import '../reader/epub_engine.dart';
 import '../reader/pdf_engine.dart';
+import '../reader/tap_zones.dart';
 import '../reader/reader_brightness.dart';
 import '../reader/spreads.dart';
 import '../theme/paper_theme.dart';
+import 'page_colour_controls.dart';
+import 'pdf_crop_controls.dart';
 import 'reader_side_panel.dart';
 
 /// Reading settings ("Aa", backlog R1): a sidebar beside the page on wide
@@ -57,14 +63,26 @@ class ReadingSettingsSheet extends StatelessWidget {
     _ => false,
   };
 
+  /// Whether a tap at a side turns the open book's page, or could.
+  bool get _paged =>
+      (comic?.tapTurns ?? false) ||
+      (pdf?.tapTurns ?? false) ||
+      (epub?.tapTurns ?? false);
+
   void _set(ReadingSettings s) => unawaited(session.setReading(s));
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([session, ?comic, ?pdf, ?epub]),
+    listenable: Listenable.merge([
+      session,
+      ServerFonts.instance,
+      ?comic,
+      ?pdf,
+      ?epub,
+    ]),
     // Re-themed on every change, so the panel recolours with the page.
     builder: (context, _) => Theme(
-      data: session.reading.theme(
+      data: session.readingNow.theme(
         night: appNight,
         highContrast: MediaQuery.highContrastOf(context),
         accent: session.accent,
@@ -82,6 +100,64 @@ class ReadingSettingsSheet extends StatelessWidget {
     value: session.readerBrightness[theme],
     onChanged: (v) => unawaited(session.setReaderBrightness(theme, v)),
   );
+
+  /// Brightness, contrast, sharpness and greyscale for this comic (B8.10).
+  List<Widget> _picture(BuildContext context, ComicEngine engine) {
+    final c = context.colors;
+    final look = engine.look;
+    Widget slider(String label, int value, PageLook Function(int) change) =>
+        Row(
+          children: [
+            SizedBox(
+              width: 96,
+              child: Text(label, style: PaperText.body.copyWith(color: c.ink)),
+            ),
+            Expanded(
+              child: Slider(
+                key: ValueKey('look-${label.toLowerCase()}'),
+                min: -50,
+                max: 50,
+                divisions: 20,
+                value: value.toDouble(),
+                label: '${value > 0 ? '+' : ''}$value%',
+                semanticFormatterCallback: (v) =>
+                    '$label ${v > 0 ? '+' : ''}${v.round()}%',
+                onChanged: (v) => engine.setLook(change(v.round())),
+              ),
+            ),
+          ],
+        );
+    return [
+      slider(
+        'Brightness',
+        look.brightness,
+        (v) => look.copyWith(brightness: v),
+      ),
+      slider('Contrast', look.contrast, (v) => look.copyWith(contrast: v)),
+      _Choice<int>(
+        label: 'Sharpness',
+        value: look.sharpness,
+        values: const [0, 1, 2, 3],
+        name: (v) => PageLook.sharpnessLabels[v],
+        onChanged: (v) => engine.setLook(look.copyWith(sharpness: v)),
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        title: Text('Greyscale', style: PaperText.body.copyWith(color: c.ink)),
+        value: look.greyscale,
+        onChanged: (v) => engine.setLook(look.copyWith(greyscale: v)),
+      ),
+      if (!look.isPlain)
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            onPressed: () => engine.setLook(PageLook.plain),
+            child: const Text('Reset picture'),
+          ),
+        ),
+    ];
+  }
 
   List<Widget> _pageTurn(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
@@ -111,6 +187,8 @@ class ReadingSettingsSheet extends StatelessWidget {
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     // Fixed-layout pages are drawn as made: no type settings.
     final fixed = epub?.book.fixed ?? false;
+    // Uploaded fonts the open book can be read in (B3.9).
+    final serverFonts = epub?.serverFonts ?? ServerFonts.instance.servable;
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -148,9 +226,15 @@ class ReadingSettingsSheet extends StatelessWidget {
             onChanged: (v) => _set(s.copyWith(textSize: v)),
           ),
           const SizedBox(height: PaperSpace.s16),
-          _FontList(
+          ReadingFontList(
             font: s.font,
+            ownFont: epub?.namesFont ?? true,
             onChanged: (f) => _set(s.copyWith(font: f)),
+            serverFonts: serverFonts,
+            serverFont: serverFonts.any((f) => f.id == s.serverFont)
+                ? s.serverFont
+                : null,
+            onServerFont: (id) => _set(s.withServerFont(id)),
           ),
           const SizedBox(height: PaperSpace.s16),
           _Margins(
@@ -162,18 +246,42 @@ class ReadingSettingsSheet extends StatelessWidget {
         _Swatches(
           selected: s.pageTheme,
           night: appNight,
-          onSelected: (t) => _set(s.copyWith(pageTheme: t)),
+          colors: s.pageColors,
+          // A schedule sets the page colour and warmth (B3.8).
+          onSelected: s.themeSchedule != null
+              ? null
+              : (t) => _set(s.copyWith(pageTheme: t)),
         ),
         const SizedBox(height: PaperSpace.s22),
         _Warmth(
           value: s.warmth,
           kelvin: s.kelvin,
-          onChanged: (v) => _set(s.copyWith(warmth: v)),
+          onChanged: s.themeSchedule != null
+              ? null
+              : (v) => _set(s.copyWith(warmth: v)),
         ),
+        if (s.themeSchedule != null)
+          Text(
+            'Your schedule sets the page colour and warmth by time of day.',
+            style: PaperText.caption.copyWith(color: c.textSecondary),
+          ),
         if (_device) ...[
           const SizedBox(height: PaperSpace.s8),
-          _brightness(s.shownTheme(night: appNight)),
+          _brightness(session.readingNow.shownTheme(night: appNight)),
         ],
+        ListTile(
+          key: const ValueKey('page-colours'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(
+            'Custom colours and schedule',
+            style: PaperText.body.copyWith(color: c.ink),
+          ),
+          trailing: Icon(Icons.chevron_right, color: c.textSecondary),
+          onTap: () => unawaited(
+            showPageColours(context, session: session, appNight: appNight),
+          ),
+        ),
         const SizedBox(height: PaperSpace.s16),
         if (comic case final ComicEngine engine) ...[
           _Choice<ComicLayout>(
@@ -190,6 +298,90 @@ class ReadingSettingsSheet extends StatelessWidget {
             name: (d) => d.label,
             onChanged: engine.setDirection,
           ),
+          if (engine.mode != ComicLayout.scroll)
+            _Choice<ComicFit>(
+              label: 'Page fit',
+              value: engine.fit,
+              values: ComicFit.values,
+              name: (f) => f.label,
+              onChanged: engine.setFit,
+            ),
+          if (engine.mode != ComicLayout.scroll)
+            _Choice<WidePages>(
+              label: 'Wide pages',
+              value: engine.wide,
+              values: WidePages.values,
+              name: (w) => w.label,
+              onChanged: engine.setWide,
+            ),
+          if (engine.mode != ComicLayout.scroll &&
+              (engine.paired || engine.shifts.isNotEmpty))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                engine.shifts.contains(engine.current)
+                    ? 'Pairs shifted from here'
+                    : 'Pages out of step?',
+                style: PaperText.body.copyWith(color: c.ink),
+              ),
+              trailing: TextButton(
+                onPressed: engine.paired ? engine.toggleShift : null,
+                child: Text(
+                  engine.shifts.contains(engine.current)
+                      ? 'Undo the shift'
+                      : 'Shift by one page',
+                ),
+              ),
+            ),
+          if (engine.mode == ComicLayout.scroll)
+            _Choice<int>(
+              label: 'Strip width',
+              value: stripWidth(
+                engine.strip,
+                spreadWindow(MediaQuery.sizeOf(context)),
+              ),
+              values: stripWidths,
+              name: (w) => w == 100 ? 'All' : '$w%',
+              onChanged: engine.setStrip,
+            ),
+          _Choice<ComicBackground>(
+            label: 'Background',
+            value: engine.background,
+            values: ComicBackground.values,
+            name: (b) => b.label,
+            onChanged: (b) => engine.setFraming(background: b),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(
+              'Trim borders',
+              style: PaperText.body.copyWith(color: c.ink),
+            ),
+            subtitle: Text(
+              'Hides plain white or black margins. The file is not changed.',
+              style: PaperText.caption.copyWith(color: c.textSecondary),
+            ),
+            value: engine.trim,
+            onChanged: (v) => engine.setFraming(trim: v),
+          ),
+          if (engine.mode != ComicLayout.scroll)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(
+                'Panel by panel',
+                style: PaperText.body.copyWith(color: c.ink),
+              ),
+              subtitle: Text(
+                'Each tap moves to the next panel. A page without clear '
+                'panels shows whole.',
+                style: PaperText.caption.copyWith(color: c.textSecondary),
+              ),
+              value: engine.panelMode,
+              onChanged: engine.setPanelMode,
+            ),
+          ..._picture(context, engine),
           if (_turnsOnTap) ..._pageTurn(context),
         ] else if (pdf case final PdfEngine engine) ...[
           _Choice<PdfPageLayout>(
@@ -199,6 +391,30 @@ class ReadingSettingsSheet extends StatelessWidget {
             name: (l) => l.label,
             onChanged: engine.setLayout,
           ),
+          if (engine.fits)
+            _Choice<PdfPageFit>(
+              label: 'Page fit',
+              value: engine.fit,
+              values: PdfPageFit.values,
+              name: (f) => f.label,
+              onChanged: engine.setFit,
+            ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(
+              'Dark pages',
+              style: PaperText.body.copyWith(color: c.ink),
+            ),
+            subtitle: Text(
+              'With a dark page colour, PDF pages turn dark too. Figures keep '
+              'their hues.',
+              style: PaperText.caption.copyWith(color: c.textSecondary),
+            ),
+            value: s.darkPdf,
+            onChanged: (v) => _set(s.copyWith(darkPdf: v)),
+          ),
+          PdfCropControls(engine: engine),
           if (_turnsOnTap) ..._pageTurn(context),
         ] else if (epub case final EpubEngine engine when fixed) ...[
           _Choice<PageChoice>(
@@ -240,7 +456,12 @@ class ReadingSettingsSheet extends StatelessWidget {
               ),
             const SizedBox(height: PaperSpace.s8),
           ],
-          _Advanced(settings: s, onChanged: _set),
+          ReadingCustomize(settings: s, onChanged: _set),
+          ReadingPresetList(settings: s, onChanged: _set),
+          BoldTextSwitch(
+            value: session.followBoldText,
+            onChanged: (v) => unawaited(session.setFollowBoldText(v)),
+          ),
         ],
         if (_device)
           SwitchListTile(
@@ -257,11 +478,46 @@ class ReadingSettingsSheet extends StatelessWidget {
             value: session.readerClock,
             onChanged: (v) => unawaited(session.setReaderClock(v)),
           ),
+        if (_paged) ...[
+          _Choice<TapZones>(
+            label: 'Tap the sides to',
+            value: session.tapZones,
+            values: TapZones.values,
+            name: (z) => z.label,
+            onChanged: (z) => unawaited(session.setTapZones(z)),
+          ),
+          Text(
+            session.tapZones.note,
+            style: PaperText.caption.copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: PaperSpace.s8),
+        ],
+        if (Platform.isAndroid)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: Text(
+              'Volume buttons turn pages',
+              style: PaperText.body.copyWith(color: c.ink),
+            ),
+            subtitle: Text(
+              'While a book is open. Down turns forward.',
+              style: PaperText.caption.copyWith(color: c.textSecondary),
+            ),
+            value: session.volumeTurns,
+            onChanged: (v) => unawaited(session.setVolumeTurns(v)),
+          ),
         const SizedBox(height: PaperSpace.s8),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: TextButton(
-            onPressed: s.isDefault ? null : () => _set(const ReadingSettings()),
+            onPressed: s.isDefault
+                ? null
+                : () async {
+                    if (await confirmReset(context, s.chosenCount)) {
+                      _set(const ReadingSettings());
+                    }
+                  },
             style: TextButton.styleFrom(padding: EdgeInsets.zero),
             child: const Text('Reset to defaults'),
           ),
@@ -302,12 +558,16 @@ class _Swatches extends StatelessWidget {
   const _Swatches({
     required this.selected,
     required this.night,
+    required this.colors,
     required this.onSelected,
   });
 
   final PageTheme selected;
   final bool night;
-  final ValueChanged<PageTheme> onSelected;
+  final PageColors colors;
+
+  /// Null while a schedule sets the page colour.
+  final ValueChanged<PageTheme>? onSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -323,24 +583,29 @@ class _Swatches extends StatelessWidget {
               label: theme == PageTheme.auto
                   ? 'Auto page colour, follows the app theme'
                   : '${theme.label} page',
+              enabled: onSelected != null,
               child: GestureDetector(
-                onTap: () => onSelected(theme),
+                onTap: onSelected == null ? null : () => onSelected!(theme),
                 child: Column(
                   children: [
                     _swatch(theme, c),
                     const SizedBox(height: PaperSpace.s8),
                     ExcludeSemantics(
-                      child: Text(
-                        theme.label,
-                        style:
-                            (theme == selected
-                                    ? PaperText.status
-                                    : PaperText.small)
-                                .copyWith(
-                                  color: theme == selected
-                                      ? c.accent
-                                      : c.textSecondary,
-                                ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          theme.label,
+                          maxLines: 1,
+                          style:
+                              (theme == selected
+                                      ? PaperText.status
+                                      : PaperText.small)
+                                  .copyWith(
+                                    color: theme == selected
+                                        ? c.accent
+                                        : c.textSecondary,
+                                  ),
+                        ),
                       ),
                     ),
                   ],
@@ -354,7 +619,10 @@ class _Swatches extends StatelessWidget {
   }
 
   Widget _swatch(PageTheme theme, PaperColors c) {
-    final palette = ReadingSettings(pageTheme: theme).palette(night: night);
+    final palette = ReadingSettings(
+      pageTheme: theme,
+      pageColors: colors,
+    ).palette(night: night);
     final aa = Text(
       'Aa',
       style: PaperText.listItem.copyWith(fontSize: 20, color: palette.ink),
@@ -419,7 +687,9 @@ class _Warmth extends StatelessWidget {
 
   final double value;
   final int kelvin;
-  final ValueChanged<double> onChanged;
+
+  /// Null while a schedule sets the warmth.
+  final ValueChanged<double>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -632,11 +902,29 @@ class _SizeStepper extends StatelessWidget {
 
 /// Font menu; each option is shown in its own face.
 /// The reading fonts as a list, each name drawn in its own typeface.
-class _FontList extends StatelessWidget {
-  const _FontList({required this.font, required this.onChanged});
+class ReadingFontList extends StatelessWidget {
+  const ReadingFontList({
+    super.key,
+    required this.font,
+    required this.onChanged,
+    this.ownFont = true,
+    this.serverFonts = const [],
+    this.serverFont,
+    this.onServerFont,
+  });
 
   final ReadingFont font;
   final ValueChanged<ReadingFont> onChanged;
+
+  /// Fonts an admin uploaded, kept on this device (B3.9), after the bundled
+  /// ones; [serverFont] is the chosen one's id.
+  final List<ServerFont> serverFonts;
+  final String? serverFont;
+  final ValueChanged<String>? onServerFont;
+
+  /// False when the book names no font: Book's own is greyed out, with the
+  /// reason (B3.1).
+  final bool ownFont;
 
   @override
   Widget build(BuildContext context) {
@@ -649,13 +937,89 @@ class _FontList extends StatelessWidget {
           children: [
             for (final (i, f) in ReadingFont.values.indexed) ...[
               if (i > 0) Divider(height: 1, thickness: 1, color: c.line),
+              if (f == ReadingFont.publisher && !ownFont)
+                Semantics(
+                  inMutuallyExclusiveGroup: true,
+                  checked: f == font,
+                  enabled: false,
+                  label: 'Font, ${f.label}. $noBookFont',
+                  excludeSemantics: true,
+                  child: Container(
+                    key: const ValueKey('font-publisher-off'),
+                    constraints: const BoxConstraints(minHeight: 46),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    alignment: Alignment.centerLeft,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          f.label,
+                          style: PaperText.body.copyWith(color: c.textFaint),
+                        ),
+                        Text(
+                          noBookFont,
+                          style: PaperText.caption.copyWith(
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Semantics(
+                  inMutuallyExclusiveGroup: true,
+                  checked: f == font && serverFont == null,
+                  label: 'Font, ${f.label}',
+                  excludeSemantics: true,
+                  child: InkWell(
+                    onTap: () => onChanged(f),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 46),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              f.label,
+                              style: f.family == null
+                                  ? PaperText.body.copyWith(
+                                      color: f == font && serverFont == null
+                                          ? c.accent
+                                          : c.ink,
+                                    )
+                                  : PaperText.listItem.copyWith(
+                                      fontFamily: f.family,
+                                      fontVariations: const [],
+                                      fontSize: 18,
+                                      color: f == font && serverFont == null
+                                          ? c.accent
+                                          : c.ink,
+                                    ),
+                            ),
+                          ),
+                          if (f == font && serverFont == null)
+                            Icon(Icons.check, size: 18, color: c.accent),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+            for (final f in serverFonts) ...[
+              Divider(height: 1, thickness: 1, color: c.line),
               Semantics(
                 inMutuallyExclusiveGroup: true,
-                checked: f == font,
-                label: 'Font, ${f.label}',
+                checked: f.id == serverFont,
+                label: 'Font, ${f.family}',
                 excludeSemantics: true,
                 child: InkWell(
-                  onTap: () => onChanged(f),
+                  key: ValueKey('font-server-${f.id}'),
+                  onTap: () => onServerFont?.call(f.id),
                   child: Container(
                     constraints: const BoxConstraints(minHeight: 46),
                     padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -664,20 +1028,20 @@ class _FontList extends StatelessWidget {
                       children: [
                         Expanded(
                           child: Text(
-                            f.label,
-                            style: f.family == null
-                                ? PaperText.body.copyWith(
-                                    color: f == font ? c.accent : c.ink,
-                                  )
-                                : PaperText.listItem.copyWith(
-                                    fontFamily: f.family,
-                                    fontVariations: const [],
-                                    fontSize: 18,
-                                    color: f == font ? c.accent : c.ink,
-                                  ),
+                            f.family,
+                            style: PaperText.listItem.copyWith(
+                              // Flutter can't draw WOFF2: its name shows in
+                              // the app's own face.
+                              fontFamily: f.format == 'woff2'
+                                  ? null
+                                  : f.cssFamily,
+                              fontVariations: const [],
+                              fontSize: 18,
+                              color: f.id == serverFont ? c.accent : c.ink,
+                            ),
                           ),
                         ),
-                        if (f == font)
+                        if (f.id == serverFont)
                           Icon(Icons.check, size: 18, color: c.accent),
                       ],
                     ),
@@ -836,8 +1200,116 @@ class _Segmented extends StatelessWidget {
 
 /// Advanced typography (S5.1.2): line height, margins, justification,
 /// hyphenation and the publisher's own styles.
-class _Advanced extends StatelessWidget {
-  const _Advanced({required this.settings, required this.onChanged});
+/// Asks before a reset that would change more than three choices (B3.2).
+Future<bool> confirmReset(BuildContext context, int chosen) async {
+  if (chosen <= ReadingSettings.resetAsksAbove) return true;
+  final reset = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Reset to defaults?'),
+      content: Text('This resets $chosen reading settings to their defaults.'),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Keep my settings'),
+        ),
+        TextButton(
+          key: const ValueKey('confirm-reset'),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Reset'),
+        ),
+      ],
+    ),
+  );
+  return reset ?? false;
+}
+
+/// The named presets (B3.2), shared with the web: each sets its values, which
+/// then sync like any other choice.
+class ReadingPresetList extends StatelessWidget {
+  const ReadingPresetList({
+    super.key,
+    required this.settings,
+    required this.onChanged,
+  });
+
+  final ReadingSettings settings;
+  final ValueChanged<ReadingSettings> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: PaperSpace.s8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Presets',
+            style: PaperText.label.copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: PaperSpace.s8),
+          Wrap(
+            spacing: PaperSpace.s8,
+            runSpacing: PaperSpace.s8,
+            children: [
+              for (final preset in ReadingDefaults.presets)
+                ActionChip(
+                  key: ValueKey('preset-${preset.id}'),
+                  label: Text(preset.name),
+                  onPressed: () =>
+                      onChanged(settings.withPreset(preset.values)),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Follows the system's Bold Text with a bolder weight of the same font
+/// (B3.2). On this device only.
+class BoldTextSwitch extends StatelessWidget {
+  const BoldTextSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final name = Platform.isIOS ? 'Bold Text' : 'Bold text';
+    final on = MediaQuery.boldTextOf(context);
+    return SwitchListTile(
+      key: const ValueKey('follow-bold-text'),
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      title: Text('Follow $name', style: PaperText.body.copyWith(color: c.ink)),
+      subtitle: Text(
+        on
+            ? '$name is on, so books use a bolder weight of the font.'
+            : 'Books use a bolder weight of the font when $name is on in '
+                  'Settings.',
+        style: PaperText.caption.copyWith(color: c.textSecondary),
+      ),
+      value: value,
+      onChanged: onChanged,
+    );
+  }
+}
+
+/// Line spacing, alignment, hyphenation, the book's own styles and spacing.
+class ReadingCustomize extends StatelessWidget {
+  const ReadingCustomize({
+    super.key,
+    required this.settings,
+    required this.onChanged,
+  });
 
   final ReadingSettings settings;
   final ValueChanged<ReadingSettings> onChanged;
@@ -847,6 +1319,35 @@ class _Advanced extends StatelessWidget {
     final c = context.colors;
     final s = settings;
     final label = PaperText.body.copyWith(color: c.ink);
+    Widget spacing(
+      String title,
+      double value,
+      double max,
+      int divisions,
+      ReadingSettings Function(double) apply,
+    ) {
+      final shown = value > 0 ? '${value.toStringAsFixed(2)} em' : 'Book’s own';
+      return Row(
+        children: [
+          SizedBox(width: 110, child: Text(title, style: label)),
+          Expanded(
+            child: Semantics(
+              value: shown,
+              child: Slider(
+                key: ValueKey('spacing-$title'),
+                value: value,
+                max: max,
+                divisions: divisions,
+                label: shown,
+                onChanged: (v) =>
+                    onChanged(apply(double.parse(v.toStringAsFixed(2)))),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
     Widget toggle(
       String title,
       bool value,
@@ -891,6 +1392,27 @@ class _Advanced extends StatelessWidget {
             'Book’s own styles',
             s.publisherStyles,
             (v) => s.copyWith(publisherStyles: v),
+          ),
+          spacing(
+            'Paragraph spacing',
+            s.paragraphSpacing,
+            ReadingDefaults.paragraphSpacingMax,
+            20,
+            (v) => s.copyWith(paragraphSpacing: v),
+          ),
+          spacing(
+            'Letter spacing',
+            s.letterSpacing,
+            ReadingDefaults.letterSpacingMax,
+            15,
+            (v) => s.copyWith(letterSpacing: v),
+          ),
+          spacing(
+            'Word spacing',
+            s.wordSpacing,
+            ReadingDefaults.wordSpacingMax,
+            15,
+            (v) => s.copyWith(wordSpacing: v),
           ),
         ],
       ),

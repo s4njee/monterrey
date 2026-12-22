@@ -2,26 +2,21 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/filters.dart';
 import '../data/models.dart';
+import '../data/series.dart';
 import '../data/session.dart';
 import '../theme/paper_theme.dart';
 import '../ui/book_cover.dart';
 import '../ui/paper_widgets.dart';
+import 'book_actions.dart';
+import 'browse_page.dart';
 import 'common.dart';
+import 'diary.dart';
 import 'download_widgets.dart';
 import 'reader_page.dart';
 import 'reading_marks_sheet.dart';
-
-enum _BookAction {
-  want,
-  reading,
-  finished,
-  collection,
-  download,
-  next,
-  remove,
-  info,
-}
+import 'series_page.dart';
 
 class BookPage extends StatefulWidget {
   const BookPage({
@@ -29,12 +24,17 @@ class BookPage extends StatefulWidget {
     required this.session,
     required this.summary,
     this.offline = false,
+    this.order = '',
     this.onClose,
     this.onChanged,
   });
   final Session session;
   final Book summary;
   final bool offline;
+
+  /// What it was opened from, for the book after it (B10.2): a decade's or a
+  /// reading list's query, or '' for its series.
+  final String order;
 
   /// Set when Book Detail is a pane beside the library (TAB-10): its top
   /// button closes the pane instead of going back.
@@ -67,6 +67,7 @@ class _BookPageState extends State<BookPage> {
         builder: (_) => ReaderPage(
           session: session,
           book: book,
+          order: widget.order,
           chapter: chapter,
           startAt: startAt,
           restart:
@@ -90,60 +91,15 @@ class _BookPageState extends State<BookPage> {
     });
   }
 
-  Future<void> _action(_BookAction action, Book book) async {
+  Future<void> _action(BookAction action, Book book) async {
     setState(() {
       _busy = true;
       _error = null;
       _retryAction = null;
     });
     try {
-      switch (action) {
-        case _BookAction.want:
-        case _BookAction.reading:
-        case _BookAction.finished:
-          await session.setStatus(book, action.name);
-        case _BookAction.download:
-          // Joins the download queue; the row under the title shows how it goes.
-          await session.queueDownload(book);
-        case _BookAction.next:
-          final queued = await session.downloadNext(book);
-          if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(switch (queued) {
-                  0 => 'The next books are already downloaded, or finished.',
-                  1 => '1 book added to your downloads.',
-                  _ => '$queued books added to your downloads.',
-                }),
-              ),
-            );
-          }
-        case _BookAction.remove:
-          await session.removeDownload(book);
-        case _BookAction.info:
-          await showDialog<void>(
-            context: context,
-            builder: (context) => AlertDialog(
-              title: const Text('Book info'),
-              content: Text(
-                [
-                  book.file['name'],
-                  '${book.format.toUpperCase()} · ${sizeLabel(book.size)}',
-                  book.file['library'],
-                ].nonNulls.join('\n'),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ],
-            ),
-          );
-        case _BookAction.collection:
-          await _collection(book);
-      }
-      if (action != _BookAction.info) widget.onChanged?.call();
+      final changed = await runBookAction(context, session, book, action);
+      if (changed) widget.onChanged?.call();
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -154,22 +110,6 @@ class _BookPageState extends State<BookPage> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
-  }
-
-  Future<void> _collection(Book book) async {
-    final collections = session.collections();
-    final selection = await showDialog<(String, bool)>(
-      context: context,
-      builder: (_) => _CollectionDialog(
-        members: {
-          for (final entry in collections.entries)
-            entry.key: entry.value.any((item) => item.id == book.id),
-        },
-      ),
-    );
-    if (selection == null || !mounted) return;
-    final (name, remove) = selection;
-    await session.setCollection(book, name, remove: remove);
   }
 
   void _readingMarks(Book book) => showModalBottomSheet<void>(
@@ -215,56 +155,15 @@ class _BookPageState extends State<BookPage> {
                         TextButton.icon(
                           icon: const Icon(Icons.chevron_left, size: 20),
                           onPressed: () => Navigator.pop(context),
-                          label: const Text('Library'),
+                          label: const Text('Back'),
                         ),
                       if (book != null)
-                        PopupMenuButton<_BookAction>(
+                        PopupMenuButton<BookAction>(
                           tooltip: 'Book actions',
                           enabled: !_busy,
                           onSelected: (action) =>
                               unawaited(_action(action, book)),
-                          itemBuilder: (context) => [
-                            const PopupMenuItem(
-                              value: _BookAction.want,
-                              child: Text('Mark as want to read'),
-                            ),
-                            const PopupMenuItem(
-                              value: _BookAction.reading,
-                              child: Text('Mark as reading'),
-                            ),
-                            const PopupMenuItem(
-                              value: _BookAction.finished,
-                              child: Text('Mark as finished'),
-                            ),
-                            const PopupMenuItem(
-                              value: _BookAction.collection,
-                              child: Text('Add to collection'),
-                            ),
-                            if (session.downloaded(book))
-                              const PopupMenuItem(
-                                value: _BookAction.remove,
-                                child: Text('Remove download'),
-                              )
-                            else if (session.downloads.item(
-                                  session.account,
-                                  book,
-                                ) ==
-                                null)
-                              const PopupMenuItem(
-                                value: _BookAction.download,
-                                child: Text('Download'),
-                              ),
-                            if (book.series.isNotEmpty &&
-                                book.seriesIndex != null)
-                              const PopupMenuItem(
-                                value: _BookAction.next,
-                                child: Text('Download next 3 in series'),
-                              ),
-                            const PopupMenuItem(
-                              value: _BookAction.info,
-                              child: Text('Book info'),
-                            ),
-                          ],
+                          itemBuilder: (context) => bookMenu(session, book),
                           icon: const Icon(Icons.more_horiz),
                         ),
                     ],
@@ -353,6 +252,42 @@ class _BookPageState extends State<BookPage> {
                             },
                           ),
                         ],
+                        if (book.credits case final credits
+                            when credits.isNotEmpty) ...[
+                          const SizedBox(height: 28),
+                          const Eyebrow('Who made it'),
+                          const SizedBox(height: 8),
+                          for (final (label, names, role) in credits)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 3),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    width: 104,
+                                    child: Text(
+                                      label,
+                                      style: PaperText.caption.copyWith(
+                                        color: context.colors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Wrap(
+                                      spacing: 14,
+                                      children: [
+                                        for (final name in names)
+                                          _credit(name, role),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                        ..._about(book),
+                        const SizedBox(height: 28),
+                        BookDiary(session: session, book: book),
                         if (book.contents.isNotEmpty) ...[
                           const SizedBox(height: 28),
                           const Eyebrow('Contents'),
@@ -376,6 +311,48 @@ class _BookPageState extends State<BookPage> {
     ),
   );
 
+  /// Its people, genres and so on, each leading to everything else by them
+  /// (B10.5).
+  List<Widget> _about(Book book) {
+    // A comic's credits have them already.
+    final terms = [
+      if (!book.comic)
+        for (final role in browseRoles.keys)
+          for (final name in book.termsOf(role)) (role, name),
+    ];
+    if (terms.isEmpty) return const [];
+    return [
+      const SizedBox(height: 28),
+      const Eyebrow('More like this'),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final (role, name) in terms)
+            ActionChip(
+              label: Text(name),
+              onPressed: () => openTerm(context, session, role, name),
+            ),
+        ],
+      ),
+    ];
+  }
+
+  /// A name in a comic's credits, leading to everything else by it.
+  Widget _credit(String name, String? role) {
+    final style = PaperText.body.copyWith(
+      color: role == null ? context.colors.ink : context.colors.accent,
+    );
+    if (role == null) return Text(name, style: style);
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: () => openTerm(context, session, role, name),
+        child: Text(name, style: style),
+      ),
+    );
+  }
+
   Widget _hero(Book book) => LayoutBuilder(
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= 520;
@@ -398,6 +375,21 @@ class _BookPageState extends State<BookPage> {
               if (book.year != null) '${book.year}',
             ].where((part) => part.isNotEmpty).join(' · '),
           ),
+          if (book.series.isNotEmpty && book.seriesId.isNotEmpty)
+            TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) =>
+                      SeriesPage(session: session, id: book.seriesId),
+                ),
+              ),
+              child: Text(
+                book.special || book.seriesIndex == null
+                    ? book.series
+                    : '${book.series} · ${numberText(book.seriesIndex!)}',
+              ),
+            ),
           const SizedBox(height: 16),
           Wrap(
             spacing: 18,
@@ -411,7 +403,7 @@ class _BookPageState extends State<BookPage> {
                   durationLabel(book.minutesLeft(session.wordsPerMinute)),
                   'left',
                 ),
-              if (!book.paged)
+              if (!book.paged || book.pdf)
                 _stat('${session.highlights(book.id).length}', 'quotes'),
             ],
           ),
@@ -478,65 +470,6 @@ class _BookPageState extends State<BookPage> {
         label,
         style: PaperText.caption.copyWith(color: context.colors.textTertiary),
       ),
-    ],
-  );
-}
-
-class _CollectionDialog extends StatefulWidget {
-  const _CollectionDialog({required this.members});
-  final Map<String, bool> members;
-
-  @override
-  State<_CollectionDialog> createState() => _CollectionDialogState();
-}
-
-class _CollectionDialogState extends State<_CollectionDialog> {
-  final _name = TextEditingController();
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _add() {
-    final name = _name.text.trim();
-    if (name.isNotEmpty) Navigator.pop(context, (name, false));
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Add to collection'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final entry in widget.members.entries)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(entry.key),
-              trailing: Icon(
-                entry.value
-                    ? Icons.remove_circle_outline
-                    : Icons.add_circle_outline,
-              ),
-              onTap: () => Navigator.pop(context, (entry.key, entry.value)),
-            ),
-          TextField(
-            controller: _name,
-            maxLength: 80,
-            decoration: const InputDecoration(labelText: 'New collection name'),
-            onSubmitted: (_) => _add(),
-          ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      TextButton(onPressed: _add, child: const Text('Add')),
     ],
   );
 }

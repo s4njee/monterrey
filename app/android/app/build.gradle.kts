@@ -51,4 +51,9 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // flutter_readium brings these to the app; PdfPages.kt is written against
+    // them. Keep them at the plugin's version.
+    compileOnly("org.readium.kotlin-toolkit:readium-adapter-pdfium-navigator:3.4.0")
+    compileOnly("com.github.marain87:AndroidPdfViewer:3.2.8")
+    compileOnly("com.github.marain87:PdfiumAndroid:1.9.8")
 }

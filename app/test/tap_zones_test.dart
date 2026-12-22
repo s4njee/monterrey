@@ -33,6 +33,22 @@ void main() {
       expect(tapZone(990, 1000, rtl: true), TapZone.back);
     });
 
+    test('either side can turn forward, or neither turn', () {
+      for (final rtl in [false, true]) {
+        for (final x in [10.0, 500.0, 990.0]) {
+          final middle = x == 500;
+          expect(
+            tapZone(x, 1000, rtl: rtl, zones: TapZones.forward),
+            middle ? TapZone.controls : TapZone.forward,
+          );
+          expect(
+            tapZone(x, 1000, rtl: rtl, zones: TapZones.off),
+            TapZone.controls,
+          );
+        }
+      }
+    });
+
     test('a side is at least 80 points, and at most half', () {
       expect(tapEdge(200), 80);
       expect(tapZone(79, 200, rtl: false), TapZone.back);
@@ -125,6 +141,43 @@ void main() {
     });
   });
 
+  testWidgets('SideTaps takes a tap at a side only when it has to', (
+    tester,
+  ) async {
+    var zones = TapZones.sides;
+    final calls = <String>[];
+    await tester.pumpWidget(
+      _sized(
+        SideTaps(
+          rtl: true,
+          zones: () => zones,
+          turn: (forward) => calls.add(forward ? 'forward' : 'back'),
+          toggleControls: () => calls.add('controls'),
+          // Stands for the book's own view, which gets what's left.
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: (_) => calls.add('book'),
+            onHorizontalDragEnd: (_) => calls.add('swipe'),
+          ),
+        ),
+      ),
+    );
+    Future<List<String>> tap() async {
+      calls.clear();
+      for (final x in [10.0, 380.0, 750.0]) {
+        await tester.tapAt(Offset(x, 100));
+      }
+      await tester.dragFrom(const Offset(750, 100), const Offset(-300, 0));
+      return [...calls];
+    }
+
+    expect(await tap(), ['book', 'book', 'book', 'swipe']);
+    zones = TapZones.forward;
+    expect(await tap(), ['forward', 'book', 'forward', 'swipe']);
+    zones = TapZones.off;
+    expect(await tap(), ['controls', 'book', 'controls', 'swipe']);
+  });
+
   group('TapTurns', () {
     Future<List<bool>> pumpTurns(WidgetTester tester) async {
       final turns = <bool>[];
@@ -133,6 +186,7 @@ void main() {
           TapTurns(
             rtl: false,
             turn: turns.add,
+            controls: ValueNotifier(false),
             child: const ColoredBox(color: Color(0xffffffff)),
           ),
         ),
@@ -163,6 +217,32 @@ void main() {
       await second.up();
       await first.up();
       expect(turns, isEmpty);
+    });
+
+    testWidgets('a tap on something on the page turns nothing', (tester) async {
+      final turns = <bool>[];
+      final asked = <Offset>[];
+      await tester.pumpWidget(
+        _sized(
+          TapTurns(
+            rtl: false,
+            turn: turns.add,
+            controls: ValueNotifier(false),
+            claim: (at) async {
+              asked.add(at);
+              return at.dy < 200; // a highlight in the upper part
+            },
+            child: const ColoredBox(color: Color(0xffffffff)),
+          ),
+        ),
+      );
+      await tester.tapAt(const Offset(720, 100));
+      await tester.pump();
+      expect(turns, isEmpty);
+      await tester.tapAt(const Offset(720, 300));
+      await tester.pump();
+      expect(turns, [true]);
+      expect(asked, hasLength(2));
     });
   });
 

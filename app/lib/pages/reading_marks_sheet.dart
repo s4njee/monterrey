@@ -8,6 +8,7 @@ import '../data/reading_marks.dart';
 import '../data/session.dart';
 import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
+import '../ui/bookmark_picture.dart';
 import '../ui/highlight_style.dart';
 import 'common.dart';
 import 'highlight_editor.dart';
@@ -23,6 +24,8 @@ class ReadingMarksSheet extends StatefulWidget {
     required this.onOpen,
     this.current,
     this.onChapter,
+    this.onGoToPage,
+    this.printedPage,
     this.initialTab = ReadingMarksTab.bookmarks,
     this.onClose,
   });
@@ -32,6 +35,12 @@ class ReadingMarksSheet extends StatefulWidget {
   final Json? current;
   final ValueChanged<Json> onOpen;
   final ValueChanged<Chapter>? onChapter;
+
+  /// Asks for a page to go to, from Contents (B4.3).
+  final VoidCallback? onGoToPage;
+
+  /// The printed page of an EPUB that's being read, for "now" in Contents.
+  final String? printedPage;
   final ReadingMarksTab initialTab;
 
   /// Shown as a panel beside the page when set (TAB-9): it fills the height,
@@ -257,10 +266,26 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
                       for (final tab in tabs)
                         switch (tab) {
                           ReadingMarksTab.contents => _list(tab, [
+                            if (widget.onGoToPage case final goToPage?)
+                              Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: TextButton.icon(
+                                  // In line with the chapters below.
+                                  style: TextButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 2,
+                                    ),
+                                  ),
+                                  onPressed: goToPage,
+                                  icon: const Icon(Icons.numbers, size: 18),
+                                  label: const Text('Go to page'),
+                                ),
+                              ),
                             ChapterRows(
                               chapters: _book.contents,
                               position: locatorPosition(widget.current) ?? 1,
                               pageLabels: _book.pageLabels,
+                              printedPage: widget.printedPage,
                               onSelected: widget.onChapter!,
                             ),
                           ]),
@@ -342,7 +367,14 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
         const ListTile(title: Text('No bookmarks yet.')),
       for (final mark in marks)
         ListTile(
-          leading: const Icon(Icons.bookmark_outline),
+          leading: switch (locatorPosition(mark.locator)) {
+            final page? when _book.comic && page > 0 => BookmarkPicture(
+              session: _session,
+              book: _book,
+              page: page,
+            ),
+            _ => const Icon(Icons.bookmark_outline),
+          },
           title: Text(markLocationLabel(_book, mark.locator)),
           onTap: _busy ? null : () => widget.onOpen(mark.locator),
           trailing: IconButton(

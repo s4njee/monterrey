@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/models.dart';
@@ -6,6 +8,8 @@ import '../theme/accent.dart';
 import 'change_password_page.dart';
 import 'common.dart';
 import 'download_widgets.dart';
+import 'manga_page.dart';
+import 'words_page.dart';
 import '../build_info.dart';
 
 /// Storage limits offered for downloads, in bytes (0: no limit).
@@ -339,6 +343,28 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.style_outlined),
+              title: const Text('Words'),
+              subtitle: const Text('Looking up, translating and flash cards'),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => WordsPage(session: session),
+                ),
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.explore_outlined),
+              title: const Text('Manga and comics'),
+              subtitle: const Text('What you can read free, and what to keep'),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => MangaPage(session: session),
+                ),
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.sync),
               title: const Text('Sync'),
               subtitle: Text(_syncStatus(session)),
@@ -396,6 +422,16 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                           ],
                         ),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Download the next book on Wi-Fi'),
+                        subtitle: const Text(
+                          'As you near the end of a downloaded book.',
+                        ),
+                        value: session.downloadsNext,
+                        onChanged: (value) =>
+                            unawaited(session.setDownloadsNext(value)),
                       ),
                       ListTile(
                         contentPadding: EdgeInsets.zero,

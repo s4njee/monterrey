@@ -22,6 +22,50 @@ void main() {
     }
   });
 
+  group('dictionaryForms', () {
+    for (final c in cases('dictionaryForms')) {
+      test(
+        '${c['name'] ?? c['term']}',
+        () => expect(dictionaryForms(c['term'] as String), c['forms']),
+      );
+    }
+  });
+
+  group('sentenceAround', () {
+    test('uses the spec’s limit', () {
+      expect(sentenceMaxLength, spec['sentenceMax']);
+    });
+    for (final c in cases('sentence')) {
+      test(
+        c['name'],
+        () => expect(
+          sentenceAround(
+            c['before'] as String,
+            c['word'] as String,
+            c['after'] as String,
+          ),
+          c['sentence'],
+        ),
+      );
+    }
+  });
+
+  group('translate', () {
+    test('uses the spec’s limit', () {
+      expect(translateMaxLength, spec['translateMax']);
+    });
+    for (final c in cases('translateUrl')) {
+      test(
+        '${c['name']}',
+        () => expect(
+          TranslateService.byName(c['service'] as String)
+              ?.page(c['text'] as String, c['to'] as String?),
+          c['url'],
+        ),
+      );
+    }
+  });
+
   group('wiktionaryUrl', () {
     for (final c in cases('wiktionaryUrl')) {
       test(

@@ -25,6 +25,7 @@ class DownloadItem {
     this.progress = -1,
     this.size = -1,
     this.error,
+    this.wifiOnly = false,
   });
   final String taskId;
   final String bookId;
@@ -37,6 +38,9 @@ class DownloadItem {
   /// Bytes, or below 0 while unknown.
   final int size;
   final String? error;
+
+  /// It waits for Wi-Fi.
+  final bool wifiOnly;
 
   /// The same book in [state]; an error only stays with a failed book.
   DownloadItem copyWith({
@@ -52,6 +56,7 @@ class DownloadItem {
     progress: progress ?? this.progress,
     size: size ?? this.size,
     error: state == DownloadState.failed ? error ?? this.error : null,
+    wifiOnly: wifiOnly,
   );
 }
 
@@ -224,16 +229,19 @@ class Downloads extends ChangeNotifier {
       progress: progress,
       size: size,
       error: error,
+      wifiOnly: task.requiresWiFi,
     );
   }
 
   /// Adds [book] to the queue (or resumes it if it is paused or failed) and
-  /// returns without waiting for it.
+  /// returns without waiting for it. With [wifiOnly] it waits for Wi-Fi
+  /// (B10.2); asking for it again without lets it come any way there is.
   Future<void> queue(
     String account,
     Book book,
     MonterreyApi api, {
     required bool Function() sessionIsCurrent,
+    bool wifiOnly = false,
   }) async {
     await _ready;
     final id = _id(account, book);
@@ -244,14 +252,34 @@ class Downloads extends ChangeNotifier {
     if (has(account, book)) return;
     final existing = _items[id];
     if (existing != null) {
-      if (existing.state == DownloadState.paused ||
+      if (wifiOnly) return;
+      if (_tasks[id] case final task?
+          when task.requiresWiFi &&
+              existing.state != DownloadState.downloading) {
+        await _release(id);
+        await _transport.cancel([id]);
+        await _transport.forget(id);
+        _items.remove(id);
+        _tasks.remove(id);
+        await _start(account, book, api, id);
+      } else if (existing.state == DownloadState.paused ||
           existing.state == DownloadState.failed) {
         await resume(id, api);
       }
       return;
     }
+    await _start(account, book, api, id, wifiOnly: wifiOnly);
+  }
+
+  Future<void> _start(
+    String account,
+    Book book,
+    MonterreyApi api,
+    String id, {
+    bool wifiOnly = false,
+  }) async {
     if (_starting[id] case final starting?) return starting;
-    final start = _schedule(account, book, api, id);
+    final start = _schedule(account, book, api, id, wifiOnly);
     _starting[id] = start;
     try {
       await start;
@@ -278,6 +306,7 @@ class Downloads extends ChangeNotifier {
     Book book,
     MonterreyApi api,
     String id,
+    bool wifiOnly,
   ) async {
     final file = local.download(account, book);
     final task = DownloadTask(
@@ -296,6 +325,7 @@ class Downloads extends ChangeNotifier {
       metaData: book.id,
       updates: Updates.statusAndProgress,
       allowPause: true,
+      requiresWiFi: wifiOnly,
       retries: 2,
     );
     // A worker can outlive the Dart process. Attach to it when the app relaunches.

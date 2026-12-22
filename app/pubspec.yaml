@@ -40,6 +40,8 @@ dependencies:
   wakelock_plus: ^1.8.2
   dio: ^5.11.1
   drift: ^2.35.4
+  # Installed dictionaries are SQLite files (B4.6); drift uses it already.
+  sqlite3: ^3.9.2
   path_provider: ^2.1.6
   flutter_secure_storage: ^11.2.0
   background_downloader: ^9.6.6
@@ -76,6 +78,11 @@ flutter:
   uses-material-design: true
   assets:
     - assets/reader/paper.css
+    - assets/reader/pages.css
+    - assets/reader/vertical-taps.js
+    - assets/reader/page-width.js
+    - assets/reader/printed-page.js
+    - assets/reader/tap-zones.js
 
   fonts:
     - family: Literata

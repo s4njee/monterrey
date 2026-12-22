@@ -81,6 +81,7 @@ class SyncClient {
 
   Future<bool> _sync(bool flushProgress) async {
     final sent = <SyncRecord>[];
+    var resending = false;
     try {
       for (final change in await journal.pending(account)) {
         if (_closed) return false;
@@ -104,32 +105,51 @@ class SyncClient {
           }
           sent.add(change);
         } on AppError catch (error) {
+          if (change.kind == SyncKind.session &&
+              {400, 404}.contains(error.status)) {
+            // Its book has gone, or the server is older: it can't be counted.
+            sent.add(change);
+            continue;
+          }
           if (!{400, 403, 404}.contains(error.status)) rethrow;
           final retry = now() + _retryDelay(change.attempts).inMilliseconds;
           await journal.defer(account, change, retry);
           _wakeFor(retry);
         }
       }
-      var cursor = await journal.cursor(account);
+      // Words (B4.7) and the diary (B10.8) weren't sent to an older version of
+      // the app, whose cursor may be past some already: read everything once.
+      final all = await journal.local.setting(account, 'syncsDiary') == '1';
+      final kept = await journal.cursor(account);
+      final known = await journal.local.setting(account, 'syncHistory');
+      String? history;
+      var cursor = all ? kept : 0;
       while (!_closed) {
         final page = await api.syncChanges(cursor);
         if (_closed) return false;
-        final changes = (page['changes'] as List)
-            .cast<Json>()
-            .where((change) => knownSyncKind(change['kind']))
-            .map(SyncRecord.fromServer)
-            .toList();
         final next = page['nextCursor'] as int;
-        await journal.applyPage(account, changes, next);
+        history = page['history'] as String?;
+        if (kept > 0 &&
+            (next < cursor || (history != null && history != known))) {
+          // The cursor is from before the server was restored from a backup, or
+          // from a version of the app that couldn't tell.
+          resending = await _startAgain();
+          break;
+        }
+        await journal.applyPage(account, _changes(page), next);
         if (page['hasMore'] != true || next <= cursor) break;
         cursor = next;
       }
       if (_closed) return false;
+      if (!all) await journal.local.setSetting(account, 'syncsDiary', '1');
+      if (history != null && history != known) {
+        await journal.local.setSetting(account, 'syncHistory', history);
+      }
       await journal.acknowledge(account, sent, now());
       await onChanged();
       _consecutiveFailures = 0;
       _retryUntil = 0;
-      schedule(_pollInterval);
+      schedule(resending ? const Duration(seconds: 1) : _pollInterval);
       return true;
     } catch (_) {
       if (!_closed) {
@@ -143,6 +163,44 @@ class SyncClient {
       }
       return false;
     }
+  }
+
+  List<SyncRecord> _changes(Json page) => (page['changes'] as List)
+      .cast<Json>()
+      .where((change) => knownSyncKind(change['kind']))
+      .map(SyncRecord.fromServer)
+      .toList();
+
+  /// Reads all the server has, and queues what this device had from it since the
+  /// backup. Nothing changes here until everything has been read. Returns
+  /// whether there is something to send.
+  Future<bool> _startAgain() async {
+    final records = <SyncRecord>[];
+    var cursor = 0;
+    while (true) {
+      final page = await api.syncChanges(cursor);
+      if (_closed) return false;
+      records.addAll(_changes(page));
+      final next = page['nextCursor'] as int;
+      final more = page['hasMore'] == true && next > cursor;
+      cursor = next;
+      if (!more) break;
+    }
+    final newer = await journal.newerThan(account, records);
+    // A book the server doesn't have would be refused each time.
+    final gone = <String>{};
+    for (final id in {for (final record in newer) record.bookId}) {
+      try {
+        await api.detail(id);
+      } on AppError catch (error) {
+        if (!{403, 404}.contains(error.status)) rethrow;
+        gone.add(id);
+      }
+      if (_closed) return false;
+    }
+    newer.removeWhere((record) => gone.contains(record.bookId));
+    await journal.startAgain(account, records, newer, cursor);
+    return newer.isNotEmpty;
   }
 
   void _wakeFor(int timestamp) =>
@@ -164,6 +222,18 @@ class SyncClient {
         await api.updateHighlight(record.bookId, record.id, body);
       case SyncKind.mark:
         await api.updateMark(record.bookId, record.id, body);
+      case SyncKind.word:
+        await api.updateWord(record.bookId, record.id, body);
+      case SyncKind.review:
+        await api.updateReview(record.bookId, {
+          'rating': record.value['rating'] ?? 0,
+          'text': record.value['text'] ?? '',
+          'updatedAt': record.updatedAt,
+        });
+      case SyncKind.reading:
+        await api.updateReading(record.bookId, record.id, body);
+      case SyncKind.session:
+        await api.updateSession(record.bookId, record.id, record.value);
       case SyncKind.collection:
         await api.updateCollection(record.bookId, {
           'name': record.id,

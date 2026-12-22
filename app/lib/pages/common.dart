@@ -117,12 +117,16 @@ class ChapterRows extends StatefulWidget {
     required this.position,
     required this.onSelected,
     this.pageLabels = const [],
+    this.printedPage,
   });
   final List<Chapter> chapters;
   final int position;
 
   /// A PDF's printed page numbers, so "now" reads as the book prints it.
   final List<String> pageLabels;
+
+  /// The printed page of an EPUB that's open at [position].
+  final String? printedPage;
   final ValueChanged<Chapter> onSelected;
 
   @override
@@ -157,7 +161,7 @@ class _ChapterRowsState extends State<ChapterRows> {
               ? current == chapter.start
               : current < chapter.start + chapter.pages);
       final trailing = active
-          ? 'Page ${current <= widget.pageLabels.length ? widget.pageLabels[current - 1] : current} · now'
+          ? 'Page ${widget.printedPage ?? (current <= widget.pageLabels.length ? widget.pageLabels[current - 1] : current)} · now'
           : current > chapter.start && chapter.start > 0
           ? 'Read'
           : chapter.pages > 0

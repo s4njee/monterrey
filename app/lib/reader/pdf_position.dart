@@ -38,3 +38,44 @@ int? pdfPage(Json? locator, int total) {
   }
   return null;
 }
+
+/// Where a passage of a PDF is, for a highlight every client can place (B6.5):
+/// its page, and its lines' boxes as [left, top, right, bottom] fractions of
+/// the whole page. The web's is the same (web/src/reader/pdfHighlights.ts).
+Json pdfPassage(
+  int page,
+  int total, {
+  required List<List<double>> rects,
+  required String text,
+  String before = '',
+  String after = '',
+}) {
+  double tidy(double v) => (v.clamp(0.0, 1.0) * 1e5).round() / 1e5;
+  final place = pdfLocator(page, total);
+  return {
+    ...place,
+    'locations': {
+      ...place['locations'] as Json,
+      'rects': [
+        for (final line in rects.take(200)) [for (final v in line) tidy(v)],
+      ],
+    },
+    'text': {'before': before, 'highlight': text, 'after': after},
+  };
+}
+
+/// The lines to draw for a highlight from any client; none when it only names
+/// its page.
+List<List<double>> pdfRects(Json locator) {
+  final rects = (locator['locations'] as Json?)?['rects'];
+  if (rects is! List) return const [];
+  return [
+    for (final line in rects.take(200))
+      if (line is List && line.length == 4 && line.every((v) => v is num))
+        if ([for (final v in line) (v as num).toDouble()] case final sides
+            when sides.every((v) => v >= 0 && v <= 1) &&
+                sides[2] > sides[0] &&
+                sides[3] > sides[1])
+          sides,
+  ];
+}

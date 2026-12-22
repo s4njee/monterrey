@@ -1,42 +1,66 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/accent.dart';
 import '../theme/paper_theme.dart';
+import 'page_schedule.dart';
 import 'reading_defaults.g.dart';
+import 'server_fonts.dart';
 
 /// Page palettes in the settings sheet. `auto` follows the app theme
-/// (Paper by day, Night by night).
+/// (Paper by day, Night by night); `custom` is the reader's own colours (B3.8).
 enum PageTheme {
   auto('Auto'),
   paper('Paper'),
   sepia('Sepia'),
   dusk('Dusk'),
-  night('Night');
+  night('Night'),
+  custom('Custom');
 
   const PageTheme(this.label);
   final String label;
 }
 
-/// Reading fonts: four bundled OFL families, or the book's own.
+/// Reading fonts: four bundled OFL families, the device's own, or the book's.
 enum ReadingFont {
   literata('literata', 'Literata'),
   newsreader('newsreader', 'Newsreader'),
   sourceSerif('sourceSerif', 'Source Serif 4'),
   atkinson('atkinson', 'Atkinson Hyperlegible Next'),
+  system('system', null),
   publisher('publisher', null);
 
-  const ReadingFont(this.id, this.family);
+  const ReadingFont(this.id, this._family);
   final String id;
+  final String? _family;
 
   /// Font family name for Readium and Flutter; null uses the book's fonts.
-  final String? family;
+  /// System is San Francisco on Apple devices and Roboto on Android: the
+  /// names their web views give the system font. (Readium quotes the name.)
+  String? get family => switch (this) {
+    system =>
+      Platform.isIOS || Platform.isMacOS ? '-apple-system' : 'sans-serif',
+    _ => _family,
+  };
 
   String get label => switch (this) {
     atkinson => 'Atkinson Hyperlegible',
+    system => 'System',
     publisher => 'Book’s own',
     _ => family!,
   };
 }
+
+/// The font a book is read in: Book's own falls back to Literata when the
+/// book names no font (B3.1). Null means not known yet.
+ReadingFont fontFor(ReadingFont font, bool? bookNamesFont) =>
+    font == ReadingFont.publisher && bookNamesFont == false
+    ? ReadingFont.literata
+    : font;
+
+/// Why Book's own is greyed out (B3.1).
+const noBookFont = 'This book doesn’t name a font, so it reads in Literata.';
 
 enum ReadingLayout { paged, scroll }
 
@@ -89,6 +113,13 @@ class ReadingSettings {
     this._justify,
     this._hyphens,
     this._publisherStyles,
+    this._darkPdf,
+    this._paragraphSpacing,
+    this._letterSpacing,
+    this._wordSpacing,
+    this._pageColors,
+    this.themeSchedule,
+    this.serverFont,
   }) : chosenTextSize = textSize;
 
   final PageTheme? _pageTheme;
@@ -103,6 +134,66 @@ class ReadingSettings {
   final bool? _justify;
   final bool? _hyphens;
   final bool? _publisherStyles;
+  final bool? _darkPdf;
+  final double? _paragraphSpacing;
+  final double? _letterSpacing;
+  final double? _wordSpacing;
+  final PageColors? _pageColors;
+
+  /// When set, the page theme and warmth change by time of day (B3.8).
+  final ThemeSchedule? themeSchedule;
+
+  /// The id of a font an admin uploaded, when the reader chose one (B3.9):
+  /// stored as `font: server:<id>`. It reads in [font] until it's kept here.
+  final String? serverFont;
+
+  /// The family the book is set in: a kept server font the book can load,
+  /// else [font]'s.
+  String? get family =>
+      ServerFonts.instance.servable
+          .where((f) => f.id == serverFont)
+          .firstOrNull
+          ?.cssFamily ??
+      font.family;
+
+  /// These settings with an uploaded font chosen (B3.9).
+  ReadingSettings withServerFont(String id) => ReadingSettings.fromJson({
+    ...toJson(),
+    'font': 'server:$id',
+  }, version: ReadingDefaults.version);
+
+  /// The reader's own page and text colours, for [PageTheme.custom].
+  PageColors get pageColors => _pageColors ?? PageColors.fallback;
+
+  /// The settings in effect at [now]: a schedule sets the page theme and
+  /// warmth for the time of day (B3.8).
+  ReadingSettings inEffect(DateTime now) {
+    final look = themeSchedule?.lookAt(now);
+    return look == null
+        ? this
+        : copyWith(pageTheme: look.pageTheme, warmth: look.warmth);
+  }
+
+  /// These settings with [schedule] on, or off when null.
+  ReadingSettings withSchedule(ThemeSchedule? schedule) => ReadingSettings(
+    pageTheme: _pageTheme,
+    warmth: _warmth,
+    textSize: chosenTextSize,
+    font: _font,
+    layout: _layout,
+    lineHeight: _lineHeight,
+    margins: _margins,
+    justify: _justify,
+    hyphens: _hyphens,
+    publisherStyles: _publisherStyles,
+    darkPdf: _darkPdf,
+    paragraphSpacing: _paragraphSpacing,
+    letterSpacing: _letterSpacing,
+    wordSpacing: _wordSpacing,
+    pageColors: _pageColors,
+    themeSchedule: schedule,
+    serverFont: serverFont,
+  );
 
   PageTheme get pageTheme =>
       _pageTheme ?? PageTheme.values.byName(ReadingDefaults.pageTheme);
@@ -128,8 +219,30 @@ class ReadingSettings {
   bool get publisherStyles =>
       _publisherStyles ?? ReadingDefaults.publisherStyles;
 
+  /// Whether a dark page theme also darkens PDF pages (B6.3).
+  bool get darkPdf => _darkPdf ?? ReadingDefaults.darkPdf;
+
+  /// Spacing in em (B3.2), as on the desktop. 0 leaves the book's own.
+  double get paragraphSpacing =>
+      _paragraphSpacing ?? ReadingDefaults.paragraphSpacing;
+  double get letterSpacing => _letterSpacing ?? ReadingDefaults.letterSpacing;
+  double get wordSpacing => _wordSpacing ?? ReadingDefaults.wordSpacing;
+
   /// Whether every setting follows the defaults (nothing to reset).
   bool get isDefault => toJson().isEmpty;
+
+  /// How many settings the reader chose: what Reset would change.
+  int get chosenCount => toJson().length;
+
+  /// Reset asks first when it would change more than this many (B3.2).
+  static const resetAsksAbove = 3;
+
+  /// These settings with a preset's values chosen (B3.2).
+  ReadingSettings withPreset(Map<String, Object> values) =>
+      ReadingSettings.fromJson({
+        ...toJson(),
+        ...values,
+      }, version: ReadingDefaults.version);
 
   static int get textSizes => ReadingDefaults.textSizePx.length;
 
@@ -177,6 +290,11 @@ class ReadingSettings {
     bool? justify,
     bool? hyphens,
     bool? publisherStyles,
+    bool? darkPdf,
+    double? paragraphSpacing,
+    double? letterSpacing,
+    double? wordSpacing,
+    PageColors? pageColors,
   }) => ReadingSettings(
     pageTheme: pageTheme ?? _pageTheme,
     warmth: warmth ?? _warmth,
@@ -188,6 +306,14 @@ class ReadingSettings {
     justify: justify ?? _justify,
     hyphens: hyphens ?? _hyphens,
     publisherStyles: publisherStyles ?? _publisherStyles,
+    darkPdf: darkPdf ?? _darkPdf,
+    paragraphSpacing: paragraphSpacing ?? _paragraphSpacing,
+    letterSpacing: letterSpacing ?? _letterSpacing,
+    wordSpacing: wordSpacing ?? _wordSpacing,
+    pageColors: pageColors ?? _pageColors,
+    themeSchedule: themeSchedule,
+    // Choosing a bundled font sets the uploaded one aside.
+    serverFont: font != null ? null : serverFont,
   );
 
   /// The chosen values, as the server stores them (format v2).
@@ -195,13 +321,19 @@ class ReadingSettings {
     'pageTheme': ?_pageTheme?.name,
     'warmth': ?_warmth,
     'textSize': ?chosenTextSize,
-    'font': ?_font?.id,
+    'font': ?(serverFont == null ? _font?.id : 'server:$serverFont'),
     'layout': ?_layout?.name,
     'lineHeight': ?_lineHeight,
     'margins': ?_margins?.name,
     'justify': ?_justify,
     'hyphens': ?_hyphens,
     'publisherStyles': ?_publisherStyles,
+    'darkPdf': ?_darkPdf,
+    'paragraphSpacing': ?_paragraphSpacing,
+    'letterSpacing': ?_letterSpacing,
+    'wordSpacing': ?_wordSpacing,
+    'pageColors': ?_pageColors?.toJson(),
+    'themeSchedule': ?themeSchedule?.toJson(),
   };
 
   /// Parses settings from the server or local storage. [version] is the
@@ -245,6 +377,25 @@ class ReadingSettings {
       justify: flag(json['justify']),
       hyphens: flag(json['hyphens']),
       publisherStyles: flag(json['publisherStyles']),
+      darkPdf: flag(json['darkPdf']),
+      paragraphSpacing: number(
+        json['paragraphSpacing'],
+        ReadingDefaults.paragraphSpacingMin,
+        ReadingDefaults.paragraphSpacingMax,
+      ),
+      letterSpacing: number(
+        json['letterSpacing'],
+        ReadingDefaults.letterSpacingMin,
+        ReadingDefaults.letterSpacingMax,
+      ),
+      wordSpacing: number(
+        json['wordSpacing'],
+        ReadingDefaults.wordSpacingMin,
+        ReadingDefaults.wordSpacingMax,
+      ),
+      pageColors: PageColors.fromJson(json['pageColors']),
+      serverFont: serverFontId(json['font']),
+      themeSchedule: ThemeSchedule.fromJson(json['themeSchedule']),
     );
   }
 
@@ -294,10 +445,13 @@ class ReadingSettings {
 
   /// The colours of the reading page and its chrome. Sepia and Dusk keep the
   /// app palette's accents but take the page and ink from the 1b swatches.
+  /// [chrome]: for the controls, whose text stays legible on custom colours
+  /// that are hard to read, so they can be put right (B3.8).
   PaperColors palette({
     required bool night,
     bool highContrast = false,
     AppAccent accent = AppAccent.fallback,
+    bool chrome = false,
   }) {
     final day = accent.apply(
       highContrast ? PaperColors.paperHighContrast : PaperColors.paper,
@@ -311,63 +465,95 @@ class ReadingSettings {
       night: true,
       highContrast: highContrast,
     );
-    return _palette(night, day, dark);
+    return _palette(night, day, dark, chrome);
   }
 
-  PaperColors _palette(bool night, PaperColors day, PaperColors dark) =>
-      switch (pageTheme) {
-        PageTheme.auto => night ? dark : day,
-        PageTheme.paper => day,
-        PageTheme.night => dark,
-        PageTheme.sepia => day.copyWith(
-          bg: ReaderPageTheme.sepia.bg,
-          ink: ReaderPageTheme.sepia.ink,
-          surface: Color.lerp(
-            ReaderPageTheme.sepia.bg,
-            ReaderPageTheme.sepia.ink,
-            0.06,
-          ),
-          sheet: Color.lerp(
-            ReaderPageTheme.sepia.bg,
-            ReaderPageTheme.sepia.ink,
-            0.06,
-          ),
-          line: Color.lerp(
-            ReaderPageTheme.sepia.bg,
-            ReaderPageTheme.sepia.ink,
-            0.14,
-          ),
-        ),
-        PageTheme.dusk => dark.copyWith(
-          bg: ReaderPageTheme.dusk.bg,
-          ink: ReaderPageTheme.dusk.ink,
-          surface: Color.lerp(
-            ReaderPageTheme.dusk.bg,
-            ReaderPageTheme.dusk.ink,
-            0.07,
-          ),
-          sheet: Color.lerp(
-            ReaderPageTheme.dusk.bg,
-            ReaderPageTheme.dusk.ink,
-            0.07,
-          ),
-          line: Color.lerp(
-            ReaderPageTheme.dusk.bg,
-            ReaderPageTheme.dusk.ink,
-            0.16,
-          ),
-          textFaint: Color.lerp(
-            ReaderPageTheme.dusk.bg,
-            ReaderPageTheme.dusk.ink,
-            0.5,
-          ),
-        ),
-      };
+  PaperColors _palette(
+    bool night,
+    PaperColors day,
+    PaperColors dark, [
+    bool chrome = false,
+  ]) => switch (pageTheme) {
+    PageTheme.auto => night ? dark : day,
+    PageTheme.paper => day,
+    PageTheme.night => dark,
+    PageTheme.custom => _custom(
+      chrome && pageColors.low
+          ? pageColors.copyWith(
+              ink: luminanceOf(pageColors.bg) > 0.179
+                  ? const Color(0xFF000000)
+                  : const Color(0xFFFFFFFF),
+            )
+          : pageColors,
+      day,
+      dark,
+    ),
+    PageTheme.sepia => day.copyWith(
+      bg: ReaderPageTheme.sepia.bg,
+      ink: ReaderPageTheme.sepia.ink,
+      surface: Color.lerp(
+        ReaderPageTheme.sepia.bg,
+        ReaderPageTheme.sepia.ink,
+        0.06,
+      ),
+      sheet: Color.lerp(
+        ReaderPageTheme.sepia.bg,
+        ReaderPageTheme.sepia.ink,
+        0.06,
+      ),
+      line: Color.lerp(
+        ReaderPageTheme.sepia.bg,
+        ReaderPageTheme.sepia.ink,
+        0.14,
+      ),
+    ),
+    PageTheme.dusk => dark.copyWith(
+      bg: ReaderPageTheme.dusk.bg,
+      ink: ReaderPageTheme.dusk.ink,
+      surface: Color.lerp(
+        ReaderPageTheme.dusk.bg,
+        ReaderPageTheme.dusk.ink,
+        0.07,
+      ),
+      sheet: Color.lerp(
+        ReaderPageTheme.dusk.bg,
+        ReaderPageTheme.dusk.ink,
+        0.07,
+      ),
+      line: Color.lerp(ReaderPageTheme.dusk.bg, ReaderPageTheme.dusk.ink, 0.16),
+      textFaint: Color.lerp(
+        ReaderPageTheme.dusk.bg,
+        ReaderPageTheme.dusk.ink,
+        0.5,
+      ),
+    ),
+  };
+
+  /// The reader's own colours over the Paper or Paper Night palette,
+  /// whichever is nearer, with its lines and surfaces mixed from them.
+  static PaperColors _custom(
+    PageColors own,
+    PaperColors day,
+    PaperColors dark,
+  ) {
+    final base = own.isDark ? dark : day;
+    Color? mix(double t) => Color.lerp(own.bg, own.ink, t);
+    return base.copyWith(
+      bg: own.bg,
+      ink: own.ink,
+      surface: mix(0.06),
+      sheet: mix(0.06),
+      line: mix(0.15),
+      textSecondary: mix(0.7),
+      textFaint: mix(0.5),
+    );
+  }
 
   /// Whether the reading page is dark (drives the reader's chrome brightness).
   bool isDark({required bool night}) => switch (pageTheme) {
     PageTheme.auto => night,
     PageTheme.night || PageTheme.dusk => true,
+    PageTheme.custom => pageColors.isDark,
     _ => false,
   };
 
@@ -384,6 +570,7 @@ class ReadingSettings {
           night: night,
           highContrast: highContrast,
           accent: accent,
+          chrome: true,
         ),
         shadows: dark ? PaperShadows.paperNight : PaperShadows.paper,
         isNight: dark,
