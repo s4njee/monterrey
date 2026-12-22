@@ -473,8 +473,10 @@ impl RarWrite<'_> {
     pub(crate) fn complete(&self) {
         let mut state = self.cache.lock();
         if state.local.contains(&self.id) && state.entries.contains_key(&self.key) {
-            let marker = self.cache.root.join(&self.key).join(RAR_COMPLETE);
-            let _ = File::create_new(marker);
+            let group = self.cache.root.join(&self.key);
+            // Tidied first: a complete comic has no half-written pages beside it.
+            let _ = fs::remove_dir_all(group.join(RAR_PARTIAL));
+            let _ = File::create_new(group.join(RAR_COMPLETE));
             self.cache.touch(&mut state, &self.key);
         }
     }
