@@ -252,7 +252,7 @@ func readTAR(file string, fn func(name string, r io.Reader) error) (*tarSource, 
 			f.Close()
 			return nil, err
 		}
-		if h.Typeflag != tar.TypeReg { // which Next makes of the older TypeRegA too
+		if h.Typeflag != tar.TypeReg && h.Typeflag != tar.TypeRegA {
 			continue
 		}
 		name := strings.TrimPrefix(path.Clean("/"+strings.ReplaceAll(h.Name, `\`, "/")), "/")

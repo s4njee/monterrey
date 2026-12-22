@@ -34,7 +34,7 @@ const (
 )
 
 var (
-	ErrUnavailable = errors.New("reading text from pages needs Tesseract, which isn't installed on the server")
+	ErrUnavailable = errors.New("Tesseract isn't installed on the server")
 	ErrLanguage    = errors.New("the server's Tesseract doesn't have this language")
 )
 

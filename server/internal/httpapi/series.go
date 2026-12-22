@@ -135,7 +135,7 @@ func (a *api) seriesDetail(w http.ResponseWriter, r *http.Request) {
 
 // setSeriesState marks all of a series read, or none of it.
 func (a *api) setSeriesState(w http.ResponseWriter, r *http.Request) {
-	_, books, ok := a.loadSeries(w, r)
+	s, books, ok := a.loadSeries(w, r)
 	if !ok {
 		return
 	}
@@ -163,7 +163,7 @@ func (a *api) setSeriesState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s, books, ok := a.loadSeries(w, r)
+	s, books, ok = a.loadSeries(w, r)
 	if ok {
 		a.writeSeries(w, s, books)
 	}
