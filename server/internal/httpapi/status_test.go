@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -234,21 +235,41 @@ func TestLowDisk(t *testing.T) {
 
 func TestResizedPagesAreCached(t *testing.T) {
 	var cache *pagecache.Cache
+	var warmer *pageWarmer
 	app := newAppWithUploadDir(t, true, nil, "", func(o *Options) {
 		cache = pagecache.New(filepath.Join(o.DataDir, "cache", "pages"), 1<<30)
 		o.PageCache = cache
+		warmer = o.warmer
 	})
 	admin := app.setupAdmin()
 	comic := firstComic(t, admin)
+	var book struct{ Pages []json.RawMessage }
+	admin.json("GET", "/api/books/"+comic+"/pages", nil, 200, &book)
 	res, first := admin.do("GET", "/api/books/"+comic+"/pages/0?w=160", nil)
 	if res.StatusCode != 200 {
 		t.Fatalf("resized page: %d", res.StatusCode)
 	}
-	if size, _ := cache.Size(); size != int64(len(first)) {
-		t.Fatalf("cache holds %d bytes, page is %d", size, len(first))
-	}
 	if _, again := admin.do("GET", "/api/books/"+comic+"/pages/0?w=160", nil); !bytes.Equal(first, again) {
 		t.Fatal("the cached page differs")
+	}
+
+	// The next three pages are made while the reader looks at this one (B8.4).
+	warmer.wg.Wait()
+	ahead := min(len(book.Pages)-1, readAheadPages)
+	if ahead < 1 {
+		t.Fatalf("the sample comic has %d pages", len(book.Pages))
+	}
+	for k := 0; k <= ahead+1 && k < len(book.Pages); k++ {
+		matches, _ := filepath.Glob(cache.File(comic, fmt.Sprintf("*-%d-160.jpg", k)))
+		if want := k <= ahead; (len(matches) == 1) != want {
+			t.Errorf("page %d cached: %v, want %v", k, len(matches) == 1, want)
+		}
+	}
+	files, _ := filepath.Glob(cache.File(comic, "*-1-160.jpg"))
+	before, _ := os.ReadFile(files[0])
+	res, next := admin.do("GET", "/api/books/"+comic+"/pages/1?w=160", nil)
+	if res.StatusCode != 200 || !bytes.Equal(before, next) {
+		t.Fatalf("page 1 is not the one made ahead: %d", res.StatusCode)
 	}
 }
 

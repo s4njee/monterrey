@@ -198,9 +198,23 @@ func (a *api) opdsFeed(w http.ResponseWriter, r *http.Request) {
 			v.up, v.acquisitions, opts.LibraryID = "libraries", true, id
 		}
 	case "series", "collections":
-		name := q.Get("name")
+		name, id := q.Get("name"), ""
+		if section == "series" {
+			id = q.Get("id")
+		}
 		v.title = map[string]string{"series": "Series", "collections": "Collections"}[section]
-		if name != "" {
+		if id != "" {
+			series, _, err := a.Store.SeriesForUser(ctx, uid, id)
+			if err != nil {
+				if !notFound(w, err) {
+					a.internal(w, r, err)
+				}
+				return
+			}
+			v.title, v.up, v.acquisitions = series.Name, section, true
+			v.query.Set("id", id)
+			opts.SeriesID, opts.Sort = id, "series"
+		} else if name != "" {
 			if len(name) > 2048 {
 				writeError(w, http.StatusBadRequest, "catalog name is too long")
 				return
@@ -214,14 +228,15 @@ func (a *api) opdsFeed(w http.ResponseWriter, r *http.Request) {
 				opts.Collection = name
 			}
 		} else if section == "series" {
-			series, err := a.Store.CatalogSeries(ctx, uid)
+			series, err := a.Store.ListSeries(ctx, store.SeriesOptions{ListOptions: opts})
 			if err != nil {
 				a.internal(w, r, err)
 				return
 			}
-			for _, name := range series {
-				v.nav = append(v.nav, opdsNavItem{title: name, section: section, query: url.Values{"name": {name}}, acquisitions: true})
+			for _, s := range series.Series {
+				v.nav = append(v.nav, opdsNavItem{title: s.Name, section: section, query: url.Values{"id": {s.ID}}, acquisitions: true})
 			}
+			v.total = series.Total
 		} else {
 			collections, err := a.Store.Collections(ctx, uid)
 			if err != nil {
@@ -263,7 +278,7 @@ func (a *api) opdsFeed(w http.ResponseWriter, r *http.Request) {
 			}
 			v.books, v.total = found.Books, found.Total
 		}
-	} else {
+	} else if v.total == 0 { // the series come a page at a time already
 		v.total = len(v.nav)
 		offset := min(v.total, opts.Offset)
 		v.nav = v.nav[offset:min(v.total, offset+opdsLimit)]
@@ -289,6 +304,14 @@ type opdsLinkProperties struct {
 	NumberOfItems int `json:"numberOfItems"`
 }
 
+// seriesQuery leads to a book's series.
+func seriesQuery(b store.BookWithState) url.Values {
+	if b.SeriesID == "" {
+		return url.Values{"name": {b.Series}}
+	}
+	return url.Values{"id": {b.SeriesID}}
+}
+
 func (v *opdsView) navLink(item opdsNavItem) opdsLink {
 	rel := item.rel
 	if rel == "" {
@@ -299,10 +322,7 @@ func (v *opdsView) navLink(item opdsNavItem) opdsLink {
 
 func opdsPublicationLinks(b store.BookWithState) (acq opdsLink, stream *opdsLink, images []opdsLink) {
 	path := "/opds/books/" + url.PathEscape(b.ID)
-	mime := map[string]string{
-		"epub": "application/epub+zip", "pdf": "application/pdf",
-		"cbz": "application/vnd.comicbook+zip", "cbr": "application/vnd.comicbook-rar",
-	}[b.Format]
+	mime := bookMediaTypes[b.Format]
 	if b.Part != "" {
 		mime = "application/vnd.comicbook+zip"
 	}
@@ -414,7 +434,7 @@ func (v *opdsView) writeAtom(w http.ResponseWriter) {
 		}
 		links = append(links, images...)
 		if b.Series != "" {
-			links = append(links, opdsLink{Rel: "collection", Href: v.href("series", url.Values{"name": {b.Series}}), Title: b.Series, Type: opdsAtomAcq})
+			links = append(links, opdsLink{Rel: "collection", Href: v.href("series", seriesQuery(b)), Title: b.Series, Type: opdsAtomAcq})
 		}
 		doc.Entries = append(doc.Entries, opdsAtomEntry{ID: "urn:monterrey:book:" + b.ID, Title: b.Title,
 			Updated: time.Unix(b.UpdatedAt, 0).UTC().Format(time.RFC3339), Authors: opdsAuthors(b), Summary: b.Description,
@@ -455,7 +475,7 @@ func (v *opdsView) writeJSON(w http.ResponseWriter) {
 			}
 			if b.Series != "" {
 				series := map[string]any{"name": b.Series, "links": []opdsLink{{
-					Href: v.href("series", url.Values{"name": {b.Series}}), Rel: "collection", Type: opdsJSON,
+					Href: v.href("series", seriesQuery(b)), Rel: "collection", Type: opdsJSON,
 				}}}
 				if b.SeriesIndex != nil {
 					series["position"] = *b.SeriesIndex

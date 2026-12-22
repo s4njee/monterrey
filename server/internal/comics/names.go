@@ -15,6 +15,8 @@ type Name struct {
 	Series  string // with its volume, e.g. "Amazing Spider-Man v1"; "" for a one-off
 	Number  string // issue number without leading zeros, e.g. "50", "700.4", "-1"
 	Title   string // e.g. "Amazing Spider-Man v1 #50 (Sony Pictures Edition)"
+	// Stem is the name without its date and tags, e.g. "Amazing Spider-Man v1 050".
+	Stem string
 }
 
 // Index is the issue number as a number, for ordering a series.
@@ -93,6 +95,7 @@ func ParseName(s string) Name {
 		s = s[:loc[0]]
 		editions = append(editions, "Covers")
 	}
+	n.Stem = s
 	s = volume.ReplaceAllString(s, " v$1")
 
 	if m := issue.FindStringSubmatch(s); m != nil && !(yearLike.MatchString(m[2]) && !strings.HasPrefix(m[2], "0") && !volumeShort.MatchString(m[1])) {

@@ -98,7 +98,9 @@ func newAppWithUploadDir(t *testing.T, withBooks bool, web fstest.MapFS, uploads
 			t.Fatal(err)
 		}
 	}
-	opts := Options{Logger: log, Store: st, Scanner: sc, DataDir: dataDir}
+	opts := Options{Logger: log, Store: st, Scanner: sc, DataDir: dataDir, warmer: newPageWarmer()}
+	// Pages read ahead are written to dataDir: wait for them before it goes.
+	t.Cleanup(opts.warmer.wg.Wait)
 	if web != nil {
 		opts.Web = web
 	}
@@ -672,7 +674,8 @@ func TestReaderSettingsAndReadingSpeed(t *testing.T) {
 
 	// v2: only the values the reader chose are stored and returned.
 	now := time.Now().UnixMilli()
-	chosen := settings{"pageTheme": "sepia", "warmth": 0.6, "font": "atkinson", "layout": "scroll", "textSize": 8, "margins": "wide"}
+	chosen := settings{"pageTheme": "sepia", "warmth": 0.6, "font": "system", "layout": "scroll", "textSize": 8, "margins": "wide",
+		"paragraphSpacing": 1, "letterSpacing": 0.04, "wordSpacing": 0.12}
 	got.Settings = nil
 	phone.json("PUT", "/api/me/settings", map[string]any{"settings": chosen, "version": 2, "updatedAt": now}, 200, &got)
 	got.Settings = nil
@@ -696,10 +699,48 @@ func TestReaderSettingsAndReadingSpeed(t *testing.T) {
 	for _, bad := range []settings{
 		{"pageTheme": "neon"}, {"warmth": 2}, {"textSize": 11}, {"textSize": -1}, {"font": "comic-sans"},
 		{"lineHeight": 5}, {"margins": 2}, {"margins": "huge"}, {"colour": "red"},
+		{"paragraphSpacing": 3}, {"letterSpacing": -0.1}, {"wordSpacing": 0.5},
 	} {
 		laptop.json("PUT", "/api/me/settings", map[string]any{"settings": bad, "version": 2, "updatedAt": now + 2}, 400, nil)
 	}
 	laptop.json("PUT", "/api/me/settings", map[string]any{"settings": settings{}, "version": 3, "updatedAt": now + 2}, 400, nil)
+
+	// Page colours of the reader's own and a schedule sync like the rest (B3.8).
+	schedule := settings{"mode": "sunset", "day": settings{"pageTheme": "custom", "warmth": 0},
+		"night": settings{"pageTheme": "night", "warmth": 0.4}, "dayAt": "07:00", "nightAt": "21:30",
+		"place": settings{"name": "Lisbon", "lat": 38.72, "lon": -9.14}}
+	own := settings{"pageTheme": "custom", "pageColors": settings{"bg": "#203040", "ink": "#F0E0C0"}, "themeSchedule": schedule}
+	got.Settings = nil
+	phone.json("PUT", "/api/me/settings", map[string]any{"settings": own, "version": 2, "updatedAt": now + 2}, 200, &got)
+	got.Settings = nil
+	laptop.json("GET", "/api/me/settings", nil, 200, &got)
+	if !same(got.Settings, own) {
+		t.Fatalf("own colours = %+v", got.Settings)
+	}
+	with := func(change func(s settings)) settings {
+		copied := settings{}
+		raw, _ := json.Marshal(schedule)
+		_ = json.Unmarshal(raw, &copied)
+		change(copied)
+		return settings{"themeSchedule": copied}
+	}
+	for _, bad := range []settings{
+		{"pageColors": settings{"bg": "red", "ink": "#000000"}}, {"pageColors": settings{"bg": "#FFF", "ink": "#000000"}},
+		{"pageColors": settings{"bg": "#FFFFFF", "ink": "#000000", "accent": "#FF0000"}},
+		with(func(s settings) { s["mode"] = "moon" }),
+		with(func(s settings) { s["day"] = settings{"pageTheme": "auto", "warmth": 0} }),
+		with(func(s settings) { s["night"] = settings{"pageTheme": "night", "warmth": 3} }),
+		with(func(s settings) { s["dayAt"] = "7:00" }),
+		with(func(s settings) { s["nightAt"] = "24:00" }),
+		with(func(s settings) { delete(s, "place") }),
+		with(func(s settings) { s["place"] = settings{"name": "Nowhere", "lat": 91, "lon": 0} }),
+		with(func(s settings) { s["place"] = settings{"name": "Here", "lat": 1, "lon": 1, "accuracy": 5} }),
+	} {
+		laptop.json("PUT", "/api/me/settings", map[string]any{"settings": bad, "version": 2, "updatedAt": now + 2}, 400, nil)
+	}
+	// Set times need no place.
+	timed := with(func(s settings) { s["mode"] = "times"; delete(s, "place") })
+	laptop.json("PUT", "/api/me/settings", map[string]any{"settings": timed, "version": 2, "updatedAt": now + 2}, 200, nil)
 
 	// v1 (clients from before R2.7 send every value, without a version): values equal
 	// to the old defaults count as never chosen; text size and margin steps map across.

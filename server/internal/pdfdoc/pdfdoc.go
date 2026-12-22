@@ -108,40 +108,96 @@ func InspectWithText(ctx context.Context, file string) (*Info, error) {
 }
 
 func inspectFile(ctx context.Context, file string, text bool) (*Info, error) {
+	return withPDFium(ctx, file, func(inst pdfium.Pdfium, abs string) (*Info, error) {
+		return inspect(inst, abs, text)
+	})
+}
+
+// RenderPage draws page index (from 0) as a JPEG width pixels wide, for a
+// thumbnail or a reader that can't draw PDFs itself (backlog B8.3).
+func RenderPage(ctx context.Context, file string, index, width int) ([]byte, error) {
+	return withPDFium(ctx, file, func(inst pdfium.Pdfium, abs string) ([]byte, error) {
+		doc, err := inst.OpenDocument(&requests.OpenDocument{FilePath: &abs})
+		if err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "password") {
+				return nil, ErrEncrypted
+			}
+			return nil, err
+		}
+		defer inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc.Document})
+		res, err := inst.RenderToFile(&requests.RenderToFile{
+			RenderPageInPixels: &requests.RenderPageInPixels{
+				Page: requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: index}},
+				// Both are upper bounds: the page keeps its shape.
+				Width: width, Height: width * 4,
+			},
+			OutputFormat:  requests.RenderToFileOutputFormatJPG,
+			OutputTarget:  requests.RenderToFileOutputTargetBytes,
+			OutputQuality: 85,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if res.ImageBytes == nil {
+			return nil, errors.New("PDFium drew nothing")
+		}
+		return *res.ImageBytes, nil
+	})
+}
+
+// ReadPage reads page index's (from 0) selectable text, line by line; "" for a scan.
+func ReadPage(ctx context.Context, file string, index int) (string, error) {
+	return withPDFium(ctx, file, func(inst pdfium.Pdfium, abs string) (string, error) {
+		doc, err := inst.OpenDocument(&requests.OpenDocument{FilePath: &abs})
+		if err != nil {
+			if strings.Contains(strings.ToLower(err.Error()), "password") {
+				return "", ErrEncrypted
+			}
+			return "", err
+		}
+		defer inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc.Document})
+		return pdfPageText(inst, doc.Document, index, 64<<10), nil
+	})
+}
+
+// withPDFium runs fn on a PDFium instance for file, within Timeout: a PDF that
+// makes PDFium loop is given up on and its instance thrown away.
+func withPDFium[T any](ctx context.Context, file string, fn func(pdfium.Pdfium, string) (T, error)) (T, error) {
+	var zero T
 	abs, err := filepath.Abs(file)
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	if _, err := os.Stat(abs); err != nil {
-		return nil, err
+		return zero, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	inst, err := instance(ctx)
 	if err != nil {
-		return nil, err
+		return zero, err
 	}
 	type result struct {
-		info *Info
-		err  error
+		value T
+		err   error
 	}
 	done := make(chan result, 1)
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				done <- result{nil, fmt.Errorf("PDFium panic: %v", r)}
+				done <- result{zero, fmt.Errorf("PDFium panic: %v", r)}
 			}
 		}()
-		info, err := inspect(inst, abs, text)
-		done <- result{info, err}
+		value, err := fn(inst, abs)
+		done <- result{value, err}
 	}()
 	select {
 	case r := <-done:
 		_ = inst.Close()
-		return r.info, r.err
+		return r.value, r.err
 	case <-ctx.Done():
 		_ = inst.Kill() // the worker may be stuck; don't give it back to the pool
-		return nil, fmt.Errorf("reading the PDF took too long: %w", ctx.Err())
+		return zero, fmt.Errorf("reading the PDF took too long: %w", ctx.Err())
 	}
 }
 

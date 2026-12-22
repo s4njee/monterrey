@@ -16,6 +16,8 @@ type User struct {
 	CreatedAt    int64  `json:"createdAt"`
 	// Libraries the user is limited to; empty means all.
 	LibraryIDs []int64 `json:"libraryIds"`
+	// Invited is set until they choose their first password.
+	Invited bool `json:"invited,omitempty"`
 }
 
 // ErrConflict is returned on unique-constraint violations (e.g. username taken).
@@ -80,6 +82,9 @@ func (s *Store) CreateFirstAdmin(ctx context.Context, username, passwordHash str
 	if err != nil {
 		return nil, err
 	}
+	if err := s.TakeRatings(ctx); err != nil { // the first scan may be done already
+		return nil, err
+	}
 	return s.User(ctx, id)
 }
 
@@ -95,7 +100,7 @@ func (s *Store) scanUsers(ctx context.Context, where string, args ...any) ([]Use
 			rows.Close()
 			return nil, err
 		}
-		u.LibraryIDs = []int64{}
+		u.LibraryIDs, u.Invited = []int64{}, u.PasswordHash == ""
 		out = append(out, u)
 	}
 	rows.Close()
@@ -186,6 +191,9 @@ func (s *Store) SetPassword(ctx context.Context, id int64, hash string) error {
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrNotFound
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM invites WHERE user_id = ?`, id); err != nil {
+			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, s.nowUnix(), id)
 		return err

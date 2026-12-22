@@ -19,6 +19,7 @@ import (
 	_ "image/jpeg" //
 	_ "image/png"  //
 	"io"
+	"mime"
 	"os"
 	"path"
 	"sort"
@@ -47,23 +48,31 @@ const (
 	RAR Kind = "rar" // CBR
 )
 
-// ErrNotComic means a file is neither a ZIP nor a RAR archive.
-var ErrNotComic = errors.New("not a ZIP or RAR archive")
+// ErrNotComic means a file is not a comic archive Cafe reads.
+var ErrNotComic = errors.New("not a ZIP, RAR, 7-Zip or TAR archive")
 
-// Sniff tells a ZIP from a RAR archive by its first bytes.
+// Sniff tells the container by its first bytes, since many .cbr files are ZIPs
+// and some .cbz files RARs. A folder is a folder of images.
 func Sniff(file string) (Kind, error) {
 	f, err := os.Open(file)
 	if err != nil {
 		return "", err
 	}
 	defer f.Close()
-	head := make([]byte, 7)
+	if st, err := f.Stat(); err == nil && st.IsDir() {
+		return Folder, nil
+	}
+	head := make([]byte, 512)
 	n, _ := io.ReadFull(f, head)
 	switch head = head[:n]; {
 	case bytes.HasPrefix(head, []byte("PK\x03\x04")), bytes.HasPrefix(head, []byte("PK\x05\x06")):
 		return ZIP, nil
 	case bytes.HasPrefix(head, []byte("Rar!\x1a\x07")):
 		return RAR, nil
+	case bytes.HasPrefix(head, []byte("7z\xbc\xaf\x27\x1c")):
+		return SevenZip, nil
+	case len(head) >= 262 && bytes.Equal(head[257:262], []byte("ustar")):
+		return TAR, nil
 	}
 	return "", ErrNotComic
 }
@@ -83,12 +92,33 @@ type source interface {
 	Close() error
 }
 
-var imageExts = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".avif": true, ".bmp": true}
+var imageExts = map[string]bool{
+	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".avif": true, ".bmp": true,
+	// Kept in their place but sent as they are: the server can't convert them, and
+	// only some readers can show them (B8.14).
+	".jxl": true, ".heic": true, ".heif": true,
+}
+
+// unconverted names the formats of pages the server sends only as they are.
+var unconverted = map[string]string{".jxl": "JPEG XL", ".heic": "HEIC", ".heif": "HEIC"}
+
+func init() {
+	for ext, typ := range map[string]string{".jxl": "image/jxl", ".heic": "image/heic", ".heif": "image/heif", ".avif": "image/avif"} {
+		_ = mime.AddExtensionType(ext, typ)
+	}
+}
+
+// Unconverted names a page's format when the server can't decode it ("JPEG XL",
+// "HEIC"), or "" when it can.
+func Unconverted(name string) string { return unconverted[strings.ToLower(path.Ext(name))] }
 
 // isPage reports whether an entry is a page image (not junk, not a folder).
 func isPage(name string) bool {
 	return !junk(name) && imageExts[strings.ToLower(path.Ext(name))]
 }
+
+// IsImage reports a file name with a page image's extension.
+func IsImage(name string) bool { return imageExts[strings.ToLower(path.Ext(name))] }
 
 func isComicInfo(name string) bool { return strings.EqualFold(path.Base(name), "ComicInfo.xml") }
 
@@ -103,13 +133,23 @@ func Open(file string) (*Archive, error) {
 		return nil, err
 	}
 	var a *Archive
-	if kind == RAR {
+	switch kind {
+	case RAR:
 		a, err = openRAR(file)
-	} else {
+	case SevenZip:
+		a, err = openSevenZip(file)
+	case TAR:
+		a, err = openTAR(file)
+	case Folder:
+		a, err = openFolder(file)
+	default:
+		if splitZIP(file) {
+			return nil, ErrMultiPart
+		}
 		a, err = openZIP(file)
 	}
 	if err != nil {
-		return nil, err
+		return nil, explain(err)
 	}
 	if len(a.Pages) == 0 {
 		a.Close()
@@ -145,6 +185,10 @@ func openZIP(file string) (*Archive, error) {
 		}
 		if !isPage(f.Name) {
 			continue
+		}
+		if f.Flags&0x1 != 0 { // encrypted
+			zr.Close()
+			return nil, ErrPassword
 		}
 		src.files[f.Name] = f
 		a.Pages = append(a.Pages, Page{Name: f.Name, Size: int64(f.UncompressedSize64)})
@@ -265,18 +309,41 @@ type ComicInfo struct {
 	Series      string `xml:"Series"`
 	Number      string `xml:"Number"`
 	Volume      string `xml:"Volume"`
+	Format      string `xml:"Format"` // Annual, One-Shot, TPB...
 	Summary     string `xml:"Summary"`
 	Year        int    `xml:"Year"`
 	Month       int    `xml:"Month"`
 	Writer      string `xml:"Writer"`
 	Penciller   string `xml:"Penciller"`
+	Inker       string `xml:"Inker"`
+	Colorist    string `xml:"Colorist"`
+	Letterer    string `xml:"Letterer"`
+	CoverArtist string `xml:"CoverArtist"`
+	Editor      string `xml:"Editor"`
+	Translator  string `xml:"Translator"`
 	Publisher   string `xml:"Publisher"`
+	Imprint     string `xml:"Imprint"`
+	Genre       string `xml:"Genre"`
+	Tags        string `xml:"Tags"`
+	Web         string `xml:"Web"`
+	Characters  string `xml:"Characters"`
+	Teams       string `xml:"Teams"`
+	Locations   string `xml:"Locations"`
+	StoryArc    string `xml:"StoryArc"`
+	AgeRating   string `xml:"AgeRating"`
 	LanguageISO string `xml:"LanguageISO"`
 	Manga       string `xml:"Manga"` // Yes | YesAndRightToLeft | No | Unknown
 	Pages       []struct {
 		Image int    `xml:"Image,attr"`
 		Type  string `xml:"Type,attr"`
+		// Bookmark names a chapter that starts on this page (B8.12).
+		Bookmark string `xml:"Bookmark,attr"`
 	} `xml:"Pages>Page"`
+}
+
+// LeftToRight reports a file that says it doesn't read as manga does.
+func (c *ComicInfo) LeftToRight() bool {
+	return c != nil && strings.EqualFold(c.Manga, "No")
 }
 
 // RightToLeft reports manga reading order.
@@ -299,8 +366,11 @@ func ReadEntry(file, name string) (io.ReadCloser, int64, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	if kind == RAR {
+	switch kind {
+	case RAR:
 		return readRAREntry(file, name)
+	case SevenZip, TAR, Folder:
+		return readOther(file, kind, name)
 	}
 	zr, err := zip.OpenReader(file)
 	if err != nil {
@@ -334,8 +404,11 @@ func Walk(file string, fn func(name string, r io.Reader) error) error {
 	if err != nil {
 		return err
 	}
-	if kind == RAR {
-		return walkRAR(file, fn)
+	switch kind {
+	case RAR:
+		return explain(walkRAR(file, fn))
+	case SevenZip, TAR, Folder:
+		return walkOther(file, kind, fn)
 	}
 	zr, err := zip.OpenReader(file)
 	if err != nil {

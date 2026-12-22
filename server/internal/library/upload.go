@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -14,11 +13,60 @@ import (
 
 var (
 	ErrUploadsDisabled = errors.New("uploads are disabled")
-	ErrUploadName      = errors.New("choose an EPUB, CBZ or PDF file with a valid filename")
-	ErrUploadFormat    = errors.New("the file could not be opened as an EPUB, CBZ or PDF")
+	ErrUploadName      = errors.New("choose an EPUB, PDF, comic, Kindle, FB2 or text file with a valid filename")
+	ErrUploadFormat    = errors.New("the file could not be opened as a book")
 	ErrUploadDuplicate = errors.New("this book already exists in the library")
 	ErrUploadConflict  = errors.New("a different file has this name in Uploads; rename it and try again")
 )
+
+// UploadError is why a file couldn't be read as a book, in words for the person who
+// sent it.
+type UploadError struct {
+	Reason string
+	Err    error
+}
+
+func (e *UploadError) Error() string   { return e.Reason }
+func (e *UploadError) Unwrap() []error { return []error{ErrUploadFormat, e.Err} }
+
+func hasControl(name string) bool { return strings.IndexFunc(name, unicode.IsControl) >= 0 }
+
+// stage writes a complete file into a folder scans don't see, ready to be read. The
+// caller removes the folder.
+func (s *Scanner) stage(root Root, name string, body io.Reader) (stage, source string, j job, fp string, err error) {
+	if !validName(name) {
+		return "", "", j, "", ErrUploadName
+	}
+	if stage, err = os.MkdirTemp(root.Path, ".upload-"); err != nil {
+		return "", "", j, "", err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(stage)
+		}
+	}()
+	source = filepath.Join(stage, name)
+	out, err := os.OpenFile(source, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return stage, source, j, "", err
+	}
+	_, copyErr := io.Copy(out, body)
+	if err = errors.Join(copyErr, out.Close()); err != nil {
+		return stage, source, j, "", err
+	}
+	j, fp, err = stagedJob(root, name, source)
+	return stage, source, j, fp, err
+}
+
+// stagedJob describes a staged file as a scan would.
+func stagedJob(root Root, name, source string) (job, string, error) {
+	info, err := os.Stat(source)
+	if err != nil {
+		return job{}, "", err
+	}
+	fp, err := Fingerprint(source)
+	return job{rel: name, abs: source, size: info.Size(), mtime: info.ModTime().UnixNano(), format: formatOf(name), kind: root.Kind}, fp, err
+}
 
 // Import stages a complete file, then publishes and indexes it under the same
 // lock as a scan. The staging folder stays invisible to the scanner.
@@ -27,35 +75,16 @@ func (s *Scanner) Import(ctx context.Context, name string, body io.Reader) (stri
 	if !ok {
 		return "", ErrUploadsDisabled
 	}
-	format := formatOf(name)
-	if format == "" || !fs.ValidPath(name) || strings.HasPrefix(name, ".") ||
-		strings.ContainsAny(name, "/\\") || strings.IndexFunc(name, unicode.IsControl) >= 0 || len(name) > 255 {
-		return "", ErrUploadName
-	}
-	stage, err := os.MkdirTemp(root.Path, ".upload-")
+	stage, source, j, fp, err := s.stage(root, name, body)
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(stage)
-	source := filepath.Join(stage, name)
-	out, err := os.OpenFile(source, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return "", err
-	}
-	size, copyErr := io.Copy(out, body)
-	closeErr := out.Close()
-	if err := errors.Join(copyErr, closeErr); err != nil {
-		return "", err
-	}
-	info, err := os.Stat(source)
-	if err != nil {
-		return "", err
-	}
-	fp, err := Fingerprint(source)
-	if err != nil {
-		return "", err
-	}
+	return s.publish(ctx, root, name, source, j, fp)
+}
 
+// publish checks a staged file, moves it into Uploads and indexes it.
+func (s *Scanner) publish(ctx context.Context, root Root, name, source string, j job, fp string) (string, error) {
 	lock := s.locks[root.ID]
 	lock.Lock()
 	defer lock.Unlock()
@@ -66,10 +95,9 @@ func (s *Scanner) Import(ctx context.Context, name string, body io.Reader) (stri
 	if duplicate {
 		return "", ErrUploadDuplicate
 	}
-	j := job{rel: name, abs: source, size: size, mtime: info.ModTime().UnixNano(), format: format}
-	books, err := extractBook(ctx, j)
+	books, err := s.extract(ctx, j, fp)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrUploadFormat, err)
+		return "", &UploadError{Reason: scanReason(j.format, err), Err: err}
 	}
 	if len(books) == 0 || books[0].book.PageCount == 0 {
 		return "", ErrUploadFormat
@@ -83,9 +111,14 @@ func (s *Scanner) Import(ctx context.Context, name string, body io.Reader) (stri
 		}
 		return "", err
 	}
+	latest, err := s.Store.LatestAdded(ctx)
+	if err != nil {
+		return "", errors.Join(err, os.Remove(dest))
+	}
 	ids, err := s.indexAll(ctx, root, j, fp, books)
 	if err != nil {
 		return "", errors.Join(err, os.Remove(dest))
 	}
+	s.tellAdded(ctx, root.ID, latest)
 	return ids[0], nil // an archive of several issues opens at its first
 }

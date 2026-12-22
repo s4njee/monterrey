@@ -74,8 +74,30 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 		ALTER TABLE libraries DROP COLUMN source;
 		ALTER TABLE libraries DROP COLUMN kind;
 		ALTER TABLE libraries DROP COLUMN removed_at;
+		ALTER TABLE libraries DROP COLUMN formats;
+		ALTER TABLE libraries DROP COLUMN exclude;
+		ALTER TABLE libraries DROP COLUMN watch;
+		ALTER TABLE libraries DROP COLUMN on_home;
+		ALTER TABLE libraries DROP COLUMN in_search;
 		DROP TABLE book_passages;
 		DROP TABLE book_text_fts;
+		DROP TABLE fonts;
+		DROP TABLE recognitions;
+		DROP TABLE recognised_pages;
+		DROP TABLE manga_follows;
+		DROP TABLE series_keys;
+		DROP TABLE book_edits;
+		DROP TABLE book_terms;
+		DROP TABLE duplicate_choices;
+		DROP TABLE user_items;
+		DROP TABLE reading_sessions;
+		DROP TABLE reading_list_entries;
+		DROP TABLE reading_lists;
+		DROP TABLE series_seen;
+		DROP TABLE invites;
+		DROP TABLE server_settings;
+		DROP TABLE series;
+		ALTER TABLE users DROP COLUMN manga_country;
 		DELETE FROM schema_migrations WHERE version >= 5`); err != nil {
 		t.Fatal(err)
 	}

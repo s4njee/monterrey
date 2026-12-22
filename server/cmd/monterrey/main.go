@@ -20,12 +20,14 @@ import (
 	"monterrey/server/internal/auth"
 	"monterrey/server/internal/backup"
 	"monterrey/server/internal/config"
+	"monterrey/server/internal/convert"
 	"monterrey/server/internal/datadir"
 	"monterrey/server/internal/discovery"
 	"monterrey/server/internal/httpapi"
 	"monterrey/server/internal/library"
 	"monterrey/server/internal/pagecache"
 	"monterrey/server/internal/pdfdoc"
+	"monterrey/server/internal/recognize"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
 )
@@ -110,25 +112,36 @@ func run(cfg config.Config, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("libraries: %w", err)
 	}
+	// Every library's settings from Admin: formats, exclude patterns and watching.
+	active, err := st.ActiveLibraries(ctx)
+	if err != nil {
+		return fmt.Errorf("libraries: %w", err)
+	}
+	options := map[int64]store.LibraryOptions{}
+	kinds := map[int64]string{}
+	for _, l := range active {
+		options[l.ID] = l.LibraryOptions
+		kinds[l.ID] = l.Kind
+	}
 	var roots []library.Root
 	for _, l := range cfg.Libraries {
 		roots = append(roots, library.Root{
 			ID: ids[l.Name], Name: l.Name, Path: l.Path, Folders: l.Folders, ComicsOnly: l.ComicsOnly,
 			Writable: cfg.UploadsDir != "" && l.Name == config.UploadsLibrary,
-		})
+		}.WithOptions(options[ids[l.Name]]).WithKind(kinds[ids[l.Name]]))
 	}
 	// Libraries set up in Admin (SRV-2).
-	webLibs, err := st.WebLibraries(ctx)
-	if err != nil {
-		return fmt.Errorf("libraries: %w", err)
-	}
-	for _, l := range webLibs {
+	for _, l := range active {
+		if l.Source != store.SourceWeb {
+			continue
+		}
 		lib, err := config.LibraryFromSpec(l.Name, l.Root)
 		if err != nil {
 			log.Error("library folders can't be read; fix or remove it in Admin", "library", l.Name, "folders", l.Root, "err", err)
 			continue
 		}
-		roots = append(roots, library.Root{ID: l.ID, Name: l.Name, Path: lib.Path, Folders: lib.Folders})
+		roots = append(roots, library.Root{ID: l.ID, Name: l.Name, Path: lib.Path, Folders: lib.Folders}.
+			WithOptions(l.LibraryOptions).WithKind(l.Kind))
 	}
 	for _, r := range roots {
 		for _, dir := range r.Dirs() {
@@ -142,6 +155,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 			"root", cfg.LibraryRoot)
 	}
 	scanner := library.NewScanner(st, cfg.DataDir, roots, log, cfg.MissingGrace)
+	scanner.Converter = convert.New(filepath.Join(cfg.DataDir, "converted"), cfg.EbookConvert)
 	go scanner.Run(ctx, cfg.Watch, cfg.ScanInterval)
 
 	backups := &backup.Scheduler{
@@ -150,6 +164,10 @@ func run(cfg config.Config, log *slog.Logger) error {
 	go backups.Run(ctx, 10*time.Minute)
 	pages := pagecache.New(filepath.Join(cfg.DataDir, "cache", "pages"), cfg.PageCache)
 	go pages.Run(ctx, 10*time.Minute, log)
+
+	// Text from scanned PDFs, when Tesseract is installed (B6.8).
+	recognizer := recognize.New(st, scanner, cfg.Tesseract, log)
+	go recognizer.Run(ctx)
 
 	var web fs.FS
 	if cfg.WebDir != "" {
@@ -170,7 +188,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		Handler: httpapi.New(httpapi.Options{
 			Logger: log, Store: st, Scanner: scanner, DataDir: cfg.DataDir, Web: web, Publications: spike,
 			PublicURL: cfg.PublicURL, AllowRegistration: cfg.AllowRegistration, SessionTTL: cfg.SessionTTL, Background: ctx,
-			TrustedProxies: cfg.TrustedProxies, PageCache: pages, Backups: backups, MinFree: cfg.MinFree,
+			TrustedProxies: cfg.TrustedProxies, PageCache: pages, Backups: backups, Recognizer: recognizer, MinFree: cfg.MinFree,
 			LibraryRoot: cfg.LibraryRoot, UploadsDir: cfg.UploadsDir,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

@@ -252,44 +252,39 @@ func (a *api) adminUndated(w http.ResponseWriter, r *http.Request) {
 
 const maxUploadBytes = 512 << 20
 
-func (a *api) adminUpload(w http.ResponseWriter, r *http.Request) {
+// roomForUpload checks that uploads are on and there is room for one.
+func (a *api) roomForUpload(w http.ResponseWriter, r *http.Request) bool {
 	if a.Scanner == nil {
 		writeError(w, http.StatusNotFound, library.ErrUploadsDisabled.Error())
-		return
+		return false
 	}
 	if r.ContentLength > maxUploadBytes {
 		writeError(w, http.StatusRequestEntityTooLarge, "files must be 512 MiB or smaller")
-		return
+		return false
 	}
 	if root, ok := a.Scanner.UploadRoot(); ok {
 		if free, low := a.lowOnSpace(root.Path, max(r.ContentLength, 0)); low {
 			writeError(w, http.StatusInsufficientStorage, fmt.Sprintf(
 				"the server is short of disk space (%s free, and %s is kept free); free some space or lower MONTERREY_MIN_FREE",
 				humanBytes(int64(free)), humanBytes(a.MinFree)))
-			return
+			return false
 		}
+	}
+	return true
+}
+
+func (a *api) adminUpload(w http.ResponseWriter, r *http.Request) {
+	if !a.roomForUpload(w, r) {
+		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 	defer r.Body.Close()
 	id, err := a.Scanner.Import(r.Context(), r.URL.Query().Get("filename"), r.Body)
-	var tooLarge *http.MaxBytesError
-	switch {
-	case err == nil:
-		w.Header().Set("Location", "/api/books/"+id)
-		writeJSON(w, http.StatusCreated, map[string]string{"id": id})
-	case errors.Is(err, library.ErrUploadsDisabled):
-		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, library.ErrUploadName):
-		writeError(w, http.StatusBadRequest, err.Error())
-	case errors.As(err, &tooLarge):
-		writeError(w, http.StatusRequestEntityTooLarge, "files must be 512 MiB or smaller")
-	case errors.Is(err, library.ErrUploadDuplicate), errors.Is(err, library.ErrUploadConflict):
-		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, library.ErrUploadFormat):
-		writeError(w, http.StatusUnprocessableEntity, library.ErrUploadFormat.Error())
-	default:
-		a.internal(w, r, err)
+	if a.uploadErrors(w, r, err) {
+		return
 	}
+	w.Header().Set("Location", "/api/books/"+id)
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
 // adminScan starts a rescan in the background ("Rescan now").

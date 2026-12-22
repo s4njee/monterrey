@@ -77,6 +77,29 @@ paths:
         "200": { $ref: "#/components/responses/Login" }
         "401": { $ref: "#/components/responses/Error" }
         "429": { description: Too many attempts; see Retry-After, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/auth/join:
+    post:
+      operationId: join
+      summary: Choose a password with an invite link, and sign in. Without a password it tells whose invite it is
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invite]
+              properties:
+                invite: { type: string, description: What follows the # in the link }
+                password: { type: string, minLength: 10 }
+                client: { type: string, enum: [web, device] }
+                deviceName: { type: string }
+                platform: { type: string }
+      responses:
+        "200": { description: "Signed in, as from login; or {username} when no password was sent", content: { application/json: { schema: { type: object } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error", description: The invite has expired or was used }
+        "429": { $ref: "#/components/responses/Error" }
   /api/auth/register:
     post:
       operationId: register
@@ -255,6 +278,193 @@ paths:
                   wordsPerMinute: { type: number }
                   samples: { type: integer }
         "400": { $ref: "#/components/responses/Error" }
+  /api/fonts:
+    get:
+      operationId: listFonts
+      summary: Fonts an admin uploaded for everyone (B3.9)
+      responses:
+        "200":
+          description: Fonts by family
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fonts: { type: array, items: { $ref: "#/components/schemas/Font" } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/fonts/{id}:
+    get:
+      operationId: fontFile
+      summary: An uploaded font's file; its id is a hash of it, so it's cached for good
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{16}$" } }]
+      responses:
+        "200":
+          description: The font
+          content:
+            font/ttf: {}
+            font/otf: {}
+            font/woff2: {}
+        "404": { $ref: "#/components/responses/Error" }
+  /api/dictionaries:
+    get:
+      operationId: listDictionaries
+      summary: Dictionaries an admin added for everyone (B4.6), by name
+      responses:
+        "200":
+          description: Dictionaries
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dictionaries: { type: array, items: { $ref: "#/components/schemas/Dictionary" } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/dictionaries/lookup:
+    get:
+      operationId: lookUpWord
+      summary: What each dictionary says about a word, or about the word it's an English form of
+      parameters: [{ name: term, in: query, required: true, schema: { type: string } }]
+      responses:
+        "200":
+          description: The dictionaries that have it, by name; the text is plain
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        dictionary: { type: string }
+                        entries:
+                          type: array
+                          items: { type: object, properties: { word: { type: string }, text: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/dictionaries/{id}:
+    get:
+      operationId: dictionaryFile
+      summary: A dictionary's file for a device to keep, an SQLite database; its id is a hash, so it's cached for good
+      description: "Tables: entries (id, word, body) and keys (key, entry). A key is a word in lower case with straight apostrophes."
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, pattern: "^[0-9a-f]{16}$" } }]
+      responses:
+        "200": { description: The dictionary, content: { application/vnd.sqlite3: {} } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/words:
+    get:
+      operationId: listWords
+      summary: The user's kept words (B4.7), newest first
+      responses:
+        "200":
+          description: Sync items of kind `word`, each with its book's title
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  words:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/SyncItem" }
+                        - { type: object, properties: { bookTitle: { type: string } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/manga:
+    get:
+      operationId: mangaPage
+      summary: "Manga and webtoons publishers let anyone read free (B9.6): links to their own sites"
+      responses:
+        "200":
+          description: The page
+          content: { application/json: { schema: { $ref: "#/components/schemas/MangaPage" } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/manga/cover/{id}:
+    get:
+      operationId: mangaCover
+      summary: "A series' cover, from AniList through the server"
+      parameters: [{ $ref: "#/components/parameters/IntID" }]
+      responses:
+        "200": { description: The cover, content: { image/jpeg: {} } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/manga/country:
+    post:
+      operationId: setMangaCountry
+      summary: Hide services that have no free chapters in the reader's country
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [country], properties: { country: { type: string, pattern: "^([A-Z]{2})?$" } } }
+      responses:
+        "200":
+          description: The page
+          content: { application/json: { schema: { $ref: "#/components/schemas/MangaPage" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/manga/follow:
+    post:
+      operationId: followManga
+      summary: Follow a series, or stop
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [id, follow], properties: { id: { type: integer }, follow: { type: boolean } } }
+      responses:
+        "200":
+          description: The page
+          content: { application/json: { schema: { $ref: "#/components/schemas/MangaPage" } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/comics:
+    get:
+      operationId: freeComics
+      summary: "Public-domain and openly licensed comics to download (B9.5), and which are in the library"
+      responses:
+        "200":
+          description: The page
+          content: { application/json: { schema: { $ref: "#/components/schemas/FreeComics" } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/comics/cover/{id}:
+    get:
+      operationId: comicCover
+      summary: "A free comic's cover, from its site through the server"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: The cover, content: { image/jpeg: {} } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/comics/follow:
+    post:
+      operationId: followComics
+      summary: "Follow a series that is still published: later issues are marked new. Following again marks those seen."
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [id, follow], properties: { id: { type: string }, follow: { type: boolean } } }
+      responses:
+        "200":
+          description: The page
+          content: { application/json: { schema: { $ref: "#/components/schemas/FreeComics" } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/comics/download:
+    post:
+      operationId: downloadComic
+      summary: "Admins: start downloading a comic into Uploads. Ask for /api/comics again to see it finish."
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [id], properties: { id: { type: string } } }
+      responses:
+        "202": { description: Started }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
   /api/libraries:
     get:
       operationId: listLibraries
@@ -273,6 +483,7 @@ paths:
                     name: { type: string }
                     books: { type: integer }
                     kind: { type: string, enum: [books, comics, manga], description: Sets reading defaults; a Manga library's comics read right to left }
+                    onHome: { type: boolean, description: "Its books are on Home's shelf" }
         "401": { $ref: "#/components/responses/Error" }
   /api/home:
     get:
@@ -329,6 +540,14 @@ paths:
             1 to include bookmarks and page notes (kind `mark`). Left out by
             default, because clients older than this stop at a kind they don't know.
           schema: { type: string, enum: ["1"] }
+        - name: words
+          in: query
+          description: 1 to include kept words (kind `word`), left out by default for the same reason.
+          schema: { type: string, enum: ["1"] }
+        - name: diary
+          in: query
+          description: 1 to include ratings and dates read (kinds `review` and `reading`) and the status `stopped`, left out by default for the same reason.
+          schema: { type: string, enum: ["1"] }
       responses:
         "200":
           description: A page of changes in cursor order
@@ -336,11 +555,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [changes, nextCursor, hasMore]
+                required: [changes, nextCursor, hasMore, history]
                 properties:
                   changes: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
-                  nextCursor: { type: integer }
+                  nextCursor:
+                    type: integer
+                    description: Lower than since when since is ahead of the feed. Read again from 0 then.
                   hasMore: { type: boolean }
+                  history:
+                    type: string
+                    description: >-
+                      Which run of the feed this is. It changes when a backup is restored.
+                      Read again from 0 when it isn't the one your cursor came with.
         "400": { $ref: "#/components/responses/Error" }
 
   /api/books:
@@ -348,14 +574,17 @@ paths:
       operationId: listBooks
       summary: List books (present files only, filtered to the user's libraries)
       parameters:
+        - { $ref: "#/components/parameters/Filters" }
         - { name: collection, in: query, schema: { type: string }, description: Exact collection name }
-        - { name: status, in: query, schema: { type: string, enum: [reading, want, finished] } }
+        - { name: status, in: query, description: "unread: not started", schema: { type: string, enum: [reading, want, finished, stopped, unread] } }
         - { name: library, in: query, schema: { type: integer } }
         - { name: q, in: query, description: "Prefix search over title, author and series", schema: { type: string } }
         - { name: text, in: query, description: "Set to 1 to also search indexed EPUB and PDF text and return up to three passages per book", schema: { type: string, enum: ["1"] } }
-        - { name: sort, in: query, description: "published: by cover date, then series and issue (the chronology's reading order). grouped: by series, each in issue order.", schema: { type: string, enum: [recent, added, title, author, progress, published, grouped], default: recent } }
+        - { name: sort, in: query, description: "published: by cover date, then series and issue (the chronology's reading order). grouped: by series, each in issue order.", schema: { type: string, enum: [recent, added, title, author, progress, published, grouped, series], default: recent } }
+        - { name: series, in: query, description: "A series' id, or none for books in no series; sort=series puts its books in reading order", schema: { type: string } }
         - { name: decade, in: query, description: "Comics from one decade (1960 for 1960–1969), or undated comics", schema: { type: string, example: "1960" } }
         - { name: year, in: query, description: "Comics from one year", schema: { type: integer, example: 1964 } }
+        - { name: terms, in: query, description: "Set to 1 to give each book its terms, for a client that keeps the whole list and filters it itself", schema: { type: string, enum: ["1"] } }
         - { name: cursor, in: query, schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 500 } }
       responses:
@@ -375,9 +604,12 @@ paths:
       operationId: listDecades
       summary: How many comics a listing holds in each decade, and how many are undated
       parameters:
+        - { $ref: "#/components/parameters/Filters" }
         - { name: collection, in: query, schema: { type: string }, description: Exact collection name }
-        - { name: status, in: query, schema: { type: string, enum: [reading, want, finished] } }
+        - { name: status, in: query, description: "unread: not started", schema: { type: string, enum: [reading, want, finished, stopped, unread] } }
         - { name: library, in: query, schema: { type: integer } }
+        - { name: q, in: query, schema: { type: string }, description: Only what this search finds }
+        - { name: text, in: query, schema: { type: string, enum: ["1"] }, description: Search the books' text too }
       responses:
         "200":
           description: Decades with comics in them, earliest first
@@ -397,6 +629,107 @@ paths:
                         count: { type: integer }
                   undated: { type: integer }
         "400": { $ref: "#/components/responses/Error" }
+  /api/books/zip:
+    get:
+      operationId: getBooksFile
+      summary: Several books' files, as one ZIP
+      parameters:
+        - { name: book, in: query, required: true, style: form, explode: true, schema: { type: array, minItems: 1, maxItems: 300, items: { type: string } } }
+      responses:
+        "200": { description: The ZIP, content: { application/zip: { schema: { type: string, format: binary } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/series:
+    get:
+      operationId: listSeries
+      summary: List the series that a listing of books with the same filters would show
+      parameters:
+        - { $ref: "#/components/parameters/Filters" }
+        - { name: collection, in: query, schema: { type: string }, description: Series with a book in this collection }
+        - { name: status, in: query, description: "reading: some of it is read. finished: all of it is. want: any of it is wanted. stopped: you stopped reading any of it. unread: none of it is started.", schema: { type: string, enum: [reading, want, finished, stopped, unread] } }
+        - { name: unread, in: query, description: 1 leaves out series with nothing left to read, schema: { type: string, enum: ["1"] } }
+        - { name: library, in: query, schema: { type: integer } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: text, in: query, schema: { type: string, enum: ["1"] } }
+        - { name: decade, in: query, schema: { type: string, example: "1960" } }
+        - { name: year, in: query, schema: { type: integer } }
+        - { name: sort, in: query, description: "recent: opened last. added: a book was added last. started: by first year.", schema: { type: string, enum: [recent, title, added, author, progress, started], default: recent } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 500 } }
+      responses:
+        "200":
+          description: Page of series
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, others, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/SeriesSummary" } }
+                  total: { type: integer }
+                  others: { type: integer, description: Books the filters find that are in no series; list them with series=none }
+                  nextCursor: { type: string, description: Empty on the last page }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/series/{id}:
+    get:
+      operationId: getSeries
+      summary: A series, its books in reading order and the one to go on with
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200": { description: Detail, content: { application/json: { schema: { $ref: "#/components/schemas/SeriesDetail" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/series/{id}/file:
+    get:
+      operationId: getSeriesFile
+      summary: Every file of a series, as one ZIP
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200": { description: The ZIP, content: { application/zip: { schema: { type: string, format: binary } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/series/{id}/state:
+    put:
+      operationId: setSeriesState
+      summary: Mark every book of a series read, unread or wanted
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [finished, want, ""], description: "want leaves books with a status as they are; empty clears every status" }
+      responses:
+        "200": { description: The series afterwards, content: { application/json: { schema: { $ref: "#/components/schemas/SeriesDetail" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/books/{id}/next:
+    get:
+      operationId: getNextBook
+      summary: What to read after a book, in the order it was opened from
+      description: With a decade or year, the next comic in that listing; otherwise the next book in its series.
+      parameters:
+        - $ref: "#/components/parameters/BookID"
+        - { name: list, in: query, description: "A reading list: the next book in it", schema: { type: string } }
+        - { name: decade, in: query, schema: { type: string, example: "1960" } }
+        - { name: year, in: query, schema: { type: integer } }
+        - { name: sort, in: query, description: The decade's order, schema: { type: string, enum: [published, grouped], default: published } }
+        - { name: library, in: query, schema: { type: integer } }
+        - { name: collection, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: text, in: query, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: The next book, or null at the end
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [next]
+                properties:
+                  next: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/BookSummary" }] }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/books/{id}:
     get:
       operationId: getBook
@@ -458,7 +791,7 @@ paths:
   /api/books/{id}/highlights:
     get:
       operationId: getHighlights
-      summary: Read highlight revisions for an EPUB, including deletions
+      summary: Read highlight revisions for an EPUB or PDF, including deletions
       parameters: [{ $ref: "#/components/parameters/BookID" }]
       responses:
         "200":
@@ -484,7 +817,7 @@ paths:
               required: [updatedAt]
               properties:
                 updatedAt: { type: integer, description: Client Unix milliseconds }
-                locator: { type: object, description: "Required for active highlights, with selected text in text.highlight" }
+                locator: { type: object, description: "Required for active highlights, with selected text in text.highlight. A PDF's has the page in locations.position and its lines in locations.rects, each [left, top, right, bottom] as fractions of the whole page" }
                 note: { type: string }
                 color: { type: string, enum: [paper, rose, sage, lavender], default: paper }
                 deleted: { type: boolean }
@@ -532,6 +865,35 @@ paths:
                 kind: { type: string, enum: [bookmark, pageNote] }
                 locator: { type: object, description: Readium Locator; required unless deleted }
                 note: { type: string, maxLength: 16000, description: Required for a page note }
+                createdAt: { type: integer, description: Client Unix milliseconds }
+                updatedAt: { type: integer, description: Client Unix milliseconds }
+                deleted: { type: boolean }
+      responses:
+        "200": { $ref: "#/components/responses/SyncItem" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/books/{id}/words/{wordId}:
+    put:
+      operationId: putWord
+      summary: Keep or delete a word looked up in this book (B4.7); it syncs as kind `word`
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+        - { name: wordId, in: path, required: true, schema: { type: string, pattern: "^[a-zA-Z0-9_-]{1,80}$" } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [updatedAt]
+              properties:
+                word: { type: string, maxLength: 60, description: Required unless deleted }
+                meaning: { type: string, maxLength: 16000 }
+                sentence: { type: string, maxLength: 4000 }
+                language: { type: string, maxLength: 35 }
+                box: { type: integer, minimum: 0, maximum: 6, description: Flash-card box (design/words.json) }
+                due: { type: integer, description: When the card is next due, in Unix milliseconds }
                 createdAt: { type: integer, description: Client Unix milliseconds }
                 updatedAt: { type: integer, description: Client Unix milliseconds }
                 deleted: { type: boolean }
@@ -594,7 +956,7 @@ paths:
   /api/books/{id}/pages/{n}:
     get:
       operationId: getPage
-      summary: One comic page (not PDFs); ?w= resizes (rounded up to 160 px steps, JPEG, cached)
+      summary: One comic page; ?w= resizes (rounded up to 160 px steps, JPEG, cached). A PDF's page is drawn as a JPEG ?w= wide (320 by default, at most 2048), for thumbnails
       parameters:
         - { $ref: "#/components/parameters/BookID" }
         - { name: n, in: path, required: true, schema: { type: integer, minimum: 0 } }
@@ -602,6 +964,7 @@ paths:
       responses:
         "200": { description: Image, content: { image/*: {} } }
         "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /api/books/{id}/search:
     get:
       operationId: searchBook
@@ -634,6 +997,37 @@ paths:
                       properties:
                         chapter: { type: string }
                         locator: { type: object, description: "Readium Locator with locations and text {before, highlight, after}" }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/books/{id}/text/{page}:
+    get:
+      operationId: getPageText
+      summary: One page of a PDF as text
+      description: >-
+        The file's own text, line by line, else the text recognised on a scan.
+        `source` is none when the page has neither.
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+        - { name: page, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: The page's text
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  page: { type: integer }
+                  text: { type: string }
+                  source: { type: string, enum: [file, recognised, none] }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/books/{id}/recognition:
+    get:
+      operationId: getRecognition
+      summary: How far reading a scanned PDF's text has come
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Recognition" }
         "400": { $ref: "#/components/responses/Error" }
   /api/books/{id}/pub/manifest.json:
     get:
@@ -715,6 +1109,77 @@ paths:
       responses:
         "204": { description: Reset }
         "401": { $ref: "#/components/responses/Error" }
+  /api/admin/users/{id}/invite:
+    post:
+      operationId: adminInvite
+      summary: Make a link where a reader chooses their password. It works once, for 14 days, and replaces the last one
+      parameters: [{ $ref: "#/components/parameters/IntID" }]
+      responses:
+        "201":
+          description: The link's path; add the server's address
+          content: { application/json: { schema: { type: object, properties: { invite: { type: string }, expiresAt: { type: integer } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/kavita:
+    post:
+      operationId: adminKavita
+      summary: Bring readers and what they keep from a copy of Kavita's database
+      description: >-
+        Send the kavita.db file with /api/admin/uploads/parts first. Books are matched by the end of
+        their paths. Without write nothing is changed: the answer says what would be. What a reader
+        already has here stays, so doing it twice adds nothing. The copy is removed once written, and
+        after a day otherwise.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [upload]
+              properties:
+                upload: { type: string, description: The id of the finished upload }
+                write: { type: boolean }
+                readers:
+                  type: object
+                  description: Where Kavita's readers go, by their id there. The rest go to the reader here of the same name, or to a new one
+                  additionalProperties: { $ref: "#/components/schemas/KavitaReaderTo" }
+      responses:
+        "200":
+          description: What was, or would be, brought
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  written: { type: boolean }
+                  files: { type: integer, description: Book files Kavita has }
+                  matched: { type: integer, description: Those that are books here }
+                  missing: { type: array, items: { type: string }, description: The first 500 paths that aren't }
+                  readers:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        admin: { type: boolean }
+                        to: { $ref: "#/components/schemas/KavitaReaderTo" }
+                        adds:
+                          type: object
+                          properties:
+                            places: { type: integer }
+                            finished: { type: integer }
+                            want: { type: integer }
+                            ratings: { type: integer }
+                            notes: { type: integer }
+                            collections: { type: integer }
+                            lists: { type: integer }
+                        notHere: { type: integer, description: Places in books that aren't here }
+                        notice: { type: string }
+                        problem: { type: string, description: Why they can't be moved like this }
+                        invite: { type: string, description: The path of a new reader's invite link }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error", description: Not a Kavita database }
   /api/admin/libraries:
     get:
       operationId: adminListLibraries
@@ -734,6 +1199,12 @@ paths:
                     root: { type: string, description: "The library's folders, separated by \"; \"" }
                     source: { type: string, enum: [env, web], description: "env: set in MONTERREY_LIBRARIES (folders and name fixed there); web: added in Admin" }
                     kind: { type: string, enum: [books, comics, manga] }
+                    folders: { type: array, items: { type: string }, description: "The library's folders: root split at each \";\"" }
+                    formats: { type: array, items: { type: string, enum: [epub, pdf, cbz, cbr, cb7, cbt, images, kindle, text] }, description: The formats it lists; empty lists every format but text }
+                    exclude: { type: array, items: { type: string }, description: Patterns of files and folders the scan skips }
+                    watch: { type: boolean, description: File changes start a scan; periodic scans run either way }
+                    onHome: { type: boolean, description: "Its books are on Home's shelf" }
+                    inSearch: { type: boolean, description: A search of every library looks in it }
                     scanStartedAt: { type: integer }
                     scanFinishedAt: { type: integer }
                     scanError: { type: string }
@@ -754,23 +1225,29 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
     post:
       operationId: adminCreateLibrary
-      summary: Add a library from a folder in the books folder (admin)
+      summary: Add a library of one or more folders in the books folder (admin)
       description: |
-        The folder must be inside MONTERREY_LIBRARY_ROOT (default /books), after following
-        links, and must not overlap another library, the data folder or uploads. Adding the
-        folder of a removed library brings it back with its books and reading history. The
-        library is scanned straight away.
+        Each folder must be inside MONTERREY_LIBRARY_ROOT (default /books), after following
+        links, and must not hold another of its folders or overlap another library, the
+        data folder or uploads. Adding the folders of a removed library brings it back with
+        its books and reading history. The library is scanned straight away.
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [name, path]
+              required: [name]
               properties:
                 name: { type: string, minLength: 1, maxLength: 64, description: "Without , = or ;" }
-                path: { type: string, description: An absolute folder path inside the books folder }
+                folders: { type: array, minItems: 1, maxItems: 32, items: { type: string }, description: Absolute folder paths inside the books folder }
+                path: { type: string, description: "One folder, for older clients; folders wins" }
                 kind: { type: string, enum: [books, comics, manga], default: books }
+                formats: { $ref: "#/components/schemas/LibraryFormats" }
+                exclude: { $ref: "#/components/schemas/LibraryExclude" }
+                watch: { type: boolean, default: true, description: File changes start a scan; periodic scans run either way }
+                onHome: { type: boolean, default: true, description: "Its books are on Home's shelf" }
+                inSearch: { type: boolean, default: true, description: A search of every library looks in it }
       responses:
         "201": { description: The library, without counts }
         "400": { $ref: "#/components/responses/Error" }
@@ -778,8 +1255,12 @@ paths:
   /api/admin/libraries/{id}:
     patch:
       operationId: adminUpdateLibrary
-      summary: Rename a library or change its kind (admin)
-      description: A library set in MONTERREY_LIBRARIES can change its kind but not its name.
+      summary: Change a library's name, folders, kind or settings (admin)
+      description: |
+        A library set in MONTERREY_LIBRARIES can change its kind and settings but not its
+        name or folders. Changing folders, formats, exclude patterns or watching waits for
+        a running scan and then scans again. Books keep their ids and reading history when
+        folders are added or removed; a removed folder's books are missing until it's back.
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       requestBody:
@@ -790,7 +1271,13 @@ paths:
               type: object
               properties:
                 name: { type: string, minLength: 1, maxLength: 64 }
+                folders: { type: array, minItems: 1, maxItems: 32, items: { type: string } }
                 kind: { type: string, enum: [books, comics, manga] }
+                formats: { $ref: "#/components/schemas/LibraryFormats" }
+                exclude: { $ref: "#/components/schemas/LibraryExclude" }
+                watch: { type: boolean }
+                onHome: { type: boolean }
+                inSearch: { type: boolean }
       responses:
         "200": { description: The library, without counts }
         "400": { $ref: "#/components/responses/Error" }
@@ -866,6 +1353,83 @@ paths:
                         part: { type: string, description: The issue's folder in an archive of several }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/admin/fonts:
+    post:
+      operationId: adminUploadFont
+      summary: Upload a TTF, OTF or WOFF2 font (10 MiB at most) for everyone
+      description: The body is the file. The family is ?family=, else the file's own name table (TTF, OTF), else ?filename= without its extension.
+      parameters:
+        - { name: family, in: query, schema: { type: string, maxLength: 60 } }
+        - { name: filename, in: query, schema: { type: string } }
+      requestBody: { content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+      responses:
+        "201": { description: Uploaded, content: { application/json: { schema: { $ref: "#/components/schemas/Font" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/admin/fonts/{id}:
+    delete:
+      operationId: adminRemoveFont
+      summary: Remove an uploaded font; readers who chose it read in Literata
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/dictionaries:
+    post:
+      operationId: adminAddDictionary
+      summary: Add a StarDict dictionary for everyone (512 MiB at most, 1 GB unpacked)
+      description: The body is a .zip, .tar, .tar.gz, .tar.bz2 or .tar.xz holding the .ifo, .idx and .dict files. ?filename= names one that doesn't name itself.
+      parameters: [{ name: filename, in: query, schema: { type: string } }]
+      requestBody: { content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/Dictionary" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+  /api/admin/dictionaries/{id}:
+    delete:
+      operationId: adminRemoveDictionary
+      summary: Remove a dictionary; devices drop their copy at their next sync
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/books/{id}/recognition:
+    post:
+      operationId: adminRecogniseBook
+      summary: Read the text of a scanned PDF on the server, with Tesseract (admin)
+      description: >-
+        Pages with text of their own are left alone, and the file is never
+        changed. A stopped book goes on where it was; another language, or a
+        finished book, starts again.
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                language: { type: string, description: "Tesseract's name, such as eng or eng+deu; the book's own by default" }
+      responses:
+        "200": { $ref: "#/components/responses/Recognition" }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: adminRemoveRecognition
+      summary: Delete the text recognised in a book, stopping first (admin)
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Recognition" }
+  /api/admin/books/{id}/recognition/stop:
+    post:
+      operationId: adminStopRecognition
+      summary: Stop reading a book's pages; the text found so far stays (admin)
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Recognition" }
   /api/admin/uploads:
     post:
       operationId: adminUploadBook
@@ -900,6 +1464,101 @@ paths:
         "413": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
         "507": { description: The server's disk is short of space (MONTERREY_MIN_FREE), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+    get:
+      operationId: adminListUploads
+      summary: Your unfinished uploads in parts (admin)
+      description: Uploads that nobody continues for a week are removed.
+      responses:
+        "200":
+          description: The uploads, the oldest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, partSize]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/Upload" } }
+                  partSize: { type: integer }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/uploads/parts:
+    post:
+      operationId: adminStartUpload
+      summary: Start sending a book in parts, or go on with one (admin)
+      description: >-
+        Then PATCH its parts in order and POST to finish it. Naming the same key, filename and size again returns the
+        unfinished upload, so it goes on where it stopped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, size]
+              properties:
+                filename: { type: string }
+                size: { type: integer, description: At most 8 GiB }
+                key: { type: string, description: Tells the sender's files apart }
+                replaces: { type: string, description: An uploaded book whose file this takes the place of }
+      responses:
+        "200": { $ref: "#/components/responses/Upload" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+  /api/admin/uploads/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: adminGetUpload
+      summary: How much of an upload has arrived (admin)
+      responses:
+        "200": { $ref: "#/components/responses/Upload" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: adminUploadPart
+      summary: Send the next part (admin)
+      description: What arrives before a connection drops is kept.
+      parameters:
+        - { name: Upload-Offset, in: header, required: true, schema: { type: integer }, description: Where in the file the part starts }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, description: At most 32 MiB }
+      responses:
+        "200": { $ref: "#/components/responses/Upload" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The part doesn't start where the file on the server ends
+          content:
+            application/json:
+              schema: { type: object, properties: { error: { type: string }, received: { type: integer } } }
+        "413": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: adminCancelUpload
+      summary: Cancel an upload and remove what arrived (admin)
+      responses:
+        "204": { description: Removed }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/uploads/{id}/finish:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: adminFinishUpload
+      summary: Check a whole file and add it to Uploads (admin)
+      description: Can be asked again, and answers the same.
+      responses:
+        "201":
+          description: Book indexed in Uploads
+          content:
+            application/json:
+              schema: { type: object, required: [id], properties: { id: { type: string } } }
+        "202": { description: Still being added; ask again }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /api/admin/scan:
     post:
       operationId: adminScan
@@ -1043,6 +1702,404 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/collections/{name}:
+    patch:
+      operationId: renameCollection
+      summary: "Rename a collection; taking the name of another puts the two together"
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 80 } } } } } }
+      responses:
+        "200": { description: "Your collections", content: { application/json: { schema: { type: array, items: { type: object, properties: { name: { type: string }, books: { type: integer } } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteCollection
+      summary: "Take every book out of a collection; the books stay"
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "Your collections", content: { application/json: { schema: { type: array, items: { type: object, properties: { name: { type: string }, books: { type: integer } } } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/home/shelves:
+    get:
+      operationId: homeShelves
+      summary: "The home page's shelves, in the order you chose"
+      responses:
+        "200": { description: "Shelves; a hidden one comes without its books", content: { application/json: { schema: { type: object, properties: { shelves: { type: array, items: { $ref: "#/components/schemas/HomeShelf" } } } } } } }
+  /api/browse/{role}:
+    get:
+      operationId: browse
+      summary: "Names to browse by, among the books a listing with the same filters would show"
+      parameters:
+        - { name: role, in: path, required: true, schema: { type: string, enum: [person, author, artist, crew, genre, tag, publisher, character, team, arc, language] } }
+        - { $ref: "#/components/parameters/Filters" }
+        - { name: find, in: query, schema: { type: string }, description: "Names with a word that starts with this" }
+        - { name: limit, in: query, schema: { type: integer }, description: "100 unless given, at most 500" }
+        - { name: offset, in: query, schema: { type: integer } }
+      responses:
+        "200": { description: "Names in order", content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { type: object, properties: { name: { type: string }, books: { type: integer } } } }, total: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/me/items:
+    get:
+      operationId: listUserItems
+      summary: "Your saved filters, shelves, order of collections and goals"
+      parameters:
+        - { name: kind, in: query, schema: { type: string } }
+        - { name: deleted, in: query, schema: { type: string, enum: ["1"] }, description: "Set to 1 to list what you deleted too, for a client that keeps its own copy" }
+      responses:
+        "200": { description: "What you keep", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/UserItem" } } } } }
+  /api/me/items/{kind}/{id}:
+    put:
+      operationId: putUserItem
+      summary: "Save or delete one of them; the newest edit wins"
+      parameters:
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [filter, shelves, collections, goal] } }
+        - { name: id, in: path, required: true, schema: { type: string }, description: "A filter's own id, home, order, or a goal's year" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [updatedAt], properties: { value: { type: object, description: "filter: name, query, series, pinned. shelves: order, hidden. collections: order. goal: books." }, deleted: { type: boolean }, updatedAt: { type: integer, description: Client Unix milliseconds } } } } } }
+      responses:
+        "200": { description: "The edit that won", content: { application/json: { schema: { $ref: "#/components/schemas/UserItem" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/me/sessions:
+    get:
+      operationId: listSessions
+      summary: "Your time spent reading by day and book, for a client that works out the statistics itself"
+      responses:
+        "200":
+          description: "Each day's reading of each book"
+          content: { application/json: { schema: { type: array, items: { type: object, properties: { bookId: { type: string }, day: { type: string, example: "2026-12-21" }, seconds: { type: integer }, pages: { type: integer } } } } } }
+  /api/me/history:
+    get:
+      operationId: readingHistory
+      summary: "What you have noted of your books: status, rating, notes, dates and collections"
+      parameters:
+        - { name: of, in: query, schema: { type: string, enum: [all] }, description: "all lists every book you can read, to match a history from elsewhere to" }
+      responses:
+        "200":
+          description: "Books, by title"
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, title, authors, addedAt]
+                  properties:
+                    id: { type: string }
+                    title: { type: string }
+                    authors: { type: array, items: { type: string } }
+                    isbns: { type: array, items: { type: string } }
+                    publisher: { type: string }
+                    pages: { type: integer }
+                    year: { type: integer }
+                    addedAt: { type: integer, description: Unix milliseconds }
+                    status: { type: string, enum: [reading, want, finished, stopped] }
+                    rating: { type: integer, minimum: 1, maximum: 5 }
+                    text: { type: string }
+                    collections: { type: array, items: { type: string } }
+                    readings: { type: array, items: { type: object, properties: { startedAt: { type: integer }, finishedAt: { type: integer }, stoppedAt: { type: integer }, deleted: { type: boolean } } } }
+  /api/me/stats:
+    get:
+      operationId: readingStats
+      summary: "Your reading in a year; nobody else can see it"
+      parameters:
+        - { name: year, in: query, schema: { type: integer }, description: "This year unless given" }
+        - { name: zone, in: query, schema: { type: string }, description: "Your time zone, such as Europe/Madrid" }
+      responses:
+        "200": { description: "Statistics", content: { application/json: { schema: { $ref: "#/components/schemas/Stats" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/me/stats/export:
+    get:
+      operationId: exportStats
+      summary: "Your reading as CSV"
+      parameters:
+        - { name: of, in: query, schema: { type: string, enum: [days, finished], default: days } }
+        - { name: zone, in: query, schema: { type: string } }
+      responses:
+        "200": { description: "The file", content: { text/csv: { schema: { type: string } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/lists:
+    get:
+      operationId: readingLists
+      summary: "Your reading lists, and those shared with everyone"
+      responses:
+        "200": { description: "Lists", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ReadingListSummary" } } } } }
+    post:
+      operationId: createReadingList
+      summary: "Make a reading list"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ReadingListEdit" } } } }
+      responses:
+        "201": { description: "The list", content: { application/json: { schema: { $ref: "#/components/schemas/ReadingList" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/lists/import:
+    post:
+      operationId: importReadingList
+      summary: "Make a reading list of a CBL file"
+      parameters:
+        - { name: filename, in: query, schema: { type: string }, description: "Names the list when the file doesn't" }
+      requestBody: { required: true, content: { application/xml: { schema: { type: string } } } }
+      responses:
+        "201": { description: "The list; an entry without a book isn't in the library", content: { application/json: { schema: { $ref: "#/components/schemas/ReadingList" } } } }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/lists/{id}:
+    get:
+      operationId: getReadingList
+      summary: "A reading list and its books"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "The list", content: { application/json: { schema: { $ref: "#/components/schemas/ReadingList" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateReadingList
+      summary: "Change your reading list; sharing one takes an admin"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ReadingListEdit" } } } }
+      responses:
+        "200": { description: "The list", content: { application/json: { schema: { $ref: "#/components/schemas/ReadingList" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteReadingList
+      summary: "Delete your reading list; its books stay"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "204": { description: "Done" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/books/{id}/diary:
+    get:
+      operationId: getDiary
+      summary: "Your review of a book and the times you read it"
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+      responses:
+        "200": { description: "Items of kind review and reading", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SyncItem" } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/books/{id}/review:
+    put:
+      operationId: putReview
+      summary: "Rate a book and write a private review; neither removes it"
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [updatedAt], properties: { rating: { type: integer, minimum: 0, maximum: 5 }, text: { type: string }, updatedAt: { type: integer, description: Client Unix milliseconds } } } } } }
+      responses:
+        "200": { description: "The revision that won", content: { application/json: { schema: { $ref: "#/components/schemas/SyncItem" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/books/{id}/readings/{readingId}:
+    put:
+      operationId: putReading
+      summary: "Correct, add or delete a time you read a book"
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+        - { name: readingId, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [updatedAt], properties: { startedAt: { type: integer }, finishedAt: { type: integer }, stoppedAt: { type: integer }, deleted: { type: boolean }, updatedAt: { type: integer, description: Client Unix milliseconds } } } } } }
+      responses:
+        "200": { description: "The revision that won", content: { application/json: { schema: { $ref: "#/components/schemas/SyncItem" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/books/{id}/sessions/{sessionId}:
+    put:
+      operationId: putSession
+      summary: "Record time spent reading; send it again as it grows"
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+        - { name: sessionId, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [day, seconds, pages], properties: { day: { type: string, format: date, description: The day where you are }, seconds: { type: integer }, pages: { type: integer } } } } } }
+      responses:
+        "204": { description: "Done" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/books:
+    patch:
+      operationId: adminEditBooks
+      summary: "Edit the details of books or a whole series, and lock what was edited against scans"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BookEdit" } } } }
+      responses:
+        "200": { description: "How many were changed", content: { application/json: { schema: { type: object, properties: { books: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/books/hide:
+    post:
+      operationId: adminHideBooks
+      summary: "Keep books out of every list, or show them again"
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [books, hidden], properties: { books: { type: array, items: { type: string } }, hidden: { type: boolean } } } } } }
+      responses:
+        "204": { description: "Done" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/books/hidden:
+    get:
+      operationId: adminHiddenBooks
+      summary: "The books kept out of every list"
+      responses:
+        "200": { description: "Books", content: { application/json: { schema: { type: array, items: { type: object, properties: { id: { type: string }, title: { type: string }, library: { type: string }, path: { type: string } } } } } } }
+  /api/admin/books/duplicates:
+    get:
+      operationId: adminDuplicates
+      summary: "Books that are likely copies of each other"
+      parameters:
+        - { name: settled, in: query, schema: { type: string }, description: "1 to include groups already settled" }
+      responses:
+        "200": { description: "Up to 200 groups", content: { application/json: { schema: { type: object, properties: { total: { type: integer }, groups: { type: array, items: { type: array, items: { $ref: "#/components/schemas/BookCopy" } } } } } } } }
+    post:
+      operationId: adminChooseCopy
+      summary: "Choose which copy is listed; empty lists them all"
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [books, shown], properties: { books: { type: array, items: { type: string } }, shown: { type: string } } } } } }
+      responses:
+        "204": { description: "Done" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/books/{id}:
+    get:
+      operationId: adminBookDetails
+      summary: "What can be edited about a book, and what is locked"
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+      responses:
+        "200": { description: "Details", content: { application/json: { schema: { $ref: "#/components/schemas/BookDetails" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: adminDeleteBook
+      summary: "Delete an uploaded book, with everyone's place and notes in it"
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+      responses:
+        "204": { description: "Done" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/admin/books/{id}/file:
+    put:
+      operationId: adminReplaceFile
+      summary: "Put another file in an uploaded book's place, keeping everyone's place and notes"
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+        - { name: filename, in: query, schema: { type: string } }
+      requestBody: { required: true, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+      responses:
+        "200": { description: "The book", content: { application/json: { schema: { $ref: "#/components/schemas/BookDetail" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/admin/books/{id}/cover:
+    put:
+      operationId: adminSetCover
+      summary: "Choose a cover: a comic's page, a source's cover, or the picture in the body"
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+        - { name: page, in: query, schema: { type: integer }, description: "A page of the comic, from 1" }
+        - { name: source, in: query, schema: { type: string } }
+        - { name: match, in: query, schema: { type: string }, description: "A match's id in source" }
+      responses:
+        "200": { description: "Details", content: { application/json: { schema: { $ref: "#/components/schemas/BookDetails" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: adminResetCover
+      summary: "Use the file's own cover again"
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+      responses:
+        "200": { description: "Details", content: { application/json: { schema: { $ref: "#/components/schemas/BookDetails" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/series/{id}:
+    patch:
+      operationId: adminEditSeries
+      summary: "Edit a series' record; taking another series' name puts the two together"
+      parameters:
+        - { $ref: "#/components/parameters/BookID" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, description: { type: string }, direction: { type: string, enum: [ltr, rtl, ""] }, cover: { type: string, description: A book of the series } } } } } }
+      responses:
+        "200": { description: "The series", content: { application/json: { schema: { $ref: "#/components/schemas/SeriesDetail" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/stats:
+    get:
+      operationId: adminStats
+      summary: "Totals of everyone's reading in the last 30 days"
+      responses:
+        "200": { description: "Totals", content: { application/json: { schema: { type: object, properties: { readers: { type: integer }, seconds: { type: integer }, pages: { type: integer }, finished: { type: integer } } } } } }
+  /api/admin/sources:
+    get:
+      operationId: adminSources
+      summary: "Online sources of books' details, and what each is sent"
+      responses:
+        "200": { description: "Sources", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Source" } } } } }
+  /api/admin/sources/{name}:
+    put:
+      operationId: adminSetSource
+      summary: "Turn a source on or off; nothing is sent to one that is off"
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [enabled], properties: { enabled: { type: boolean }, key: { type: string, description: "Your key, for a source that needs one; it is never sent back" } } } } } }
+      responses:
+        "200": { description: "Sources", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Source" } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/sources/{name}/search:
+    get:
+      operationId: adminSearchSource
+      summary: "Look for a book in a source"
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        "200": { description: "Matches", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SourceMatch" } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/admin/sources/{name}/matches/{id}:
+    get:
+      operationId: adminSourceMatch
+      summary: "All a source knows about a match"
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "The match", content: { application/json: { schema: { $ref: "#/components/schemas/SourceMatch" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/admin/sources/{name}/matches/{id}/cover:
+    get:
+      operationId: adminSourceCover
+      summary: "A match's cover, fetched by the server"
+      parameters:
+        - { name: name, in: path, required: true, schema: { type: string } }
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: "The picture", content: { image/*: { schema: { type: string, format: binary } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/admin/notices:
+    get:
+      operationId: adminNotices
+      summary: "Where notices of new books go"
+      responses:
+        "200": { description: "Addresses", content: { application/json: { schema: { $ref: "#/components/schemas/Notices" } } } }
+    put:
+      operationId: adminSetNotices
+      summary: "Set where notices of new books go; empty turns one off"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Notices" } } } }
+      responses:
+        "200": { description: "Addresses", content: { application/json: { schema: { $ref: "#/components/schemas/Notices" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/admin/notices/test:
+    post:
+      operationId: adminTestNotices
+      summary: "Send a test notice now"
+      responses:
+        "204": { description: "Done" }
+        "400": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
 
 components:
   securitySchemes:
@@ -1050,6 +2107,35 @@ components:
     session: { type: apiKey, in: cookie, name: monterrey_session }
     opdsBasic: { type: http, scheme: basic, description: Account username and account password or catalog token }
   parameters:
+    Filters:
+      name: filters
+      in: query
+      style: form
+      explode: true
+      description: >-
+        Filters that combine, each its own parameter. A person or subject can be repeated, and a book must have them all.
+      schema:
+        type: object
+        properties:
+          kind: { type: string, enum: [books, comics, manga], description: The library's kind }
+          format: { type: string, description: "epub, pdf, comics, or one of the comic formats" }
+          status: { type: string, enum: [reading, want, finished, stopped, unread] }
+          person: { type: string, description: "Anyone who made it: author, artist or crew" }
+          author: { type: string }
+          artist: { type: string }
+          crew: { type: string, description: An editor or translator }
+          genre: { type: string }
+          tag: { type: string }
+          publisher: { type: string }
+          character: { type: string }
+          team: { type: string }
+          arc: { type: string }
+          yearFrom: { type: integer }
+          yearTo: { type: integer }
+          language: { type: string, description: "en finds en-GB too" }
+          pagesMin: { type: integer }
+          pagesMax: { type: integer }
+          rating: { type: integer, minimum: 1, maximum: 5, description: "Your own rating, at least this" }
     BookID: { name: id, in: path, required: true, schema: { type: string } }
     IntID: { name: id, in: path, required: true, schema: { type: integer } }
     OPDSVersion: { name: version, in: path, required: true, schema: { type: string, enum: [v1, v2] } }
@@ -1067,6 +2153,21 @@ components:
               deviceName: { type: string }
               platform: { type: string }
   responses:
+    Recognition:
+      description: Text recognition on a PDF
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              available: { type: boolean, description: "Whether Tesseract is installed on the server" }
+              languages: { type: array, items: { type: string } }
+              state: { type: string, enum: [none, waiting, stopped, done, failed] }
+              page: { type: integer, description: "The last page looked at" }
+              pages: { type: integer }
+              found: { type: integer, description: "Pages text was found on" }
+              language: { type: string }
+              error: { type: string }
     OPDSFeed:
       description: OPDS navigation, acquisitions, or the OpenSearch description for OPDS 1.2
       content:
@@ -1104,12 +2205,104 @@ components:
               settings: { $ref: "#/components/schemas/ReaderSettings" }
               version: { type: integer, enum: [2] }
               updatedAt: { type: integer, description: Unix ms; 0 = never saved }
+    Upload:
+      description: The upload, and the size of part to send
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Upload" }
     Error:
       description: Error
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    Upload:
+      type: object
+      required: [id, filename, size, received]
+      properties:
+        id: { type: string }
+        filename: { type: string }
+        size: { type: integer }
+        received: { type: integer, description: Bytes that have arrived }
+        key: { type: string }
+        replaces: { type: string }
+        book: { type: string, description: "The book it became, once it is in the library" }
+        partSize: { type: integer }
+    MangaPage:
+      type: object
+      properties:
+        country: { type: string, description: "ISO 3166 code, or empty when not chosen" }
+        countries: { type: array, items: { type: string } }
+        follows: { type: array, items: { type: integer }, description: Followed series, newest first }
+        services:
+          type: array
+          items:
+            type: object
+            properties:
+              name: { type: string }
+              about: { type: string }
+              home: { type: string, format: uri }
+              regions: { type: array, nullable: true, items: { type: string } }
+              available: { type: boolean }
+        series:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: integer }
+              title: { type: string }
+              publisher: { type: string }
+              services: { type: array, items: { type: string } }
+              links: { type: object, additionalProperties: { type: string, format: uri }, description: The page to open on each service }
+              anilist: { type: string }
+              cover: { type: boolean }
+              followed: { type: boolean }
+    FreeComics:
+      type: object
+      properties:
+        canDownload: { type: boolean, description: "Whether this user may download: an admin, on a server with Uploads" }
+        shelves:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+              about: { type: string }
+              page: { type: string, format: uri }
+              source: { type: string }
+              licence: { type: object, properties: { name: { type: string }, url: { type: string, format: uri } } }
+              followable: { type: boolean, description: Whether the series is still published }
+              followed: { type: boolean }
+              unavailable: { type: boolean, description: The newest issues couldn't be looked up }
+              items:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id: { type: string }
+                    title: { type: string }
+                    author: { type: string }
+                    year: { type: integer }
+                    number: { type: integer }
+                    page: { type: string, format: uri }
+                    size: { type: integer }
+                    new: { type: boolean }
+                    bookId: { type: string, description: Set once it is in the library }
+                    state: { type: string, enum: [downloading, failed] }
+                    error: { type: string }
+    LibraryFormats:
+      type: array
+      items: { type: string, enum: [epub, pdf, cbz, cbr, cb7, cbt, images, kindle, text] }
+      description: The formats the library lists; empty, or all of them, lists every format
+    LibraryExclude:
+      type: array
+      maxItems: 64
+      items: { type: string, maxLength: 200 }
+      description: |
+        Patterns of files and folders the scan skips, case ignored. A pattern without a "/"
+        matches any folder or file name ("Extras", "*.tmp"); one with a "/" matches the path
+        from the library folder ("Marvel/Previews/*"), or anywhere in it when it starts "**/".
     Backup:
       type: object
       nullable: true
@@ -1129,6 +2322,14 @@ components:
         disabled: { type: boolean }
         createdAt: { type: integer }
         libraryIds: { type: array, items: { type: integer } }
+        invited: { type: boolean, description: They haven't chosen a password yet }
+    KavitaReaderTo:
+      type: object
+      description: One of these
+      properties:
+        user: { type: integer, description: A reader here }
+        create: { type: string, description: A new reader's username }
+        skip: { type: boolean }
     Device:
       type: object
       properties:
@@ -1146,30 +2347,220 @@ components:
       description: Values the reader chose; absent values follow design/reading-settings.json.
       additionalProperties: false
       properties:
-        pageTheme: { type: string, enum: [auto, paper, sepia, dusk, night], default: auto }
+        pageTheme: { type: string, enum: [auto, paper, sepia, dusk, night, custom], default: auto, description: "custom uses pageColors" }
+        pageColors:
+          type: object
+          additionalProperties: false
+          required: [bg, ink]
+          description: The reader's own page and text colours (B3.8)
+          properties:
+            bg: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }
+            ink: { type: string, pattern: "^#[0-9A-Fa-f]{6}$" }
+        themeSchedule:
+          type: object
+          additionalProperties: false
+          required: [mode, day, night, dayAt, nightAt]
+          description: >
+            When present, sets the page theme and warmth by time of day (B3.8): from dayAt and nightAt in
+            the device's local time, or at sunrise and sunset for place. Clients never send their location.
+          properties:
+            mode: { type: string, enum: [times, sunset] }
+            day: { $ref: "#/components/schemas/ScheduledLook" }
+            night: { $ref: "#/components/schemas/ScheduledLook" }
+            dayAt: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+            nightAt: { type: string, pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$" }
+            place:
+              type: object
+              additionalProperties: false
+              required: [name, lat, lon]
+              description: Required for sunset
+              properties:
+                name: { type: string, maxLength: 80 }
+                lat: { type: number, minimum: -90, maximum: 90 }
+                lon: { type: number, minimum: -180, maximum: 180 }
         warmth: { type: number, minimum: 0, maximum: 1, default: 0 }
         textSize:
           type: integer
           minimum: 0
           maximum: 10
           description: Step into 13–36 px; when absent, the step nearest 19 px × the device's system text scale
-        font: { type: string, enum: [literata, newsreader, sourceSerif, atkinson, publisher], default: literata }
+        font:
+          type: string
+          default: literata
+          description: "A bundled font (literata, newsreader, sourceSerif, atkinson, system), publisher for the book's own, or server:<id> for an uploaded font"
+          pattern: "^(literata|newsreader|sourceSerif|atkinson|system|publisher|server:[0-9a-f]{16})$"
         layout: { type: string, enum: [paged, scroll], default: paged }
         lineHeight: { type: number, minimum: 1.2, maximum: 2.2, default: 1.65 }
         margins: { type: string, enum: [narrow, normal, wide], default: normal, description: "Target line length: about 80, 66 or 55 characters" }
         justify: { type: boolean, default: true }
         hyphens: { type: boolean, default: true }
         publisherStyles: { type: boolean, default: false }
+        darkPdf: { type: boolean, default: true, description: A dark page theme also darkens PDF pages. }
+        paragraphSpacing: { type: number, minimum: 0, maximum: 2, default: 0, description: "Space between paragraphs in em; 0 leaves the book's own." }
+        letterSpacing: { type: number, minimum: 0, maximum: 0.15, default: 0, description: "Extra space between letters in em; 0 leaves the book's own." }
+        wordSpacing: { type: number, minimum: 0, maximum: 0.3, default: 0, description: "Extra space between words in em; 0 leaves the book's own." }
+    Dictionary:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        entries: { type: integer }
+        size: { type: integer, description: Bytes a device downloads to keep it }
+        createdAt: { type: integer }
+    Font:
+      type: object
+      required: [id, family, format, size, createdAt]
+      properties:
+        id: { type: string, description: The first 16 hex digits of the file's SHA-256 }
+        family: { type: string }
+        format: { type: string, enum: [ttf, otf, woff2] }
+        size: { type: integer }
+        createdAt: { type: integer, description: Unix seconds }
+    ScheduledLook:
+      type: object
+      additionalProperties: false
+      required: [pageTheme, warmth]
+      properties:
+        pageTheme: { type: string, enum: [paper, sepia, dusk, night, custom] }
+        warmth: { type: number, minimum: 0, maximum: 1 }
     StatusCounts:
       type: object
       properties: { reading: { type: integer }, want: { type: integer }, finished: { type: integer } }
+    HomeShelf:
+      type: object
+      required: [id, name, query]
+      properties:
+        id: { type: string, description: "continue, ondeck, added, updated, want, or filter: and a saved filter's id" }
+        name: { type: string }
+        hidden: { type: boolean }
+        query: { type: string, description: The listing it opens }
+        books: { type: array, items: { $ref: "#/components/schemas/BookSummary" } }
+        series: { type: array, items: { $ref: "#/components/schemas/SeriesSummary" } }
+    UserItem:
+      type: object
+      properties:
+        kind: { type: string }
+        id: { type: string }
+        updatedAt: { type: integer }
+        value: { type: object }
+    Stats:
+      type: object
+      properties:
+        year: { type: integer }
+        total: { type: object, properties: { seconds: { type: integer }, pages: { type: integer }, finished: { type: integer } } }
+        days: { type: array, items: { type: object, properties: { day: { type: string, format: date }, seconds: { type: integer }, pages: { type: integer } } } }
+        years: { type: array, items: { type: object, properties: { year: { type: integer }, seconds: { type: integer }, pages: { type: integer }, finished: { type: integer } } } }
+        currentStreak: { type: integer }
+        longestStreak: { type: integer }
+        authors: { type: array, items: { type: object, properties: { name: { type: string }, books: { type: integer }, seconds: { type: integer } } } }
+        finished: { type: array, items: { type: object, properties: { bookId: { type: string }, title: { type: string }, authors: { type: array, items: { type: string } }, startedAt: { type: integer }, finishedAt: { type: integer } } } }
+    ReadingListSummary:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        owner: { type: string }
+        mine: { type: boolean }
+        shared: { type: boolean }
+        entries: { type: integer }
+        books: { type: integer, description: Entries that are in the library }
+        finished: { type: integer }
+        updatedAt: { type: integer }
+        cover: { oneOf: [{ type: "null" }, { type: object }] }
+    ReadingList:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        owner: { type: string }
+        mine: { type: boolean }
+        shared: { type: boolean }
+        entries: { type: integer }
+        books: { type: integer, description: Entries that are in the library }
+        finished: { type: integer }
+        updatedAt: { type: integer }
+        cover: { oneOf: [{ type: "null" }, { type: object }] }
+        continue: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/BookSummary" }] }
+        items: { type: array, items: { type: object, properties: { bookId: { type: string }, series: { type: string }, number: { type: string }, volume: { type: string }, year: { type: string }, book: { oneOf: [{ type: "null" }, { $ref: "#/components/schemas/BookSummary" }] } } } }
+    ReadingListEdit:
+      type: object
+      properties:
+        name: { type: string }
+        description: { type: string }
+        shared: { type: boolean }
+        entries: { type: array, items: { type: object, properties: { bookId: { type: string }, series: { type: string }, number: { type: string }, volume: { type: string }, year: { type: string } } } }
+    BookEdit:
+      type: object
+      properties:
+        books: { type: array, items: { type: string } }
+        series: { type: string, description: "Every book of this series, instead of books" }
+        set: { type: object, description: "Fields to replace, as in BookDetails" }
+        add: { type: object, description: Names to add to lists such as tags }
+        unlock: { type: array, items: { type: string }, description: Fields to take from the file again }
+        keepLocked: { type: boolean, description: Leave fields that are locked already }
+    BookDetails:
+      type: object
+      properties:
+        details: { type: object, description: "title, subtitle, authors, description, series, number, volume, chapter, special, publisher, year, month, language, ageRating, writers, pencillers, inkers, colorists, letterers, coverArtists, editors, translators, genres, tags, characters, teams, storyArcs" }
+        locked: { type: array, items: { type: string } }
+        comic: { type: boolean }
+        pages: { type: integer }
+        path: { type: string }
+        uploaded: { type: boolean, description: Its file can be replaced or deleted }
+    BookCopy:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        library: { type: string }
+        path: { type: string }
+        format: { type: string }
+        pages: { type: integer }
+        size: { type: integer }
+        shown: { type: boolean }
+    Source:
+      type: object
+      properties:
+        name: { type: string }
+        title: { type: string }
+        for: { type: string }
+        receives: { type: string, description: "What it is sent, for people to read" }
+        needsKey: { type: boolean }
+        hasKey: { type: boolean }
+        enabled: { type: boolean }
+        site: { type: string }
+    SourceMatch:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        series: { type: string }
+        number: { type: string }
+        year: { type: integer }
+        month: { type: integer }
+        publisher: { type: string }
+        description: { type: string }
+        authors: { type: array, items: { type: string } }
+        artists: { type: array, items: { type: string } }
+        genres: { type: array, items: { type: string } }
+        tags: { type: array, items: { type: string } }
+        characters: { type: array, items: { type: string } }
+        page: { type: string, description: "Its page there, for people" }
+        hasCover: { type: boolean }
+    Notices:
+      type: object
+      properties:
+        webhook: { type: string, description: "Receives JSON: event, title, text, count and books" }
+        ntfy: { type: string, description: "An ntfy topic, such as https://ntfy.sh/my-books" }
     SyncItem:
       type: object
       required: [seq, bookId, kind, id, updatedAt, value]
       properties:
         seq: { type: integer }
         bookId: { type: string }
-        kind: { type: string, enum: [book, highlight, collection, mark] }
+        kind: { type: string, enum: [book, highlight, collection, mark, word, review, reading] }
         id: { type: string, description: "Highlight id, collection name, or empty for book state" }
         updatedAt: { type: integer }
         value: { type: object, description: "BookState, highlight fields, or collection membership. A deleted value marks a deletion." }
@@ -1185,7 +2576,7 @@ components:
     BookState:
       type: object
       properties:
-        status: { type: string, enum: [reading, want, finished, ""] }
+        status: { type: string, enum: [reading, want, finished, stopped, ""] }
         statusUpdatedAt: { type: integer }
         openedUpdatedAt: { type: integer }
         progressUpdatedAt: { type: integer }
@@ -1195,18 +2586,57 @@ components:
         totalProgression: { type: number }
         lastOpenedAt: { type: [integer, "null"] }
         locator: { type: object, description: Readium Locator }
+    SeriesSummary:
+      type: object
+      required: [id, name, libraryId, library, kind, books, finished, started, progression, updatedAt, readingDirection, cover]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        libraryId: { type: integer }
+        library: { type: string }
+        kind: { type: string, enum: [books, comics, manga] }
+        books: { type: integer }
+        finished: { type: integer }
+        started: { type: integer, description: Books opened but not finished }
+        new: { type: integer, description: "Books that arrived since you last read or looked at it, when there are any" }
+        progression: { type: number, minimum: 0, maximum: 1 }
+        firstYear: { type: integer }
+        lastYear: { type: integer }
+        updatedAt: { type: integer, description: When a book was last added to it (Unix seconds) }
+        lastOpenedAt: { type: integer }
+        readingDirection: { type: string, enum: [ltr, rtl] }
+        cover:
+          oneOf:
+            - type: "null"
+            - type: object
+              properties: { small: { type: string }, medium: { type: string } }
+    SeriesDetail:
+      allOf:
+        - $ref: "#/components/schemas/SeriesSummary"
+        - type: object
+          required: [items, continue]
+          properties:
+            description: { type: string }
+            continue: { description: "The book to go on with; null when all are finished", oneOf: [{ type: "null" }, { $ref: "#/components/schemas/BookSummary" }] }
+            items: { type: array, description: "In reading order: volumes, then chapters or issues, then specials", items: { $ref: "#/components/schemas/BookSummary" } }
     BookSummary:
       type: object
       properties:
         id: { type: string }
-        format: { type: string, enum: [epub, cbz, cbr, pdf] }
+        format: { type: string, enum: [epub, pdf, cbz, cbr, cb7, cbt, images], description: "images is a folder of images in a Comics or Manga library; its file is sent as a CBZ" }
         fingerprint: { type: string, pattern: '^[0-9a-f]{32}$', description: "Revision of the original bytes, when served as-is" }
         fileSize: { type: integer, format: int64, minimum: 1, description: "Original file size in bytes when a fingerprint is present" }
         title: { type: string }
         subtitle: { type: string }
         authors: { type: array, items: { type: string } }
         series: { type: string }
-        seriesIndex: { type: number }
+        seriesIndex: { type: number, description: "Its place in the series: a chapter, else a volume, else an issue number" }
+        seriesId: { type: string, description: "The series' record, for /api/series/{id}" }
+        addedAt: { type: integer, description: "With terms=1, when it was added, in Unix seconds" }
+        terms: { type: object, additionalProperties: { type: array, items: { type: string } }, description: "With terms=1, names by role: author, artist, crew, genre, tag, publisher, character, team, arc and language" }
+        volume: { type: number }
+        chapter: { type: number, description: A manga chapter }
+        special: { type: boolean, description: "An annual, one-shot or extra, listed apart" }
         year: { type: integer, description: "Publication year; a comic's cover year" }
         month: { type: integer, minimum: 1, maximum: 12, description: "A comic's cover month, when known" }
         pageCount: { type: integer, description: Readium positions for EPUB or pages for PDF and comics }
@@ -1256,6 +2686,9 @@ components:
             highlights: { type: integer }
             contents:
               type: array
+              description: >-
+                Contents entries. For a comic, the chapters ComicInfo bookmarks or the folders
+                inside the archive; href is the page a chapter starts on.
               items:
                 type: object
                 properties:
@@ -1265,6 +2698,27 @@ components:
                   startPosition: { type: integer }
                   pages: { type: integer }
                   state: { type: string, enum: [read, current, unread] }
+            credits:
+              type: object
+              description: A comic's people, characters and tags from ComicInfo.xml; absent when it lists none.
+              properties:
+                writers: { type: array, items: { type: string } }
+                pencillers: { type: array, items: { type: string } }
+                inkers: { type: array, items: { type: string } }
+                colorists: { type: array, items: { type: string } }
+                letterers: { type: array, items: { type: string } }
+                coverArtists: { type: array, items: { type: string } }
+                editors: { type: array, items: { type: string } }
+                translators: { type: array, items: { type: string } }
+                characters: { type: array, items: { type: string } }
+                teams: { type: array, items: { type: string } }
+                locations: { type: array, items: { type: string } }
+                storyArcs: { type: array, items: { type: string } }
+                genres: { type: array, items: { type: string } }
+                tags: { type: array, items: { type: string } }
+                imprint: { type: string }
+                ageRating: { type: string }
+                web: { type: string, format: uri }
             file:
               type: object
               description: >-

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
 )
 
@@ -58,4 +59,11 @@ func (b *passageBuilder) add(href string, position, positions int, text string) 
 		}
 		start = next
 	}
+}
+
+// PagePassages splits the text of one PDF page for the search index.
+func PagePassages(page int, text string) []store.Passage {
+	b := passageBuilder{}
+	b.add(PDFHref, page, 1, rwpm.NormalizeText(text))
+	return b.items
 }

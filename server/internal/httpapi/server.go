@@ -11,14 +11,21 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"path/filepath"
 	"time"
 
 	"monterrey/server/internal/auth"
 	"monterrey/server/internal/backup"
+	"monterrey/server/internal/comics"
+	"monterrey/server/internal/dictionary"
+	"monterrey/server/internal/freecomics"
 	"monterrey/server/internal/library"
+	"monterrey/server/internal/notices"
 	"monterrey/server/internal/pagecache"
+	"monterrey/server/internal/recognize"
 	"monterrey/server/internal/rwpm"
+	"monterrey/server/internal/sources"
 	"monterrey/server/internal/store"
 )
 
@@ -51,6 +58,11 @@ type Options struct {
 	Background context.Context
 	// PageCache holds resized comic pages; New makes one in DataDir/cache/pages (2 GB) if nil.
 	PageCache *pagecache.Cache
+	// Archives keeps recently read comics open between page requests; New makes
+	// one that keeps 8 for 2 minutes if nil.
+	Archives *comics.Archives
+	// Recognizer reads the text of scanned PDFs; nil means it's off.
+	Recognizer *recognize.Recognizer
 	// Backups backs up the database; nil means "Back up now" and backup status are off.
 	Backups *backup.Scheduler
 	// MinFree is the disk space kept free: below it uploads are refused and pages
@@ -63,6 +75,14 @@ type Options struct {
 	LibraryRoot string
 	// UploadsDir is the uploads library's folder, kept apart from libraries added in Admin.
 	UploadsDir string
+
+	// FreeComics fetches what the Manga page offers; nil uses http.DefaultTransport.
+	FreeComics *http.Client
+	// Online asks sources of books' details and sends notices; nil uses the defaults.
+	Online *http.Client
+
+	// warmer reads pages ahead; tests pass their own to wait for it.
+	warmer *pageWarmer
 }
 
 type api struct {
@@ -72,6 +92,14 @@ type api struct {
 	userLimit *auth.Limiter // per IP + username
 	ipLimit   *auth.Limiter // per IP
 	opdsAuth  *opdsAuthState
+	warm      *pageWarmer
+
+	dictionaries *dictionary.Library
+	free         *freecomics.Library
+	fetches      *comicFetches
+	finishes     uploadFinishes
+	sources      *sources.Client
+	notices      *notices.Sender
 }
 
 // access levels for routes
@@ -95,6 +123,7 @@ var routes = []route{
 	{"GET", "/api/setup", public, (*api).setupStatus},
 	{"POST", "/api/setup", public, (*api).setup},
 	{"POST", "/api/auth/login", public, (*api).login},
+	{"POST", "/api/auth/join", public, (*api).join},
 	{"POST", "/api/auth/register", public, (*api).register},
 	{"POST", "/api/auth/logout", user, (*api).logout},
 
@@ -108,13 +137,49 @@ var routes = []route{
 	{"PUT", "/api/me/settings", user, (*api).putSettings},
 	{"POST", "/api/me/reading-speed", user, (*api).postReadingSpeed},
 
+	{"GET", "/api/fonts", user, (*api).listFonts},
+	{"GET", "/api/fonts/{id}", user, (*api).fontFile},
+	{"GET", "/api/dictionaries", user, (*api).listDictionaries},
+	{"GET", "/api/dictionaries/lookup", user, (*api).lookUpWord},
+	{"GET", "/api/dictionaries/{id}", user, (*api).dictionaryFile},
+	{"GET", "/api/words", user, (*api).listWords},
+	{"GET", "/api/manga", user, (*api).mangaPage},
+	{"GET", "/api/manga/cover/{id}", user, (*api).mangaCover},
+	{"POST", "/api/manga/country", user, (*api).setMangaCountry},
+	{"POST", "/api/manga/follow", user, (*api).followManga},
+	{"GET", "/api/comics", user, (*api).freeComics},
+	{"GET", "/api/comics/cover/{id}", user, (*api).comicCover},
+	{"POST", "/api/comics/follow", user, (*api).followComics},
+	{"POST", "/api/comics/download", admin, (*api).adminDownloadComic},
 	{"GET", "/api/libraries", user, (*api).libraries},
 	{"GET", "/api/collections", user, (*api).collections},
+	{"PATCH", "/api/collections/{name}", user, (*api).renameCollection},
+	{"DELETE", "/api/collections/{name}", user, (*api).deleteCollection},
 	{"GET", "/api/home", user, (*api).home},
+	{"GET", "/api/home/shelves", user, (*api).homeShelves},
+	{"GET", "/api/browse/{role}", user, (*api).browse},
+	{"GET", "/api/me/items", user, (*api).userItems},
+	{"GET", "/api/me/sessions", user, (*api).sessions},
+	{"PUT", "/api/me/items/{kind}/{id}", user, (*api).putUserItem},
+	{"GET", "/api/me/history", user, (*api).history},
+	{"GET", "/api/me/stats", user, (*api).stats},
+	{"GET", "/api/me/stats/export", user, (*api).exportStats},
+	{"GET", "/api/lists", user, (*api).readingLists},
+	{"POST", "/api/lists", user, (*api).createReadingList},
+	{"POST", "/api/lists/import", user, (*api).importReadingList},
+	{"GET", "/api/lists/{id}", user, (*api).readingList},
+	{"PATCH", "/api/lists/{id}", user, (*api).updateReadingList},
+	{"DELETE", "/api/lists/{id}", user, (*api).deleteReadingList},
 	{"GET", "/api/sync", user, (*api).syncChanges},
 	{"GET", "/api/books", user, (*api).listBooks},
 	{"GET", "/api/books/decades", user, (*api).decades},
+	{"GET", "/api/books/zip", user, (*api).booksFile},
+	{"GET", "/api/series", user, (*api).listSeries},
+	{"GET", "/api/series/{id}", user, (*api).seriesDetail},
+	{"GET", "/api/series/{id}/file", user, (*api).seriesFile},
+	{"PUT", "/api/series/{id}/state", user, (*api).setSeriesState},
 	{"GET", "/api/books/{id}", user, (*api).bookDetail},
+	{"GET", "/api/books/{id}/next", user, (*api).nextBook},
 	{"PUT", "/api/books/{id}/state", user, (*api).setBookState},
 	{"GET", "/api/books/{id}/progress", user, (*api).getProgress},
 	{"PUT", "/api/books/{id}/progress", user, (*api).setProgress},
@@ -122,16 +187,25 @@ var routes = []route{
 	{"PUT", "/api/books/{id}/highlights/{highlightId}", user, (*api).putHighlight},
 	{"PUT", "/api/books/{id}/collection", user, (*api).setCollection},
 	{"PUT", "/api/books/{id}/marks/{markId}", user, (*api).putMark},
+	{"PUT", "/api/books/{id}/words/{wordId}", user, (*api).putWord},
+	{"GET", "/api/books/{id}/diary", user, (*api).diary},
+	{"PUT", "/api/books/{id}/review", user, (*api).putReview},
+	{"PUT", "/api/books/{id}/readings/{readingId}", user, (*api).putReadingDates},
+	{"PUT", "/api/books/{id}/sessions/{sessionId}", user, (*api).putSession},
 	{"GET", "/api/books/{id}/cover", user, (*api).cover},
 	{"GET", "/api/books/{id}/file", user, (*api).file},
 	{"GET", "/api/books/{id}/pages", user, (*api).pages},
 	{"GET", "/api/books/{id}/pages/{n}", user, (*api).page},
 	{"GET", "/api/books/{id}/search", user, (*api).search},
+	{"GET", "/api/books/{id}/text/{page}", user, (*api).pageText},
+	{"GET", "/api/books/{id}/recognition", user, (*api).recognition},
 	{"GET", "/api/books/{id}/pub/manifest.json", user, (*api).manifest},
 	{"GET", "/api/books/{id}/pub/{path...}", user, (*api).resource},
 
 	{"GET", "/api/admin/users", admin, (*api).adminUsers},
 	{"POST", "/api/admin/users", admin, (*api).adminCreateUser},
+	{"POST", "/api/admin/users/{id}/invite", admin, (*api).adminInvite},
+	{"POST", "/api/admin/kavita", admin, (*api).adminKavita},
 	{"PATCH", "/api/admin/users/{id}", admin, (*api).adminUpdateUser},
 	{"DELETE", "/api/admin/users/{id}", admin, (*api).adminDeleteUser},
 	{"POST", "/api/admin/users/{id}/password", admin, (*api).adminSetPassword},
@@ -141,7 +215,40 @@ var routes = []route{
 	{"DELETE", "/api/admin/libraries/{id}", admin, (*api).adminRemoveLibrary},
 	{"GET", "/api/admin/folders", admin, (*api).adminFolders},
 	{"GET", "/api/admin/libraries/{id}/undated", admin, (*api).adminUndated},
+	{"POST", "/api/admin/books/{id}/recognition", admin, (*api).adminRecognise},
+	{"POST", "/api/admin/books/{id}/recognition/stop", admin, (*api).adminStopRecognition},
+	{"DELETE", "/api/admin/books/{id}/recognition", admin, (*api).adminRemoveRecognition},
+	{"PATCH", "/api/admin/books", admin, (*api).adminEditBooks},
+	{"POST", "/api/admin/books/hide", admin, (*api).adminHideBooks},
+	{"GET", "/api/admin/books/hidden", admin, (*api).adminHiddenBooks},
+	{"GET", "/api/admin/books/duplicates", admin, (*api).adminDuplicates},
+	{"POST", "/api/admin/books/duplicates", admin, (*api).adminChooseCopy},
+	{"GET", "/api/admin/books/{id}", admin, (*api).adminBookDetails},
+	{"DELETE", "/api/admin/books/{id}", admin, (*api).adminDeleteBook},
+	{"PUT", "/api/admin/books/{id}/file", admin, (*api).adminReplaceFile},
+	{"PUT", "/api/admin/books/{id}/cover", admin, (*api).adminSetCover},
+	{"DELETE", "/api/admin/books/{id}/cover", admin, (*api).adminResetCover},
+	{"PATCH", "/api/admin/series/{id}", admin, (*api).adminEditSeries},
+	{"GET", "/api/admin/stats", admin, (*api).adminStats},
+	{"GET", "/api/admin/sources", admin, (*api).adminSources},
+	{"PUT", "/api/admin/sources/{name}", admin, (*api).adminSetSource},
+	{"GET", "/api/admin/sources/{name}/search", admin, (*api).adminSearchSource},
+	{"GET", "/api/admin/sources/{name}/matches/{id}", admin, (*api).adminSourceMatch},
+	{"GET", "/api/admin/sources/{name}/matches/{id}/cover", admin, (*api).adminSourceCover},
+	{"GET", "/api/admin/notices", admin, (*api).adminNotices},
+	{"PUT", "/api/admin/notices", admin, (*api).adminSetNotices},
+	{"POST", "/api/admin/notices/test", admin, (*api).adminTestNotices},
 	{"POST", "/api/admin/uploads", admin, (*api).adminUpload},
+	{"GET", "/api/admin/uploads", admin, (*api).adminUploads},
+	{"POST", "/api/admin/uploads/parts", admin, (*api).adminStartUpload},
+	{"GET", "/api/admin/uploads/{id}", admin, (*api).adminUploadStatus},
+	{"PATCH", "/api/admin/uploads/{id}", admin, (*api).adminUploadPart},
+	{"DELETE", "/api/admin/uploads/{id}", admin, (*api).adminCancelUpload},
+	{"POST", "/api/admin/uploads/{id}/finish", admin, (*api).adminFinishUpload},
+	{"POST", "/api/admin/fonts", admin, (*api).adminUploadFont},
+	{"DELETE", "/api/admin/fonts/{id}", admin, (*api).adminRemoveFont},
+	{"POST", "/api/admin/dictionaries", admin, (*api).adminAddDictionary},
+	{"DELETE", "/api/admin/dictionaries/{id}", admin, (*api).adminRemoveDictionary},
 	{"POST", "/api/admin/scan", admin, (*api).adminScan},
 	{"GET", "/api/admin/errors", admin, (*api).adminErrors},
 	{"GET", "/api/admin/status", admin, (*api).adminStatus},
@@ -169,6 +276,9 @@ func New(opts Options) http.Handler {
 	if opts.PageCache == nil {
 		opts.PageCache = pagecache.New(filepath.Join(opts.DataDir, "cache", "pages"), 2_000_000_000)
 	}
+	if opts.Archives == nil {
+		opts.Archives = comics.NewArchives(8, 2*time.Minute)
+	}
 	if opts.StartedAt.IsZero() {
 		opts.StartedAt = time.Now()
 	}
@@ -179,6 +289,22 @@ func New(opts Options) http.Handler {
 		userLimit: auth.NewLimiter(5, time.Minute),
 		ipLimit:   auth.NewLimiter(30, time.Minute),
 		opdsAuth:  newOPDSAuth(),
+		warm:      opts.warmer,
+
+		dictionaries: dictionary.NewLibrary(filepath.Join(opts.DataDir, "dictionaries")),
+		free:         freecomics.New(filepath.Join(opts.DataDir, "cache", "free-covers"), opts.FreeComics),
+		fetches:      &comicFetches{},
+		sources:      sources.New(opts.Online),
+	}
+	a.notices = newNotices(a, opts.Online)
+	if opts.Scanner != nil {
+		opts.Scanner.OnAdded(a.booksArrived)
+	}
+	if opts.DataDir != "" {
+		_ = os.RemoveAll(comicStaging(opts.DataDir)) // left by a download the server was stopped in
+	}
+	if a.warm == nil {
+		a.warm = newPageWarmer()
 	}
 	mux := http.NewServeMux()
 	for _, rt := range routes {
@@ -299,6 +425,9 @@ type statusRecorder struct {
 	http.ResponseWriter
 	status int
 }
+
+// Unwrap lets http.ResponseController reach the connection.
+func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 func (s *statusRecorder) WriteHeader(code int) {
 	s.status = code

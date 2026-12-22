@@ -3,13 +3,17 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"monterrey/server/internal/store"
 )
 
 // TestPDFBooks uploads a PDF and reads it back as a client would (backlog F1.1):
@@ -46,6 +50,21 @@ func TestPDFBooks(t *testing.T) {
 	if starts["Cover"] != 1 || starts["Part One"] != 2 || starts["Chapter 2: Moss"] != 5 || starts["Notes"] != 12 {
 		t.Fatalf("contents = %+v", d.Contents)
 	}
+	// A highlight in a PDF syncs with its page and its lines' boxes (B6.5).
+	anchor := json.RawMessage(`{"href":"publication.pdf","type":"application/pdf","locations":{"position":5,"rects":[[0.1,0.2,0.5,0.22]]},"text":{"highlight":"moss"}}`)
+	mark := "/api/books/" + created.ID + "/highlights/pdf-quote"
+	admin.json("PUT", mark, map[string]any{"locator": anchor, "note": "Soft", "color": "sage", "updatedAt": time.Now().UnixMilli()}, 200, nil)
+	var feed struct {
+		Changes []store.SyncItem
+	}
+	admin.json("GET", "/api/sync", nil, 200, &feed)
+	found := false
+	for _, change := range feed.Changes {
+		found = found || (change.Kind == "highlight" && change.ID == "pdf-quote" && strings.Contains(string(change.Value), `"rects":[[0.1,0.2,0.5,0.22]]`))
+	}
+	if !found {
+		t.Fatalf("the PDF highlight isn't in the feed: %+v", feed.Changes)
+	}
 	if d.Links["file"] == "" || d.Links["manifest"] != "" || d.Links["pages"] == "" {
 		t.Fatalf("links = %v", d.Links)
 	}
@@ -57,7 +76,8 @@ func TestPDFBooks(t *testing.T) {
 		pages.Pages[0]["url"] != nil || pages.Pages[0]["spread"] != false {
 		t.Fatalf("pages = %v", pages.Pages[:1])
 	}
-	admin.json("GET", "/api/books/"+created.ID+"/pages/0", nil, 404, nil)
+	// PDF pages have no url: readers draw them. /pages/{n} draws one for the
+	// app's thumbnails (checked below).
 
 	res, file := admin.do("GET", d.Links["file"], nil)
 	if res.StatusCode != 200 || res.Header.Get("Content-Type") != "application/pdf" || !bytes.Equal(file, data) {
@@ -113,6 +133,21 @@ func TestPDFBooks(t *testing.T) {
 
 	// The web publication routes are for EPUBs only.
 	admin.json("GET", "/api/books/"+created.ID+"/pub/manifest.json", nil, 400, nil)
+
+	// A page drawn for the app's thumbnails (B8.3): a JPEG at the width asked for,
+	// the second time from the page cache.
+	for range 2 {
+		res, img := admin.do("GET", "/api/books/"+created.ID+"/pages/4?w=160", nil)
+		if res.StatusCode != 200 || res.Header.Get("Content-Type") != "image/jpeg" {
+			t.Fatalf("PDF page: %d %s", res.StatusCode, res.Header.Get("Content-Type"))
+		}
+		if cfg, err := jpeg.DecodeConfig(bytes.NewReader(img)); err != nil || cfg.Width != 160 {
+			t.Fatalf("PDF page drawn %+v, %v", cfg, err)
+		}
+	}
+	if res, _ := admin.do("GET", "/api/books/"+created.ID+"/pages/12?w=160", nil); res.StatusCode != 404 {
+		t.Fatalf("a page past the end: %d", res.StatusCode)
+	}
 	filePath := filepath.Join(uploads, "Field Guide.pdf")
 	changedTime := time.Now().Add(time.Hour)
 	if err := os.Chtimes(filePath, changedTime, changedTime); err != nil {

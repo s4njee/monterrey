@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -15,14 +16,20 @@ import (
 // absent and follows readingDefaults (design/reading-settings.json), so a change
 // to a default reaches everyone who never changed it.
 type ReaderSettings struct {
-	// PageTheme is auto (Paper by day, Night by night) or a fixed palette.
+	// PageTheme is auto (Paper by day, Night by night), a fixed palette, or
+	// custom: PageColors (backlog B3.8).
 	PageTheme *string `json:"pageTheme,omitempty"`
+	// PageColors are the reader's own page and text colours.
+	PageColors *PageColors `json:"pageColors,omitempty"`
+	// ThemeSchedule, when set, changes the page theme and warmth by time of day.
+	ThemeSchedule *ThemeSchedule `json:"themeSchedule,omitempty"`
 	// Warmth tints the page from 0 (off) to 1 (2200 K amber).
 	Warmth *float64 `json:"warmth,omitempty"`
 	// TextSize is a step into textSizePx. Absent: the step closest to the
 	// design size times the device's system text scale (backlog R2.1).
 	TextSize *int `json:"textSize,omitempty"`
-	// Font is a bundled family or "publisher" for the book's own fonts.
+	// Font is a bundled family, "publisher" for the book's own fonts, or
+	// "server:<id>" for one an admin uploaded (backlog B3.9).
 	Font *string `json:"font,omitempty"`
 	// Layout is paged (page turns) or scroll.
 	Layout *string `json:"layout,omitempty"`
@@ -33,6 +40,83 @@ type ReaderSettings struct {
 	Justify         *bool    `json:"justify,omitempty"`
 	Hyphens         *bool    `json:"hyphens,omitempty"`
 	PublisherStyles *bool    `json:"publisherStyles,omitempty"`
+	// DarkPdf: a dark page theme also darkens PDF pages (backlog B6.3).
+	DarkPdf *bool `json:"darkPdf,omitempty"`
+	// Spacing in em, as on the desktop (backlog B3.2). 0 leaves the book's own.
+	ParagraphSpacing *float64 `json:"paragraphSpacing,omitempty"`
+	LetterSpacing    *float64 `json:"letterSpacing,omitempty"`
+	WordSpacing      *float64 `json:"wordSpacing,omitempty"`
+}
+
+// PageColors are a custom page palette as #RRGGBB.
+type PageColors struct {
+	Bg  string `json:"bg"`
+	Ink string `json:"ink"`
+}
+
+// ThemeSchedule switches between a day and a night theme, at set local times
+// (mode "times") or at sunrise and sunset for a place the reader chose (mode
+// "sunset"); clients never send their location.
+type ThemeSchedule struct {
+	Mode    string        `json:"mode"`
+	Day     ScheduledLook `json:"day"`
+	Night   ScheduledLook `json:"night"`
+	DayAt   string        `json:"dayAt"`
+	NightAt string        `json:"nightAt"`
+	Place   *Place        `json:"place,omitempty"`
+}
+
+// ScheduledLook is the page theme and warmth for one part of the day.
+type ScheduledLook struct {
+	PageTheme string  `json:"pageTheme"`
+	Warmth    float64 `json:"warmth"`
+}
+
+// Place is where sunrise and sunset are worked out for.
+type Place struct {
+	Name string  `json:"name"`
+	Lat  float64 `json:"lat"`
+	Lon  float64 `json:"lon"`
+}
+
+var (
+	hexColor  = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+	clockTime = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+)
+
+func (c *PageColors) valid() string {
+	if c != nil && (!hexColor.MatchString(c.Bg) || !hexColor.MatchString(c.Ink)) {
+		return "pageColors must be colours as #RRGGBB"
+	}
+	return ""
+}
+
+func (t *ThemeSchedule) valid() string {
+	if t == nil {
+		return ""
+	}
+	looks := []string{}
+	for _, theme := range pageThemeChoices {
+		if theme != "auto" {
+			looks = append(looks, theme)
+		}
+	}
+	switch {
+	case t.Mode != "times" && t.Mode != "sunset":
+		return "themeSchedule.mode must be times or sunset"
+	case !slices.Contains(looks, t.Day.PageTheme) || !slices.Contains(looks, t.Night.PageTheme):
+		return "themeSchedule themes must be one of " + strings.Join(looks, ", ")
+	case !inRange(&t.Day.Warmth, warmthRange) || !inRange(&t.Night.Warmth, warmthRange):
+		return "themeSchedule warmth must be between 0 and 1"
+	case !clockTime.MatchString(t.DayAt) || !clockTime.MatchString(t.NightAt):
+		return "themeSchedule times must be HH:MM"
+	case t.Mode == "sunset" && t.Place == nil:
+		return "themeSchedule needs a place for sunset"
+	case t.Place != nil && (len(t.Place.Name) > 80 || !inRange(&t.Place.Lat, [2]float64{-90, 90}) ||
+		!inRange(&t.Place.Lon, [2]float64{-180, 180})):
+		return "themeSchedule.place must have a name of up to 80 bytes, a latitude and a longitude"
+	}
+	return ""
 }
 
 func oneOf(v *string, choices []string) bool { return v == nil || slices.Contains(choices, *v) }
@@ -45,18 +129,28 @@ func (s ReaderSettings) valid() string {
 	switch {
 	case !oneOf(s.PageTheme, pageThemeChoices):
 		return "pageTheme must be one of " + strings.Join(pageThemeChoices, ", ")
+	case s.PageColors.valid() != "":
+		return s.PageColors.valid()
+	case s.ThemeSchedule.valid() != "":
+		return s.ThemeSchedule.valid()
 	case !inRange(s.Warmth, warmthRange):
 		return "warmth must be between 0 and 1"
 	case s.TextSize != nil && (*s.TextSize < 0 || *s.TextSize >= len(textSizePx)):
 		return fmt.Sprintf("textSize must be between 0 and %d", len(textSizePx)-1)
-	case !oneOf(s.Font, fontChoices):
-		return "font must be one of " + strings.Join(fontChoices, ", ")
+	case !oneOf(s.Font, fontChoices) && !serverFont.MatchString(*s.Font):
+		return "font must be one of " + strings.Join(fontChoices, ", ") + ", or server:<font id>"
 	case !oneOf(s.Layout, layoutChoices):
 		return "layout must be one of " + strings.Join(layoutChoices, ", ")
 	case !oneOf(s.Margins, marginsChoices):
 		return "margins must be one of " + strings.Join(marginsChoices, ", ")
 	case !inRange(s.LineHeight, lineHeightRange):
 		return "lineHeight must be between 1.2 and 2.2"
+	case !inRange(s.ParagraphSpacing, paragraphSpacingRange):
+		return fmt.Sprintf("paragraphSpacing must be between %g and %g", paragraphSpacingRange[0], paragraphSpacingRange[1])
+	case !inRange(s.LetterSpacing, letterSpacingRange):
+		return fmt.Sprintf("letterSpacing must be between %g and %g", letterSpacingRange[0], letterSpacingRange[1])
+	case !inRange(s.WordSpacing, wordSpacingRange):
+		return fmt.Sprintf("wordSpacing must be between %g and %g", wordSpacingRange[0], wordSpacingRange[1])
 	}
 	return ""
 }

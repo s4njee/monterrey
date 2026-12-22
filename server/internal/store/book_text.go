@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -17,18 +18,37 @@ type Passage struct {
 	Body                string
 }
 
-func replacePassages(ctx context.Context, tx *sql.Tx, bookID string, passages []Passage) error {
-	if _, err := tx.ExecContext(ctx, "DELETE FROM book_passages WHERE book_id = ?", bookID); err != nil || len(passages) == 0 {
+// replacePassages replaces the text a file has. Text recognised on it (B6.8)
+// stays while the file is the same one.
+func replacePassages(ctx context.Context, tx *sql.Tx, bookID, fingerprint string, passages []Passage) error {
+	var recognised string
+	err := tx.QueryRowContext(ctx, "SELECT fingerprint FROM recognitions WHERE book_id = ?", bookID).Scan(&recognised)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	if err == nil && recognised != fingerprint {
+		if err := removeRecognised(ctx, tx, bookID); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM book_passages WHERE book_id = ? AND recognised = 0", bookID); err != nil {
+		return err
+	}
+	return insertPassages(ctx, tx, bookID, passages, false)
+}
+
+func insertPassages(ctx context.Context, tx *sql.Tx, bookID string, passages []Passage, recognised bool) error {
+	if len(passages) == 0 {
+		return nil
+	}
 	insert, err := tx.PrepareContext(ctx, `INSERT INTO book_passages
-		(book_id, href, position, positions, start, span, body) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+		(book_id, href, position, positions, start, span, body, recognised) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
 	defer insert.Close()
 	for _, p := range passages {
-		if _, err := insert.ExecContext(ctx, bookID, p.Href, p.Position, p.Positions, p.Start, p.Span, p.Body); err != nil {
+		if _, err := insert.ExecContext(ctx, bookID, p.Href, p.Position, p.Positions, p.Start, p.Span, p.Body, recognised); err != nil {
 			return err
 		}
 	}

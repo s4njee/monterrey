@@ -25,6 +25,9 @@ func openRAR(file string) (*Archive, error) {
 			break
 		}
 		if err != nil {
+			if FirstPart(file) {
+				return nil, ErrMultiPart // the next part is missing or damaged
+			}
 			if len(a.Pages) > 0 {
 				break // keep the pages before a damaged entry
 			}
@@ -39,6 +42,9 @@ func openRAR(file string) (*Archive, error) {
 				}
 			}
 		case isPage(h.Name):
+			if h.Encrypted {
+				return nil, ErrPassword
+			}
 			p := Page{Name: h.Name, Size: h.UnPackedSize}
 			p.Width, p.Height = pageSize(rc)
 			a.Pages = append(a.Pages, p)
