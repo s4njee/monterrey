@@ -82,6 +82,10 @@ export function resolveTypography(shared: ReadingSettings, device: TypePatch = {
   const base: DesktopTypography = {
     size: textSizePx[shared.textSize] ?? 19, mode: 'reader', font: shared.font, margins: shared.margins,
     lineHeight: shared.lineHeight, padding: 24, justify: shared.justify, hyphens: shared.hyphens,
+    // Spacing chosen in the app or on the web (B3.2); 0 leaves the book's own.
+    ...(shared.paragraphSpacing ? { paragraph: shared.paragraphSpacing } : {}),
+    ...(shared.letterSpacing ? { letter: shared.letterSpacing } : {}),
+    ...(shared.wordSpacing ? { word: shared.wordSpacing } : {}),
   }
   const { pageTheme: _pageTheme, warmth: _warmth, ...text } = { ...device, ...book }
   return { ...base, ...text }
@@ -95,6 +99,7 @@ export function steppedSize(current: number, step: -1 | 1) {
 
 export type ReadingPreset = { id: string; name: string; values: TypePatch }
 export const readingPresets: ReadingPreset[] = [
+  { id: 'easier', name: 'Easier to read', values: { mode: 'reader', font: 'atkinson', lineHeight: 1.9, letter: 0.04, word: 0.12, paragraph: 1, justify: false, hyphens: false } },
   { id: 'large-print', name: 'Large print', values: { size: 46, mode: 'reader', font: 'atkinson', lineHeight: 1.8, measure: 50, justify: false } },
   { id: 'compact', name: 'Compact', values: { size: 17, mode: 'reader', lineHeight: 1.35, measure: 80, padding: 14, paragraph: 0.5 } },
   { id: 'low-light', name: 'Low light', values: { pageTheme: 'night', warmth: 0.45 } },

@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { detailHref, type BookDetail, type ReadingLocator, type User } from '../api'
+import { detailHref, openedIn, type BookDetail, type ReadingLocator, type User } from '../api'
 import { BrowserProgress, type Resume } from './progress'
+import { ReadingSession } from './session'
 import { desktop } from '../platform'
 import { ReadingPreferencesProvider } from './ReadingPreferences'
 import { useReadingPreferences } from './readingPreferencesContext'
-import { flushReadingSpeed, type ChosenSettings } from './readingSettings'
+import { flushReadingSpeed, inEffect, useScheduleClock, type ChosenSettings } from './readingSettings'
 import { usePageThemeOverride } from './usePageThemeOverride'
 import { changePresentation, resetPresentation, usePresentation } from './usePresentation'
 import { resolveTypography } from './typography'
@@ -66,16 +67,19 @@ function ActiveReader({ book, user, appDark }: Props) {
   const [state, setState] = useState<{ progress: BrowserProgress; resume: Resume }>()
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
-  const back = detailHref(book.id)
-  const { settings, update, reset, isDefault } = useReadingPreferences()
+  const back = detailHref(book.id, openedIn())
+  const { settings, update, reset, isDefault, chosen } = useReadingPreferences()
   const pageTheme = usePageThemeOverride(book.id)
   const presentation = usePresentation()
   const managed = useLocalFonts()
   const own = Object.hasOwn(presentation.books, book.id) ? presentation.books[book.id] : {}
-  const reading = !desktop ? settings : {
+  const chosenReading = !desktop ? settings : {
     ...settings, pageTheme: pageTheme.override ?? own.pageTheme ?? presentation.defaults.pageTheme ?? settings.pageTheme,
     warmth: own.warmth ?? presentation.defaults.warmth ?? settings.warmth,
   }
+  // A schedule sets the page colour and warmth by time of day (B3.8).
+  const now = useScheduleClock(chosenReading.themeSchedule)
+  const reading = inEffect(chosenReading, now)
 
   function setReading(change: ChosenSettings) {
     const { pageTheme: colour, warmth, ...rest } = change
@@ -100,11 +104,15 @@ function ActiveReader({ book, user, appDark }: Props) {
 
   useEffect(() => {
     const controller = new AbortController()
-    const progress = new BrowserProgress(user.id, book.id)
+    const progress = new BrowserProgress(user.id, book.id, start.restart)
+    const session = new ReadingSession(user.id, book.id)
+    progress.turned = (page) => session.turn(page)
     const explicit = Boolean(start.chapter || start.page || start.restart || start.locator)
     function onVisibility() {
-      if (document.hidden) progress.flush()
+      if (document.hidden) { progress.flush(); session.leave() } else session.back()
     }
+    window.addEventListener('pagehide', session.leave)
+    window.addEventListener('pageshow', session.back)
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('pagehide', progress.flush)
     window.addEventListener('online', progress.flush)
@@ -116,6 +124,9 @@ function ActiveReader({ book, user, appDark }: Props) {
     return () => {
       controller.abort()
       progress.close()
+      session.leave()
+      window.removeEventListener('pagehide', session.leave)
+      window.removeEventListener('pageshow', session.back)
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('pagehide', progress.flush)
       window.removeEventListener('online', progress.flush)
@@ -142,11 +153,12 @@ function ActiveReader({ book, user, appDark }: Props) {
   }
 
   const reader = {
-    book, back, start, reading, setReading, appDark, progress: state.progress,
+    isAdmin: user.isAdmin, book, back, start, reading, chosenReading, setReading, appDark, progress: state.progress,
     resetReading: () => {
       if (desktop) { pageTheme.choose(); resetPresentation(book.id) } else reset()
     },
     readingIsDefault: desktop ? !Object.keys(own).length && pageTheme.override === undefined : isDefault,
+    readingChosen: desktop ? Object.keys(own).length + (pageTheme.override === undefined ? 0 : 1) : chosen,
     pageThemeScope: desktop ? {
       overridden: pageTheme.override !== undefined || own.pageTheme !== undefined,
       reset: () => { pageTheme.choose(); changePresentation(book.id, { pageTheme: null }) },

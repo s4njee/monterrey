@@ -79,7 +79,7 @@ export function PdfTextLayer({ doc, page, width, match }: {
         scrolledQuote.current = quote.id
       }
     }
-    if (match) {
+    if (match?.first && match.last) {
       const mark = paint(pdfQuoteRange(layer.textDivs, { format: 'pdf', page, first: match.first, last: match.last }), 'data-pdf-match')
       if (mark && scrolled.current !== match) {
         mark.scrollIntoView({ block: 'nearest', inline: 'nearest' })

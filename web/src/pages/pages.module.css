@@ -6,6 +6,8 @@
 
 .header {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s8) var(--space-s10);
   justify-content: space-between;
   align-items: flex-end;
 }
@@ -36,8 +38,10 @@
 
 .headerActions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-s10);
 }
+.headerActions > * { white-space: nowrap; }
 
 .circleButton {
   width: 40px;
@@ -448,6 +452,13 @@ button.avatar {
     transition: none;
   }
 }
+.uploadStopped {
+  margin-top: var(--space-s12);
+  font: 400 14px var(--font-sans);
+}
+.uploadStopped p {
+  margin: 0;
+}
 .uploadResults {
   padding-inline-start: var(--space-s22);
   overflow-wrap: anywhere;
@@ -586,7 +597,7 @@ button.avatar {
   border: 1px solid var(--color-line-strong);
   background: var(--color-sheet);
 }
-.bookMenu button {
+.bookMenu button:not(dialog *) {
   padding: 8px 0;
   display: block;
   border: 0;
@@ -594,10 +605,10 @@ button.avatar {
   background: none;
   cursor: pointer;
 }
-.bookMenu button:hover { color: var(--color-accent); }
-.bookMenu button:disabled { color: var(--color-text-tertiary); cursor: default; }
-.bookMenu form { border-top: 1px solid var(--color-line); margin-top: 6px; padding-top: 12px; }
-.bookMenu p { overflow-wrap: anywhere; }
+.bookMenu button:not(dialog *):hover { color: var(--color-accent); }
+.bookMenu button:not(dialog *):disabled { color: var(--color-text-tertiary); cursor: default; }
+.bookMenu form:not(dialog *) { border-top: 1px solid var(--color-line); margin-top: 6px; padding-top: 12px; }
+.bookMenu p:not(dialog *) { overflow-wrap: anywhere; }
 .bookHero { display: flex; align-items: flex-start; gap: var(--space-s30); padding-top: var(--space-s28); }
 .bookInfo { flex: 1; display: flex; flex-direction: column; gap: var(--space-s10); min-width: 0; padding-top: 6px; }
 .bookInfo h1, .bookInfo p, .bookDescription p, .bookStats { margin: 0; }
@@ -613,6 +624,12 @@ button.avatar {
 .clamped { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
 .bookDescription button { margin-top: 8px; }
 .detailContents { padding-top: var(--space-s30); }
+.detailCredits { padding-top: var(--space-s30); max-width: 72ch; }
+.detailCredits dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px var(--space-s18); margin: 10px 0 0; }
+.detailCredits dl div { display: contents; }
+.detailCredits dt { color: var(--color-text-secondary); font: 400 14px var(--font-sans); }
+.detailCredits dd { margin: 0; font: 400 15px var(--font-sans); color: var(--color-text-body); }
+.detailCredits p { margin-top: 10px; }
 
 @media (max-width: 600px) {
   .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
@@ -637,6 +654,7 @@ button.avatar {
   padding: 10px 20px;
   cursor: pointer;
 }
+.primaryButton:disabled { color: var(--color-on-accent); }
 .primaryButton:disabled,
 .secondaryButton:disabled {
   opacity: 0.6;
@@ -931,4 +949,218 @@ button.avatar {
 a.primaryButton {
   display: inline-block;
   text-decoration: none;
+}
+
+/* The library dialog in Admin: General, Folders and Advanced, like Kavita's. */
+.libraryDialog {
+  inline-size: min(720px, calc(100% - 24px));
+  max-inline-size: none;
+  max-block-size: min(760px, calc(100% - 24px));
+  padding: 0;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-card);
+  color: var(--color-ink);
+  background: var(--color-bg);
+  box-shadow: var(--shadow-sheet);
+}
+.libraryDialog::backdrop {
+  background: rgb(0 0 0 / 44%);
+}
+.libraryDialog form {
+  display: flex;
+  flex-direction: column;
+  max-block-size: min(760px, calc(100vh - 24px));
+}
+.libraryDialogHeader,
+.libraryDialogFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-s12);
+  padding: 14px 20px;
+}
+.libraryDialogHeader {
+  border-bottom: 1px solid var(--color-line);
+}
+.libraryDialogHeader h2 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.libraryDialogHeader .linkButton {
+  font-size: 22px;
+  color: var(--color-text-secondary);
+}
+.libraryDialogFooter {
+  border-top: 1px solid var(--color-line);
+}
+.libraryDialogFooter .hint {
+  margin: 0;
+}
+.libraryTabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 16px 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.libraryTabs [role='tab'] {
+  font: 500 14px var(--font-sans);
+  color: var(--color-text-secondary);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.libraryTabs [role='tab'][aria-selected='true'] {
+  color: var(--color-ink);
+  border-bottom-color: var(--color-accent);
+}
+.libraryPanel {
+  display: grid;
+  gap: var(--space-s12);
+  align-content: start;
+  padding: 18px 20px;
+  overflow-y: auto;
+  min-block-size: 320px;
+}
+.libraryPanel .hint {
+  margin: 0;
+}
+.libraryPanel .addLibrary {
+  margin: 0;
+  max-width: none;
+}
+.chosenFolders {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chosenFolders > li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-s12);
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-line);
+  overflow-wrap: anywhere;
+}
+.libraryOptions {
+  display: grid;
+  gap: var(--space-s8);
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: 400 14px var(--font-sans);
+}
+.libraryOptions legend {
+  margin-bottom: var(--space-s8);
+  color: var(--color-text-secondary);
+}
+.chosenFolders .linkButton {
+  white-space: nowrap;
+}
+.excludeInput {
+  font: 400 13px ui-monospace, monospace;
+  color: var(--color-ink);
+  background: var(--color-fill-subtle);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  padding: 10px 12px;
+  resize: vertical;
+}
+.excludeInput:focus {
+  border-color: var(--color-accent);
+}
+.folderPickerActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s12);
+  margin-top: var(--space-s12);
+}
+.folderPickerActions .hint {
+  margin: 0;
+}
+
+/* Libraries on the Library page, one at a time or all of them (like Kavita's side bar). */
+.libraryPicker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s8);
+  margin-top: var(--space-s16);
+}
+.libraryPicker button {
+  font: 500 13px var(--font-sans);
+  color: var(--color-text-secondary);
+  background: none;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-pill);
+  padding: 6px 14px;
+  cursor: pointer;
+}
+.libraryPicker button[aria-pressed='true'] {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+.libraryPicker button[aria-pressed='true'] .libraryCount {
+  color: inherit;
+  opacity: 0.8;
+}
+.libraryCount {
+  margin-left: 4px;
+  color: var(--color-text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Fonts for everyone (B3.9). */
+.fontList { list-style: none; padding: 0; margin: var(--space-s12, 12px) 0; display: grid; gap: var(--space-s8); }
+.fontList li { display: flex; gap: var(--space-s12, 12px); align-items: baseline; }
+.fontList li > span:first-child { font-size: 20px; flex: 1; }
+.fontUpload { display: flex; flex-wrap: wrap; gap: var(--space-s8) var(--space-s12, 12px); align-items: center; }
+.fontUpload input[type='text'] {
+  color: var(--color-ink);
+  background: var(--color-bg);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  padding: 8px;
+  font: inherit;
+}
+
+/* Series, and a shelf as covers with titles or a list (B10.1, B10.13). */
+.seriesTrack { height: 4px; max-width: 320px; border-radius: var(--radius-bar); background: var(--color-line); overflow: hidden; }
+.seriesSection { padding-top: var(--space-s30); }
+.seriesSection h2, .seriesSection > p { margin: 0; }
+.seriesSection .grid { padding-inline: 0; }
+.gridItem .tileText { display: flex; flex-direction: column; gap: 2px; color: var(--color-ink); }
+.gridItem .tileText:hover { outline: none; }
+.tileTitle {
+  font: 500 14px var(--font-sans);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.shelfList { list-style: none; margin: 0; padding: var(--space-s10) 0 0; }
+.listItem a {
+  display: flex; align-items: center; gap: var(--space-s16);
+  padding: var(--space-s8) 0;
+  border-bottom: 1px solid var(--color-line);
+  color: var(--color-ink); text-decoration: none;
+}
+.listItem a:hover { background: var(--color-sheet); }
+.listCover { width: 40px; flex: none; overflow: hidden; }
+.listText { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.shelfList .gridGroup { list-style: none; }
+.showChoice { display: flex; gap: 2px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-pill); padding: 2px; }
+.showChoice button {
+  font: 500 13px var(--font-sans); color: var(--color-text-secondary);
+  background: none; border: 0; border-radius: var(--radius-pill); padding: 5px 12px; cursor: pointer;
+}
+.showChoice button[aria-pressed='true'] { background: var(--color-line); color: var(--color-ink); }
+.shelfTools { flex-wrap: wrap; justify-content: flex-end; }
+.seriesLink { color: var(--color-accent); text-decoration: none; }
+.seriesLink:hover { text-decoration: underline; }
+@media (max-width: 600px) {
+  .shelfHeader { flex-wrap: wrap; row-gap: var(--space-s10); }
+  .shelfHeader h2 { flex-basis: 100%; }
+  .shelfTools { justify-content: flex-start; gap: var(--space-s10); }
 }

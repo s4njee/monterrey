@@ -42,8 +42,14 @@ export class BrowserProgress {
   private recordInitial = false
   private initialized = false
   private failures = 0
+  /** Told of every page shown, for statistics (B10.9). */
+  turned?: (page?: number) => void
 
-  constructor(userId: number, bookId: string) {
+  private readonly restart: boolean
+
+  /** `restart` is a book read again from its start: a new reading (B10.8). */
+  constructor(userId: number, bookId: string, restart = false) {
+    this.restart = restart
     this.path = bookPath(bookId)
     this.storageKey = `monterrey.progress.${userId}.${bookId}`
     try {
@@ -75,7 +81,9 @@ export class BrowserProgress {
   opened() {
     if (this.ready || this.closed) return
     this.ready = true
-    void api('PUT', `${this.path}/state`, { opened: true, status: 'reading' }).catch(() => {})
+    const state = (body: object) => api('PUT', `${this.path}/state`, body)
+    void (this.restart ? state({ status: 'reading' }) : Promise.resolve())
+      .then(() => state({ opened: true, status: 'reading' })).catch(() => {})
     this.schedule()
   }
 
@@ -83,6 +91,7 @@ export class BrowserProgress {
     if (this.closed) return
     const previous = this.latest
     this.latest = locator
+    this.turned?.(locator.locations?.position)
     if (this.held) return
     if (!this.initialized) {
       this.initialized = true

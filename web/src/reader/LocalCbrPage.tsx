@@ -2,7 +2,7 @@
 // blocking image request. A reader can leave a page without stopping the job.
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { comicImageURL, pageAspect, type ComicPage } from './comicPages'
+import { comicImageURL, pageAspect, pageFailure, pageFormat, rotatedStyle, type ComicPage } from './comicPages'
 import { ComicPageImage } from './ComicPageImage'
 import { UpscaledComicImage } from './mangaUpscale'
 import styles from './reader.module.css'
@@ -92,7 +92,8 @@ export function LocalCbrPage({ id, page, width, lazy, format = 'CBR', enhanced }
     }
   }
 
-  const message = failure || (imageError === url ? `Could not display ${label}. Retry or open an intact copy of the ${format}.` : '') ||
+  const message = failure || (imageError === url ? pageFormat(page.href) ? pageFailure(page.href)
+    : `Could not display ${label}. Retry or open an intact copy of the ${format}.` : '') ||
     (status?.state === 'failed' ? status.message || `Could not extract ${label}.` : '')
   return <div className={styles.comicPage} data-comic-page={page.index + 1} style={{ width, aspectRatio: pageAspect(page) }}>
     {message ? <div className={styles.comicPageError} onClick={(event) => event.stopPropagation()}
@@ -101,10 +102,11 @@ export function LocalCbrPage({ id, page, width, lazy, format = 'CBR', enhanced }
       <button className={styles.control} type="button" disabled={busy}
         onClick={() => { void command('retry') }}>Retry {label}</button>
     </div> : status?.state === 'ready'
-      ? <>
-        <ComicPageImage url={url} href={page.href} alt={`Comic ${label}`} lazy={lazy} onError={() => setImageError(url)} />
-        <UpscaledComicImage url={enhanced} />
-      </>
+      ? <div className={styles.comicPicture} style={rotatedStyle(page, width)}>
+        <ComicPageImage url={url} href={page.href} alt={`Comic ${label}`} lazy={lazy} onError={() => setImageError(url)}
+          crop={page.crop} />
+        <UpscaledComicImage url={enhanced} crop={page.crop} />
+      </div>
       : (!lazy || status) && <div className={styles.comicPageError} onClick={(event) => event.stopPropagation()}
         onPointerDown={(event) => event.stopPropagation()}>
         {status?.state === 'cancelled' ? <>

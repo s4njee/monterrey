@@ -45,8 +45,16 @@
   margin-block-start: 4px;
 }
 
+.about a {
+  color: var(--color-accent);
+}
+
 .credit {
   margin-block: 8px 24px;
+}
+
+.actions a {
+  text-decoration: none;
 }
 
 .actions {
@@ -81,4 +89,14 @@
 .follow[aria-disabled="true"] {
   cursor: default;
   opacity: 0.7;
+}
+
+.shelfActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.all {
+  margin-block-end: 26px;
 }

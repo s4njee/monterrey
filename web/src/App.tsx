@@ -1,6 +1,13 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { api, ApiError, bookPath, type BookDetail, type User } from './api'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { api, ApiError, bookPath, navigate, seriesPath, type BookDetail, type User } from './api'
 import { retryLocalPdf } from './desktopPdfIndex'
+import { AdminBookActions } from './components/AdminActions'
+import { Link } from './components/Link'
+import { roles, type Role } from './filters'
+import { listsPage } from './personal'
+import { BrowsePage, browsePage } from './pages/BrowsePage'
+import { ListPage, ListsPage } from './pages/ListsPage'
+import { StatsPage, statsPage } from './pages/StatsPage'
 import { AdminPage } from './pages/AdminPage'
 import { AuthPage } from './pages/AuthPage'
 import { DesktopActions, DesktopBookActions, DesktopChrome, DesktopWelcome, ServerLink } from './components/DesktopActions'
@@ -14,9 +21,11 @@ import { CatalogsPage } from './pages/CatalogsPage'
 import { GutenbergPage } from './pages/GutenbergPage'
 import { MangaPage } from './pages/MangaPage'
 import { LibraryPage } from './pages/LibraryPage'
+import { SeriesPage } from './pages/SeriesPage'
 import { ServerPage } from './pages/ServerPage'
+import { WordsPage } from './pages/WordsPage'
 import styles from './pages/pages.module.css'
-import { catalogsPage, desktop, folderHref, gutenbergPage, mangaPage, useLocalFolders, useServerStatus } from './platform'
+import { catalogsPage, desktop, downloadBooks, folderHref, gutenbergPage, mangaPage, useLocalFolders, useServerStatus, wordsPage } from './platform'
 import { OpenResultsContext, useOpenResults, type OpenBatch } from './desktopOpen'
 import { useAppAppearance } from './useAppAppearance'
 import { openDesktopSettings } from './desktopSettings'
@@ -28,11 +37,6 @@ const BookReader = lazy(() => import('./reader/BookReader'))
 
 type Phase = { kind: 'loading' } | { kind: 'setup' } | { kind: 'signin' } |
   { kind: 'ready'; user: User } | { kind: 'offline'; error: string }
-
-function navigate(path: string) {
-  history.pushState(null, '', path)
-  dispatchEvent(new PopStateEvent('popstate'))
-}
 
 function DesktopLink({ href, children }: { href: string; children: string }) {
   return <a href={href} className={styles.secondaryButton} onClick={(event) => {
@@ -55,6 +59,7 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
   const [unavailable, setUnavailable] = useState(false)
   const [revision, setRevision] = useState(0)
   const [retrying, setRetrying] = useState(false)
+  const [notice, setNotice] = useState('')
   const back = libraryHref()
 
   useEffect(() => {
@@ -138,9 +143,12 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
         <BookReader book={book} user={user} appDark={appDark} />
       </Suspense>
     : <main className={styles.page}>
-        <BookDetailPage key={JSON.stringify(book.desktop)} book={book} back={back}
+        <BookDetailPage key={`${JSON.stringify(book.desktop)}${desktop ? '' : revision}`} book={book} back={back}
           localActions={desktop && book.desktop?.local ? <LocalBookActions book={book}
-            onChange={() => setRevision((n) => n + 1)} onHidden={() => navigate(back)} /> : undefined}
+            onChange={() => setRevision((n) => n + 1)} onHidden={() => navigate(back)} />
+            : !desktop && user.isAdmin ? <AdminBookActions book={book} gone={() => navigate(back)}
+              changed={(message) => { setNotice(message); setRevision((n) => n + 1) }} /> : undefined}
+          notice={notice}
           actions={desktop
           ? <DesktopBookActions book={book} onChange={() => setRevision((n) => n + 1)} />
           : undefined} />
@@ -248,6 +256,15 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   const route = /^\/(books|read)\/([a-zA-Z0-9_-]+)$/.exec(path)
   const book = route && <BookRoute key={path} id={route[2]} read={route[1] === 'read'} user={user} appDark={appearance.dark}
     reportPresentation={desktop ? setReaderPresentation : undefined} />
+  const inSeries = /^\/series\/([a-zA-Z0-9_-]+)$/.exec(path)
+  const inList = /^\/lists\/([a-zA-Z0-9_-]+)$/.exec(path)
+  const role = path.startsWith(`${browsePage}/`) ? path.slice(browsePage.length + 1) : 'author'
+  /** The pages of Epic 10, the same on the web and in Monterrey Desktop. */
+  const personalPage = (actions: ReactNode) => inList ? <ListPage key={path} id={inList[1]} admin={user.isAdmin} downloadable={Boolean(server?.account)} />
+    : path === listsPage ? <ListsPage actions={actions} />
+    : path === statsPage ? <StatsPage actions={actions} />
+    : path === browsePage || path.startsWith(`${browsePage}/`) ? <BrowsePage key={role} role={Object.hasOwn(roles, role) ? role as Role : 'author'} actions={actions} />
+    : undefined
   const kind = route?.[1] === 'read' && readerPresentation?.id === route[2] ? readerPresentation.kind : 'defaults'
   // Monterrey Desktop has no accounts of its own: its library is the folders on this
   // computer, plus a Monterrey server's books once signed in on the Server page.
@@ -261,6 +278,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     ] : undefined
     const settingsButton = <button className={styles.secondaryButton} type="button"
       onClick={(event) => openDesktopSettings({ trigger: event.currentTarget })}>Settings</button>
+    const personal = personalPage(<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>)
     return <ReadingPreferencesProvider key={user.id} user={user.id}>
       {book || (path === gutenbergPage ? <main className={styles.page}>
         <GutenbergPage
@@ -268,11 +286,16 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
           library={<DesktopLink href={libraryHref()}>View library</DesktopLink>}
           onRead={navigate}
         />
-      </main> : path === mangaPage ? <main className={styles.page}>
-        <MangaPage actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><DesktopActions />{settingsButton}</>} />
+      </main> : inSeries ? <main className={styles.page}>
+        <SeriesPage key={path} id={inSeries[1]} back={libraryHref()} actions={account ? (series, _, say) => <button type="button" className={styles.secondaryButton}
+          onClick={() => { downloadBooks(series.items.map((b) => b.id)).then(say, (e: Error) => say(e.message)) }}>Download</button> : undefined} />
+      </main> : personal ? <main className={styles.page}>{personal}</main> : path === mangaPage ? <main className={styles.page}>
+        <MangaPage onNavigate={navigate} actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><DesktopActions />{settingsButton}</>} />
       </main> : path === catalogsPage ? <main className={styles.page}>
         <CatalogsPage query={query ?? ''} onNavigate={navigate} onRead={navigate}
           actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><DesktopActions />{settingsButton}</>} />
+      </main> : path === wordsPage ? <main className={styles.page}>
+        <WordsPage actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>} />
       </main> : path === '/server' ? <main className={styles.page}>
         <ServerPage back={libraryHref()} onChange={setServer} />
       </main> : <main className={styles.page}>
@@ -284,8 +307,12 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
           onFolderChange={(id) => navigate(folderHref(id))}
           coverWidth={coverWidth} setCoverWidth={setCoverWidth}
           headerActions={<><DesktopLink href={gutenbergPage}>Project Gutenberg</DesktopLink>
-            <DesktopLink href={mangaPage}>Manga</DesktopLink>
+            <DesktopLink href={mangaPage}>Manga and comics</DesktopLink>
             <DesktopLink href={catalogsPage}>Catalogs</DesktopLink>
+            <DesktopLink href={wordsPage}>Words</DesktopLink>
+            <DesktopLink href={browsePage}>Browse</DesktopLink>
+            <DesktopLink href={listsPage}>Reading lists</DesktopLink>
+            <DesktopLink href={statsPage}>Statistics</DesktopLink>
             <DesktopActions /><LibraryBackup /><ServerLink status={server} />{settingsButton}</>}
           emptyLibrary={<DesktopWelcome />} />
       </main>)}
@@ -295,17 +322,27 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   }
 
   if (book) return book
+  if (inSeries) return <main className={styles.page}>
+    <SeriesPage key={path} id={inSeries[1]} back={libraryHref()} admin={user.isAdmin} actions={(series) =>
+      <a className={styles.secondaryButton} href={`${seriesPath(series.id)}/file`} download>Download</a>} />
+  </main>
   const themeButton = <button className={styles.circleButton} type="button" title={`Theme: ${theme}`}
     aria-label="Switch theme"
     onClick={() => setTheme(theme === 'system' ? 'paper-night' : theme === 'paper-night' ? 'paper' : 'system')}>
     {theme === 'system' ? '◐' : theme === 'paper' ? '☀' : '☾'}
   </button>
   const onAdmin = path === '/admin' || path.startsWith('/admin/')
+  const onLibrary = path === '/'
+  const link = (href: string, name: string, current = path === href || path.startsWith(`${href}/`)) =>
+    <Link href={href} className={`t-tab ${styles.navLink} ${styles.accountLink}`} current={current}>{name}</Link>
   const actions = <>
-    <a href="/admin" className={`t-tab ${styles.navLink} ${styles.accountLink}`}
-      aria-current={onAdmin ? 'page' : undefined}
-      onClick={(e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); navigate('/admin') } }}
-    >{user.isAdmin ? 'Admin' : 'Account'}</a>
+    {!onLibrary && link(libraryHref(), 'Library', false)}
+    {link(browsePage, 'Browse')}
+    {link(listsPage, 'Lists')}
+    {link(statsPage, 'Statistics')}
+    {link(wordsPage, 'Words')}
+    {link(mangaPage, 'Manga')}
+    {link('/admin', user.isAdmin ? 'Admin' : 'Account', onAdmin)}
     {themeButton}
     <button className={`${styles.avatar} t-avatar`} type="button" disabled={signingOut}
       title={`Signed in as ${user.username}. Click to sign out.`}
@@ -320,15 +357,12 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
       <header className={styles.header}>
         <h1 className="t-screen-title">{user.isAdmin ? 'Admin' : 'Account'}</h1>
         <nav className={styles.headerActions} aria-label="Account controls">
-          <a href={libraryHref()} className={`t-tab ${styles.navLink}`}
-            onClick={(e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) { e.preventDefault(); navigate(libraryHref()) } }}
-          >Library</a>
           {actions}
         </nav>
       </header>
       <div className={styles.rule} />
       <AdminPage me={user} />
-    </> : <LibraryPage key={user.id} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
+    </> : path === wordsPage ? <WordsPage actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={user.id} admin={user.isAdmin} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
       emptyLibrary={<div className={styles.welcome}>
         <p className="t-card-title">No books yet</p>
         {user.isAdmin ? <>

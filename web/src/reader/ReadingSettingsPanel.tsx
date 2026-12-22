@@ -1,14 +1,17 @@
 // Reading settings ("Aa"), shown as a sidebar on wide windows and a bottom sheet
 // otherwise (backlog R1). Order, most used first: text size, font, margins,
 // page colour, page turns, Customize, Reset.
-import { useId, type CSSProperties, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { PagePalettePreview } from './PagePalettePreview'
+import { PageColorsWindow } from './PageColorControls'
+import { serverFontFamily, useServerFonts } from './serverFonts'
 import { TypographyControls, type TypographyControlProps } from './TypographyControls'
 import { ReadingPresets } from './ReadingPresets'
 import type { TypePatch } from './typography'
 import type { LocalFont } from './localFonts'
 import { radioKeys } from './radioKeys'
-import { fonts, kelvin, margins, pagePalette, pageThemes, textSizes, type MarginChoice, type ReadingSettings } from './readingSettings'
+import { fonts, fontStack, kelvin, margins, noBookFont, pagePalette, pageThemes, presets, resetAsksAbove, textSizes, type MarginChoice, type ReadingSettings } from './readingSettings'
+import { readingRanges } from './readingDefaults'
 import styles from './reader.module.css'
 
 /** A page with lines: wider lines for narrower margins. */
@@ -20,8 +23,14 @@ function MarginIcon({ choice }: { choice: MarginChoice }) {
   </svg>
 }
 
+const spacings = [
+  { key: 'paragraphSpacing', label: 'Paragraph spacing', step: 0.1 },
+  { key: 'letterSpacing', label: 'Letter spacing', step: 0.01 },
+  { key: 'wordSpacing', label: 'Word spacing', step: 0.02 },
+] as const
+
 export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, appDark, children, type = true, pageScope, typography, formatNote,
-  applyPreset, managed }: {
+  applyPreset, managed, bookFont, chosen = 0 }: {
   settings: ReadingSettings
   update: (change: Partial<ReadingSettings>) => void
   /** Back to the defaults (R1.4); omitted where there's nothing to reset. */
@@ -37,9 +46,23 @@ export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, ap
   formatNote?: string
   applyPreset?: (patch: TypePatch) => void
   managed?: LocalFont[]
+  /** False when the book names no font: Book's own is greyed out (B3.1). */
+  bookFont?: boolean
+  /** How many settings Reset would change: it asks first above three (B3.2). */
+  chosen?: number
 }) {
+  const [confirmReset, setConfirmReset] = useState(false)
+  const noOwnFont = bookFont === false
+  // Fonts an admin uploaded (B3.9), after the bundled ones.
+  const serverFonts = useServerFonts() ?? []
   const size = s.textSize + 1
   const scopeHint = useId()
+  const noFontHint = useId()
+  const presetsLabel = useId()
+  const scheduleHint = useId()
+  // A schedule sets the page colour and warmth (B3.8).
+  const scheduled = !!s.themeSchedule
+  const [colorsOpen, setColorsOpen] = useState(false)
   return <div className={styles.settingsPanel}>
     {formatNote && <p className="t-caption">{formatNote}</p>}
     {typography && <TypographyControls {...typography} />}
@@ -55,11 +78,25 @@ export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, ap
       </div>
 
       <div className={styles.fontList} role="radiogroup" aria-label="Font" onKeyDown={radioKeys}>
-        {fonts.map((f) => <button key={f.id} type="button" role="radio" aria-checked={s.font === f.id}
-          tabIndex={s.font === f.id ? 0 : -1} style={{ fontFamily: f.family } as CSSProperties} onClick={() => update({ font: f.id })}>
-          {f.label}
-        </button>)}
+        {fonts.map((f) => {
+          const off = f.id === 'publisher' && noOwnFont
+          return <button key={f.id} type="button" role="radio" aria-checked={s.font === f.id}
+            tabIndex={s.font === f.id ? 0 : -1} style={{ fontFamily: f.family && fontStack(f.family) } as CSSProperties}
+            disabled={off} aria-describedby={off ? noFontHint : undefined} title={off ? noBookFont : undefined}
+            onClick={() => update({ font: f.id })}>
+            {f.label}
+          </button>
+        })}
+        {serverFonts.map((f) => {
+          const id = `server:${f.id}` as const
+          return <button key={id} type="button" role="radio" aria-checked={s.font === id} data-font={id}
+            tabIndex={s.font === id ? 0 : -1} style={{ fontFamily: `"${serverFontFamily(f.id)}", serif` }}
+            onClick={() => update({ font: id })}>
+            {f.family}
+          </button>
+        })}
       </div>
+      {noOwnFont && <p id={noFontHint} className="t-caption">{noBookFont}</p>}
 
       <div className={styles.marginChoices} role="radiogroup" aria-label="Margins" onKeyDown={radioKeys}>
         {margins.map((m) => <button key={m.id} type="button" role="radio" aria-checked={s.margins === m.id} tabIndex={s.margins === m.id ? 0 : -1}
@@ -76,14 +113,14 @@ export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, ap
         Use reading default
       </button>
     </div>}
-    <div className={styles.swatches} role="radiogroup" aria-label="Page colour" aria-describedby={pageScope ? scopeHint : undefined}
-      onKeyDown={radioKeys}>
+    <div className={styles.swatches} role="radiogroup" aria-label="Page colour"
+      aria-describedby={scheduled ? scheduleHint : pageScope ? scopeHint : undefined} onKeyDown={radioKeys}>
       {pageThemes.map((t) => {
-        const palette = pagePalette(t.id, appDark)
+        const palette = pagePalette(t.id, appDark, 0, s.pageColors)
         const label = pageScope && t.id === 'auto' ? 'Follow app' : t.label
         const split = t.id === 'auto' && !pageScope
         return <button key={t.id} type="button" role="radio" aria-label={label} aria-checked={s.pageTheme === t.id}
-          tabIndex={s.pageTheme === t.id ? 0 : -1}
+          tabIndex={s.pageTheme === t.id ? 0 : -1} disabled={scheduled}
           className={styles.swatch} onClick={() => update({ pageTheme: t.id })}
           title={t.id === 'auto' ? 'Follows the app’s light or dark theme' : undefined}>
           <span className={`${styles.swatchFace} ${split ? styles.swatchAuto : ''}`}
@@ -95,12 +132,17 @@ export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, ap
 
     <label className={styles.warmth}>
       <span className={styles.rowLabel}><span>Warmth</span><span>{s.warmth === 0 ? 'Off' : `${kelvin(s.warmth)}K`}</span></span>
-      <input type="range" data-setting="warmth" min={0} max={1} step={0.05} value={s.warmth}
+      <input type="range" data-setting="warmth" min={0} max={1} step={0.05} value={s.warmth} disabled={scheduled}
         aria-valuetext={s.warmth === 0 ? 'Off' : `${kelvin(s.warmth)} Kelvin`}
         onInput={(e) => update({ warmth: Number(e.currentTarget.value) })} />
     </label>
 
-    {pageScope && <PagePalettePreview theme={s.pageTheme} appDark={appDark} warmth={s.warmth} surroundOnly={!type} />}
+    {scheduled && <p id={scheduleHint} className="t-caption">Your schedule sets the page colour and warmth by time of day.</p>}
+    <button type="button" className={styles.control} data-open="page-colours" aria-haspopup="dialog"
+      onClick={() => setColorsOpen(true)}>Custom colours and schedule…</button>
+    {colorsOpen && <PageColorsWindow settings={s} update={update} close={() => setColorsOpen(false)} />}
+
+    {pageScope && <PagePalettePreview theme={s.pageTheme} appDark={appDark} warmth={s.warmth} surroundOnly={!type} colors={s.pageColors} />}
 
     {children}
 
@@ -122,13 +164,35 @@ export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, ap
           onChange={(e) => update({ justify: e.target.checked })} /> Justify text</label>
         <label className={styles.check}><input type="checkbox" checked={s.hyphens}
           onChange={(e) => update({ hyphens: e.target.checked })} /> Hyphenation</label>
+        {spacings.map(({ key, label, step }) => <label key={key} className={styles.option}>{label}
+          <span>{s[key] ? `${s[key].toFixed(2)} em` : 'Book’s own'}</span>
+          <input type="range" data-setting={key} min={readingRanges[key][0]} max={readingRanges[key][1]} step={step} value={s[key]}
+            aria-valuetext={s[key] ? `${s[key].toFixed(2)} em` : 'Book’s own'}
+            onChange={(e) => update({ [key]: Number(e.target.value) })} />
+        </label>)}
+        <p className="t-caption" data-note="publisher-styles">
+          A book’s own styles can’t be switched off in the browser, so its headings, emphasis and some spacing stay as the
+          book sets them. The app can switch them off.
+        </p>
       </details>}
+
+      {!typography && <div className={styles.presets} role="group" aria-labelledby={presetsLabel}>
+        <span id={presetsLabel} className={styles.rowLabel}>Presets</span>
+        {presets.map((p) => <button key={p.id} type="button" className={styles.control} data-preset={p.id}
+          onClick={() => update(p.values)}>{p.name}</button>)}
+      </div>}
     </>}
 
     {applyPreset && <ReadingPresets settings={s} managed={managed} applyBook={applyPreset}
       surface={type ? 'epub' : typography?.transcript ? 'transcript' : 'artwork'} />}
-    {reset && <button type="button" className={styles.resetButton} disabled={isDefault} onClick={reset}>
+    {reset && !confirmReset && <button type="button" className={styles.resetButton} disabled={isDefault}
+      onClick={() => chosen > resetAsksAbove ? setConfirmReset(true) : reset()}>
       Reset to defaults
     </button>}
+    {reset && confirmReset && <div className={styles.confirmReset} role="alertdialog" aria-label="Reset to defaults?">
+      <p>Reset {chosen} reading settings to their defaults?</p>
+      <button type="button" className={styles.resetButton} autoFocus onClick={() => { setConfirmReset(false); reset() }}>Reset</button>
+      <button type="button" className={styles.resetButton} onClick={() => setConfirmReset(false)}>Keep my settings</button>
+    </div>}
   </div>
 }

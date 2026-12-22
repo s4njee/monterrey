@@ -15,6 +15,7 @@ import { changePresentation, resetPresentation, usePresentation } from '../reade
 import type { AppAppearance } from '../useAppAppearance'
 import { AppearanceSettings } from './AppearanceSettings'
 import { LibraryBackupControls } from './DesktopCatalog'
+import { LocalDictionaries } from './LocalDictionaries'
 import { LocalReadingFonts } from './LocalReadingFonts'
 import styles from './desktopSettings.module.css'
 
@@ -34,6 +35,7 @@ const entries: { category: Category; id: string; label: string; keywords?: strin
   { category: 'reading', id: 'font', label: 'Font', keywords: 'typeface typography publisher' },
   { category: 'reading', id: 'google-fonts', label: 'Search Google Fonts', keywords: 'font family download typeface online' },
   { category: 'reading', id: 'local-fonts', label: 'Local fonts', keywords: 'import typeface ttf otf' },
+  { category: 'reading', id: 'dictionaries', label: 'Dictionaries', keywords: 'look up word meaning stardict offline translate' },
   { category: 'reading', id: 'presets', label: 'Reading presets', keywords: 'large print compact low light' },
   { category: 'reading', id: 'margins', label: 'Margins', keywords: 'line length width padding' },
   { category: 'reading', id: 'line-spacing', label: 'Line spacing', keywords: 'line height leading typography' },
@@ -95,6 +97,7 @@ function ReadingControls({ appDark, kind }: { appDark: boolean; kind: Presentati
     {capability.text !== 'none' && <TypographyControls type={resolveTypography(s, presentation.defaults)} saved={presentation.defaults}
       transcript={capability.text === 'transcript'} managed={managed} change={(patch) => changePresentation(undefined, patch)} />}
     {capability.text === 'epub' && <LocalReadingFonts fonts={managed} choose={(font) => changePresentation(undefined, { font, mode: 'reader' })} />}
+    {capability.text !== 'none' && <LocalDictionaries />}
     <ReadingPresets settings={s} managed={managed} allowEdit={capability.text === 'epub'} />
     <button className={styles.button} type="button" disabled={isDefault && !Object.keys(presentation.defaults).length}
       onClick={() => { reset(); resetPresentation() }}>Reset reading preferences</button>

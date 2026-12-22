@@ -11,7 +11,8 @@ export function DecadeRow({ decades, decade, year, order, onChange }: {
   decades: Decades
   decade: string
   year: string
-  order: DecadeOrder
+  /** Undefined in a search, whose results are a list (B9.3). */
+  order?: DecadeOrder
   onChange: (change: { decade?: string; year?: string; order?: DecadeOrder }) => void
 }) {
   const count = (n: number) => n.toLocaleString()
@@ -30,10 +31,10 @@ export function DecadeRow({ decades, decade, year, order, onChange }: {
       </button>}
     </div>
     {decade && decade !== 'undated' && <div className={styles.row}>
-      <div className={styles.order} role="group" aria-label="Show">
+      {order && <div className={styles.order} role="group" aria-label="Show">
         <button type="button" aria-pressed={order === 'published'} onClick={() => onChange({ order: 'published' })}>In order</button>
         <button type="button" aria-pressed={order === 'grouped'} onClick={() => onChange({ order: 'grouped' })}>By series</button>
-      </div>
+      </div>}
       <div className={styles.years} role="group" aria-label="Year">
         <button type="button" aria-pressed={!year} onClick={() => onChange({ year: '' })}>All years</button>
         {yearsOf(decade).map((y) => <button key={y} type="button" aria-pressed={year === y}

@@ -1,6 +1,7 @@
 import { lookupTerm } from './lookup'
+import { sentenceOf } from './sentence'
 
-export type LookupHit = { term: string; language?: string; x: number; y: number; focus?: HTMLElement }
+export type LookupHit = { term: string; language?: string; sentence?: string; x: number; y: number; focus?: HTMLElement }
 type Bounds = { start: number; end: number }
 
 /** Find a word using the document language, including scripts without spaces. */
@@ -73,6 +74,7 @@ export function wordLookupHit(event: MouseEvent, root: Element, fallback?: strin
   const keyboard = event.type === 'contextmenu' && event.button === 0 && event.clientX === 0 && event.clientY === 0
   let { clientX: x, clientY: y } = event
   let term: string | null = null
+  let found: Range | undefined
   let language = languageOf(target, doc, fallback)
   if (event.type === 'contextmenu') {
     const selected = doc.getSelection()
@@ -84,6 +86,7 @@ export function wordLookupHit(event: MouseEvent, root: Element, fallback?: strin
         if (keyboard || rects.some((rect) => contains(rect, x, y))) {
           term = lookupTerm(selected.toString())
           if (!term) return
+          found = range
           if (keyboard && rects[0]) { x = rects[0].left; y = rects[0].bottom }
           language = languageOf(selectedNode, doc, fallback)
         }
@@ -103,12 +106,21 @@ export function wordLookupHit(event: MouseEvent, root: Element, fallback?: strin
       word.setEnd(node, span.end)
       if (Array.from(word.getClientRects()).some((rect) => contains(rect, x, y))) {
         term = lookupTerm(word.toString())
+        found = word
         break
       }
     }
   }
   if (!term) return
-  return { term, language, ...screenPoint(doc, x, y) }
+  return { term, language, sentence: found && sentenceOf(found), ...screenPoint(doc, x, y) }
+}
+
+/** The sentence around what's selected in a book's frames. */
+export function selectedSentence(host: HTMLElement | null) {
+  for (const frame of host?.querySelectorAll('iframe') ?? []) {
+    const selection = frame.contentDocument?.getSelection()
+    if (selection?.rangeCount && !selection.isCollapsed) return sentenceOf(selection.getRangeAt(0))
+  }
 }
 
 export function watchEpubWords(host: HTMLElement, context: (event: MouseEvent, root: Element) => void,

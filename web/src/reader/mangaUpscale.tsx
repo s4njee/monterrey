@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from 'react'
 import { api, errorMessage } from '../api'
 import { MangaUpscaleQueue, type UpscaleSnapshot } from './mangaUpscaleQueue'
+import { cropStyle, type Crop } from './comicEdges'
 import { ReaderDialog } from './ReaderDialog'
 import styles from './reader.module.css'
 
@@ -201,6 +202,8 @@ export function useMangaUpscale(bookId: string | undefined, index: number, next:
   }
 }
 
-export function UpscaledComicImage({ url }: { url?: string }) {
-  return url && <img src={url} alt="" aria-hidden="true" draggable={false} className={styles.comicUpscaled} data-comic-upscaled="" />
+export function UpscaledComicImage({ url, crop }: { url?: string; crop?: Crop }) {
+  const trim = cropStyle(crop)
+  return url && <img src={url} alt="" aria-hidden="true" draggable={false} className={styles.comicUpscaled} data-comic-upscaled=""
+    style={trim && { ...trim, right: 'auto', bottom: 'auto' }} />
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { desktop } from '../platform'
+import { cropStyle, type Crop } from './comicEdges'
 
 // The desktop always downsizes AVIF outside the main webview. Ordinary
 // browsers use their native codec or the same bounded fallback on error.
@@ -76,16 +77,16 @@ function processAvif(url: string, signal: AbortSignal) {
   return job
 }
 
-export function ComicPageImage({ url, href, alt, lazy, onError }: {
-  url: string; href?: string; alt: string; lazy: boolean; onError: () => void
+export function ComicPageImage({ url, href, alt, lazy, onError, crop }: {
+  url: string; href?: string; alt: string; lazy: boolean; onError: () => void; crop?: Crop
 }) {
   // The keyed instance releases the decoder and its blob when requesting a
   // different page or variant, including a retry of the same page.
-  return <ImageAttempt key={url} url={url} avif={/\.avif$/i.test(href ?? '')} alt={alt} lazy={lazy} onError={onError} />
+  return <ImageAttempt key={url} url={url} avif={/\.avif$/i.test(href ?? '')} alt={alt} lazy={lazy} onError={onError} crop={crop} />
 }
 
-function ImageAttempt({ url, avif, alt, lazy, onError }: {
-  url: string; avif: boolean; alt: string; lazy: boolean; onError: () => void
+function ImageAttempt({ url, avif, alt, lazy, onError, crop }: {
+  url: string; avif: boolean; alt: string; lazy: boolean; onError: () => void; crop?: Crop
 }) {
   const [fallback, setFallback] = useState(desktop && avif)
   const [blob, setBlob] = useState<string>()
@@ -107,6 +108,6 @@ function ImageAttempt({ url, avif, alt, lazy, onError }: {
     }
   }, [fallback, lazy, url])
   if (fallback && (lazy || !blob)) return null
-  return <img data-comic-original="" src={fallback ? blob : url} alt={alt} draggable={false} loading={lazy ? 'lazy' : 'eager'} decoding="async"
+  return <img data-comic-original="" src={fallback ? blob : url} alt={alt} draggable={false} style={cropStyle(crop)} loading={lazy ? 'lazy' : 'eager'} decoding="async"
     onError={() => { if (avif && !fallback) setFallback(true); else onError() }} />
 }

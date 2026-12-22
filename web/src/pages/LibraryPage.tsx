@@ -1,28 +1,46 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { api, detailHref, readerHref, type BookList, type CollectionSummary, type Decades, type Home, type ShelfStatus } from '../api'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { api, detailHref, readerHref, type BookList, type BookSummary, type CollectionSummary, type Decades, type Home, type LibrarySummary, type SeriesList, type SeriesSummary, type ShelfStatus } from '../api'
 import { desktop, onCommand, type LocalFolder } from '../platform'
 import { coverMax, coverMin } from '../libraryAppearance'
 import { BookArt } from '../components/BookArt'
 import { coverDate } from '../bookDates'
+import { SeriesItems, ShelfItems, type Selection } from '../components/ShelfItems'
+import { Collections } from '../components/Collections'
+import { FilterPanel } from '../components/FilterPanel'
+import { HomeShelves } from '../components/HomeShelves'
+import { SelectionBar } from '../components/SelectionBar'
+import { filterChips, noFilters, readBookFilters, shelfHref, writeBookFilters, type BookFilters } from '../filters'
+import { layouts, useShelfView, type ShelfLayout } from '../shelfView'
 import { DecadeRow } from '../components/DecadeRow'
 import { isDecade, yearsOf, type DecadeOrder } from '../decades'
 import styles from './pages.module.css'
+import extra from './library.module.css'
 
-const tabs = { all: 'All books', reading: 'Reading', want: 'Want to read', finished: 'Finished', collections: 'Collections' }
-const sorts = { recent: 'Recent', title: 'Title', author: 'Author', progress: 'Progress' }
+const tabs = { home: 'Home', all: 'All books', reading: 'Reading', want: 'Want to read', finished: 'Finished', collections: 'Collections',
+  unread: 'Not started', stopped: 'Stopped reading' }
+/** Shelves chosen in the filters; they have a tab only while they're open. */
+const extraTabs = ['unread', 'stopped']
+const sorts = { recent: 'Recent', added: 'Recently added', title: 'Title', author: 'Author', progress: 'Progress' }
 type Tab = keyof typeof tabs
 type Sort = keyof typeof sorts
 type Filters = {
-  tab: Tab; sort: Sort; query: string; collection: string; source: string; format: string; tag: string; series: string
+  tab: Tab; sort: Sort; query: string; collection: string; source: string
+  /** 'none' for books in no series, or one series by name, in searches saved by an older Monterrey Desktop. */
+  series: string
+  /** Who made the books, what they're about and what they are (B10.5). */
+  book: BookFilters
+  /** 'series' or 'books' while a saved filter or a home shelf chooses it. */
+  view: '' | 'series' | 'books'
+  /** One library's books (its id), like a library's page in Kavita; '' for every library. */
+  library: string
   /** Comics from a decade ('1960', 'undated'), a year in it, and their order (C3.2). */
   decade: string; year: string; order: DecadeOrder
 }
-const formats = [['', 'Any format'], ['epub', 'EPUB'], ['pdf', 'PDF'], ['comics', 'All comics'], ['cbz', 'CBZ'],
-  ['cbr', 'CBR'], ['cb7', 'CB7'], ['cbt', 'CBT'], ['images', 'Image folder']]
 
 function readFilters(): Filters {
   const query = new URLSearchParams(location.search)
-  const tab = query.get('shelf') ?? 'all'
+  // The bare address is the home page; one with anything else is a shelf.
+  const tab = query.get('shelf') ?? (query.size ? 'all' : 'home')
   const sort = query.get('sort') ?? 'recent'
   const decade = isDecade(query.get('decade') ?? '') ? query.get('decade') ?? '' : ''
   const year = query.get('year') ?? ''
@@ -32,8 +50,9 @@ function readFilters(): Filters {
     query: query.get('q') ?? '',
     collection: tab === 'collections' ? query.get('collection') ?? '' : '',
     source: query.get('source') ?? '',
-    format: formats.some(([id]) => id === query.get('format')) ? query.get('format') ?? '' : '',
-    tag: query.get('tag') ?? '',
+    library: /^\d+$/.test(query.get('library') ?? '') ? query.get('library') ?? '' : '',
+    book: readBookFilters(query),
+    view: query.get('view') === 'series' ? 'series' : query.get('view') === 'books' ? 'books' : '',
     series: query.get('series') ?? '',
     decade,
     year: decade !== 'undated' && decade && yearsOf(decade).includes(year) ? year : '',
@@ -48,14 +67,15 @@ function rememberLibrary(href: string) {
 function filterParams(filters: Filters, folder: string) {
   const query = new URLSearchParams()
   if (folder) query.set('folder', folder)
-  if (filters.tab !== 'all') query.set('shelf', filters.tab)
+  if (filters.library) query.set('library', filters.library)
+  if (filters.tab !== 'home') query.set('shelf', filters.tab)
+  if (filters.view) query.set('view', filters.view)
   if (filters.sort !== 'recent') query.set('sort', filters.sort)
   if (filters.query) query.set('q', filters.query)
   if (filters.tab === 'collections' && filters.collection) query.set('collection', filters.collection)
   if (filters.source) query.set('source', filters.source)
-  if (desktop) for (const field of ['format', 'tag', 'series'] as const) {
-    if (filters[field]) query.set(field, filters[field])
-  }
+  if (filters.series) query.set('series', filters.series)
+  writeBookFilters(filters.book, query)
   if (filters.decade) query.set('decade', filters.decade)
   if (filters.decade && filters.year) query.set('year', filters.year)
   if (filters.decade && filters.decade !== 'undated' && filters.order === 'grouped') query.set('order', 'grouped')
@@ -69,20 +89,27 @@ function writeFilters(filters: Filters, folder: string) {
   rememberLibrary(href)
 }
 
-/** The shelf's scope: folder, shelf, collection, source and the desktop's catalog filters. */
+/** The shelf's scope: folder, library, shelf, collection, source and the desktop's catalog filters. */
 function scopeParams(filters: Filters, folder: string, query = new URLSearchParams()) {
   if (folder) query.set('folder', folder)
-  if (filters.tab !== 'all' && filters.tab !== 'collections') query.set('status', filters.tab satisfies ShelfStatus)
+  if (filters.library) query.set('library', filters.library)
+  if (filters.tab !== 'home' && filters.tab !== 'all' && filters.tab !== 'collections') query.set('status', filters.tab satisfies ShelfStatus | 'unread')
   if (filters.tab === 'collections' && filters.collection) query.set('collection', filters.collection)
   if (filters.source) query.set('source', filters.source)
-  if (desktop) for (const field of ['format', 'tag', 'series'] as const) {
-    if (filters[field].trim()) query.set(field, filters[field].trim())
-  }
-  return query
+  if (filters.series) query.set('series', filters.series)
+  return writeBookFilters(filters.book, query)
+}
+
+/** Adds the search, when there is one. */
+function searchParams(filters: Filters, query: URLSearchParams) {
+  if (!filters.query.trim()) return
+  query.set('q', filters.query.trim())
+  if (!desktop) query.set('text', '1')
 }
 
 function decadesPath(filters: Filters, folder: string) {
   const query = scopeParams(filters, folder)
+  searchParams(filters, query)
   return `/api/books/decades${query.size ? `?${query}` : ''}`
 }
 
@@ -91,11 +118,23 @@ function shelfPath(filters: Filters, folder: string) {
   const query = scopeParams(filters, folder, new URLSearchParams({ sort, limit: '32' }))
   if (filters.decade) query.set('decade', filters.decade)
   if (filters.decade && filters.year) query.set('year', filters.year)
-  if (filters.query.trim()) {
-    query.set('q', filters.query.trim())
-    if (!desktop) query.set('text', '1')
-  }
+  searchParams(filters, query)
   return `/api/books?${query}`
+}
+
+function seriesShelfPath(filters: Filters, folder: string) {
+  const query = scopeParams(filters, folder, new URLSearchParams({ sort: filters.sort, limit: '48' }))
+  searchParams(filters, query)
+  return `/api/series?${query}`
+}
+
+/** The order a decade's comics are read in, for what comes after one (B10.2). */
+function readingOrder(filters: Filters, folder: string) {
+  if (!filters.decade || filters.decade === 'undated') return
+  const query = scopeParams(filters, folder, new URLSearchParams({ decade: filters.decade, sort: filters.order }))
+  query.delete('status')
+  if (filters.year) query.set('year', filters.year)
+  return String(query)
 }
 
 function BookIcon({ size }: { size: number }) {
@@ -105,13 +144,23 @@ function BookIcon({ size }: { size: number }) {
   </svg>
 }
 
+/** What's on the shelf now as a listing's query, to save as a filter (B10.5). */
+function savedQuery(filters: Filters, folder: string) {
+  const query = scopeParams(filters, folder, new URLSearchParams({ sort: filters.sort }))
+  query.delete('source')
+  if (filters.query.trim()) query.set('q', filters.query.trim())
+  if (filters.decade) query.set('decade', filters.decade)
+  if (filters.decade && filters.year) query.set('year', filters.year)
+  return String(query)
+}
+
 export type Source = { value: string; label: string }
 
 /**
  * `emptyLibrary` replaces the shelves when there are no books at all (Monterrey Desktop's welcome).
  * `sources` adds a filter by where books are (Monterrey Desktop signed in to a server).
  */
-export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '', localFolders, onFolderChange, coverWidth, setCoverWidth }: {
+export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '', localFolders, onFolderChange, coverWidth, setCoverWidth, admin }: {
   headerActions: ReactNode
   emptyLibrary?: ReactNode
   sources?: Source[]
@@ -120,6 +169,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
   onFolderChange?: (folder: string) => void
   coverWidth: number
   setCoverWidth: (width: number) => void
+  admin?: boolean
 }) {
   const [filters, setFilters] = useState(() => {
     const read = readFilters()
@@ -127,53 +177,68 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
   })
   const [search, setSearch] = useState(() => Boolean(readFilters().query))
   const [home, setHome] = useState<Home>()
-  const [facets, setFacets] = useState<{ series: string[]; tags: string[] }>({ series: [], tags: [] })
-  const [saved, setSaved] = useState<Record<string, string>>({})
-  const [selectedSearch, selectSearch] = useState('')
-  const [searchName, setSearchName] = useState('')
-  const [catalogError, setCatalogError] = useState('')
+  const [filtering, setFiltering] = useState(false)
+  const [chosen, setChosen] = useState<ReadonlyMap<string, BookSummary>>()
+  const [notice, setNotice] = useState('')
   const [collections, setCollections] = useState<CollectionSummary[]>([])
+  const [libraries, setLibraries] = useState<LibrarySummary[]>([])
+  const [librariesFailed, setLibrariesFailed] = useState(false)
   const [revision, setRevision] = useState(0)
-  const [shelf, setShelf] = useState<{ key: string; data: BookList }>()
+  const [shelf, setShelf] = useState<{ key: string; data: BookList & { series?: SeriesSummary[]; others?: number } }>()
   const [failure, setFailure] = useState<{ key: string; message: string }>()
   const [moreKey, setMoreKey] = useState<string>()
   const [decades, setDecades] = useState<{ path: string; data: Decades }>()
   const continueLink = useRef<HTMLAnchorElement>(null)
   const offeredContinue = useRef(false)
   const activeFolder = localFolders?.find(({ id }) => id === folder)
+  const atHome = filters.tab === 'home' && !folder
   const collectionIndex = filters.tab === 'collections' && !filters.collection && !filters.query.trim()
-  const base = shelfPath(filters, folder)
+  const activeLibrary = libraries.find(({ id }) => String(id) === filters.library)
+  const [view, setView] = useShelfView(folder ? `folder:${folder}` : filters.library, activeLibrary?.kind ?? activeFolder?.kind)
+  // Until the library's kind is known, its shelf isn't asked for: it may be of series.
+  const undecided = !desktop && Boolean(filters.library) && !activeLibrary && !librariesFailed
+  const canShowSeries = !filters.decade && !collectionIndex && (desktop || !filters.query.trim())
+  const showSeries = canShowSeries && (filters.view || view.show) === 'series' && !chosen
+  const base = showSeries ? seriesShelfPath(filters, folder) : shelfPath(filters, folder)
   const scope = folder ? `?${new URLSearchParams({ folder })}` : ''
-  const key = `${collectionIndex ? 'collections' : base}#${revision}`
+  const key = `${atHome ? 'home' : collectionIndex ? 'collections' : base}#${revision}`
   const data = shelf?.key === key ? shelf.data : undefined
   const error = failure?.key === key ? failure.message : undefined
 
   function update(change: Partial<Filters>) {
-    const next = { ...filters, ...change }
+    // Anything looked for from the home page is looked for on the shelf of all books.
+    const next = { ...filters, ...(filters.tab === 'home' ? { tab: 'all' as const } : {}), ...change }
     setFilters(next)
+    setNotice('')
     writeFilters(next, folder)
   }
 
   useEffect(() => { rememberLibrary(location.pathname + location.search) }, [])
 
-  useEffect(() => {
-    if (!desktop) return
-    const controller = new AbortController()
-    api<typeof facets>('GET', '/api/local/catalog/facets', undefined, { signal: controller.signal }).then(setFacets).catch(() => {})
-    api<typeof saved>('GET', '/api/local/catalog/searches', undefined, { signal: controller.signal }).then(setSaved).catch(() => {})
-    return () => controller.abort()
-  }, [revision])
-
-  async function saveSearch(name: string, query: string | null) {
-    setCatalogError('')
-    try {
-      await api('PUT', '/api/local/catalog/searches', { name, query })
-      setSaved(await api<typeof saved>('GET', '/api/local/catalog/searches'))
-      setSearchName('')
-      if (query === null) selectSearch('')
-    } catch (error) { setCatalogError((error as Error).message) }
+  /** Opens a shelf by its address, as from the home page or a saved filter. */
+  function open(href: string) {
+    history.pushState(null, '', href)
+    rememberLibrary(href)
+    setFilters(readFilters())
+    setSearch(Boolean(readFilters().query))
+    setFiltering(false)
+    setChosen(undefined)
+    setNotice('')
+    scrollTo(0, 0)
   }
+  // Back and forward between shelves.
+  useEffect(() => {
+    const back = () => { if (location.pathname === '/') { setFilters(readFilters()); setSearch(Boolean(readFilters().query)) } }
+    addEventListener('popstate', back)
+    return () => removeEventListener('popstate', back)
+  }, [])
 
+  /** Reads the shelf again after something was done to its books. */
+  function changed(message: string) {
+    setNotice(message)
+    setChosen(undefined)
+    setRevision((n) => n + 1)
+  }
   useEffect(() => {
     const refresh = (event: Event) => {
       if (event.type === 'focus' || (event as PageTransitionEvent).persisted) setRevision((n) => n + 1)
@@ -195,6 +260,15 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[type="search"]')?.focus())
   }), [])
 
+  // A server's libraries, to pick one (Monterrey Desktop's own catalog has none).
+  useEffect(() => {
+    if (desktop) return
+    const controller = new AbortController()
+    api<LibrarySummary[]>('GET', '/api/libraries', undefined, { signal: controller.signal }).then(setLibraries)
+      .catch(() => { if (!controller.signal.aborted) setLibrariesFailed(true) })
+    return () => controller.abort()
+  }, [revision])
+
   useEffect(() => {
     const signal = new AbortController()
     api<Home>('GET', `/api/home${scope}`, undefined, { signal: signal.signal })
@@ -204,6 +278,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
   }, [revision, scope])
 
   useEffect(() => {
+    if (undecided || atHome) return
     const controller = new AbortController()
     const options = { signal: controller.signal }
     async function load() {
@@ -213,6 +288,9 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
           if (controller.signal.aborted) return
           setCollections(result)
           setShelf({ key, data: { items: [], total: 0, nextCursor: '' } })
+        } else if (showSeries) {
+          const { items, ...rest } = await api<SeriesList>('GET', base, undefined, options)
+          if (!controller.signal.aborted) setShelf({ key, data: { items: [], series: items, ...rest } })
         } else {
           const result = await api<BookList>('GET', base, undefined, options)
           if (!controller.signal.aborted) setShelf({ key, data: result })
@@ -226,13 +304,23 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [base, key, collectionIndex, filters.query, scope])
+  }, [base, key, collectionIndex, filters.query, scope, showSeries, undecided, atHome])
 
   async function loadMore() {
     if (!data?.nextCursor || moreKey === key) return
     setMoreKey(key)
     setFailure(undefined)
     try {
+      if (data.series) {
+        const next = await api<SeriesList>('GET', `${base}&cursor=${encodeURIComponent(data.nextCursor)}`)
+        setShelf((previous) => {
+          if (previous?.key !== key) return previous
+          const had = previous.data.series ?? []
+          const seen = new Set(had.map((s) => s.id))
+          return { key, data: { items: [], total: next.total, nextCursor: next.nextCursor, others: previous.data.others, series: [...had, ...next.items.filter((s) => !seen.has(s.id))] } }
+        })
+        return
+      }
       const next = await api<BookList>('GET', `${base}&cursor=${encodeURIComponent(data.nextCursor)}`)
       setShelf((previous) => {
         if (previous?.key !== key) return previous
@@ -248,17 +336,29 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
 
   const decadeScope = decadesPath(filters, folder)
   useEffect(() => {
+    if (atHome) return
     const controller = new AbortController()
-    api<Decades>('GET', decadeScope, undefined, { signal: controller.signal })
-      .then((data) => setDecades({ path: decadeScope, data }))
-      .catch(() => {})
-    return () => controller.abort()
-  }, [decadeScope, revision])
-  const decadeCounts = decades?.path === decadeScope ? decades.data : undefined
+    const timer = window.setTimeout(() => {
+      api<Decades>('GET', decadeScope, undefined, { signal: controller.signal })
+        .then((data) => setDecades({ path: decadeScope, data }))
+        .catch(() => {})
+    }, filters.query ? 180 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [decadeScope, revision, filters.query, atHome])
+  const selection: Selection | undefined = chosen && { ids: new Set(chosen.keys()), toggle: (book) => {
+    const now = new Map(chosen)
+    if (!now.delete(book.id)) now.set(book.id, book)
+    setChosen(now)
+  } }
   const grouped = Boolean(filters.decade && filters.decade !== 'undated' && filters.order === 'grouped')
 
   const resume = home?.continueReading
   const isSearching = Boolean(filters.query.trim())
+  // While a search is typed, the last counts stay, so the results don't jump.
+  const decadeCounts = decades?.path === decadeScope || isSearching ? decades?.data : undefined
   const continueId = resume?.book.id
   useEffect(() => {
     if (!folder || !continueId || isSearching || offeredContinue.current) return
@@ -271,7 +371,18 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
     }
   }, [folder, continueId, isSearching])
 
-  const emptyText = isSearching ? 'No books match your search.' :
+  const chips = filterChips(filters.book)
+  const seriesChip = filters.series === 'none' ? 'Not in a series' : filters.series
+  if (seriesChip) chips.push({ label: seriesChip, without: filters.book })
+  const onlyTerm = chips.length === 1 && filters.book.terms.length === 1 ? filters.book.terms[0].name : ''
+  // One-offs are in no series: a shelf of series says so, rather than hide them (B10.1).
+  const others = data?.series && data.others ? <p className={styles.shelfStatus}>
+    <button type="button" className={styles.linkButton} onClick={() => update({ series: 'none', view: 'books' })}>
+      {data.others === 1 ? 'One book isn’t in a series' : `${data.others.toLocaleString()} books aren’t in a series`}</button>
+  </p> : null
+  const emptyText = isSearching ? 'No books match your search.' : chips.length ? 'No books match these filters.' :
+    showSeries && filters.tab !== 'all' && filters.tab !== 'reading' ? 'No whole series is here yet. Choose Books to see single ones.' :
+    filters.tab === 'unread' ? 'You’ve started every book here.' : filters.tab === 'stopped' ? 'Books you stop reading appear here.' :
     filters.tab === 'reading' ? 'Books you start reading appear here.' :
     filters.tab === 'want' ? 'Mark a book as Want to read to add it here.' :
     filters.tab === 'finished' ? 'Finished books appear here.' :
@@ -279,16 +390,18 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
 
   return <>
     <header className={styles.header}>
-      <h1 className="t-screen-title" dir="auto">{activeFolder?.name ?? (folder ? 'Library folder' : 'Library')}</h1>
+      <h1 className="t-screen-title" dir="auto">{activeFolder?.name ?? (folder ? 'Library folder' : activeLibrary?.name ?? 'Library')}</h1>
       <nav className={styles.headerActions} aria-label="Library controls">
         <button type="button" className={styles.circleButton} aria-label={search ? 'Close search' : 'Search library'}
           aria-expanded={search} onClick={() => {
             setSearch(!search)
-            if (search) update({ query: '' })
+            if (search) { if (filters.query) update({ query: '' }) }
             else if (collectionIndex) update({ tab: 'all' })
           }}>
           {search ? '×' : <span className={styles.searchGlyph} aria-hidden="true" />}
         </button>
+        <button type="button" className={extra.small} aria-expanded={filtering} onClick={() => setFiltering(!filtering)}>
+          Filters{chips.length ? ` (${chips.length})` : ''}</button>
         {headerActions}
       </nav>
     </header>
@@ -307,52 +420,42 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
       placeholder={desktop ? 'Title, author or series' : 'Title, author, series or book text'} autoFocus value={filters.query}
       onChange={(e) => update({ query: e.target.value })}
     />}
-    {desktop && <details className={styles.catalogFilters}>
-      <summary>Catalog filters and saved searches</summary>
-      <div className={styles.catalogTools}>
-        <label>Format<select value={filters.format} onChange={(e) => update({ format: e.target.value })}>
-          {formats.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-        </select></label>
-        <label>Tag<input list="catalog-tags" placeholder="Any tag" value={filters.tag} onChange={(e) => update({ tag: e.target.value })} />
-          <datalist id="catalog-tags">{facets.tags.map((tag) => <option key={tag}>{tag}</option>)}</datalist></label>
-        <label>Series<input list="catalog-series" placeholder="Any series" value={filters.series} onChange={(e) => update({ series: e.target.value })} />
-          <datalist id="catalog-series">{facets.series.map((series) => <option key={series}>{series}</option>)}</datalist></label>
-        <button className={styles.secondaryButton} type="button" onClick={() => update({ tag: '', series: '', format: '' })}>Clear filters</button>
-      </div>
-      <div className={styles.catalogTools}>
-        <label>Saved searches<select value={selectedSearch} onChange={(e) => selectSearch(e.target.value)}>
-          <option value="">Choose saved search</option>
-          {Object.keys(saved).map((name) => <option key={name}>{name}</option>)}
-        </select></label>
-        <button className={styles.secondaryButton} type="button" disabled={!selectedSearch}
-          onClick={() => location.assign(`/?${new URLSearchParams(saved[selectedSearch])}`)}>Open saved search</button>
-        <button className={styles.secondaryButton} type="button" disabled={!selectedSearch}
-          onClick={() => { void saveSearch(selectedSearch, null) }}>Forget saved search</button>
-      </div>
-      <form className={styles.catalogTools} onSubmit={(event) => {
-        event.preventDefault()
-        if (searchName.trim()) void saveSearch(searchName.trim(), filterParams(filters, folder).toString())
-      }}>
-        <label>Search name<input value={searchName} maxLength={80} onChange={(e) => setSearchName(e.target.value)} /></label>
-        <button className={styles.secondaryButton} type="submit" disabled={!searchName.trim()}>Save current search</button>
-      </form>
-      {catalogError && <p role="alert">{catalogError}</p>}
-    </details>}
+    {filtering && <FilterPanel filters={filters.book} status={filters.tab === 'home' || filters.tab === 'collections' ? 'all' : filters.tab}
+      query={savedQuery(filters, folder)} series={showSeries}
+      onChange={(book) => update({ book, ...(collectionIndex ? { tab: 'all' } : {}) })}
+      onStatus={(tab) => update({ tab: tab as Tab, collection: '' })}
+      onOpen={(f) => open(shelfHref(`${f.query}&view=${f.series ? 'series' : 'books'}`))} />}
+    {chips.length > 0 && <div className={extra.chips} role="group" aria-label="Filters in use">
+      {chips.map(({ label, without }, i) => <button key={`${label}:${i}`} type="button" className={extra.chip} aria-label={`Remove filter: ${label}`}
+        onClick={() => update({ book: without, ...(label === seriesChip ? { series: '', view: '' } : {}) })}>{label} ×</button>)}
+      {chips.length > 1 && <button type="button" className={styles.linkButton} onClick={() => update({ book: noFilters, series: '' })}>Clear all</button>}
+    </div>}
+    {(libraries.length > 1 || (filters.library && !activeLibrary && libraries.length > 0)) &&
+      <nav className={styles.libraryPicker} aria-label="Libraries">
+        {[{ id: '', name: 'All libraries', books: libraries.reduce((n, l) => n + l.books, 0) },
+          ...libraries.map((l) => ({ ...l, id: String(l.id) }))].map((l) => <button
+          type="button" key={l.id} aria-pressed={filters.library === l.id}
+          onClick={() => update({ library: l.id, decade: '', year: '', view: '', tab: l.id || filters.tab !== 'home' ? filters.tab === 'home' ? 'all' : filters.tab : 'home' })}>
+          {l.name} <span className={styles.libraryCount}>{l.books.toLocaleString()}</span>
+        </button>)}
+      </nav>}
     <nav className={styles.shelfTabs} aria-label="Shelves">
-      {(Object.keys(tabs) as Tab[]).map((tab) => <button
+      {(Object.keys(tabs) as Tab[]).filter((tab) => (tab !== 'home' || !folder) && (!extraTabs.includes(tab) || filters.tab === tab)).map((tab) => <button
         type="button" key={tab} aria-pressed={filters.tab === tab}
         onClick={() => {
+          setChosen(undefined)
+          if (tab === 'home') return open('/')
           update({ tab, collection: '', ...(tab === 'collections' ? { query: '' } : {}) })
           if (tab === 'collections') setSearch(false)
         }}
       >{tabs[tab]}</button>)}
     </nav>
 
-    {decadeCounts && (decadeCounts.decades.length > 0 || filters.decade) && !collectionIndex && !isSearching &&
-      <DecadeRow decades={decadeCounts} decade={filters.decade} year={filters.year} order={filters.order}
+    {!atHome && decadeCounts && (decadeCounts.decades.length > 0 || filters.decade) && !collectionIndex &&
+      <DecadeRow decades={decadeCounts} decade={filters.decade} year={filters.year} order={isSearching ? undefined : filters.order}
         onChange={(change) => update(change)} />}
 
-    {resume && !isSearching && !filters.decade && (
+    {resume && !isSearching && !filters.decade && !chips.length && !chosen && (
       <a ref={continueLink} className={styles.continueCard} aria-label={`Continue reading ${resume.book.title}`}
         href={readerHref(resume.book.id)}>
         <BookArt book={resume.book} size="card" />
@@ -373,18 +476,31 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
       </a>
     )}
 
+    {atHome && (home?.total === 0 && emptyLibrary ? emptyLibrary
+      : <HomeShelves revision={revision} coverWidth={coverWidth} current={resume?.book.id} onOpen={open} />)}
+    {!atHome && <>
     <div className={styles.shelfHeader}>
       <h2 className="t-section-title">{collectionIndex ? 'Your collections' :
-        filters.collection ? filters.collection : isSearching ? 'Search results' :
+        filters.collection ? filters.collection : isSearching ? 'Search results' : onlyTerm ? onlyTerm :
         filters.decade === 'undated' ? 'Undated comics' : filters.decade ? `${filters.year || `${filters.decade}s`} comics` : 'On your shelf'}</h2>
       <div className={styles.shelfTools}>
-        {(desktop || !isSearching) && <label className={styles.coverSize} title="Cover size">
+        {canShowSeries && <div className={styles.showChoice} role="group" aria-label="Show">
+          {(['series', 'books'] as const).map((show) => <button key={show} type="button" aria-pressed={(filters.view || view.show) === show}
+            onClick={() => { setView({ show }); if (filters.view) update({ view: '' }) }}>{show === 'series' ? 'Series' : 'Books'}</button>)}
+        </div>}
+        {!collectionIndex && (desktop || !isSearching) && <select className={styles.shelfSort} aria-label="Shelf view" value={view.layout}
+          onChange={(e) => setView({ layout: e.target.value as ShelfLayout })}>
+          {(Object.keys(layouts) as ShelfLayout[]).map((layout) => <option key={layout} value={layout}>{layouts[layout]}</option>)}
+        </select>}
+        {(desktop || !isSearching) && view.layout !== 'list' && <label className={styles.coverSize} title="Cover size">
           <BookIcon size={12} />
           <input type="range" min={coverMin} max={coverMax} step={5} value={coverWidth} aria-label="Cover size"
             aria-valuetext={`${Math.round((coverWidth - coverMin) / (coverMax - coverMin) * 100)}%`}
             onChange={(e) => setCoverWidth(Number(e.target.value))} />
           <BookIcon size={20} />
         </label>}
+        {!collectionIndex && (desktop || !isSearching) && <button type="button" className={extra.small} aria-pressed={Boolean(chosen)}
+          onClick={() => setChosen(chosen ? undefined : new Map())}>Choose books…</button>}
         {!collectionIndex && sources && sources.length > 1 && <select className={styles.shelfSort}
           aria-label="Show books from" value={filters.source} onChange={(e) => update({ source: e.target.value })}>
           {sources.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
@@ -398,22 +514,16 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
     {filters.collection && <button type="button" className={styles.linkButton} onClick={() => update({ collection: '' })}>
       All collections
     </button>}
+    {notice && <p role="status" className="t-body">{notice}</p>}
     {error && <div className={styles.shelfStatus} role="alert">
       <p className={styles.error}>{error}</p>
       <button type="button" className={styles.secondaryButton}
         onClick={data?.nextCursor ? loadMore : () => setRevision((n) => n + 1)}>Retry</button>
     </div>}
     {!data && !error && <p className={styles.shelfStatus} role="status">Loading…</p>}
-    {data && collectionIndex && (collections.length > 0 ? (
-      <ul className={styles.collectionList}>
-        {collections.map(({ name, books }) => <li key={name}>
-          <button type="button" onClick={() => update({ collection: name })}>
-            <span>{name}</span><span>{books} {books === 1 ? 'book' : 'books'}</span>
-          </button>
-        </li>)}
-      </ul>
-    ) : <p className={styles.shelfStatus}>Add a book to a collection from Book Detail.</p>)}
-    {data && !collectionIndex && (data.items.length > 0 ? (
+    {data && collectionIndex && (collections.length > 0 ? <Collections collections={collections} whole={!folder} open={(name) => update({ collection: name })}
+      changed={(list, message) => { setCollections(list); setNotice(message) }} /> : <p className={styles.shelfStatus}>Add a book to a collection from Book Detail.</p>)}
+    {data && !collectionIndex && ((data.series ?? data.items).length > 0 ? (
       <>
         {!desktop && isSearching ? <ul className={styles.textSearchResults}>
           {data.items.map((book) => <li key={book.id}>
@@ -429,32 +539,19 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
               </li>)}
             </ul> : null}
           </li>)}
-        </ul> : <ul className={styles.grid} style={{ '--cover-w': `${coverWidth}px` } as CSSProperties}>
-          {data.items.flatMap((book, i) => [
-            ...(grouped && (i === 0 || data.items[i - 1]?.series !== book.series) ? [
-              <li key={`series:${book.series ?? ''}:${i}`} className={styles.gridGroup}>
-                <h3 className="t-card-title" dir="auto">{book.series || 'Other comics'}</h3>
-              </li>] : []),
-            <li key={book.id} className={styles.gridItem}>
-              <a href={detailHref(book.id)} aria-label={`Details for ${book.title}`}
-                title={[book.title, book.month ? coverDate(book) : ''].filter(Boolean).join(' · ')}>
-                <BookArt book={book} size="grid" />
-              </a>
-              {book.state.totalProgression > 0 && <div className={styles.shelfTrack}
-                role="progressbar" aria-label={`Progress in ${book.title}`}
-                aria-valuenow={Math.round(book.state.totalProgression * 100)}>
-                <div className={styles.shelfFill} style={{ width: `${book.state.totalProgression * 100}%` }} />
-              </div>}
-            </li>,
-          ])}
-        </ul>}
+        </ul> : data.series ? <SeriesItems series={data.series} layout={view.layout} coverWidth={coverWidth} />
+          : <ShelfItems books={data.items} layout={view.layout} coverWidth={coverWidth} group={grouped} order={readingOrder(filters, folder)} selection={selection} />}
+        {others}
         {data.nextCursor && !error && <div className={styles.shelfStatus}>
           <button type="button" className={styles.secondaryButton}
             disabled={moreKey === key} onClick={loadMore}>
-            {moreKey === key ? 'Loading…' : 'Load more books'}
+            {moreKey === key ? 'Loading…' : data.series ? 'Load more series' : 'Load more books'}
           </button>
         </div>}
       </>
-    ) : !folder && emptyLibrary && home?.total === 0 && !isSearching ? emptyLibrary : <p className={styles.shelfStatus}>{emptyText}</p>)}
+    ) : !folder && emptyLibrary && home?.total === 0 && !isSearching ? emptyLibrary : others ?? <p className={styles.shelfStatus}>{emptyText}</p>)}
+    {chosen && !collectionIndex && data && <SelectionBar books={[...chosen.values()]} shown={data.items} collection={filters.collection} admin={admin}
+      choose={(books) => setChosen(new Map(books.map((b) => [b.id, b])))} changed={changed} close={() => setChosen(undefined)} />}
+    </>}
   </>
 }

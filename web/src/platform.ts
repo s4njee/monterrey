@@ -2,18 +2,23 @@
 // Monterrey Desktop, which serves this same app and a local /api over its own
 // scheme (desktop/app). Desktop differences live here and in DesktopActions.
 import { useEffect, useState } from 'react'
-import { api, type Device } from './api'
+import { api, type Device, type LibraryKind } from './api'
 
 declare global {
-  interface Window { __MONTERREY_DESKTOP__?: { version: number } }
+  interface Window { __MONTERREY_DESKTOP__?: { version: number; dictionary?: string } }
 }
 
 export const desktop = Boolean(window.__MONTERREY_DESKTOP__)
+/** The system's own dictionary app, where the desktop can open one (macOS). */
+export const systemDictionary = window.__MONTERREY_DESKTOP__?.dictionary
 export const gutenbergPage = '/gutenberg'
 export const mangaPage = '/manga'
 export const catalogsPage = '/catalogs'
+export const wordsPage = '/words'
 
-export type LocalFolder = { id: string; name: string; path: string; books: number; available: boolean; unavailableReason?: string | null }
+export type LocalFolder = { id: string; name: string; path: string; books: number; available: boolean; unavailableReason?: string | null
+  /** What it holds, which sets whether its shelf shows series (B10.1). */
+  kind?: LibraryKind }
 export type FolderScan = {
   id: string; added: number; updated: number; removed: number; available: boolean; unavailableReason?: string | null
   failed: { path: string; error: string }[]
@@ -71,6 +76,9 @@ export function useLocalFolders(watch: boolean) {
 
 export const rescanFolder = (id: string) =>
   api<{ folders: FolderScan[] }>('POST', `/api/local/rescan?${new URLSearchParams({ folder: id })}`)
+/** Says what a folder holds, or "" to go by its files. Its books are grouped into series again. */
+export const setFolderKind = (id: string, kind: LibraryKind | '') =>
+  api<{ folders: LocalFolder[] }>('PUT', '/api/local/folders/kind', { id, kind })
 export const removeLibraryFolder = (id: string) =>
   api<{ folders: LocalFolder[] }>('DELETE', `/api/local/folders?${new URLSearchParams({ folder: id })}`)
 
@@ -88,14 +96,49 @@ export function pickImageFolder() {
   return api<void>('POST', '/api/local/pick-image-folder')
 }
 
-/** Asks the desktop shell to open a Wiktionary search in the user's browser. */
 /** Opens a Manga page series on a service, in the default browser. The shell looks up the address. */
 export function openManga(id: number, service: string) {
   return api<void>('POST', '/api/local/manga/open', { id, service })
 }
 
+/** Opens a free comics shelf's licence or source in the default browser. */
+export function openComics(id: string, licence: boolean) {
+  return api<void>('POST', '/api/local/comics/open', { id, licence })
+}
+
+/** Asks the desktop shell to look a word up: in macOS's Dictionary, or Wiktionary in the user's browser. */
 export function openWiktionary(term: string, edition: string) {
   return api<void>('POST', '/api/local/wiktionary', { term, edition })
+}
+
+/** Opens a translation service with the text in the user's browser. The shell makes the address. */
+export function openTranslation(service: string, text: string, to: string) {
+  return api<void>('POST', '/api/local/translate', { service, text, to })
+}
+
+/** Shows the native Save dialog for the kept words. Cancellation is not an error. */
+export function saveWordsCsv(csv: string) {
+  return api<{ saved: boolean }>('POST', '/api/local/words/export', { csv })
+}
+
+/** Shows the native Save dialog for the reader's own statistics. */
+export function saveStatsCsv(of: 'days' | 'finished') {
+  return api<{ saved: boolean }>('POST', '/api/local/stats/export', { of })
+}
+
+/** Downloads a text made in the page. */
+export function downloadText(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+/** Shows the native Save dialog for the reading history (B11.8). */
+export function saveHistoryCsv(csv: string) {
+  return api<{ saved: boolean }>('POST', '/api/local/stats/export', { of: 'history', csv })
 }
 
 /** Shows the native Save dialog. Cancellation is not an error. */
@@ -166,6 +209,11 @@ export type DownloadQueue = {
 }
 const downloadPath = (id: string) => `/api/local/server/downloads/${encodeURIComponent(id)}`
 export const downloadBook = (id: string) => api<DownloadProgress>('POST', '/api/local/server/downloads', { id })
+/** Queues the server's books among these; those already on this computer are left out. */
+export async function downloadBooks(ids: string[]) {
+  const { queued } = await api<{ queued: string[] }>('POST', '/api/local/server/downloads', { ids })
+  return queued.length ? `Downloading ${queued.length} ${queued.length === 1 ? 'book' : 'books'}.` : 'These books are already on this computer.'
+}
 export const removeDownload = (id: string, confirmPath: string) => api<void>('DELETE', downloadPath(id), { confirmPath })
 export const downloadProgress = (id: string, signal?: AbortSignal) =>
   api<DownloadProgress>('GET', `${downloadPath(id)}/progress`, undefined, { signal })

@@ -14,8 +14,10 @@ export type BookReaderView = {
   initial?: ReadingLocator
   offer?: Resume['offer']
   resolve: (jumped: boolean) => void
-  /** Synced reading settings (page theme, warmth, type, layout). */
+  /** Synced reading settings in effect now (page theme, warmth, type, layout). */
   reading: ReadingSettings
+  /** The settings as chosen, for the settings panel: a schedule changes [reading] by time of day (B3.8). */
+  chosenReading: ReadingSettings
   setReading: (change: Partial<ReadingSettings>) => void
   pageThemeScope?: { overridden: boolean; reset: () => void }
   typography?: TypographyControlProps
@@ -24,6 +26,10 @@ export type BookReaderView = {
   resetReading: () => void
   /** Whether every setting follows the defaults (nothing to reset). */
   readingIsDefault: boolean
+  /** How many settings Reset would change: it asks first above three (B3.2). */
+  readingChosen?: number
+  /** An admin can have the server read a scan's text (B6.8). */
+  isAdmin: boolean
   /** Whether the app is showing its dark theme (decides Auto pages). */
   appDark: boolean
 }

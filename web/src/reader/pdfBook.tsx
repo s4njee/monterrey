@@ -8,6 +8,7 @@ import { openPdfDocument, type LocalPdfFile, type PdfPasswordRequest } from './p
 import { readPdfOutline, type PdfOutlineEntry } from './pdfOutline'
 import { pdfFinder, pdfText } from './pdfText'
 import { pdfGeometry } from './pdfGeometry'
+import { findPdfCrop } from './pdfInk'
 
 /**
  * Opens a PDF with the geometry already indexed by the server or desktop library.
@@ -59,8 +60,9 @@ export async function openPdf(id: string, signal: AbortSignal, onReadError: (err
     outline: () => outline ??= readPdfOutline(doc, signal).catch(() => []),
     find: pdfFinder(doc),
     pageText: async (number) => pdfText(await (await doc.getPage(number)).getTextContent()).value,
+    findCrop: (stop) => findPdfCrop(doc, AbortSignal.any([signal, stop])),
     renderPage: (page, width, lazy, match) => <PdfPage doc={doc} page={page} width={width} lazy={lazy} match={match} />,
-    preview: (page) => <PdfPage doc={doc} page={page} width={120} lazy={false} density={1} />,
+    preview: (page, width = 120) => <PdfPage doc={doc} page={page} width={width} lazy={false} density={1} />,
     prefetch: (page) => { doc.getPage(page.index + 1).catch(() => undefined) },
     locator: (_, index, total) => pdfLocator(index, total),
     restore: (pages, locator) => restorePdf(pages.length, locator),

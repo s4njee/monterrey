@@ -3,8 +3,8 @@ import styles from './reader.module.css'
 
 /** A modal panel. `preview` docks it at the bottom over a clear backdrop, so
  *  changes (e.g. reading settings) can be seen live on the page behind it. */
-export function ReaderDialog({ title, children, close, preview, initialFocus }: {
-  title: string; children: ReactNode; close: () => void; preview?: boolean; initialFocus?: string
+export function ReaderDialog({ title, children, close, preview, wide, initialFocus }: {
+  title: string; children: ReactNode; close: () => void; preview?: boolean; wide?: boolean; initialFocus?: string
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
@@ -16,7 +16,7 @@ export function ReaderDialog({ title, children, close, preview, initialFocus }: 
     }
     return () => { if (dialog?.open) dialog.close() }
   }, [initialFocus])
-  return <dialog ref={ref} className={`${styles.dialog} ${preview ? styles.previewDialog : ''}`} aria-labelledby={id}
+  return <dialog ref={ref} className={`${styles.dialog} ${preview ? styles.previewDialog : wide ? styles.wideDialog : ''}`} aria-labelledby={id}
     onKeyDownCapture={(event) => {
       // WebKit's search field may consume Escape before the native dialog
       // receives cancel. Escape should dismiss any of our reader panels.

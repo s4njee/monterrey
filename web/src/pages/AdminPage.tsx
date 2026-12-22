@@ -9,9 +9,12 @@ import {
   type UndatedComic,
   type User,
 } from '../api'
+import { DictionariesSection } from './DictionariesSection'
+import { FontsSection } from './FontsSection'
 import { BookUploads } from './BookUploads'
 import { DevicesTable } from './DevicesTable'
 import { LibrariesSection } from './LibrariesSection'
+import { LibraryCare } from './LibraryCare'
 import { PasswordForm } from './PasswordForm'
 import styles from './pages.module.css'
 
@@ -208,6 +211,10 @@ export function AdminPage({ me }: { me: User }) {
           )}
         </div>
       )}
+
+      {me.isAdmin && <FontsSection />}
+      {me.isAdmin && <DictionariesSection />}
+      {me.isAdmin && <LibraryCare />}
 
       {me.isAdmin && (
         <section>
