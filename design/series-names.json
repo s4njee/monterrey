@@ -1,0 +1,41 @@
+{
+  "about": "How a comic is placed in a series (backlog B10.1): from its ComicInfo, then its name, then its folder. The library's kind picks the rules. In comics, 'v2' is a relaunch and part of the series' name, and only a padded 'v01' or a written 'Vol.' without an issue number is a collected volume. In manga, 'v2' is always a volume. number is the place in the series: the chapter, else the volume, else the issue. Used by server/internal/comics/series_test.go and desktop/core/src/series.rs.",
+  "cases": [
+    { "name": "an issue of a relaunch", "kind": "comics", "path": "Marvel/201404 Amazing Spider-Man v3 001.cbz", "series": "Amazing Spider-Man v3", "number": 1, "title": "Amazing Spider-Man v3 #1" },
+    { "name": "a collected volume", "kind": "comics", "path": "Saga v01 (2012) (digital).cbz", "series": "Saga", "volume": 1, "number": 1, "title": "Saga Vol. 1" },
+    { "name": "a collected volume with its own title", "kind": "comics", "path": "Saga v02 - The Long Way (2013) (Digital).cbz", "series": "Saga", "volume": 2, "number": 2, "title": "Saga Vol. 2: The Long Way" },
+    { "name": "a written volume with its own title", "kind": "comics", "path": "Saga Vol 3 - Home Again.cbz", "series": "Saga", "volume": 3, "number": 3, "title": "Saga Vol. 3: Home Again" },
+    { "name": "a written volume", "kind": "comics", "path": "Saga Vol. 2 (2013).cbz", "series": "Saga", "volume": 2, "number": 2, "title": "Saga Vol. 2" },
+    { "name": "an unpadded v2 without a number is a relaunch, not a volume", "kind": "comics", "path": "200500 Marvel Team-Up v2 (TPB) fc only.cbr", "series": "", "title": "Marvel Team-Up v2 (TPB)" },
+    { "name": "a written volume with an issue is a relaunch", "kind": "comics", "path": "Daredevil Vol. 2 009.cbz", "series": "Daredevil v2", "number": 9, "title": "Daredevil v2 #9" },
+    { "name": "an annual in brackets", "kind": "comics", "path": "199912 X-Factor v1 149 (Annual).cbz", "series": "X-Factor v1", "special": true, "number": 149, "title": "X-Factor v1 #149 (Annual)" },
+    { "name": "a one-off", "kind": "comics", "path": "Marvel/Midnight Sons Ashcan Edition.cbz", "series": "", "title": "Midnight Sons Ashcan Edition" },
+    { "name": "a number alone takes its folder's name", "kind": "comics", "path": "Bone (1991)/012.cbz", "series": "Bone", "number": 12, "title": "Bone #12" },
+    { "name": "a number alone at the top has no series", "kind": "comics", "path": "012.cbz", "series": "", "title": "012" },
+    { "name": "a manga volume", "kind": "manga", "path": "One Piece/One Piece v01.cbz", "series": "One Piece", "volume": 1, "number": 1, "title": "One Piece Vol. 1" },
+    { "name": "an unpadded manga volume", "kind": "manga", "path": "Akira v2 (2010) (Digital).cbz", "series": "Akira", "volume": 2, "number": 2, "title": "Akira Vol. 2" },
+    { "name": "a manga chapter", "kind": "manga", "path": "One Piece c012.cbz", "series": "One Piece", "chapter": 12, "number": 12, "title": "One Piece Ch. 12" },
+    { "name": "a chapter with its volume in brackets", "kind": "manga", "path": "One Piece - c012 (v02) [Group].cbz", "series": "One Piece", "volume": 2, "chapter": 12, "number": 12, "title": "One Piece Ch. 12" },
+    { "name": "volume and chapter written out, named by the folder", "kind": "manga", "path": "Witch Hat Atelier/Vol. 3 Ch. 14.5.cbz", "series": "Witch Hat Atelier", "volume": 3, "chapter": 14.5, "number": 14.5, "title": "Witch Hat Atelier Ch. 14.5" },
+    { "name": "a chapter's own title is kept", "kind": "manga", "path": "Yotsuba Chapter 7 - Yotsuba and Drawing.cbz", "series": "Yotsuba", "chapter": 7, "number": 7, "title": "Yotsuba Ch. 7: Yotsuba and Drawing" },
+    { "name": "a volume with a numbered chapter", "kind": "manga", "path": "Naruto v1 003.cbz", "series": "Naruto", "volume": 1, "chapter": 3, "number": 3, "title": "Naruto Ch. 3" },
+    { "name": "a plain number could be either", "kind": "manga", "path": "Naruto 012.cbz", "series": "Naruto", "number": 12, "title": "Naruto #12" },
+    { "name": "a numbered special", "kind": "manga", "path": "Bleach/Bleach SP02.cbz", "series": "Bleach", "special": true, "number": 2, "title": "Bleach SP02" },
+    { "name": "extras beside the series", "kind": "manga", "path": "Bleach/Bleach - Omake.cbz", "series": "Bleach", "special": true, "title": "Bleach - Omake" },
+    { "name": "but a title that only ends that way isn't one", "kind": "manga", "path": "The Extra.cbz", "series": "", "title": "The Extra" },
+    { "name": "ComicInfo names the series and issue", "kind": "comics", "path": "x.cbz", "info": { "series": "Thor", "number": "183", "title": "Trapped" }, "series": "Thor", "number": 183, "title": "Thor #183: Trapped" },
+    { "name": "ComicInfo's volume tells relaunches apart", "kind": "comics", "path": "x.cbz", "info": { "series": "Thor", "number": "1", "volume": "2014" }, "series": "Thor (2014)", "number": 1, "title": "Thor #1" },
+    { "name": "a first volume adds nothing", "kind": "comics", "path": "x.cbz", "info": { "series": "Thor", "number": "1", "volume": "1" }, "series": "Thor", "number": 1, "title": "Thor #1" },
+    { "name": "ComicInfo marks an annual", "kind": "comics", "path": "x.cbz", "info": { "series": "Thor", "number": "2", "format": "Annual" }, "series": "Thor", "special": true, "number": 2, "title": "Thor #2" },
+    { "name": "ComicInfo's manga chapter and volume", "kind": "manga", "path": "x.cbz", "info": { "series": "Yona", "number": "31", "volume": "6" }, "series": "Yona", "volume": 6, "chapter": 31, "number": 31, "title": "Yona Ch. 31" },
+    { "name": "ComicInfo's manga volume alone", "kind": "manga", "path": "x.cbz", "info": { "series": "Yona", "volume": "6" }, "series": "Yona", "volume": 6, "number": 6, "title": "Yona Vol. 6" },
+    { "name": "a volume number written as the issue too", "kind": "manga", "path": "Yona v06.cbz", "info": { "series": "Yona", "number": "6", "volume": "6" }, "series": "Yona", "volume": 6, "number": 6, "title": "Yona Vol. 6" },
+    { "name": "ComicInfo without a series leaves the name's", "kind": "manga", "path": "Yona v07.cbz", "info": { "title": "The Dragon" }, "series": "Yona", "volume": 7, "number": 7, "title": "The Dragon" }
+  ],
+  "keys": [
+    { "names": ["Amazing Spider-Man v1", "The Amazing Spider-Man"], "same": false },
+    { "names": ["Amazing Spider-Man v1", "Amazing Spider Man"], "same": true },
+    { "names": ["Amazing Spider-Man v1", "Amazing Spider-Man v2"], "same": false },
+    { "names": ["Thor", "Thor (2014)"], "same": false }
+  ]
+}

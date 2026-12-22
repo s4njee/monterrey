@@ -1,0 +1,32 @@
+{
+  "comment": "How a PDF page's lines become running text (backlog B6.7). A PDF only says where lines are, so paragraphs are worked out from them: web/src/reader/pdfFlow.ts and app/lib/reader/pdf_flow.dart follow these cases.",
+  "cases": [
+    { "name": "lines join, and a short last line ends its paragraph",
+      "lines": ["The keeper wrote down the wind, the hour and the", "state of the sea before the lamp was lit.", "In the morning the boats had gone out past the", "point, and nobody had seen them return since."],
+      "paragraphs": ["The keeper wrote down the wind, the hour and the state of the sea before the lamp was lit.", "In the morning the boats had gone out past the point, and nobody had seen them return since."] },
+    { "name": "a word split at the end of a line is one again",
+      "lines": ["The harbour was full of fishing boats and their light-", "houses, and every well-", "Known captain had a story to tell about the winter."],
+      "paragraphs": ["The harbour was full of fishing boats and their lighthouses, and every well-Known captain had a story to tell about the winter."] },
+    { "name": "a sentence that ends at the margin goes on",
+      "lines": ["The keeper wrote down the wind and he went to bed.", "The lamp burned until the morning, as it always had", "done, and the sea was calm."],
+      "paragraphs": ["The keeper wrote down the wind and he went to bed. The lamp burned until the morning, as it always had done, and the sea was calm."] },
+    { "name": "a heading stands alone",
+      "lines": ["2. Results and discussion", "The keeper wrote down the wind, the hour and the", "state of the sea before the lamp was lit, and then", "he went to bed."],
+      "paragraphs": ["2. Results and discussion", "The keeper wrote down the wind, the hour and the state of the sea before the lamp was lit, and then he went to bed."] },
+    { "name": "blank lines part paragraphs",
+      "lines": ["The keeper wrote down the wind, the hour and the", "", "", "state of the sea before the lamp was lit, and then"],
+      "paragraphs": ["The keeper wrote down the wind, the hour and the", "state of the sea before the lamp was lit, and then"] },
+    { "name": "a list keeps its items",
+      "lines": ["Before the lamp is lit, the keeper looks over these", "things and writes them down in the book by the door:", "• the wind, from the vane on the roof, and how hard", "it blows", "• the sea", "• the hour"],
+      "paragraphs": ["Before the lamp is lit, the keeper looks over these things and writes them down in the book by the door:", "• the wind, from the vane on the roof, and how hard it blows", "• the sea", "• the hour"] },
+    { "name": "spaces are tidied",
+      "lines": ["  The   keeper wrote ", "\tdown the wind. "],
+      "paragraphs": ["The keeper wrote down the wind."] },
+    { "name": "languages without spaces join without them",
+      "lines": ["灯台守は風と時刻と海のようすを書きとめ", "てから灯をともした。"],
+      "paragraphs": ["灯台守は風と時刻と海のようすを書きとめてから灯をともした。"] },
+    { "name": "a page without text",
+      "lines": ["", " "],
+      "paragraphs": [] }
+  ]
+}

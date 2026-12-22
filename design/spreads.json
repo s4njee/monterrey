@@ -1,8 +1,9 @@
 {
-  "$comment": "Two pages side by side, like an open book (backlog R3.1, R5.2, A1.4). The web (web/src/reader/spreads.ts) and the app (app/lib/reader/spreads.dart) both run these cases, so the readers pair pages the same way. Widths and heights are CSS px / logical points.",
+  "$comment": "Two pages side by side, like an open book (backlog R3.1, R5.2, A1.4, B8.8). The web (web/src/reader/spreads.ts) and the app (app/lib/reader/spreads.dart) both run these cases, so the readers pair pages the same way. Widths and heights are CSS px / logical points.",
   "window": {
-    "$comment": "Auto shows two pages in landscape windows at least minWidth wide: every iPad held sideways (1,080–1,366) and most laptop windows, but not phones or portrait tablets. Comics never pair in a view narrower than minPairedWidth.",
+    "$comment": "Auto shows two pages in landscape windows at least minWidth wide: every iPad held sideways (1,080–1,366) and most laptop windows, but not phones or portrait tablets. Those pages scale to fit. A book's text doesn't, so its two pages start at minTextWidth (B3.10): below it (an iPad mini or a 10.2-inch iPad held sideways) each page would hold about 50 characters a line or fewer. Comics never pair in a view narrower than minPairedWidth.",
     "minWidth": 900,
+    "minTextWidth": 1150,
     "minPairedWidth": 640
   },
   "spreadWindow": [
@@ -11,7 +12,18 @@
     { "name": "Android tablet sideways", "width": 1280, "height": 800, "spread": true },
     { "name": "phone sideways", "width": 844, "height": 390, "spread": false },
     { "name": "exactly the minimum width", "width": 900, "height": 600, "spread": true },
-    { "name": "a square window", "width": 1000, "height": 1000, "spread": false }
+    { "name": "a square window", "width": 1000, "height": 1000, "spread": false },
+    { "name": "iPad mini sideways", "width": 1133, "height": 744, "spread": true }
+  ],
+
+  "textSpreadWindow": [
+    { "name": "iPad mini sideways", "width": 1133, "height": 744, "spread": false },
+    { "name": "10.2-inch iPad sideways", "width": 1080, "height": 810, "spread": false },
+    { "name": "11-inch iPad Air sideways", "width": 1180, "height": 820, "spread": true },
+    { "name": "Android tablet sideways", "width": 1280, "height": 800, "spread": true },
+    { "name": "exactly the minimum width", "width": 1150, "height": 700, "spread": true },
+    { "name": "13-inch iPad upright", "width": 1024, "height": 1366, "spread": false },
+    { "name": "a wide window taller than it is wide", "width": 1200, "height": 1300, "spread": false }
   ],
   "epubColumns": [
     { "name": "Auto: two pages in a spread window", "choice": "auto", "spreadWindow": true, "scroll": false, "columns": 2 },
@@ -59,7 +71,65 @@
       "spreads": [false, false, false],
       "pairs": false,
       "groups": [[0], [1], [2]]
+    },
+    {
+      "name": "a shift shows that page alone and pairs the pages after it a page later",
+      "spreads": [false, false, false, false, false, false],
+      "pairs": true,
+      "shifts": [1],
+      "groups": [[0], [1], [2, 3], [4, 5]]
+    },
+    {
+      "name": "a shift later in the book leaves the pairs before it",
+      "spreads": [false, false, false, false, false, false, false, false],
+      "pairs": true,
+      "shifts": [5],
+      "groups": [[0], [1, 2], [3, 4], [5], [6, 7]]
+    },
+    {
+      "name": "two shifts",
+      "spreads": [false, false, false, false, false, false, false],
+      "pairs": true,
+      "shifts": [1, 4],
+      "groups": [[0], [1], [2, 3], [4], [5, 6]]
+    },
+    {
+      "name": "a shift changes nothing when pages aren't paired",
+      "spreads": [false, false, false],
+      "pairs": false,
+      "shifts": [1],
+      "groups": [[0], [1], [2]]
     }
+  ],
+  "shiftAt": [
+    { "$comment": "Shift by one page (B8.8), pressed on the pages shown from [page]: a shift there is added, or taken away if it's there. Kept per comic." },
+    { "name": "adds a shift", "shifts": [], "page": 3, "result": [3] },
+    { "name": "keeps them in order", "shifts": [9], "page": 3, "result": [3, 9] },
+    { "name": "pressed again, takes it away", "shifts": [3, 9], "page": 3, "result": [9] }
+  ],
+  "webtoon": [
+    { "$comment": "A webtoon (B8.2): most of the pages whose size is known are more than three times taller than wide. On Auto it opens in vertical scroll. Sizes are [width, height]." },
+    { "name": "a long strip", "pages": [[800, 1200], [800, 4000], [800, 3600], [800, 5000]], "webtoon": true },
+    { "name": "an ordinary comic", "pages": [[800, 1200], [800, 1200], [1600, 1200]], "webtoon": false },
+    { "name": "exactly three times taller isn't enough", "pages": [[800, 2400], [800, 2400]], "webtoon": false },
+    { "name": "half the pages isn't most", "pages": [[800, 4000], [800, 1200]], "webtoon": false },
+    { "name": "pages of unknown size are left out", "pages": [[0, 0], [0, 0], [800, 4000]], "webtoon": true },
+    { "name": "no sizes at all", "pages": [[0, 0]], "webtoon": false }
+  ],
+  "stripWidth": [
+    { "$comment": "How much of the width a vertical strip takes (B8.2): 60, 75 or 100 percent. Until chosen, 75 where Auto would pair pages (a tablet or window held sideways), else all of it." },
+    { "name": "a tablet sideways starts at 75%", "chosen": null, "spreadWindow": true, "strip": 75 },
+    { "name": "a phone takes all the width", "chosen": null, "spreadWindow": false, "strip": 100 },
+    { "name": "a choice holds", "chosen": 60, "spreadWindow": true, "strip": 60 }
+  ],
+  "wideParts": [
+    { "$comment": "A wide page (a double-page spread) where one page shows at a time (B8.8): whole, split into its halves in reading order, or turned a quarter anticlockwise to fill a tall screen. Pages shown in pairs, and narrow pages, are always whole." },
+    { "name": "whole", "spread": true, "pairs": false, "wide": "whole", "rtl": false, "parts": ["whole"] },
+    { "name": "split, left half first", "spread": true, "pairs": false, "wide": "split", "rtl": false, "parts": ["left", "right"] },
+    { "name": "split right to left, right half first", "spread": true, "pairs": false, "wide": "split", "rtl": true, "parts": ["right", "left"] },
+    { "name": "turned sideways", "spread": true, "pairs": false, "wide": "rotate", "rtl": false, "parts": ["rotate"] },
+    { "name": "a narrow page isn't split", "spread": false, "pairs": false, "wide": "split", "rtl": false, "parts": ["whole"] },
+    { "name": "a spread shown with pairs is whole", "spread": true, "pairs": true, "wide": "split", "rtl": false, "parts": ["whole"] }
   ],
   "displayOrder": [
     { "name": "left to right: the earlier page on the left", "group": [1, 2], "rtl": false, "order": [1, 2] },

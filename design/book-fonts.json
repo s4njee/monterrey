@@ -1,0 +1,22 @@
+{
+  "$comment": "Does a book name a font of its own? (backlog B3.1) If it doesn't, \"Book's own\" is greyed out and reading continues in Literata. A book names a font when it carries a font file, declares one with @font-face, or asks for a family by name in font-family or the font shorthand. Generic families (serif, sans-serif, system-ui and the like), CSS keywords and variables don't count: they leave the choice to the device. Run by web/src/reader/bookFonts.test.ts and app/test/book_fonts_test.dart.",
+  "cases": [
+    { "name": "no styles and no font files", "css": [], "resources": [], "names": false },
+    { "name": "a font file in the book", "css": [], "resources": [{ "href": "fonts/Charis.otf" }], "names": true },
+    { "name": "a font file known by its type", "css": [], "resources": [{ "href": "f1", "type": "application/vnd.ms-opentype" }], "names": true },
+    { "name": "a WOFF2 font", "css": [], "resources": [{ "href": "a/b.bin", "type": "font/woff2" }], "names": true },
+    { "name": "pictures and stylesheets aren't fonts", "css": [], "resources": [{ "href": "img/cover.jpg", "type": "image/jpeg" }, { "href": "style.css", "type": "text/css" }], "names": false },
+    { "name": "an @font-face declaration", "css": ["@font-face { font-family: Body; src: url(body.ttf) }"], "resources": [], "names": true },
+    { "name": "a family asked for by name", "css": ["body { margin: 0; font-family: \"Charis SIL\", serif }"], "resources": [], "names": true },
+    { "name": "a family without quotes", "css": ["p{font-family:Georgia}"], "resources": [], "names": true },
+    { "name": "only generic families", "css": ["p { font-family: serif }", "h1 { font-family: 'sans-serif' !important; } code { font-family: monospace }"], "resources": [], "names": false },
+    { "name": "system and ui families", "css": ["body { font-family: system-ui, -apple-system, ui-serif }"], "resources": [], "names": false },
+    { "name": "keywords and variables", "css": ["p { font-family: inherit } div { font-family: var(--body-font) }"], "resources": [], "names": false },
+    { "name": "a commented-out family", "css": ["/* body { font-family: Garamond } */ p { text-indent: 1em }"], "resources": [], "names": false },
+    { "name": "sizes and weights alone", "css": ["p { font-size: 1em; font-weight: bold; font-style: italic }"], "resources": [], "names": false },
+    { "name": "a family in the font shorthand", "css": ["p { font: italic bold 1.2em/1.4 Georgia, serif }"], "resources": [], "names": true },
+    { "name": "a named size in the shorthand", "css": ["p { font: small-caps large \"Minion Pro\" }"], "resources": [], "names": true },
+    { "name": "a generic family in the shorthand", "css": ["p { font: 1em serif }", "h2 { font: normal 120% sans-serif }"], "resources": [], "names": false },
+    { "name": "a system font keyword", "css": ["p { font: caption }"], "resources": [], "names": false }
+  ]
+}

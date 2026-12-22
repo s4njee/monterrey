@@ -1,0 +1,80 @@
+{
+  "about": "Free comics the Manga page offers to keep (backlog B9.5). Only what has been checked by hand goes in: each file's licence, date and sample pages were looked at on the date in checked. Rules: never a search of the Internet Archive, never scraping, only published files and documented APIs. A file must match its size and md5, so a changed upload is refused. The early comics were first published before 1931, so they are in the public domain in the United States, and their authors died more than 70 years ago. tools/gen_tokens.dart copies this file to the server.",
+  "shelves": [
+    {
+      "id": "pepper-and-carrot",
+      "title": "Pepper&Carrot",
+      "author": "David Revoy",
+      "about": "A young witch and her cat, in short stories for all ages. New episodes still appear.",
+      "page": "https://www.peppercarrot.com/en/",
+      "source": "peppercarrot.com",
+      "licence": {
+        "name": "CC BY 4.0",
+        "url": "https://creativecommons.org/licenses/by/4.0/"
+      },
+      "episodes": "https://www.peppercarrot.com/0_sources/",
+      "checked": "2026-12-21"
+    },
+    {
+      "id": "early-comics",
+      "title": "Early comics",
+      "about": "Newspaper strips and picture stories from before 1931, shown as they were printed. Some draw people in ways that are insulting now.",
+      "page": "https://archive.org/",
+      "source": "Internet Archive",
+      "licence": {
+        "name": "Public domain",
+        "url": "https://creativecommons.org/publicdomain/mark/1.0/"
+      },
+      "items": [
+        {
+          "id": "little-nemo",
+          "title": "Little Nemo in Slumberland, 1905–1914",
+          "author": "Winsor McCay",
+          "year": 1905,
+          "page": "https://archive.org/details/LittleNemo1905-14FromWinsorMccayAsCbz",
+          "url": "https://archive.org/download/LittleNemo1905-14FromWinsorMccayAsCbz/little-nemo-all-421.cbz",
+          "file": "Little Nemo in Slumberland (1905).cbz",
+          "size": 295457942,
+          "md5": "9c0e5466a5132e3617777479dd0defc2",
+          "checked": "2026-12-21"
+        },
+        {
+          "id": "bringing-up-father",
+          "title": "Bringing Up Father, First Series",
+          "author": "George McManus",
+          "year": 1919,
+          "page": "https://archive.org/details/BringingUpFatherSeries1",
+          "url": "https://archive.org/download/BringingUpFatherSeries1/Bringing%20Up%20Father%2C%20Series%201.pdf",
+          "file": "Bringing Up Father, First Series (1919).pdf",
+          "size": 85335233,
+          "md5": "91860547273d0b1b36f6506454d6b8e1",
+          "checked": "2026-12-21"
+        },
+        {
+          "id": "seaman-si",
+          "title": "Seaman Si",
+          "author": "Perce Pearce",
+          "year": 1918,
+          "page": "https://archive.org/details/seamansiadventur00pear",
+          "url": "https://archive.org/download/seamansiadventur00pear/seamansiadventur00pear.pdf",
+          "file": "Seaman Si (1918).pdf",
+          "size": 6220645,
+          "md5": "76751f1a909b708fc560b1cddb066cd3",
+          "checked": "2026-12-21"
+        },
+        {
+          "id": "max-and-maurice",
+          "title": "Max and Maurice",
+          "author": "Wilhelm Busch",
+          "year": 1898,
+          "page": "https://archive.org/details/maxmauricejuveni00busc",
+          "url": "https://archive.org/download/maxmauricejuveni00busc/maxmauricejuveni00busc.pdf",
+          "file": "Max and Maurice (1898).pdf",
+          "size": 5538777,
+          "md5": "dd62f3bfb80bf6bda45b23b0bc74ebb6",
+          "checked": "2026-12-21"
+        }
+      ]
+    }
+  ]
+}

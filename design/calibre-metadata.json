@@ -1,0 +1,26 @@
+{
+  "about": "What Cafe takes from the metadata.opf Calibre keeps beside each book (backlog B11.6). The server (server/internal/library/calibre.go) and the desktop (desktop/core/src/calibre.rs) must give these answers.",
+  "cases": [
+    {
+      "name": "a book in a series",
+      "opf": "<?xml version='1.0' encoding='utf-8'?>\n<package xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"uuid_id\" version=\"2.0\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier opf:scheme=\"calibre\" id=\"calibre_id\">12</dc:identifier><dc:identifier opf:scheme=\"uuid\" id=\"uuid_id\">5f0c</dc:identifier><dc:title>The Second Paper Garden</dc:title><dc:creator opf:file-as=\"Marsh, Ada &amp; Quill, Ben\" opf:role=\"aut\">Ada Marsh</dc:creator><dc:creator opf:file-as=\"Marsh, Ada &amp; Quill, Ben\" opf:role=\"aut\">Ben Quill</dc:creator><dc:contributor opf:file-as=\"calibre\" opf:role=\"bkp\">calibre (7.1)</dc:contributor><dc:date>1994-03-01T00:00:00+00:00</dc:date><dc:description>&lt;div&gt;&lt;p&gt;A garden &amp;amp; its paper.&lt;/p&gt;&lt;p&gt;Again.&lt;/p&gt;&lt;/div&gt;</dc:description><dc:publisher>Small Press</dc:publisher><dc:identifier opf:scheme=\"ISBN\">9780000000019</dc:identifier><dc:language>eng</dc:language><dc:subject>Gardens</dc:subject><dc:subject>Paper</dc:subject><dc:subject>Gardens</dc:subject><meta name=\"calibre:series\" content=\"The Paper Garden\"/><meta name=\"calibre:series_index\" content=\"2.0\"/><meta name=\"calibre:rating\" content=\"8.0\"/><meta name=\"calibre:title_sort\" content=\"Second Paper Garden, The\"/></metadata><guide><reference type=\"cover\" title=\"Cover\" href=\"cover.jpg\"/></guide></package>",
+      "want": { "title": "The Second Paper Garden", "sortTitle": "Second Paper Garden, The", "authors": ["Ada Marsh", "Ben Quill"], "series": "The Paper Garden", "number": "2", "tags": ["Gardens", "Paper"], "publisher": "Small Press", "year": 1994, "description": "A garden & its paper.\n\nAgain.", "isbn": "9780000000019", "rating": 4 }
+    },
+    {
+      "name": "half stars round up, and Calibre's blanks are left out",
+      "opf": "<package xmlns=\"http://www.idpf.org/2007/opf\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier opf:scheme=\"calibre\">3</dc:identifier><dc:title>Unknown</dc:title><dc:creator opf:role=\"aut\">Unknown</dc:creator><dc:date>0101-01-01T00:00:00+00:00</dc:date><meta name=\"calibre:series_index\" content=\"4\"/><meta name=\"calibre:rating\" content=\"7\"/></metadata></package>",
+      "want": { "title": "", "sortTitle": "", "authors": [], "series": "", "number": "", "tags": [], "publisher": "", "year": 0, "description": "", "isbn": "", "rating": 4 }
+    },
+    {
+      "name": "a part of a series between two others",
+      "opf": "<package xmlns=\"http://www.idpf.org/2007/opf\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf\"><dc:identifier opf:scheme=\"calibre\">4</dc:identifier><dc:title>Between</dc:title><meta name=\"calibre:series\" content=\"The Paper Garden\"/><meta name=\"calibre:series_index\" content=\"2.5\"/><meta name=\"calibre:rating\" content=\"0\"/></metadata></package>",
+      "want": { "title": "Between", "sortTitle": "", "authors": [], "series": "The Paper Garden", "number": "2.5", "tags": [], "publisher": "", "year": 0, "description": "", "isbn": "", "rating": 0 }
+    },
+    {
+      "name": "another program's package file",
+      "opf": "<package xmlns=\"http://www.idpf.org/2007/opf\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier>5f0c</dc:identifier><dc:title>Not Calibre</dc:title></metadata></package>",
+      "want": null
+    },
+    { "name": "a damaged file", "opf": "<package><metadata", "want": null }
+  ]
+}

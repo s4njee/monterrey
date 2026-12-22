@@ -1,0 +1,40 @@
+{
+  "$comment": "Cropping a PDF's margins (backlog B6.4), the same rule in the app (app/lib/reader/pdf_crop.dart) and the web reader (web/src/reader/pdfCrop.ts). A page is drawn `width` pixels wide and read as brightness (0..255); `paper` fills it and each `ink` is [x, y, width, height, brightness], with only every other row drawn when a sixth value is 2 (lines of text). `boxes` gives the ink box each page has: [left, top, right, bottom] in pixels, null for a blank page, \"whole\" for one with ink to its edges. `books` gives boxes as fractions and the crop they make, to 3 places.",
+  "boxes": [
+    { "name": "text in the middle", "width": 100, "height": 140, "paper": 255, "ink": [[12, 15, 76, 101, 30, 2]], "box": [12, 15, 88, 116] },
+    { "name": "grey scan with a page number", "width": 100, "height": 140, "paper": 205, "ink": [[20, 20, 60, 91, 60, 2], [48, 125, 5, 3, 60]], "box": [20, 20, 80, 128] },
+    { "name": "dark scanner edge on the left", "width": 100, "height": 140, "paper": 240, "ink": [[0, 0, 3, 140, 10], [15, 12, 70, 111, 40, 2]], "box": [15, 12, 85, 123] },
+    { "name": "a speck of dust doesn't count", "width": 100, "height": 140, "paper": 255, "ink": [[3, 4, 1, 1, 0], [20, 20, 60, 101, 30, 2]], "box": [20, 20, 80, 121] },
+    { "name": "light text on a dark page", "width": 100, "height": 140, "paper": 20, "ink": [[25, 30, 50, 81, 230, 2]], "box": [25, 30, 75, 111] },
+    { "name": "blank", "width": 100, "height": 140, "paper": 255, "ink": [], "box": null },
+    { "name": "a picture to the edges", "width": 100, "height": 140, "paper": 255, "ink": [[0, 0, 100, 35, 90], [0, 35, 100, 30, 130], [0, 75, 100, 30, 60], [0, 105, 100, 35, 170]], "box": "whole" }
+  ],
+  "books": [
+    {
+      "name": "left and right pages set apart, at one size",
+      "pages": { "1": [0.2, 0.1, 0.9, 0.9], "2": [0.1, 0.1, 0.8, 0.9], "3": [0.2, 0.12, 0.88, 0.9], "4": [0.1, 0.1, 0.78, 0.85] },
+      "odd": [0.185, 0.085, 0.915, 0.915], "even": [0.085, 0.085, 0.815, 0.915], "whole": []
+    },
+    {
+      "name": "the smaller side grows to the bigger one's size",
+      "pages": { "1": [0.2, 0.2, 0.8, 0.8], "2": [0.1, 0.1, 0.9, 0.9] },
+      "odd": [0.085, 0.085, 0.915, 0.915], "even": [0.085, 0.085, 0.915, 0.915], "whole": []
+    },
+    {
+      "name": "a cover and a full-page picture stay whole",
+      "pages": { "1": "whole", "2": [0.1, 0.1, 0.8, 0.9], "3": [0.2, 0.1, 0.9, 0.9], "4": null, "7": "whole" },
+      "odd": [0.185, 0.085, 0.915, 0.915], "even": [0.085, 0.085, 0.815, 0.915], "whole": [1, 7]
+    },
+    {
+      "name": "one page only: both sides alike",
+      "pages": { "1": [0.1, 0.1, 0.9, 0.9] },
+      "odd": [0.085, 0.085, 0.915, 0.915], "even": [0.085, 0.085, 0.915, 0.915], "whole": []
+    },
+    { "name": "nothing to go by", "pages": { "1": "whole", "2": null }, "odd": [0, 0, 1, 1], "even": [0, 0, 1, 1], "whole": [1] }
+  ],
+  "samples": [
+    { "count": 5, "pages": [1, 2, 3, 4, 5] },
+    { "count": 24, "pages": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24] },
+    { "count": 300, "pages": [1, 2, 27, 28, 53, 54, 79, 80, 105, 106, 131, 132, 157, 158, 183, 184, 209, 210, 235, 236, 261, 262, 287, 288] }
+  ]
+}

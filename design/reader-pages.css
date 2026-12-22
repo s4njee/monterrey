@@ -1,0 +1,72 @@
+/*
+ * Clean pages and whole tables (backlog B3.3). Injected into every page of an
+ * EPUB by the web reader, the desktop and the app. tools/gen_tokens.dart
+ * copies this file to web/public/fonts/reader-pages.css and
+ * app/assets/reader-pages.css; edit it here.
+ *
+ * Readium CSS sets some of these with !important, so the rules below that must
+ * win say so too, with enough specificity to beat it.
+ */
+
+/* Wide tables keep their columns and scroll sideways, instead of being
+   squeezed or broken up one cell per line. */
+:root table {
+  display: block !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  border-collapse: collapse;
+}
+:root table > * {
+  max-width: none !important;
+}
+
+/* Code keeps its lines: long ones scroll sideways rather than wrap. */
+:root pre {
+  white-space: pre !important;
+  overflow-x: auto !important;
+  max-width: 100% !important;
+  overflow-wrap: normal !important;
+  word-break: normal !important;
+  -webkit-hyphens: none !important;
+  hyphens: none !important;
+}
+:root pre code {
+  white-space: inherit !important;
+}
+
+/* A heading stays with the text that follows it, and a paragraph leaves at
+   least two lines on each page, where the engine allows it. */
+:root h1, :root h2, :root h3, :root h4, :root h5, :root h6 {
+  break-after: avoid;
+  page-break-after: avoid;
+  break-inside: avoid;
+}
+:root p, :root li, :root blockquote {
+  orphans: 2;
+  widows: 2;
+}
+
+/* Pictures fit the page whole, and a figure keeps its caption with it.
+   The web reader scales text with zoom on the body, which scales vh too, so it
+   sets --monterrey-zoom to that zoom; the app scales the root font instead. */
+:root img, :root svg, :root video {
+  max-width: 100% !important;
+  max-height: calc(95vh / var(--monterrey-zoom, 1)) !important;
+  object-fit: contain;
+  break-inside: avoid;
+}
+:root svg {
+  height: auto;
+}
+:root figure {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+:root figure img, :root figure svg, :root figure video {
+  /* Leaves room on the page for a caption of a few lines. */
+  max-height: calc((95vh - 5em) / var(--monterrey-zoom, 1)) !important;
+}
+:root figcaption {
+  break-before: avoid;
+  page-break-before: avoid;
+}
