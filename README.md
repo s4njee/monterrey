@@ -151,6 +151,12 @@ Downloads queue with progress, pause and resume, carry on in the background, and
 restart. Set a storage limit: finished books go first, and books you're still reading are never
 removed.
 
+### Open a book without a server
+
+The app opens EPUB, PDF, CBZ and CBR files by itself: choose **Open a book** on the first screen, or
+open or share one to Cafe from another app. Your place, notes and highlights stay on the device. Sign
+in later, and an admin can add those books to the server with their notes.
+
 ### Share with family and friends
 
 Each person gets their own account, shelves, places and notes, and sees only the libraries you
@@ -178,7 +184,13 @@ read free and legally. Packages are 8–9 MB.
 | EPUB, including fixed layout (picture books, illustrated editions) | ✅ | ✅ | ✅ |
 | PDF | ✅ | ✅ | ✅ |
 | Comics: CBZ and CBR | ✅ | ✅ | ✅ |
-| Comics: CB7, CBT and folders of images | | | ✅ |
+| Comics: CB7, CBT and folders of images | ✅ | ✅ | ✅ |
+| Plain text, Markdown and web pages, as books with chapters | ✅ | ✅ | ✅ |
+| MOBI, AZW3 and FB2, with [Calibre](https://calibre-ebook.com) installed | ✅ | ✅ | ✅ |
+
+The phone and web readers get the last three from your server. The Docker image doesn't include
+Calibre: [deploy.md](deploy.md#kindle-and-fb2-books) says what to do. Without a server, the app opens
+EPUB, PDF, CBZ and CBR.
 
 Cafe reads **DRM-free** files. It doesn't remove copy protection.
 
@@ -255,7 +267,12 @@ Every setting is an environment variable, described in [.env.example](.env.examp
 - **Series and details:** comics and manga are grouped into series by their ComicInfo or file names.
   Admins can edit any book's details in the browser; edits survive rescans and never touch the file.
 - **Uploads:** set `MONTERREY_UPLOADS_DIR=/data/uploads` to drop EPUB, PDF and comic files into
-  Admin, up to 512 MiB each. Duplicates are refused by fingerprint.
+  Admin, up to 512 MiB each. They go in parts, and carry on after a dropped connection or a page
+  reload. Duplicates are refused by fingerprint.
+- **Moving in:** a Calibre library's series, tags, ratings and covers come with its folder.
+  **Admin → Move from Kavita** brings readers, places, lists, ratings and notes from a copy of
+  Kavita's database, and shows what matches first. **Your reading** saves and adds a reading history as
+  a Goodreads-style CSV.
 - **Scanning:** file watching picks up changes within seconds, and a full rescan runs every
   `MONTERREY_SCAN_INTERVAL` (6 hours). A missing file is kept for `MONTERREY_MISSING_GRACE`
   (30 days).
@@ -280,7 +297,7 @@ password. Tokens only work on the read-only catalog, and can be revoked under **
 
 Search runs on the server with [SQLite FTS5](https://www.sqlite.org/fts5.html). It indexes the text
 of EPUBs and PDFs locally, with no outside service. Scanned PDFs and image comics match by their
-details only, since there's no text recognition.
+details only, until an admin has a scanned PDF's text read under **Page text**.
 
 </details>
 

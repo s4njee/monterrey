@@ -81,6 +81,11 @@ cache folder (`~/.cache/dev.monterrey.desktop/`).
 
 ### Library folders and backups
 
+Plain text, Markdown and HTML files open as books with chapters. MOBI, AZW, AZW3, PRC and FB2 books
+need [Calibre](https://calibre-ebook.com) on this computer, which turns them into EPUBs; the original
+is never changed. A Calibre library's series, tags, ratings and covers are read from its folder.
+**Your reading** saves and adds a reading history as a Goodreads-style CSV.
+
 While Monterrey is open, registered folders are checked every two seconds. Missing mounts keep
 their book references until the source reconnects. **Book actions** lets you edit metadata or a
 cover, reveal the original, or hide the book. Explicitly opening a hidden source makes it visible again.

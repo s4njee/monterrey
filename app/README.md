@@ -8,6 +8,13 @@ Package Manager support and an iOS 15 or later deployment target. See
 Complete first-run setup on the server's web page. In the mobile app, enter the server's
 address and sign in. The Android emulator uses `10.0.2.2` for a server on the host machine.
 
+- **Open a book** on the first screen reads an EPUB, PDF, CBZ or CBR with no server. So does opening
+  one with Cafe from Files, email or a browser. These books have their own shelf, and their place,
+  highlights and notes stay on the device. After an administrator signs in, the shelf offers to add
+  them to the server with their notes. A CBR is kept, and later uploaded, as a CBZ.
+- When an administrator is signed in, sharing or dropping books on Cafe asks whether to **Add to
+  library**, and download them too, or **Only open here**. Other readers' books open on the device.
+- Drag a quote from the Quotes or Notes list into another app to take its title and author along.
 - Open a book or choose **Download** in Book Detail to keep a copy on the device. Use
   **Read online** for comic page streaming.
 - When the server is unreachable, pull to refresh to switch to the downloaded shelf.
