@@ -37,31 +37,43 @@ account on someone else's server.
 | Capability | App | Web | Desktop | Open work |
 |---|:---:|:---:|:---:|---|
 | EPUB, fixed-layout EPUB, PDF, CBZ, CBR | ✅ | ✅ | ✅ | |
-| CB7, CBT, folders of images | — | — | ✅ | B8.6 |
+| CB7, CBT, folders of images | ✅ | ✅ | ✅ | |
 | MOBI, AZW3, FB2, TXT, Markdown | — | — | — | B11.4, B11.5 |
 | Open a file without a server | — | — | ✅ | B11.3 |
-| Themes, warmth, fonts, margins, line spacing | ✅ | ✅ | ✅ | B3.1 |
+| Themes, warmth, fonts, margins, spacing, presets | ✅ | ✅ | ✅ | B3.1 |
+| Custom page colours, theme by time of day | ✅ | ✅ | — | Desktop not checked (B3.8) |
+| Fonts an admin uploads for everyone | ◐ Android 11 and later; iOS not checked | ✅ | — | B3.9 |
 | Letter, word and paragraph spacing, presets, own fonts | — | — | ✅ | B3.2, B3.9 |
-| Two-page spreads | ✅ | ✅ | ✅ | B3.10, B8.8 |
+| Two-page spreads | ✅ | ✅ | ✅ | B3.10 |
 | Highlights and notes in EPUBs | ✅ | ✅ | ◐ new ones stay on this device | B7.6 |
-| Highlights in PDFs | — | — | ◐ this device only | B6.5, B6.6 |
+| Highlights in PDFs | ◐ Android 15, or 12 and later with updates; iPad touch not checked | ✅ | ◐ local books on this device only | B6.6, B7.6 |
+| PDF page fit, dark pages, cropped margins | ✅ | ✅ | ◐ not checked | B6.2 |
+| PDF as flowing text | ✅ | ✅ | ◐ not checked | |
+| Text from scanned PDFs | ✅ | ✅ an admin starts it | — | |
 | Bookmarks and page notes | ✅ synced | — | ◐ this device only | B4.2 |
 | Footnotes in place, Back after a jump, image viewer | ✅ | — | — | B4.1 |
-| Printed page numbers | ◐ | — | — | B4.1, B4.3 |
+| Printed page numbers | ✅ | — | — | B4.1 |
+| Installed dictionaries, translate, words you looked up | ✅ iOS menu not checked | ✅ | ◐ words stay on this computer | B4.6 |
 | Search in EPUBs and PDFs | ✅ | ✅ | ✅ | |
 | Notes from every book on one page | ✅ | — | — | B7.1 |
-| Comic fit choices, thumbnail grid | — | ✅ | ✅ | B8.1, B8.3 |
-| Next issue at the end of a comic | — | — | ◐ same folder | B10.2 |
-| Browse by decade | — | ✅ | ✅ | B9.2 |
-| Series pages, filters, editing metadata | — | — | ◐ filters and edits for local books | B10.1, B10.4, B10.5 |
+| Comic fit choices, thumbnail grid | ✅ | ✅ | ✅ | |
+| Webtoons, backgrounds, picture adjustments, magnifier | ✅ | ✅ | ✅ | |
+| Panel by panel | ✅ | ✅ | ✅ | — |
+| Next book in a series, decade or list | ✅ | ✅ | ✅ | |
+| Browse by decade | ✅ not timed on an iPad | ✅ | ✅ | B9.2 |
+| Free comics to keep, links to free manga | ✅ | ✅ | ◐ not seen in its window | B9.5, B9.7 |
+| Series pages, home shelves, filters | ✅ | ✅ | ✅ | |
+| Reading lists | ◐ no CBL import | ✅ | ✅ | |
+| Ratings, diary, statistics | ✅ | ✅ | ✅ | B11.8 |
+| Editing metadata | — | ✅ admins | ◐ local books, one at a time | |
 | Read aloud | — | — | — | B15.5 |
 | Offline reading | ✅ | — | ✅ | B12.1 |
-| Keyboard | — | ✅ | ✅ | B5.1 |
+| Keyboard | ✅ | ✅ | ✅ | B5.1 |
 | OPDS catalogs from other servers | — | — | ✅ | B13.3 |
 
 **The server** has accounts, per-library access, sync, full-text search, OPDS, nightly backups,
 disk limits and, in uncommitted work, libraries set up in the browser and a published image
-workflow. It has no series records, invites, single sign-on, reading lists or resumable uploads.
+workflow. It has no invites, single sign-on or resumable uploads.
 
 **Releases:** there is no release of any part yet. The public repository's last CI run
 (9 December) failed.
@@ -154,6 +166,16 @@ Nightly backups stay on the same disk as the database.
 - [ ] `MONTERREY_BACKUP_COMMAND` runs after each backup, for example to copy it to a bucket or
   another computer. A failure shows in Admin.
 
+**B1.11 — Devices notice a restored server (P1, S)** · New
+After a restore, devices kept a sync position the server hadn't reached yet, and silently missed
+changes until it had.
+- [x] The app and the desktop read everything again after a restore, and send back what they have that
+  is newer than the backup. Deletions aren't repeated, so a restore can undo one.
+  *22 December 2026:* `restored_server_test.dart` (app), `restored_server.rs` (desktop),
+  `TestSyncCursorAheadOfTheFeed` and `TestRestoreKeepsTheCurrentDatabase` (server). The app's sync
+  code was also run against a real server through a backup and a restore. The desktop was tested
+  against a stand-in server only. The browser keeps no sync position.
+
 ---
 
 ## Epic 2 — Proven on real devices
@@ -182,6 +204,11 @@ iPhone or a physical Android device. Whatever breaks becomes a story here.
 - [ ] An automated test opens an EPUB mid-chapter, then rotates, resizes and opens the sidebar
   20 times. It ends in the paragraph where it started.
 - [ ] A PDF, a comic and a fixed-layout EPUB end on the same page, or the spread that holds it.
+  *21 December 2026:* fixed on the way: in the app on Android, opening the settings sidebar could
+  leave an EPUB stopped between two columns. Readium kept a page width from partway through the
+  change; `page-width.js` now passes on every resize. On the tablet emulator (landscape) the width
+  was stale after 13 of 24 openings and closings before, and after none of 24 since. Page turns, an
+  uploaded font and rotation also lined up. The automated tests above are still to do.
 
 **B2.4 — The same sentence on another device (P1, S)** · was R6.2, A1.1, desktop SRV-4, SD0.2, SD2.3
 - [ ] A position saved on a real iPad opens at the same sentence on the desktop, the web and
@@ -218,36 +245,132 @@ iPhone or a physical Android device. Whatever breaks becomes a story here.
 ## Epic 3 — Pages and type
 
 **B3.1 — The book's own design, and a system font (P1, M)** · was R2.2
-Today there are four bundled fonts plus "Book's own", and Literata with the publisher's styles off
-is the default.
+There are four bundled fonts, System and "Book's own". Literata with the publisher's styles off is
+the default.
 - [ ] Decide whether a book's own font becomes the default (see [Decisions](#decisions-needed)).
-- [ ] Add a **System** font. Grey out "Book's own", with the reason, when a book names no font.
-- [ ] Text in a script the font lacks falls back per character, with no empty boxes.
+- [x] Add a **System** font. Grey out "Book's own", with the reason, when a book names no font.
+  *21 December 2026:* **System** is in the font list on the web, the desktop and the app, and the
+  server keeps it as a choice. It is `system-ui` on the web and the desktop, Roboto on Android
+  and San Francisco on Apple devices. A book names a font when it carries a font file, declares one
+  with `@font-face`, or asks for a family by name. Generic families such as `serif` don't count.
+  The web and the app share these rules in [design/book-fonts.json](design/book-fonts.json)
+  (`bookFonts.test.ts`, `book_fonts_test.dart`). When the book names no font, "Book's own" is
+  greyed out, with "This book doesn't name a font, so it reads in Literata." under it, and a
+  reader who had chosen it reads in Literata. In a browser, Persuasion from the sample library
+  and a test book with no named font showed it greyed out with the reason, and the EPUB 3
+  fidelity fixture, which names Noto Sans CJK JP, left it on. The app's list is checked in
+  `reading_fonts_test.dart`. Readium quotes the family it's given. On an Android 16 emulator's
+  WebView, a quoted `"sans-serif"` draws in Roboto. Not checked: the desktop app's own window, and
+  `-apple-system` on an iPhone or iPad.
+- [x] Text in a script the font lacks falls back per character, with no empty boxes.
+  *21 December 2026:* on the web and the desktop, each reading font is now a quoted family
+  followed by `serif` or `sans-serif`. This also fixed Source Serif 4: unquoted, it wasn't
+  valid CSS, so the web had been showing it as Times New Roman. In Chromium, a test book with
+  Latin, Greek, Cyrillic, Japanese, Chinese, Korean, Arabic, Hebrew, Devanagari, Thai and symbols
+  showed every line in Source Serif 4, with the device's fonts for the rest, and no boxes. The app
+  passes one family to Readium, and the WebView falls back per character from it. Not yet checked
+  in the app with that book.
 
 **B3.2 — Finer type controls in the app and on the web (P1, M)** · was R1.3, R1.4, R2.4, R2.5, R7.3, TXT-2, TXT-8
-The desktop has letter, word and paragraph spacing and named presets. The app and web have line
-spacing, justification and hyphenation.
-- [ ] The desktop's spacing controls and presets work in the app and on the web, and sync.
-- [ ] An **Easier to read** preset sets Atkinson Hyperlegible, wider spacing and no justification.
-- [ ] Bold Text on iOS and Android is followed, with a switch, using real bold weights.
-- [ ] Reset asks first when it would change more than three choices.
-- [ ] The web says when a book's own styles can't be switched off.
+Letter, word and paragraph spacing and the shared presets sync between the web, the desktop and the
+app. Presets a reader saves are kept only on the desktop.
+- [x] The desktop's spacing controls and presets work in the app and on the web, and sync.
+  *21 December 2026:* paragraph, letter and word spacing are now synced settings
+  ([design/reading-settings.json](design/reading-settings.json), checked by the server, and
+  `TestReaderSettingsAndReadingSpeed`). They appear under Customize on the web and in the app,
+  and the desktop uses them as its defaults. 0 leaves the book's own spacing. The app doubles
+  letter spacing for Readium, which halves it, so all three clients space text the same. Four
+  presets are shared from the same file: Easier to read, Large print, Compact and Low light.
+  Choosing one sets its values as ordinary choices, which sync. In a browser, the sliders and
+  presets reached the page, and the server held the values afterwards. The app is checked in
+  `reading_customize_test.dart`. Presets a reader saves on the desktop still stay on that device.
+  A server older than this change refuses the new fields, so update the server first.
+- [x] An **Easier to read** preset sets Atkinson Hyperlegible, wider spacing and no justification.
+  *21 December 2026:* it sets Atkinson Hyperlegible, line spacing 1.9, letter spacing 0.04 em,
+  word spacing 0.12 em, paragraph spacing 1 em, and turns off justification and hyphenation. It
+  is the first preset on the web, the desktop and the app. Checked in a browser on Persuasion.
+- [x] Bold Text on iOS and Android is followed, with a switch, using real bold weights.
+  *21 December 2026:* when the system's Bold Text is on, the app asks Readium for weight 600.
+  **Follow Bold Text** in the reading settings turns this off on that device. The bundled fonts
+  are variable, and the app now declares each one at weights 400, 600 and 700. Before, it
+  declared them at 400 only, so the WebView faked every bold, including bold in books. Covered
+  by `reading_customize_test.dart`. Not yet checked on a device with Bold Text on.
+- [x] Reset asks first when it would change more than three choices.
+  *21 December 2026:* on the web, the desktop and the app, Reset to defaults asks first above
+  three choices, offering **Reset** and **Keep my settings**. At three or fewer it resets at once.
+  Checked in a browser with 7 choices (Keep, then Reset) and with 1, and in
+  `reading_customize_test.dart`.
+- [x] The web says when a book's own styles can't be switched off.
+  *21 December 2026:* the browser can't switch them off, so Customize on the web says so, and
+  says that the app can. The desktop's typography modes already explain which of the book's
+  styles stay.
 
 **B3.3 — Clean pages, whole tables (P0, M)** · was R3.2, PR-10, SRV-14
 On tablets, Readium turns a wide table into one cell per line, and long lines of code wrap.
-- [ ] Wide tables and code scroll sideways in the app and on the web, from one shared stylesheet.
-- [ ] Headings don't end a page, and single lines aren't stranded where the engine allows it.
-- [ ] Pictures fit the page whole, with their captions where possible. SVG figures open full
-  screen like other images.
+- [x] Wide tables and code scroll sideways in the app and on the web, from one shared stylesheet.
+  *21 December 2026:* the stylesheet is [design/reader-pages.css](design/reader-pages.css).
+  `tools/gen_tokens.dart` copies it into the web (`web/public/fonts/reader-pages.css`) and the
+  app (`app/assets/reader/pages.css`), and `--check` fails if a copy is out of date. The web and
+  the desktop add it to every page of a reflowable book. The desktop's security policy allows it,
+  and the desktop no longer breaks words inside table cells. The app adds it through Readium's CSS
+  injection, next to `paper.css`. Fixed-layout books don't get it. Checked in a browser on a test
+  book at 820 and 1300 px. The 12-column table kept each row on one line and scrolled sideways
+  (861 px of content in a 705 px column), and the long code kept its lines and scrolled. On an iPad
+  simulator, a table with a header row still broke into one cell per line: a rule in the reader
+  plugin's own stylesheet. `paper.css` now undoes it. The test table then kept its rows and columns,
+  and the code its lines, on the iPad simulator and the Android emulator. Not checked on real devices.
+- [x] Headings don't end a page, and single lines aren't stranded where the engine allows it.
+  *21 December 2026:* in the same stylesheet, headings are kept with what follows, and
+  paragraphs, list items and quotes keep at least two lines on each page. Checked in the browser
+  that the rules apply. Whether a page honours them is up to the engine's columns.
+- [x] Pictures fit the page whole, with their captions where possible.
+  *21 December 2026:* pictures are limited to the page's width and height. A picture in a
+  figure leaves room for a few lines of caption, and the figure isn't split across pages. On the
+  web, the toolkit scales text with zoom, which also scaled Readium's own picture limit, so at
+  119% text a tall picture ran past the page. The web now gives the page its zoom
+  (`pageZoom.ts`), and the limit is divided by it. In the browser, a 3000 px tall figure is now
+  823 px high, with its caption below it on the same 950 px page. Before, it was 979 px, and the
+  caption fell to the next page. The app's Readium scales the root font instead, so it needs no
+  zoom fix.
+- [ ] SVG figures open full screen like other images.
+  *21 December 2026:* still open. Only the app opens pictures full screen; the web has no picture
+  viewer. Flutter can't draw SVG, so a tapped `.svg` figure would fail to load. The app also
+  isn't told about taps on SVG drawn inline in the page: Android only listens for `img`, and on
+  iOS, Readium only reports images. This needs an SVG package for the app
+  (`flutter_svg` or `jovial_svg`), plus a tap script for inline SVG on Android and iOS.
 
 **B3.4 — Right-to-left and vertical books in the app (P1, L)** · was R3.4, F1.2
 The web and the desktop passed the Linux checks for Arabic and vertical Japanese.
 - [ ] Arabic, Hebrew and vertical Japanese books read and turn the right way on iOS and Android.
-- [ ] Right-to-left fixed-layout books show paired pages on Android, where they show one today.
+  *21 December 2026:* Android done; iOS not yet checked. On an Android 16 tablet emulator, with
+  test books made for this, Arabic and Hebrew start at the right. Their columns run right to left,
+  and a tap on the left turns forward. Vertical Japanese is set vertically and starts at the right.
+  Readium for Android always scrolls vertical text and ignores taps on it, so taps there only
+  showed the controls. Now an injected script (`app/assets/reader/vertical-taps.js`) scrolls the
+  text a screen at a time on an edge tap, keeping a line of overlap. At a chapter's start or end
+  it lets the tap through, and the app turns to the next or previous chapter (`EdgeTaps` in
+  `tap_zones.dart`). Checked on the emulator: two forward taps moved two screens, and taps went
+  back past the start of chapter 2 to the end of chapter 1 and forward again. A tap in the middle
+  still shows the controls. Swipes couldn't be checked: on this emulator, adb swipes turn no book,
+  left to right or not. The progress slider stays left to right, as on the web. Covered by
+  `rtl_vertical_test.dart`.
+- [x] Right-to-left fixed-layout books show paired pages on Android, where they show one today.
+  *21 December 2026:* the app's Android manifest now sets `supportsRtl`. Readium sets a
+  right-to-left layout on its pager for these books, but Android ignored it without that flag, so
+  the two pages sat left to right. Readium's changelog leaves the flag to apps. Auto now shows two
+  pages in landscape, as on the web. On the emulator the cover showed alone on the left (the
+  right-hand page in a right-to-left book), then 3 | 2, 5 | 4, 7 | 6. Taps on the margins beside
+  the pages now turn a whole spread. The plugin turned a fixed-layout book one page of the
+  reading order at a time, so from 3 | 2 "forward" went to page 3 and nothing moved. This also
+  affected left-to-right spreads. Covered by `rtl_vertical_test.dart`; left-to-right spreads were
+  not rechecked on the device.
 
 **B3.5 — Fixed-layout zoom that stays (P2, M)** · was R3.5, F1.2
 - [ ] The app can fit a fixed-layout page to the width, and remembers its zoom per book, as the web
   does. Checked on iOS.
+  *21 December 2026:* left for now. flutter_readium can't read or set a fixed-layout page's zoom
+  on either system: the pinch happens inside Readium's own view. It needs either the app's own
+  zoom around that view, or a change to the plugin (B5.5).
 
 **B3.6 — Settings for one book (P2, M)** · was S5.1.1
 The desktop separates this book from the defaults.
@@ -260,19 +383,71 @@ The desktop separates this book from the defaults.
 
 **B3.8 — Page colours of your own, and by time of day (P2, M)** · was SRV-18, THM-3 · partly new
 The desktop has palettes you can edit and share.
-- [ ] Custom page and text colours work in the app and on the web, warn about poor contrast, and
+- [x] Custom page and text colours work in the app and on the web, warn about poor contrast, and
   sync.
-- [ ] *New:* a schedule changes the page theme and warmth at set times or at sunset. Sunset uses a
+  *21 December 2026:* done for the web and the Android app; iOS not checked. A new page theme,
+  Custom, uses the reader's own page and text colours. They sync as `pageColors` with the other
+  reading settings, and the server rejects anything but #RRGGBB. The reading settings keep a
+  Custom swatch and one row, "Custom colours and schedule", which opens a Page colours window.
+  That keeps the sidebar short. Editing a colour there picks Custom. The web uses the browser's
+  colour pickers; the app uses hue, saturation and lightness sliders and a hex field. Below 4.5:1
+  (WCAG AA) both warn, e.g. "Contrast 1.6:1: text may be hard to read." While the colours are that
+  poor, the reader's controls and the window switch to black or white text, so the colours can
+  still be put right; the page keeps them. Checked in Chromium at 1300 px: the page took the
+  colours, the warning showed at 1.6:1, the controls stayed white, and the server stored them.
+  Checked on the Android tablet emulator: the colours synced from the web, the warning showed,
+  the controls stayed legible, and fixing the text colour restored the page. Covered by
+  `server_test.go`, `pageSchedule.test.ts`, `page_schedule_test.dart` and
+  `page_colours_window_test.dart`. The desktop keeps its own palettes for the app's look.
+- [x] *New:* a schedule changes the page theme and warmth at set times or at sunset. Sunset uses a
   place you choose, never your location.
+  *21 December 2026:* done for the web and the Android app; iOS not checked. In the Page colours
+  window, "Change by time of day" sets a Day and a Night look: a page colour, including Custom,
+  and a warmth each. They switch at set local times, or at sunrise and sunset for a place
+  chosen from 61 cities or typed in as latitude and longitude. Sunrise and sunset are worked out
+  on the device (the Almanac for Computers method). Five almanac cases in
+  `design/reading-settings.json` check the web and the app to within 4 minutes, including polar
+  night and midnight sun in Tromsø; both agree within a minute. While a schedule is on, the
+  page swatches and warmth are greyed out. A caption says "Night now · day from 3:47 PM". The
+  open reader switches at the change. The schedule syncs as `themeSchedule`. Checked in
+  Chromium: set times turned the page to Night and then to Custom. With Tokyo picked, the window
+  said it was night there, with day from 3:47 PM local time, matching Tokyo's 06:47 sunrise. The
+  emulator picked up the same schedule from the server.
 
 **B3.9 — Fonts of your own (P2, M)** · was SRV-18, TXT-7
 - [ ] An admin uploads a font (TTF, OTF or WOFF2), and it appears in the web and app font lists.
   The app downloads it once for offline use.
+  *21 December 2026:* done on the web and Android; iOS builds and opens books in a simulator, but an
+  uploaded font hasn't been seen in a page there. The
+  admin page has a Fonts section (add, list, remove; 10 MB each). A TTF, an OTF and a WOFF2 each set
+  a book's text in Chromium and on the Android tablet emulator (landscape). The app downloaded each
+  once, and the TTF still worked after a restart with the server stopped. Tests cover the upload
+  rules, a failed download, offline and removal. A removed font falls back to Literata. A font that
+  arrives while a book is open can be picked the next time a book opens.
+  Limits: Readium only loads the app's own assets, so Android needs version 11; older ones don't
+  list uploaded fonts. Each file is one face, so bold and italic are made from it. The app's list
+  shows a WOFF2's name in the app's own face. The desktop keeps its own fonts (B3.2).
+  On iOS, `ReaderBundle` in `AppDelegate.swift` gives Readium the kept files. Still to check on an
+  iPad: a book in each font format.
 
 **B3.10 — Better choices on small tablets (P1, S)** · was PR-15, R2.3
-- [ ] Decide the width below which **Pages: Auto** keeps one page, so an iPad mini held sideways
+- [x] Decide the width below which **Pages: Auto** keeps one page, so an iPad mini held sideways
   doesn't get two narrow columns. The web follows the same rule.
+  *21 December 2026:* 1150 points, for text, in the app and on the web
+  ([design/spreads.json](design/spreads.json), `minTextWidth`). The iPad mini and the 9.7 and
+  10.2-inch iPads held sideways get one page; 11-inch iPads and larger keep two. Comics and
+  fixed-layout books still pair from 900, because their pages scale to fit. Checked on the Android
+  emulator at 1133 × 744 and 1180 × 820, and in Chromium at those sizes and at 1149 and 1150.
+  **Two pages** can still be chosen.
 - [ ] Normal margins hold about 66 characters at larger sizes on the iPad, where they run short.
+  *21 December 2026:* fixed in the app. The stylesheet reaches an iPad simulator, but line lengths
+  haven't been measured on an iPad. The screen ran out of width while
+  the side margins stayed fixed; now they give way first, down to 16 points. On the Android emulator
+  at an iPad mini's size, upright, full lines averaged 62, 62, 62, 60.5 and 54 characters at 17, 19,
+  21, 23.5 and 26 px (before: 62, 62, 60.5, 54 and 50). Line breaks cost about 4 of the 66. Phones
+  keep their margins. Readium's stylesheet also stopped every line near 80 characters, so Slim and
+  Minimal couldn't fill one wide page; `paper.css` lifts that (Minimal 79 to 114, Slim 78 to 90).
+  The web still runs short upright at the same size: 60.5, 53 and 48 at 21, 23.5 and 26 px.
 
 **B3.11 — Reading aids (P2, M)** · New
 - [ ] A reading ruler dims the page except for a band of one to five lines. It moves with a tap, a
@@ -305,8 +480,29 @@ The server and app sync them. The web shows none, and the desktop keeps its own 
   only on this computer stay here.
 
 **B4.3 — Printed page numbers in the app's EPUBs (P1, S)** · was PR-5
-- [ ] Go to page is in Contents as well as the footer.
-- [ ] The footer shows the printed page for EPUBs with a page list, as it does for PDFs.
+- [x] Go to page is in Contents as well as the footer.
+  *21 December 2026:* above the chapters, for every format that has Contents. Checked on the
+  Android emulator beside the page; the phone's sheet has a test only.
+- [x] The footer shows the printed page for EPUBs with a page list, as it does for PDFs.
+  *21 December 2026:* done on Android and iOS. The footer reads "Page 213 · 14 of 300", or
+  "Page 213–214" when a page starts partway down the screen. Contents and the Back pill use the same
+  numbers. An injected script (`app/assets/reader/printed-page.js`) reports which ids are on the
+  screen, and the app finds the pages among them. Checked on the Android emulator with a test book
+  (`printed_pages` in `tools/sample-library/make_fixtures.py`), in pages and scrolling: roman numerals,
+  pages that run on into the next file, plain anchors and hidden markers. Go to page used to open
+  the chapter's start when the book hides its page markers; now it opens the page. Fixed-layout
+  books take the number from the file, which has a test only. Bookmarks, notes and search
+  results still give the app's own page numbers.
+  On iOS, flutter_readium 0.10.1 accepts injected CSS and scripts but never adds them to the page, so
+  `paper.css` and `pages.css` (B3.3, and the line length in B3.10) didn't reach the iPad either. Now
+  the app writes the plugin's own page script with ours after it, and `ReaderBundle` in
+  `AppDelegate.swift` gives the plugin that file (`ios_page_script.dart`, `page_files.dart`). The
+  script was checked in WebKit 27.2 on Linux with Readium's stylesheets: every screen of the test
+  book, in one and two columns, scrolling and right to left, had the right pages, and fixed-layout
+  pages were left alone. Then checked on an iPad Air 11-inch simulator (iOS 27.2), not a real iPad:
+  the footer and the Back pill matched the printed pages in the text, a book without a page list
+  still read "Page 3 of 15", and lines ran nearly edge to edge with Minimal margins. A fixed-layout
+  book wasn't tried there.
 
 **B4.4 — Contents that shows where you are (P1, S)** · was R4.6
 The shared web contents already nests sections and marks the current one.
@@ -318,17 +514,43 @@ The shared web contents already nests sections and marks the current one.
   and nothing. The choice is remembered.
 
 **B4.6 — Dictionary and translation (P1, M)** · was R4.7, F6.2, PAR-5, desktop DICT-1 · partly new
-Today iOS uses its own Look Up, and other devices open Wiktionary.
-- [ ] macOS opens its Dictionary app.
-- [ ] Dictionary files you install (StarDict) work offline on Android, the web and the desktop, in
+Without a dictionary installed, iOS shows its own, macOS opens Dictionary, and other devices open
+Wiktionary or another app.
+- [x] macOS opens its Dictionary app.
+  *21 December 2026:* checked on a Mac with a debug build in a scratch profile: **Look up** opened it.
+- [x] Dictionary files you install (StarDict) work offline on Android, the web and the desktop, in
   a small panel over the page.
+  *21 December 2026:* an admin adds them on the admin page, and the app downloads them by itself, as it
+  does fonts, so they work offline there and on iOS too. The web asks the server. The desktop adds its
+  own from Settings. Archives can be .zip, .tar, .tar.gz, .tar.bz2 or .tar.xz. Look-up also
+  tries simple English word forms (hours, hour), from [design/lookup.json](design/lookup.json).
+  Checked with two small test dictionaries in Chromium, on the Android tablet emulator with the server
+  unreachable, on an iPad simulator, and on the desktop on Linux and a Mac. Not tried with a large
+  published dictionary, and the desktop's file picker hasn't been clicked through.
 - [ ] *New:* **Translate** a selection through the system's translator. Where there is none, it
   opens a service you choose, after asking once before any text leaves the device.
-- [ ] On Android, the selection clears when search opens over it. Look up is checked on iOS.
+  *21 December 2026:* on Android it uses an installed translator (Google Translate, DeepL or
+  Microsoft); otherwise it asks once, then opens Google Translate, DeepL or Bing. Asking first was
+  checked on the Android emulator, in Chromium and on the desktop; no translator app was installed to
+  try. The desktop always uses a service, on macOS too. iOS keeps the Translate in its own menu.
+  Still to do: on an iPad, press and hold a word and see Translate and Look up in that menu.
+- [x] On Android, the selection clears when search opens over it. Look up is checked on iOS.
+  *21 December 2026:* it clears for search and for Look up, checked on the Android emulator. On an iPad
+  simulator Look up showed the panel, and **System dictionary** opened Apple's, which has nothing
+  installed there. The check ran the menu's action, without a finger on the menu.
 
 **B4.7 — Words you looked up (P2, M)** · New
-- [ ] Looked-up words are kept with their sentence and book, if you turn it on.
-- [ ] A list reviews them as flash cards and exports to CSV for Anki.
+- [x] Looked-up words are kept with their sentence and book, if you turn it on.
+  *21 December 2026:* **Keep words I look up** is off at first and set on each device. Words sync
+  between the web and the app. The desktop keeps its own on that computer, in its backups. Checked in
+  Chromium, on the Android emulator (a word kept with no server reached it later) and on the desktop
+  on Linux and a Mac. On iOS only the switch was seen.
+- [x] A list reviews them as flash cards and exports to CSV for Anki.
+  *21 December 2026:* **Words** is linked from the library on the web and desktop, and from Notes and
+  Settings in the app. A word you know comes back after longer and longer gaps; one you miss comes
+  back in the same review ([design/words.json](design/words.json)). Cards were checked in Chromium, on the Android emulator
+  and on the desktop. The CSV was checked in Chromium, and up to the share sheet on Android. It hasn't
+  been imported into Anki, and the desktop's save window hasn't been tried.
 
 ---
 
@@ -336,79 +558,185 @@ Today iOS uses its own Look Up, and other devices open Wiktionary.
 
 **B5.1 — Keyboards and page turners (P0, M)** · was TAB-2
 The app has no keyboard support. Page turners send arrow or Page Up and Page Down keys.
-- [ ] Arrows, Space, Page Up and Page Down turn pages in every format, the right way for
+- [x] Arrows, Space, Page Up and Page Down turn pages in every format, the right way for
   right-to-left books. Home and End go to the ends of the chapter.
-- [ ] Shortcuts open search, Contents and bookmarks and change the theme; Esc closes a panel. The
+- [x] Shortcuts open search, Contents and bookmarks and change the theme; Esc closes a panel. The
   system's shortcut list shows them.
 - [ ] Nothing fires while you type. Checked with a keyboard case and one cheap Bluetooth remote.
 
+*21 December 2026:* the app, on Android and iOS. The letters are the web reader's, and **?** lists
+them. On the Android tablet emulator, with a virtual Bluetooth keyboard and remote: text, scrolled,
+Arabic, vertical Japanese and right-to-left fixed-layout EPUBs, a comic and a PDF. Typing in search
+turned no pages, and Android's own shortcut list showed the keys. Vertical text used to jump a whole
+chapter on a key; it now moves by a screen. On an iPad Air simulator the app's key commands were run
+from inside the app (a text and an Arabic EPUB, a PDF and a comic), so key presses themselves are
+unproven there. **Not checked:** a real keyboard case or remote, and the list an iPad shows while
+Command is held.
+
 **B5.2 — Volume buttons turn pages on Android (P1, S)** · was PR-16, TAB-3, R4.1
-- [ ] Off by default, and only while a book is open.
+- [x] Off by default, and only while a book is open.
+
+*21 December 2026:* Android app, in Reading settings. Turned pages in an EPUB and a PDF on the
+emulator; with no book open the buttons still change the volume.
 
 **B5.3 — Choose your tap zones (P2, M)** · was TAB-1 · after B5.5
-- [ ] **Sides** as now, **Either side turns forward** for one hand, or **Off**.
+- [x] **Sides** as now, **Either side turns forward** for one hand, or **Off**.
+
+*21 December 2026:* the app: **Tap the sides to** turn either way, turn forward, or do nothing, kept
+per device. It needed no change to the plugin. Checked on the Android emulator in text and
+right-to-left fixed-layout EPUBs, and "do nothing" in a comic and a PDF; all three in a text EPUB on
+the iPad simulator. **Not checked on a device:** "turn forward" in a comic or a PDF (unit tests
+only). A link right at the side of a fixed-layout page doesn't open unless the usual zones are set.
+Seen on the way, and older than this: in a right-to-left fixed-layout book on Android a slow swipe
+forward doesn't turn the page; a quick flick does.
 
 **B5.4 — Trackpad and mouse in the app (P2, M)** · was TAB-19
-- [ ] The pointer hides while still, a scroll turns pages, covers respond to hover, and a
+- [x] The pointer hides while still, a scroll turns pages, covers respond to hover, and a
   secondary click opens a book's menu.
+
+*21 December 2026:* the app. Checked with a virtual mouse on the Android emulator: an EPUB, a comic
+(Ctrl and the wheel zooms, the wheel alone moves about a zoomed page) and the library. iPadOS hides
+a still pointer itself. **Not checked:** any trackpad, and anything of this on an iPad.
 
 **B5.5 — Decide on a fork of flutter_readium (P0, S)** · New: a spike gathering limits found separately
 These all wait on changes inside the plugin: tap zones and slides for EPUBs (B5.3, B3.12), dark PDF
-pages and fit-page on Android (B6.2, B6.3), right-to-left pairs on Android (B3.4), and clearing a
-selection (B4.6).
-- [ ] List each change, its size on each system, and whether the plugin's maintainers would take
+pages and fit-page on Android (B6.2, B6.3), and fixed-layout zoom that the app can set and keep
+(B3.5). Clearing a selection on Android (B4.6) and right-to-left pairs (B3.4) turned out to
+need no change to the plugin.
+- [x] List each change, its size on each system, and whether the plugin's maintainers would take
   it. Decide between sending them upstream, keeping a small fork, or living without.
-- [ ] If it's a fork, pin it and write down how to follow new releases.
+- [x] If it's a fork, pin it and write down how to follow new releases. *(No fork, so nothing to pin.)*
+
+*21 December 2026:* the spike says **don't fork**. Most of the list needs no change to the plugin,
+or a small one that could go upstream.
+
+| Wanted | Where the limit is | Size | Then |
+|---|---|---|---|
+| Tap zones (B5.3) | Nowhere | — | Done in the app |
+| Slides for EPUBs (B3.12) | The plugin's Dart side drops the `animated` flag that its native side takes | One line on each call | Send upstream. The app already works round it |
+| Fit page on Android (B6.2) | Readium ignores "page" but offers a hook to set it (`onConfigurePdfView`), which the plugin leaves empty | A few lines in the plugin | A report is drafted in [docs/upstream](docs/upstream/flutter-readium-pdf-fit-contain.md), not filed. Done from the app since, with no change to the plugin |
+| Dark PDFs (B6.3) | The plugin has no such setting. On Android the same hook, or a colour filter on the view, would do | Small on Android; iOS not looked at | Done from the app since, on both. Upstream has an open request, #386 |
+| Fixed-layout zoom (B3.5) | Readium's Kotlin zoom view is `internal` | Medium | The app's own zoom, or live without |
+
+The plugin releases about weekly and merges outside pull requests, some the same day and some after
+three weeks, so small changes sent there have a fair chance. Nothing has been sent.
 
 **B5.6 — Split View, Stage Manager and split screen (P1, M)** · was TAB-11, F8.4
 - [ ] The app works at any window size, keeps its place through resizing (B2.3), and moves between
   one and two pages by the usual rule. Checked beside Notes on an iPad and in Android split screen.
 
+  *21 December 2026:* works in Android split screen on the emulator, side by side and stacked, with
+  an EPUB, a PDF, a comic and the library. Four things were fixed: an EPUB lost its place when only
+  the height changed; small covers overflowed on a narrow shelf; white bands showed around the page
+  in a split window; and the bottom bar hid the top of the last line, in any window. An EPUB went
+  through four stacked splits and back without moving. On the iPad simulator the app's window was
+  resized from inside the app, and an EPUB, a PDF and a comic kept their place. Still open: beside
+  Notes on an iPad, in real Split View and Stage Manager.
+
 **B5.7 — Two books at once (P2, M)** · was TAB-12
 - [ ] Spike first: can Flutter open a second window on iPadOS and Android? If so, each window keeps
   its own book and place.
+
+  *21 December 2026:* spike stopped partway, at the owner's word. Android can open a second window
+  of the app, with its own library and book. But flutter_readium keeps one open book for the whole
+  app: once the second window opened an EPUB, the first one's page went blank and stayed so. Its iOS
+  code also holds a single book. Comics are drawn by the app itself and don't share that limit, but
+  two comics side by side weren't tried. iPadOS wasn't tried: Flutter's template turns multiple
+  windows off (`UIApplicationSupportsMultipleScenes`), as this app does.
 
 ---
 
 ## Epic 6 — PDFs
 
 **B6.1 — The Android landscape bug (P0, S)** · was PR-9
-- [ ] Reproduce the PDF that drew below its frame on 9 December. Fix it or report it to the plugin,
+- [x] Reproduce the PDF that drew below its frame on 9 December. Fix it or report it to the plugin,
   with a test file in the sample library.
 
+  *21 December 2026:* fixed in the app, with no change to the plugin. Readium's Android PDF view
+  ignores "fit page", so in landscape a page filled the width and ran off the screen. The app now
+  sets the fit itself through a hook Readium leaves for it. Checked on the Android 16 tablet
+  emulator. The test file is `field-guide.pdf` in the sample library. The report in
+  [docs/upstream](docs/upstream/flutter-readium-pdf-fit-contain.md) is still only a draft.
+
 **B6.2 — Fit and zoom for PDFs in the app (P1, M)** · was PR-10, TAB-13, F1.1 · after B5.5
-- [ ] Choose fit page or fit width on both systems. Android always fits the width today.
+- [x] Choose fit page or fit width on both systems. Android always fits the width today.
 - [ ] Pinch, double-tap and panning work on real tablets. A two-column page is readable in
   portrait.
 
+  *21 December 2026:* **Page fit** in Reading settings, kept per book. On the Android emulator,
+  double-tap zooms in steps and dragging moves the page, and a two-column A4 page is readable in
+  portrait, more so with its margins cropped. Still open: pinching, and all of it on a real tablet.
+
 **B6.3 — Dark PDF pages (P1, M)** · was PR-11 · after B5.5
-- [ ] With a dark theme, PDF pages can go dark while figures keep recognisable colours, in the app,
+- [x] With a dark theme, PDF pages can go dark while figures keep recognisable colours, in the app,
   on the web and on the desktop. Where a view can't do it, the page dims instead.
+
+  *21 December 2026:* **Dark pages**, on by default with the dark page colours. Paper takes the
+  theme's page colour, text its ink colour, and figures keep their hues. The app and the web share
+  one rule and its test cases (`design/pdf-colours.json`). Seen on the Android emulator, the iPad
+  simulator and in Chrome. The desktop uses the web's reader but wasn't opened to check.
 
 **B6.4 — Crop the margins (P1, M)** · New
 Wide margins make scanned books and papers small on an 8-inch screen.
-- [ ] Cropping finds the text area by itself, can be adjusted by hand, and treats left and right
+- [x] Cropping finds the text area by itself, can be adjusted by hand, and treats left and right
   pages separately. It's remembered per book and never changes the file.
+
+  *21 December 2026:* **Crop the margins** in Reading settings, with **Adjust the margins** for odd
+  and even pages. It's remembered on each device, not synced. Checked on the Android emulator, the
+  iPad simulator and in Chrome; not opened on the desktop.
 
 **B6.5 — Highlights in PDFs on the web and desktop (P1, M)** · was SRV-15, desktop ANN-1
 The desktop saves quotes from PDFs on one computer. The web draws the text layer but can't mark it.
-- [ ] Select text to highlight it or add a note. It syncs with the page and the text's position.
-- [ ] The app lists these highlights and opens their page, even before it can draw them.
+- [x] Select text to highlight it or add a note. It syncs with the page and the text's position.
+- [x] The app lists these highlights and opens their page, even before it can draw them.
+
+  *21 December 2026:* checked in Chrome. Highlights made there show in the Android app in the same
+  place, cropped or not, and a tap on one in the app's list opens its page. **Select passage** does
+  the same from the keyboard. On the desktop, PDFs from a server should sync the same way, as they
+  use the same reader and store, but that wasn't tried. Quotes on local PDFs stay there (B7.6).
 
 **B6.6 — Highlights in PDFs in the app (P2, L)** · was PR-14, F1.1 · after B6.5
 Readium's Android PDF library has no text selection, so this needs another PDF view or text from
 the server.
-- [ ] Spike iOS and one other Android view, with the cost of each.
+- [x] Spike iOS and one other Android view, with the cost of each.
 - [ ] Then select, highlight and add notes as in an EPUB.
+
+  *21 December 2026:* neither system needed another PDF view.
+
+  | | How | Cost |
+  |---|---|---|
+  | iOS | PDFKit, which Readium uses, already selects text. The app adds its own menu items and draws the highlights | Small. The menu needs iOS 16 |
+  | Android, chosen | Android's own PDF library finds the text; the app draws the selection, handles and menu over Readium's view | Medium. Needs Android 15, or 12 to 14 with recent system updates. Others still show and list highlights but can't select |
+  | Android, not taken | Replace Readium's view with `androidx.pdf` | Large: the fit, cropping, dark pages, page turns and place would all be built again |
+
+  Quote, Note, Look up, Search in book and Copy work on the Android emulator, with Translate, in
+  both layouts and while zoomed. Selections take whole words, and the handles adjust by letter. A
+  tap on a highlight opens it. A release build works too. On the iPad simulator the menu, a quote, a
+  note and a tap on a highlight work, but the menu was opened from code. Still open: selecting with a
+  finger on an iPad, and any real tablet.
 
 **B6.7 — A text view of a PDF (P2, M)** · New
 The desktop has a Page text panel.
-- [ ] The app and web can show a text PDF as flowing text in your reading font, page by page, and
+- [x] The app and web can show a text PDF as flowing text in your reading font, page by page, and
   say plainly when a scan has none.
 
+  *21 December 2026:* **Page text** in the reader's bar, on all three. Lines are joined into
+  paragraphs by a rule the app and web share (`design/pdf-text.json`). Turning a page there turns
+  the PDF too. Checked on the Android emulator, the iPad simulator and in Chrome. The desktop has the
+  web's new view in place of its plain text box, not opened to check. Its release check was changed
+  to match and not run. An older Android without its own PDF text asks the server.
+
 **B6.8 — Text from scans (P2, L)** · was desktop OCR-1
-- [ ] Optional text recognition on your own machine makes scans searchable. It can be cancelled,
+- [x] Optional text recognition on your own machine makes scans searchable. It can be cancelled,
   its text deleted, and the file is never changed.
+
+  *21 December 2026:* the server reads scans with Tesseract, which the Docker image now has. An admin
+  starts it from **Page text** in the browser, watches it, stops it, goes on, or deletes the text.
+  The text then shows in **Page text** and in search, on the web and in the app. In the container,
+  six scanned pages took 17 seconds and every page was found; the file's checksum didn't change.
+  The image grew from 21.5 to 43 MB, with English; other languages are a build setting
+  (`OCR_LANGUAGES`). The ARM image was built and its files checked, but not run. Recognised words
+  can't be highlighted on the page yet, and scans in the desktop's own library aren't covered.
 
 ---
 
@@ -462,72 +790,178 @@ The desktop has these.
 **B8.1 — Fit and zoom in the app (P0, M)** · was R5.1, TAB-13, SRV-16
 The web and desktop have whole page, fit width, fit height and original size, remembered per comic.
 The app fits the screen, with pinch and double-tap.
-- [ ] The app has the same fits. **Fit width** scrolls down a page, then turns.
-- [ ] While zoomed, a swipe pans and only a swipe at the edge turns. The next page starts at the
+- [x] The app has the same fits. **Fit width** scrolls down a page, then turns.
+- [x] While zoomed, a swipe pans and only a swipe at the edge turns. The next page starts at the
   top corner where reading begins. Zoom covers both pages of a spread.
-- [ ] Fit, layout and direction are remembered per series once series exist (B10.1).
+  *21 December 2026:* the app's Page fit setting (whole page, fit width, fit height, original
+  size) is kept per comic. A tap moves through a page larger than the screen across, then
+  down, in reading order, and turns at its end; a page read backwards into opens at its foot.
+  `comic_fit_test.dart` covers fit width, a right-to-left page in fit height, a swipe from the
+  middle (pans) and from the edge (turns), and one zoom over both pages of a spread.
+- [x] Fit, layout and direction are remembered per series once series exist (B10.1).
+  *21 December 2026:* comics already carry their series (from ComicInfo or the file name, in a
+  library), so this didn't need to wait for B10.1's series pages. Direction was remembered per series
+  by B8.5; now layout and fit are too. A volume with no view of its own opens as the series was
+  last read, on the web, the desktop and the app (`comicView.test.ts`, `comic_details_test.dart`).
 
 **B8.2 — Webtoons (P1, M)** · was R5.6, SA-6, TAB-15, MINI-18
-- [ ] A comic whose pages are mostly more than three times taller than wide opens in vertical
+- [x] A comic whose pages are mostly more than three times taller than wide opens in vertical
   scroll, with no gaps, on every client.
-- [ ] The strip can take 60%, 75% or all of the width. In landscape on a tablet it starts at 75%.
+- [x] The strip can take 60%, 75% or all of the width. In landscape on a tablet it starts at 75%.
+  *21 December 2026:* `isWebtoon` and `stripWidth` run the shared cases in
+  [design/spreads.json](design/spreads.json) on the web and in the app; Auto scrolls a webtoon,
+  and the strip width is kept per comic (on the desktop with the comic's view). In a browser a
+  five-page strip opened in scroll with no gap between pages, 75% wide in a landscape window,
+  60% once chosen and after a reload, and all the width in portrait. The app's
+  `comic_spreads_test.dart` checks the same on a phone and a tablet held sideways.
 - [ ] On an iPad mini in portrait, check whether the screen's scroll tilt should change the default.
 
 **B8.3 — Every page at a glance in the app (P1, M)** · was TAB-14, SRV-16
-- [ ] A thumbnail grid for comics and PDFs marks the current page and bookmarks, and loads as it
+- [x] A thumbnail grid for comics and PDFs marks the current page and bookmarks, and loads as it
   scrolls. Fixed-layout EPUBs join if Readium can draw their pages.
+  *21 December 2026:* **Pages** in the app's reader opens the grid at the page being read
+  (`page_grid_test.dart`). Comics use 160 px pictures from the server when streaming, else the
+  page decoded small; PDFs use pages the server now draws (`GET /api/books/{id}/pages/{n}?w=`,
+  `TestRenderPage`, `TestPDFBooks`), so a downloaded PDF read offline shows page numbers.
+  Fixed-layout EPUBs aren't in it: flutter_readium gives the app no pictures of their pages.
 
 **B8.4 — No waiting on a page turn (P0, M)** · was V1.3, SRV-16
 The server reopens the archive for each page. The web doesn't fetch AVIF pages ahead.
-- [ ] The server keeps recent archives open. Page times for a 500 MB comic are measured before and
+- [x] The server keeps recent archives open. Page times for a 500 MB comic are measured before and
   after.
-- [ ] The next three pages are ready on every client, AVIF included.
-- [ ] Paging through 300 pages keeps the browser's memory flat.
+  *21 December 2026:* `comics.Archives` keeps eight archives open, with a cursor and cache for
+  solid RARs. A 500 MB solid CBR turned a page in 3.93 s before and 37.5 ms after (median); ten
+  turns took 38.7 s before and 3.9 s after; a 500 MB CBZ went from about 2 ms to 1.5 ms
+  (`TestPageTimes`, set `MONTERREY_BENCH_COMICS`).
+- [x] The next three pages are ready on every client, AVIF included.
+  *21 December 2026:* the server makes pages n+1 to n+3 at the width asked for after each page it
+  sends (`TestResizedPagesAreCached`). The web fetches resized AVIF ahead (sent as JPEG); the app
+  decodes the next three pages, four when streaming.
+- [x] Paging through 300 pages keeps the browser's memory flat.
+  *21 December 2026:* In headless Chromium, 900 turns through a 300-page comic of 1200×1800 JPEGs
+  (to the end, back to the start, and to the end again): one `<img>` on screen throughout, the
+  JS heap 2–4 MB, about 85 DOM nodes, and the browser's resident memory levelling off at about
+  500 MB, which is Chromium's own image cache, not growing with the pages read.
 
 **B8.5 — The right direction without asking (P1, S)** · was R5.3
 Direction comes from ComicInfo, a Manga library, or your choice for that book.
-- [ ] A choice on a series covers its other volumes. A Japanese book without other clues reads
+- [x] A choice on a series covers its other volumes. A Japanese book without other clues reads
   right to left.
+  *21 December 2026:* the server reads `<Manga>` and the language (`TestComicDirectionAndFolderChapters`);
+  the web (`comicView.test.ts`) and app (`comic_details_test.dart`) keep a series' direction on
+  the device.
 
 **B8.6 — CB7, CBT and folders of images (P1, M)** · was V1.4, R5.4
-- [ ] The server lists them, makes covers and streams their pages, so the web and app read them.
+- [x] The server lists them, makes covers and streams their pages, so the web and app read them.
   Downloads arrive as CBZ, as CBR does now.
-- [ ] Multi-part and password-protected archives say what's wrong.
+  *21 December 2026:* `TestComicContainers` scans a CB7, a CBT and a folder of images in a Comics
+  library (a Books library leaves folders alone); `TestCB7Comic` reads one through the API and
+  downloads it as CB7 and as CBZ. Checked in the web reader in a browser. Formats are `cb7`, `cbt`
+  and `images`, as the desktop names them.
+- [x] Multi-part and password-protected archives say what's wrong.
+  *21 December 2026:* `TestPasswordsAndSplitArchives` covers CBZ, CBR and CB7 behind a password
+  (header encrypted too) and a split CBR; later parts aren't listed, and the scan error says
+  what to do.
 
 **B8.7 — Backgrounds and borders (P1, S)** · was R5.5, SA-6
-- [ ] The background can be black, white, paper, or matched to the page's edge.
-- [ ] Trimming white or black borders is optional, per comic, and never changes the file.
+- [x] The background can be black, white, paper, or matched to the page's edge.
+- [x] Trimming white or black borders is optional, per comic, and never changes the file.
+  *21 December 2026:* web, desktop and app read the edge and border from a 160 px copy of each
+  page, with the same rules (`comicEdges.test.ts`, `comic_edges_test.dart`); the desktop keeps
+  both with the comic's view (`comic_stories.rs`). Checked in a browser: a white-bordered page and
+  a black-bordered one, trimmed, on their own edge colour, and still so after a reload.
 
 **B8.8 — Fix a spread by hand (P1, S)** · New
 Scans with a missing or extra page put every later pair out of step.
-- [ ] **Shift by one page** re-pairs the spreads from here on, and is remembered.
-- [ ] On a phone or in portrait, a wide page can be split into two in reading order, or turned
+- [x] **Shift by one page** re-pairs the spreads from here on, and is remembered.
+- [x] On a phone or in portrait, a wide page can be split into two in reading order, or turned
   sideways to fill the screen.
-- [ ] The cases join [design/spreads.json](design/spreads.json), so every client agrees.
+- [x] The cases join [design/spreads.json](design/spreads.json), so every client agrees.
+  *21 December 2026:* `comicGroups` with shifts, `shiftAt` and `wideParts` run the same cases on
+  the web (`spreads.test.ts`) and in the app (`spreads_test.dart`); the desktop keeps shifts and
+  the wide page choice with the comic's view (`comic_stories.rs`). In a browser: a shift on
+  pages 2–3 showed 2 alone and paired 3–4, kept after a reload; in a tall window the wide page
+  split left then right, back into it showed the right half, and turned sideways it filled the
+  window. The app's `comic_spreads_test.dart` covers the same three.
 
 **B8.9 — Bookmark a panel (P1, S)** · was SRV-16
-- [ ] A bookmark on a comic keeps a small picture of the page. One list shows them for this comic,
+- [x] A bookmark on a comic keeps a small picture of the page. One list shows them for this comic,
   another for all comics.
+  *21 December 2026:* In the app, a comic's bookmarks keep a picture of their page, made from the
+  page as read (so a downloaded comic has it offline) or fetched once from the server for one made
+  on another device. Contents and marks shows it beside each bookmark; **Comic bookmarks**, from
+  the Notes page, lists every comic's bookmarks with their pictures (`comic_bookmarks_test.dart`,
+  `page_grid_test.dart`). The web and the desktop get it with bookmarks themselves (B4.2).
 
 **B8.10 — Sharper, clearer pages (P2, M)** · New
 The desktop can upscale local comics with Waifu2x.
-- [ ] Brightness, contrast, sharpness and greyscale, per comic, for faded scans and e-ink.
-- [ ] A magnifier follows your finger or pointer without leaving the page's fit.
+- [x] Brightness, contrast, sharpness and greyscale, per comic, for faded scans and e-ink.
+  *21 December 2026:* **Picture** in the comic settings on the web, the desktop and the app,
+  kept with the comic's view (the desktop refuses values out of range, `comic_stories.rs`). The
+  web uses a CSS filter and an SVG sharpening kernel (`comicView.test.ts`); in a browser the
+  chosen look applied, was still set after a reload, and Reset cleared it. The app draws pages
+  through the same colour changes and sharpens them off the UI thread with the same kernel
+  (`page_look_test.dart`).
+- [x] A magnifier follows your finger or pointer without leaving the page's fit.
+  *21 December 2026:* On the web and the desktop, **Magnifier** in the comic settings shows a loupe
+  2.5 times larger that follows the pointer, or a finger while it's on (`loupe.test.ts`). In a
+  browser it showed the page under the pointer, went away off the page, and clicks still turned
+  pages. In the app, press and hold, then move: the loupe sits above the finger and goes when it
+  lifts, and the page doesn't move (`page_look_test.dart`).
 
 **B8.11 — Panel by panel (P2, L)** · was R5.7, TAB-16
-- [ ] Spike first: how well are panels found on western comics, manga and the sample library?
-- [ ] Each tap moves to the next panel in reading order. A page without clear panels shows whole.
+- [x] Spike first: how well are panels found on western comics, manga and the sample library?
+  *21 December 2026:* measured. Panels are found by cutting the page along its gutters, across
+  and then down, ordered for the comic's direction. The sample library's 23 pages all show whole,
+  which is right for flat test pictures with no gutters. The real-comic measurement used 211 pages
+  from the owner's own library, read on this machine and kept out of the repository: three western
+  comics (a 1962 issue scanned from yellowed newsprint, a 1980s issue with black-edged panels, a
+  2015 issue with painted colour) and three manga. The app's finder ran on every page, and 55 of
+  them were checked by eye with the panels drawn on:
+  - Modern western comics: 19 of 20 right, either split into the right panels in the right order or,
+    for covers, splashes and credits pages, shown whole. One pale, snowy page was cut into scraps.
+  - Manga: all 15 checked pages of the two modern series were right, in right-to-left order. In the
+    older series, art runs across the gutters, so 7 of its 10 checked pages show whole and 3 are
+    split into two large parts. Those pages read in the right order, but not panel by panel.
+  - The 1962 issue: 3 of 10 right. Three pages are split into larger groups than the real panels, and
+    three show whole, because the gutters are stained and only 2 pixels wide in the 480-pixel copy
+    used for finding panels. One advertisement was cut into scraps.
+
+  The measurement changed three rules on every client: a gutter is any pale, barely coloured pixel,
+  not only white, because old paper is cream; a gutter can be 2 pixels wide; and a gutter must reach
+  the edge of the part being cut, so the white inside a framed panel isn't mistaken for one. Two
+  shared cases, yellowed newsprint and a framed panel, hold these in
+  [design/panels.json](design/panels.json).
+  Still wrong: busy pages with no clear gutters, which show whole; and pale pages and advertisements,
+  which can be cut into scraps. Panel by panel is off until it is turned on, so these pages only
+  affect readers who choose it.
+- [x] Each tap moves to the next panel in reading order. A page without clear panels shows whole.
+  *21 December 2026:* **Panel by panel** in the comic settings on the web, the desktop and the
+  app, kept with the comic's view. On the web a panel is shown cropped to fill the view, and in
+  the app the view zooms to it. Both run the shared cases (`panels.test.ts`, `panels_test.dart`).
+  In a browser, a page of four panels and one of three were read panel by panel, back as well as
+  forward, and the splash page after them showed whole. `comic_panels_test.dart` checks the same in
+  the app, including where each panel lands on screen.
 
 **B8.12 — Chapters inside a volume (P2, S)** · New
-- [ ] Contents lists chapters marked in ComicInfo's pages or by folders inside the archive, so a
+- [x] Contents lists chapters marked in ComicInfo's pages or by folders inside the archive, so a
   collected volume can be read chapter by chapter.
+  *21 December 2026:* `TestComicInfoCreditsAndChapters`, `TestComicContents`; the web's contents
+  panel and the app's chapter list jump to them.
 
 **B8.13 — Who made it (P1, S)** · New
-- [ ] A comic's page shows its writer, artists, publisher, characters, story arc and summary from
+- [x] A comic's page shows its writer, artists, publisher, characters, story arc and summary from
   ComicInfo, with links once people and tags have pages (B10.5).
+  *21 December 2026:* a "Who made it" section on the web (`credits.test.ts`) and in the app
+  (`comic_details_test.dart`). The links came with B10.5 on 22 December 2026.
 
 **B8.14 — More picture formats (P2, S)** · New
-- [ ] JPEG XL and HEIC pages show on every client, or the page names the format it can't show.
+- [x] JPEG XL and HEIC pages show on every client, or the page names the format it can't show.
+  *21 December 2026:* They keep their place in the comic and are sent as stored
+  (`TestUnconvertedPages`), so Safari shows them; everywhere else the page says "This page is
+  JPEG XL…" (web `comicView.test.ts`, app `page_grid_test.dart`, desktop `comic_stories.rs`, which
+  also names TIFF). Converting them for every reader would need JPEG XL and HEIC decoders on the
+  server, a new dependency not taken here.
 
 ---
 
@@ -538,30 +972,70 @@ Multi-folder libraries, CBR, AVIF, dates and decades are built and were surveyed
 collection.
 - [ ] Deploy to freya with the collection mounted read-only, and finish the first full scan.
 - [ ] Record the scan time and the size of the database and covers in [deploy.md](deploy.md).
-- [ ] The web's and desktop's decade counts match for the same files.
+- [x] The web's and desktop's decade counts match for the same files.
+  *21 December 2026:* six real year folders on either side of each decade's edge (1949, 1950, 1959,
+  1960, 1969 and 1970; 1,211 comics) were scanned by both. The desktop had missed 21 that the server
+  read. Twenty were ZIPs named `.cbr` or RARs named `.cbz`, so it now goes by what's inside, as the
+  server does. One had a page over the desktop's size limit, which now fails alone. After that the
+  counts are the same (274, 293, 356 and 286) but for one: an identical file kept under two months'
+  names is two comics on the server and one on the desktop. Four files, one of them the oversized
+  one, were read from copies rather than in the full scan. The other three have accents in their
+  names, which the test program's locale couldn't open. One comic is damaged and neither reads it.
+  The server's scan took 2 min 24 s on a busy computer and made an 8 MB database and 146 MB of covers.
 
 **B9.2 — Decades in the app (P1, M)** · was C3.3
-- [ ] The decade row, year chips, In order and By series work as on the web. The app remembers the
+- [x] The decade row, year chips, In order and By series work as on the web. The app remembers the
   last decade per library.
+  *21 December 2026:* checked on an Android tablet emulator with 9,000 small made-up comics from the
+  1990s, and in `decades_test.dart` and `decade_shelf_test.dart`. The last decade came back after the
+  app was reinstalled over itself. A background sync used to put a long shelf back to its first page;
+  it now keeps the pages already loaded.
 - [ ] Scrolling stays smooth through the roughly 9,000 comics of the 1990s. Checked on an iPad.
+  *21 December 2026, not finished:* flinging through the same 9,000 on the emulator loaded more as it
+  went, took the same time between frames as the ordinary shelf (a middle value of 54 ms against 48)
+  and used 201 MB. The emulator draws without a graphics card, on a computer that was busy, so this
+  shows only that a decade is no slower. How smooth it is needs a real iPad.
 
 **B9.3 — Decades in search (P2, S)** · was C3.5
-- [ ] A chip narrows search results to one decade.
+- [x] A chip narrows search results to one decade.
+  *21 December 2026:* on the web (seen in Chrome) and in the app (`decade_shelf_test.dart`). The
+  desktop shares the web's screen and has its own test of the listing.
 
 **B9.4 — Hidden copies on the desktop (P2, S)** · was C2.3
-- [ ] Two copies of one issue in local folders show once, as on the server.
+- [x] Two copies of one issue in local folders show once, as on the server.
+  *21 December 2026:* `desktop/core/tests/comic_dates.rs`.
 
 **B9.5 — Free comics to keep (P2, M)** · was MNG-2, MNG-3, MNG-4
-- [ ] The Manga page gains shelves of public-domain and openly licensed comics, only from
+- [x] The Manga page gains shelves of public-domain and openly licensed comics, only from
   collections checked by hand, with each licence shown. They download into your library.
-- [ ] Following one of these series marks new issues.
+  *21 December 2026:* the list is [design/free-comics.json](design/free-comics.json): the 39 episodes
+  of Pepper&Carrot (CC BY 4.0) and four books of early comics from the Internet Archive, printed
+  before 1931. Pages of each were opened and looked at. Collections there and the Digital Comic Museum
+  are left out, because nobody can check their rights by hand. Downloading is tested against stand-in
+  sites on the server (`manga_test.go`) and the desktop (`free_comics.rs`). Two were also downloaded
+  from the real sites through the server and read in Chrome: *Max and Maurice* and the first
+  Pepper&Carrot episode. The desktop hasn't downloaded from the real sites. A listed
+  PDF gets its year from the list, not the date it was scanned (`TestFreeComicPDFYear`); the desktop
+  shows no year for PDFs. A CBZ carries its licence inside; a PDF doesn't. The desktop's page wasn't
+  opened in its own window.
+- [x] Following one of these series marks new issues.
+  *21 December 2026:* `manga_test.go`, `free_comics.rs`, `manga_page_test.dart`. Following on the web
+  showed in the app.
 
 **B9.6 — The Manga page on the web and app (P2, M)** · was MNG-5
-- [ ] The server serves the curated list. Downloads go into Uploads.
+- [x] The server serves the curated list. Downloads go into Uploads.
+  *21 December 2026:* the page was seen in Chrome at desktop and phone widths, and in the app on the
+  Android emulator at tablet and phone sizes. On a phone it opens from Settings. The app compiles for
+  the iPad, where the page and its links weren't opened. Only this page makes the server contact other
+  sites ([deploy.md](deploy.md#free-comics-and-manga)). An admin downloads for everyone.
 
 **B9.7 — Ask the publishers (P2, S)** · was MNG-1
 - [ ] Ask VIZ and Shueisha whether a free reader may list or link to their free chapters. Until one
   says yes in writing, they stay links. Comikey's terms still need checking.
+  *21 December 2026, not sent:* drafts are in
+  [docs/letters/free-manga-links.md](docs/letters/free-manga-links.md). All three publishers' terms
+  were read. VIZ welcomes plain links, MANGA Plus expects them, and Comikey forbids crawling and says
+  nothing about links. The table is in [desktop/README.md](desktop/README.md#manga-and-comics).
 
 ---
 
@@ -569,80 +1043,132 @@ collection.
 
 **B10.1 — Series (P0, L)** · was F2.1, SRV-7, SRV-8, SA-2
 Today a series is a name and a number on each book.
-- [ ] **A record for each series:** its books, cover, description, direction and your progress.
-- [ ] **Grouping rules with tests:** EPUB collections and Calibre series; ComicInfo, then names;
+- [x] **A record for each series:** its books, cover, description, direction and your progress.
+  *22 December 2026:* migration 0020 and `GET /api/series` (`TestSeries`, `TestSeriesIsPrivateToItsLibrary`).
+- [x] **Grouping rules with tests:** EPUB collections and Calibre series; ComicInfo, then names;
   volumes and chapters such as `v01`, `c012` and `Vol. 3 Ch. 14.5`. The library's kind picks the
   rules.
-- [ ] **A series page on every client:** Continue, volumes and issues in order with specials apart,
+  *22 December 2026:* [design/series-names.json](design/series-names.json) is one list of names and answers
+  that the server and desktop both test against. Run over the names of the 13,196 files in
+  the real comics folder, they made 1,723 series. That showed collected editions named
+  `Name v02 - Subtitle` in none, which now join theirs. B9.1's first full scan is still to come.
+- [x] **A series page on every client:** Continue, volumes and issues in order with specials apart,
   Mark all as read, and Download.
-- [ ] **The grid can show series instead of books,** per library.
-- [ ] One API serves the web, app, desktop and OPDS. The desktop answers it for local books too.
+  *22 December 2026:* seen in Chrome, through the desktop's own server in Chrome, and in the app on the
+  Android emulator at tablet and phone sizes. The browser has no Download, because it keeps no books
+  (B12.1).
+- [x] **The grid can show series instead of books,** per library.
+  *22 December 2026:* on for comic and manga libraries and off for books. Comics in no series would have
+  vanished from this view, so a line under it counts them and lists them.
+- [x] One API serves the web, app, desktop and OPDS. The desktop answers it for local books too.
+  *22 December 2026:* `desktop/core/tests/library_in_order.rs` and `opds_test.go`. With 3,494 comics the
+  desktop answered in 23–158 ms.
 
 **B10.2 — What to read next (P0, S)** · was C3.4, PR-19, SRV-7, SRV-16, SA-2, F2.1 · after B10.1
-- [ ] The end of a book or issue offers the next one in the order you opened it from: its series, a
+- [x] The end of a book or issue offers the next one in the order you opened it from: its series, a
   decade, or a reading list. It opens without going back to the library.
-- [ ] In the app, it downloads the next one when on Wi-Fi.
+  *22 December 2026:* all three clients. In the emulator, reading an issue to its end marked it finished
+  and opened the next, also with no network when the next was downloaded; the last book of a list
+  offers nothing. Decades are covered by `TestNextInADecade`.
+- [x] In the app, it downloads the next one when on Wi-Fi.
+  *22 December 2026:* it starts three quarters of the way through a book. With Wi-Fi off the next issue
+  waited, and it downloaded when Wi-Fi came back. A switch in Settings turns this off.
 
 **B10.3 — A home page worth opening (P1, S)** · was F3.2, SRV-12 · after B10.1
-- [ ] Shelves for Continue reading, On deck, Recently added, Recently updated series, Want to read
+- [x] Shelves for Continue reading, On deck, Recently added, Recently updated series, Want to read
   and pinned filters.
-- [ ] You can reorder and hide shelves, and the order syncs.
+  *22 December 2026:* web, desktop and app (`TestOnDeckAndNew`, `library_in_order_test.dart`).
+- [x] You can reorder and hide shelves, and the order syncs.
+  *22 December 2026:* the order is one synced setting for all clients.
 
 **B10.4 — Edit a book's details (P1, M)** · was F2.2, SRV-9
 The desktop can do this for local books.
-- [ ] Admins edit the title, series, people, description, genres, tags, publisher, date, language,
+- [x] Admins edit the title, series, people, description, genres, tags, publisher, date, language,
   age rating and cover, for one book, a selection or a series.
-- [ ] An edited field is locked against rescans until it's unlocked. Files are never changed.
-- [ ] A comic's cover can be any of its pages.
+  *22 December 2026:* in the browser (`TestEditSeries`, `details.test.ts`). The app has no editing. The
+  desktop edits local books as before, one at a time.
+- [x] An edited field is locked against rescans until it's unlocked. Files are never changed.
+  *22 December 2026:* `TestEditedDetailsSurviveScans`.
+- [x] A comic's cover can be any of its pages.
+  *22 December 2026:* in the browser, or a picture of your own (`TestCovers`).
 
 **B10.5 — Browse and filter (P1, M)** · was F2.4, SRV-10
-- [ ] Pages for each author, artist, genre, tag and publisher, linked from every book.
-- [ ] Filters combine: library, kind, format, status, people, tag, year, language, length and
+- [x] Pages for each author, artist, genre, tag and publisher, linked from every book.
+  *22 December 2026:* web, desktop and app. A comic's credits link to them too (B8.13).
+- [x] Filters combine: library, kind, format, status, people, tag, year, language, length and
   rating.
-- [ ] A filter can be saved, pinned to the home page, and synced.
+  *22 December 2026:* the three clients share the server's rules (`TestBrowseAndFilters`,
+  `filters.test.ts`, `library_in_order.rs`). Offline, the app filters what is downloaded.
+- [x] A filter can be saved, pinned to the home page, and synced.
+  *22 December 2026:* a filter saved in the browser showed on the app's home page.
 
 **B10.6 — Reading lists (P1, M)** · was F2.5, SRV-11
-- [ ] An ordered list mixes books and issues from any series. Keep it private, or have an admin
+- [x] An ordered list mixes books and issues from any series. Keep it private, or have an admin
   share it.
-- [ ] Import CBL files. Entries that don't match are listed so you can fix them.
-- [ ] Continue opens the next unread entry. The app can download the whole list.
+  *22 December 2026:* web, desktop and app (`TestReadingLists`). A desktop list of local books stays on
+  that computer.
+- [x] Import CBL files. Entries that don't match are listed so you can fix them.
+  *22 December 2026:* on the web and desktop. The app shows imported lists but can't import one.
+- [x] Continue opens the next unread entry. The app can download the whole list.
 
 **B10.7 — Collections you can manage (P1, S)** · was S5.5.1, SRV-9 · not yet checked against the code
-- [ ] Rename, delete and reorder collections on every client.
-- [ ] Select several books on the shelf to add them to a collection, mark them or download them.
+- [x] Rename, delete and reorder collections on every client.
+  *22 December 2026:* `TestCollectionsManaged`. In the app this was tested in code but not tried by hand.
+- [x] Select several books on the shelf to add them to a collection, mark them or download them.
+  *22 December 2026:* web, desktop and app. The browser has no Download.
 
 **B10.8 — Ratings and a reading diary (P1, S)** · New
-- [ ] Rate a book and write a private review.
-- [ ] Each reading keeps its start and finish dates, so a reread doesn't erase the first one.
-- [ ] A **Stopped reading** status takes a book off Continue without calling it finished.
+- [x] Rate a book and write a private review.
+  *22 December 2026:* web, desktop and app. A rating given with no network reached the server after
+  reconnecting. That can take up to five minutes, or until the app is next opened.
+- [x] Each reading keeps its start and finish dates, so a reread doesn't erase the first one.
+  *22 December 2026:* `TestDiaryAndStopped`, `TestDiaryFromAnotherDevice`. Dates can be corrected.
+- [x] A **Stopped reading** status takes a book off Continue without calling it finished.
+  *22 December 2026:* web, desktop and app.
 
 **B10.9 — Reading statistics and goals (P2, M)** · was F6.3, SRV-26, SA-3, S5.4.2
-- [ ] Time and pages per day and year, books finished, streaks and favourite authors. Private to
+- [x] Time and pages per day and year, books finished, streaks and favourite authors. Private to
   each reader, with CSV export.
-- [ ] A yearly goal is optional and never nags. Admins see totals only.
+  *22 December 2026:* web, desktop and app (`TestStats`, and
+  [design/reading-session.json](design/reading-session.json), which all three clients test). Time
+  counts only from this version on; books finished before it have dates but no time.
+- [x] A yearly goal is optional and never nags. Admins see totals only.
 
 **B10.10 — Details from online sources (P2, L)** · was F2.3, SRV-13, desktop META-1
-- [ ] Open Library for books and AniList for manga need no account. ComicVine works with the
+- [x] Open Library for books and AniList for manga need no account. ComicVine works with the
   admin's own key.
-- [ ] Nothing is sent until a source is turned on, and its page says what it receives.
-- [ ] Every match is reviewed before it's applied. Locked fields stay as they are.
+  *22 December 2026:* built in the browser for server libraries, and tested against stand-ins for the
+  three sites (`TestSources`). Nothing has been looked up on the real sites. The desktop and
+  app don't have it.
+- [x] Nothing is sent until a source is turned on, and its page says what it receives.
+  *22 December 2026:* all three are off until an admin turns them on.
+- [x] Every match is reviewed before it's applied. Locked fields stay as they are.
+  *22 December 2026:* in Chrome, with a made-up match, only the ticked field was saved.
 
 **B10.11 — Duplicates and gaps (P2, S)** · was F2.6 · partly new
-- [ ] Admin lists likely duplicates, and you choose which copy shows.
-- [ ] *New:* a series page shows missing numbers, such as "You have 1–12 and 14".
+- [x] Admin lists likely duplicates, and you choose which copy shows.
+  *22 December 2026:* in the browser (`TestDuplicates`). It has only seen made-up duplicates, not the
+  real collection.
+- [x] *New:* a series page shows missing numbers, such as "You have 1–12 and 14".
+  *22 December 2026:* web, desktop and app.
 
 **B10.12 — Remove a book in the browser (P1, S)** · New
 Uploaded books can only be deleted on the server's disk.
-- [ ] An admin can delete an uploaded book, after a question that names it, or replace its file and
+- [x] An admin can delete an uploaded book, after a question that names it, or replace its file and
   keep everyone's place and notes.
-- [ ] Books in read-only folders can be hidden instead.
+  *22 December 2026:* in the browser (`TestDeleteReplaceAndHide`).
+- [x] Books in read-only folders can be hidden instead.
+  *22 December 2026:* hidden books are listed in Admin, where they can be shown again.
 
 **B10.13 — Views that suit the library (P2, S)** · New
-- [ ] Choose covers, covers with titles, or a compact list, per library. The choice is remembered.
+- [x] Choose covers, covers with titles, or a compact list, per library. The choice is remembered.
+  *22 December 2026:* web, desktop and app. Each device remembers its own choice.
 
 **B10.14 — When something new arrives (P2, S)** · was F3.3
-- [ ] A new volume in a series you read shows a badge. The admin can also send a webhook or an ntfy
+- [x] A new volume in a series you read shows a badge. The admin can also send a webhook or an ntfy
   message.
+  *22 December 2026:* the badge was seen in Chrome and in the app when an issue was added. Notices are
+  tested against a stand-in (`TestNotices`); none was sent to a real ntfy topic.
 
 ---
 
@@ -836,6 +1362,18 @@ Responses set no content security policy today.
 - [ ] The app can ask for Face ID, a fingerprint or a PIN to open.
 - [ ] A reader can hide books or a library from home, search and history until unlocked.
 
+**B14.11 — Libraries set up like Kavita's (P1, M)** · New
+- [x] An admin adds as many libraries as they like, each with a name, a kind and one or more
+  folders, in a dialog with General, Folders and Advanced tabs. **Edit** changes any of it later.
+- [x] Adding or removing a folder keeps every book's id and reading history; a removed folder's
+  books are missing until it's back.
+- [x] Advanced: the formats a library lists, exclude patterns for files and folders, folder
+  watching, and whether it shows on Home and in searches of every library.
+- [x] The web Library page has a picker to browse one library or all of them.
+- [x] The app lists the libraries and browses one at a time: a menu on the Library title,
+  remembered per account and kept for offline use.
+- [ ] A library's own cover, and its own scan interval (B14.1).
+
 ---
 
 ## Epic 15 — Accessible, and read aloud
@@ -992,7 +1530,7 @@ Built and checked on Linux, apart from what's below.
 | Who comes first: comic and manga readers, or ebook readers? | Milestones 2 and 3 | Finish milestone 2 for both, then series. |
 | Do comic and manga libraries show series by default? | B10.1 | Yes for comics and manga, no for books. |
 | Should a book's own font and styles be the default? | B3.1 | Test it in B2.7 before changing it. The current default is what readers know. |
-| Fork flutter_readium? | B5.5 and what waits on it | Decide after the spike. |
+| Fork flutter_readium? | B5.5 and what waits on it | The spike (21 December 2026) says no: send small changes to the plugin and to Readium. |
 | Which machine is the main server: the Pi, freya or the VPS? | B9.1, B14.7, B1.10 | Wherever the books already are. |
 | Which metadata sources may the server call? | B10.10 | Only those an admin turns on. |
 | Does the app read OPDS feeds itself, or through the server? | B13.3, B13.9 | Through the server, so keys stay off phones. |

@@ -4,6 +4,8 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile
+      args:
+        OCR_LANGUAGES: ${OCR_LANGUAGES:-eng}
     image: monterrey:latest
     restart: unless-stopped
     # Run as the owner of ./data (and a reader of BOOKS_DIR).

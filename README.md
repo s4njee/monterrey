@@ -104,9 +104,10 @@ after the last page turn.
   <img src="docs/screenshots/library-light.webp" alt="The library: a Continue reading card for Persuasion above a shelf of classic novels" width="100%">
 </picture>
 
-Drop files into your books folder and they're in your library within seconds, with covers. Each
-folder becomes a library you set up in the browser as **Books**, **Comics** or **Manga**, shared
-with some readers or all of them. Shelves for Reading, Want to read and Finished, your own
+Drop files into your books folder and they're in your library within seconds, with covers. Set up
+as many libraries as you like in the browser, as **Books**, **Comics** or **Manga**, each from one
+or more folders and shared with some readers or all of them, and browse one at a time or all
+together. Shelves for Reading, Want to read and Finished, your own
 collections, and a search that covers titles, authors, series and the full text of every EPUB and
 PDF, with the matching passages shown. An unplugged drive doesn't wipe anyone's progress: a missing
 file is kept, with its reading state, for 30 days.
@@ -129,7 +130,9 @@ or open your bookmarks, notes and quotes.
 - Pinch or double-tap to zoom into a panel. **Read online** streams pages without downloading the
   whole issue.
 - Long runs are split into one book per issue, labelled with the series, issue number and cover
-  date. On the web and desktop, a comic library can be browsed by decade.
+  date. A comic library can be browsed by decade and year.
+- **Manga and comics** lists public-domain and openly licensed comics to download, and links to manga
+  that publishers let you read free on their own sites.
 
 ### Highlights, notes and bookmarks
 
@@ -211,9 +214,13 @@ file, with notes, is [docker/compose.yaml](docker/compose.yaml).
 
 ### 2. Set up your library
 
-Open <http://localhost:8080> and create the admin account. In **Admin → Libraries**, pick the
-folders that hold your books, and give each a name and a kind: **Books**, **Comics** or **Manga**
-(whose comics read right to left). Each is scanned straight away. **Admin** also lists unreadable
+Open <http://localhost:8080> and create the admin account. In **Admin → Libraries**, choose **Add
+library**. Give it a name and a kind, **Books**, **Comics** or **Manga** (whose comics read right to
+left), and add one or more folders that hold its books. Under **Advanced** you can choose which
+kinds of file it lists, skip folders and files by pattern (`Extras`, `*.tmp.cbz`), stop watching
+its folders, and leave it off Home or out of searches. Each library is scanned straight away, and
+**Edit** changes any of this later; books keep their reading history when folders are added or
+removed. **Admin** also lists unreadable
 files, adds readers, resets passwords and signs out devices.
 
 ### 3. Read everywhere
@@ -243,8 +250,10 @@ Every setting is an environment variable, described in [.env.example](.env.examp
 | `/data/covers`, `/data/cache` | Covers and resized comic pages, rebuilt on demand if deleted |
 
 - **Libraries in settings:** `MONTERREY_LIBRARIES=Books=/books/Books,Comics=/books/Comics` fixes
-  libraries in the environment instead. They show in Admin as set by the environment, and only
-  their kind can change there.
+  libraries in the environment instead (`;` between a library's folders). They show in Admin as set
+  by the environment; their name and folders can't change there, but their kind and settings can.
+- **Series and details:** comics and manga are grouped into series by their ComicInfo or file names.
+  Admins can edit any book's details in the browser; edits survive rescans and never touch the file.
 - **Uploads:** set `MONTERREY_UPLOADS_DIR=/data/uploads` to drop EPUB, PDF and comic files into
   Admin, up to 512 MiB each. Duplicates are refused by fingerprint.
 - **Scanning:** file watching picks up changes within seconds, and a full rescan runs every
@@ -253,6 +262,9 @@ Every setting is an environment variable, described in [.env.example](.env.examp
 - **Discovery:** the server announces itself as `_monterrey._tcp` over mDNS when it uses the host's
   network. Otherwise, add it in the app by address, such as `192.168.1.10:8080`.
 - **Backups:** `monterrey backup` and `monterrey restore` run from the same binary.
+- **Text from scans:** an admin can have a scanned PDF's text read, under **Page text** in the
+  browser. The Docker image has [Tesseract](https://github.com/tesseract-ocr/tesseract) for this,
+  with English; [deploy.md](deploy.md#text-from-scanned-pdfs) says how to add languages.
 
 </details>
 
