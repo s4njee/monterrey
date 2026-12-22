@@ -626,7 +626,7 @@ func (a *api) join(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.ipLimit.Fail(ip)
-		writeError(w, http.StatusNotFound, "this invite has expired or was used already; ask for another")
+		writeError(w, http.StatusNotFound, "This invite has expired or was used already. Ask for another.")
 	}
 	hash := auth.HashSecret(req.Invite)
 	u, err := a.Store.Invited(r.Context(), hash)

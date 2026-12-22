@@ -220,7 +220,29 @@ func (c *Converter) calibre(ctx context.Context, file, tmp, made string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, program, file, made, "--epub-version=3", "--no-default-epub-cover")
+	said, err := run(ctx, program, tmp, file, made, "--epub-version=3")
+	if err != nil && ctx.Err() == nil && strings.Contains(said, "upgrade_to_epub3") {
+		// The last step fails for every book in Calibre 7.6 on Python 3.12, which is
+		// what Ubuntu 24.04 has. An EPUB 2 reads as well.
+		said, err = run(ctx, program, tmp, file, made)
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("%w: it took too long", ErrFailed)
+	}
+	if err != nil {
+		if strings.Contains(said, "DRMError") {
+			return ErrProtected
+		}
+		return fmt.Errorf("%w: %s", ErrFailed, strings.TrimSpace(lastLine.FindString(said)))
+	}
+	if st, err := os.Stat(made); err != nil || st.Size() == 0 {
+		return fmt.Errorf("%w: it made no file", ErrFailed)
+	}
+	return nil
+}
+
+func run(ctx context.Context, program, tmp, file, made string, options ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, program, append([]string{file, made, "--no-default-epub-cover"}, options...)...)
 	// Nothing of the server's settings, and nowhere but its own folder to write.
 	cmd.Dir = tmp
 	cmd.Env = []string{
@@ -229,19 +251,7 @@ func (c *Converter) calibre(ctx context.Context, file, tmp, made string) error {
 	}
 	cmd.WaitDelay = 5 * time.Second
 	said, err := cmd.CombinedOutput()
-	if ctx.Err() != nil {
-		return fmt.Errorf("%w: it took too long", ErrFailed)
-	}
-	if err != nil {
-		if strings.Contains(string(said), "DRMError") {
-			return ErrProtected
-		}
-		return fmt.Errorf("%w: %s", ErrFailed, strings.TrimSpace(lastLine.FindString(string(said))))
-	}
-	if st, err := os.Stat(made); err != nil || st.Size() == 0 {
-		return fmt.Errorf("%w: it made no file", ErrFailed)
-	}
-	return nil
+	return string(said), err
 }
 
 // Check refuses a Kindle or FB2 file that can't be converted, without running anything.

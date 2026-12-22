@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -23,6 +25,12 @@ final _library = FutureProvider<LocalLibrary>((ref) async {
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  // The unrar package names UnRAR's licence without including it.
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(const [
+      'UnRAR',
+    ], await rootBundle.loadString('assets/licenses/UnRAR.txt'));
+  });
   runApp(const ProviderScope(child: _Launch()));
 }
 

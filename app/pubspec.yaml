@@ -54,6 +54,7 @@ dependencies:
   share_plus: ^13.3.1
   bonsoir: ^7.1.6
   screen_brightness: ^2.1.12
+  # Reads CBR files opened without a server (B11.3). Pinned: it builds UnRAR's C++.
   unrar: 0.2.0
   file_selector: ^1.1.0
 
@@ -85,6 +86,7 @@ flutter:
     - assets/reader/page-width.js
     - assets/reader/printed-page.js
     - assets/reader/tap-zones.js
+    - assets/licenses/UnRAR.txt
 
   fonts:
     - family: Literata
