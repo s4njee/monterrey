@@ -281,7 +281,10 @@ impl FreeComics {
                         }
                         if let Some(id) = book {
                             card["bookId"] = json!(id);
-                        } else if jobs.running.contains(&item.id) {
+                        } else if jobs.running.contains(&item.id)
+                            // It ended during this listing; the next one puts it in the library.
+                            || jobs.arrived.iter().any(|path| path.ends_with(&item.file))
+                        {
                             card["state"] = json!("downloading");
                         } else if let Some(error) = jobs.failed.get(&item.id) {
                             card["state"] = json!("failed");
@@ -666,6 +669,25 @@ mod tests {
         let shelves = body(&down.listing(&store))["shelves"].clone();
         assert_eq!((&shelves[0]["unavailable"], &shelves[0]["followed"]), (&json!(true), &json!(true)));
         assert!(!shelves[1]["items"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_download_that_ends_during_a_listing_still_shows() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path().join("data"), tmp.path().join("cache"));
+        let files = Files::default();
+        index(&files, 1);
+        let mut comics = site(&files);
+        // Reading the series' list is where the listing gives a download time to end.
+        let (jobs, inner) = (comics.jobs.clone(), comics.fetch.clone());
+        let path = folder(&store).join(&comics.find("pepper-and-carrot-1").ok().unwrap().1.file);
+        lock(&comics.index).next = None;
+        comics.fetch = Arc::new(move |url: &str| {
+            lock(&jobs).arrived.push(path.clone());
+            inner(url)
+        });
+        let card = body(&comics.listing(&store))["shelves"][0]["items"][0].clone();
+        assert_eq!(card["state"], "downloading", "{card}");
     }
 
     #[test]
