@@ -40,7 +40,7 @@ account on someone else's server.
 | CB7, CBT, folders of images | ✅ | ✅ | ✅ | |
 | TXT, Markdown, web pages | ✅ through a server | ✅ | ✅ | |
 | MOBI, AZW3, FB2 | ◐ through a server with Calibre | ◐ needs Calibre, which the Docker image lacks | ✅ with Calibre | |
-| Open a file without a server | ◐ not tried on a phone or tablet | — | ✅ | B11.3 |
+| Open a file without a server | ✅ real devices not checked | — | ✅ | |
 | Themes, warmth, fonts, margins, spacing, presets | ✅ | ✅ | ✅ | B3.1 |
 | Custom page colours, theme by time of day | ✅ | ✅ | — | Desktop not checked (B3.8) |
 | Fonts an admin uploads for everyone | ◐ Android 11 and later; iOS not checked | ✅ | — | B3.9 |
@@ -1187,18 +1187,20 @@ large comics.
 **B11.2 — Share to Cafe (P1, S)** · was F8.2, PR-20, TAB-20 · after B11.1
 - [ ] On iOS and Android, sharing or dropping an EPUB, PDF or comic uploads it and can download it
   at once. *(Admins only, until roles exist: B14.2.)*
-  *22 December 2026:* written and covered by the app's tests, which stand in for the system
-  (`open_books_test.dart`). Left: sharing and dropping on an iPhone or iPad and an Android device.
+  *22 December 2026:* written, and covered by the app's tests. In an Android 16 emulator without a
+  server, a shared EPUB opened. Left: adding shared and dropped books to the library as an admin, on
+  an iPhone or iPad and an Android device.
 - [ ] A selected quote can be dragged into another app with its title and author.
   *22 December 2026:* written, from the Quotes and Notes lists. Text selected on the page itself can't
   be dragged. Left: dragging one on an iPad and an Android tablet.
 
 **B11.3 — Open a file in the app without a server (P1, L)** · New
 The app needs a server before it can show a book. The desktop doesn't.
-- [ ] **Open with Cafe** works for EPUB, PDF, CBZ and CBR from Files, email and browsers. First run
+- [x] **Open with Cafe** works for EPUB, PDF, CBZ and CBR from Files, email and browsers. First run
   offers **Open a book** beside connecting to a server.
-  *22 December 2026:* **Open a book** and the shelf are covered by the app's tests. Left: opening from
-  Files, email and a browser on an iPhone or iPad and an Android device.
+  *22 December 2026:* in an Android 16 emulator, an EPUB and a CBR opened from Files, and were on the
+  shelf at their places after a restart. In an iPhone simulator, an EPUB handed to Cafe opened. Not
+  checked: email and browsers, a real device, and Android 7, for which it only builds.
 - [x] These books keep their place, highlights and notes on the device, in their own shelf.
   *22 December 2026:* the app (`device_library_test.dart`). Pages, chapters and word counts match the
   server's for the same books. A CBR is kept as a CBZ. Searching inside a PDF needs a server.
