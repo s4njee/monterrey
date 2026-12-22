@@ -20,4 +20,6 @@ allow = [
   "Unicode-3.0",
   "Zlib",
 ]
+# bzip2's own licence, BSD-like: the decoder for .tar.bz2 dictionaries (B4.6).
+exceptions = [{ allow = ["bzip2-1.0.6"], crate = "libbz2-rs-sys" }]
 confidence-threshold = 0.93

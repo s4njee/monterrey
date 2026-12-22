@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"monterrey/server/internal/config"
+	"monterrey/server/internal/convert"
 	"monterrey/server/internal/library"
 	"monterrey/server/internal/store"
 )
@@ -72,12 +73,16 @@ func inRoot(root, path string) (clean, real string, err error) {
 	return clean, real, nil
 }
 
-// libraryUsing names the library whose folders hold dir or sit inside it.
-func (a *api) libraryUsing(dir string) string {
+// libraryUsing names the library, other than except, whose folders hold dir or sit
+// inside it.
+func (a *api) libraryUsing(dir string, except int64) string {
 	if a.Scanner == nil {
 		return ""
 	}
 	for _, r := range a.Scanner.Roots() {
+		if r.ID == except {
+			continue
+		}
 		for _, d := range r.Dirs() {
 			if real, err := filepath.EvalSymlinks(d); err == nil {
 				d = real
@@ -119,7 +124,7 @@ func (a *api) adminFolders(w http.ResponseWriter, r *http.Request) {
 		Library string        `json:"library,omitempty"`
 		Folders []folderEntry `json:"folders"`
 		More    bool          `json:"more,omitempty"` // more folders than listed
-	}{Root: a.LibraryRoot, Path: clean, Library: a.libraryUsing(real), Folders: []folderEntry{}}
+	}{Root: a.LibraryRoot, Path: clean, Library: a.libraryUsing(real, 0), Folders: []folderEntry{}}
 	if clean != filepath.Clean(a.LibraryRoot) {
 		out.Parent = filepath.Dir(clean)
 	}
@@ -144,7 +149,7 @@ func (a *api) adminFolders(w http.ResponseWriter, r *http.Request) {
 		}
 		f := folderEntry{Name: e.Name(), Path: filepath.Join(clean, e.Name())}
 		if subReal, err := filepath.EvalSymlinks(sub); err == nil && config.ContainsDir(root, subReal) {
-			f.Library = a.libraryUsing(subReal)
+			f.Library = a.libraryUsing(subReal, 0)
 		} else {
 			continue // a link out of the books folder
 		}
@@ -173,53 +178,192 @@ func libraryName(name string) (string, error) {
 	return name, nil
 }
 
-func (a *api) adminCreateLibrary(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name string `json:"name"`
-		Path string `json:"path"`
-		Kind string `json:"kind"`
+// A library has at most this many folders and exclude patterns.
+const (
+	maxLibraryFolders = 32
+	maxExclude        = 64
+)
+
+// libraryRequest is a library's name, folders, kind and settings, from Admin's library
+// dialog (like Kavita's). Path is a single folder, from older clients; Folders wins.
+type libraryRequest struct {
+	Name     *string   `json:"name"`
+	Path     *string   `json:"path"`
+	Folders  *[]string `json:"folders"`
+	Kind     *string   `json:"kind"`
+	Formats  *[]string `json:"formats"`
+	Exclude  *[]string `json:"exclude"`
+	Watch    *bool     `json:"watch"`
+	OnHome   *bool     `json:"onHome"`
+	InSearch *bool     `json:"inSearch"`
+}
+
+func (req libraryRequest) folders() ([]string, bool) {
+	if req.Folders != nil {
+		return *req.Folders, true
 	}
-	if !readJSON(w, r, &req) {
-		return
+	if req.Path != nil {
+		return []string{*req.Path}, true
 	}
-	name, err := libraryName(req.Name)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+	return nil, false
+}
+
+// options is o with the request's settings, or what's wrong with them.
+func (req libraryRequest) options(o store.LibraryOptions) (store.LibraryOptions, error) {
+	if req.Formats != nil {
+		formats := []string{}
+		for _, f := range *req.Formats {
+			f = strings.ToLower(strings.TrimSpace(f))
+			if !slices.Contains(library.Formats, f) {
+				return o, fmt.Errorf("formats must be some of %s", strings.Join(library.Formats, ", "))
+			}
+			if !slices.Contains(formats, f) {
+				formats = append(formats, f)
+			}
+		}
+		if len(formats) == len(library.Formats)-1 && !slices.Contains(formats, convert.Text) { // what none means
+			formats = []string{} // every format, including any added later
+		}
+		o.Formats = formats
 	}
-	if req.Kind == "" {
-		req.Kind = store.KindBooks
+	if req.Exclude != nil {
+		exclude := []string{}
+		for _, p := range *req.Exclude {
+			p = strings.TrimSpace(p)
+			if p == "" || slices.Contains(exclude, p) {
+				continue
+			}
+			if utf8.RuneCountInString(p) > 200 || strings.ContainsAny(p, "\n\r") || !library.ValidExclude(p) {
+				return o, fmt.Errorf("%q isn't a pattern the scan can use", p)
+			}
+			exclude = append(exclude, p)
+		}
+		if len(exclude) > maxExclude {
+			return o, fmt.Errorf("a library can have at most %d exclude patterns", maxExclude)
+		}
+		o.Exclude = exclude
 	}
-	if !store.ValidKind(req.Kind) {
-		writeError(w, http.StatusBadRequest, "kind must be books, comics or manga")
-		return
+	for _, b := range []struct {
+		from *bool
+		to   *bool
+	}{{req.Watch, &o.Watch}, {req.OnHome, &o.OnHome}, {req.InSearch, &o.InSearch}} {
+		if b.from != nil {
+			*b.to = *b.from
+		}
+	}
+	return o, nil
+}
+
+// libraryFolders checks a library's folders: each a folder in the books folder, none
+// inside another or in a library other than except, and none holding the server's data
+// or uploads. It returns them cleaned, or writes what's wrong.
+func (a *api) libraryFolders(w http.ResponseWriter, paths []string, except int64) ([]string, bool) {
+	if len(paths) == 0 || len(paths) > maxLibraryFolders {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("a library needs 1 to %d folders", maxLibraryFolders))
+		return nil, false
 	}
 	root, ok := a.libraryRoot(w)
 	if !ok {
+		return nil, false
+	}
+	var clean, reals []string
+	for _, p := range paths {
+		c, real, err := inRoot(root, p)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return nil, false
+		}
+		if slices.Contains(reals, real) {
+			continue
+		}
+		for i, other := range reals {
+			if config.ContainsDir(other, real) || config.ContainsDir(real, other) {
+				writeError(w, http.StatusBadRequest, fmt.Sprintf("%s is inside %s; a library's folders can't hold each other", longer(c, clean[i]), shorter(c, clean[i])))
+				return nil, false
+			}
+		}
+		if other := a.libraryUsing(real, except); other != "" {
+			writeError(w, http.StatusConflict, fmt.Sprintf("%s is in the %s library, or holds it", c, other))
+			return nil, false
+		}
+		for _, dir := range []string{a.DataDir, a.UploadsDir} {
+			if dir == "" {
+				continue
+			}
+			if d, err := filepath.EvalSymlinks(dir); err == nil {
+				dir = d
+			}
+			if config.ContainsDir(dir, real) || config.ContainsDir(real, dir) {
+				writeError(w, http.StatusConflict, fmt.Sprintf("%s holds the server's own data or uploads", c))
+				return nil, false
+			}
+		}
+		clean, reals = append(clean, c), append(reals, real)
+	}
+	return clean, true
+}
+
+func longer(x, y string) string {
+	if len(x) > len(y) {
+		return x
+	}
+	return y
+}
+
+func shorter(x, y string) string {
+	if len(x) > len(y) {
+		return y
+	}
+	return x
+}
+
+// rootOf is the scanner's view of a library set up in Admin.
+func rootOf(l *store.Library) (library.Root, error) {
+	c, err := config.LibraryFromSpec(l.Name, l.Root)
+	if err != nil {
+		return library.Root{}, err
+	}
+	return library.Root{ID: l.ID, Name: l.Name, Path: c.Path, Folders: c.Folders}.WithOptions(l.LibraryOptions).WithKind(l.Kind), nil
+}
+
+func sameOptions(x, y store.LibraryOptions) bool {
+	return slices.Equal(x.Formats, y.Formats) && slices.Equal(x.Exclude, y.Exclude) &&
+		x.Watch == y.Watch && x.OnHome == y.OnHome && x.InSearch == y.InSearch
+}
+
+func (a *api) adminCreateLibrary(w http.ResponseWriter, r *http.Request) {
+	var req libraryRequest
+	if !readJSON(w, r, &req) {
 		return
 	}
-	clean, real, err := inRoot(root, req.Path)
+	var name string
+	if req.Name != nil {
+		name = *req.Name
+	}
+	name, err := libraryName(name)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if other := a.libraryUsing(real); other != "" {
-		writeError(w, http.StatusConflict, fmt.Sprintf("that folder is in the %s library, or holds it", other))
+	kind := store.KindBooks
+	if req.Kind != nil && *req.Kind != "" {
+		kind = *req.Kind
+	}
+	if !store.ValidKind(kind) {
+		writeError(w, http.StatusBadRequest, "kind must be books, comics or manga")
 		return
 	}
-	for _, dir := range []string{a.DataDir, a.UploadsDir} {
-		if dir == "" {
-			continue
-		}
-		if d, err := filepath.EvalSymlinks(dir); err == nil {
-			dir = d
-		}
-		if config.ContainsDir(dir, real) || config.ContainsDir(real, dir) {
-			writeError(w, http.StatusConflict, "that folder holds the server's own data or uploads")
-			return
-		}
+	opts, err := req.options(store.DefaultLibraryOptions())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	lib, err := a.Store.CreateLibrary(r.Context(), name, clean, req.Kind)
+	paths, _ := req.folders()
+	folders, ok := a.libraryFolders(w, paths, 0)
+	if !ok {
+		return
+	}
+	lib, err := a.Store.CreateLibrary(r.Context(), name, strings.Join(folders, "; "), kind, opts)
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "a library already has that name")
 		return
@@ -228,8 +372,13 @@ func (a *api) adminCreateLibrary(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
-	a.Scanner.Add(library.Root{ID: lib.ID, Name: lib.Name, Path: clean})
-	a.log.Info("library added", "library", lib.Name, "path", clean, "kind", lib.Kind)
+	root, err := rootOf(lib)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	a.Scanner.Add(root)
+	a.log.Info("library added", "library", lib.Name, "folders", lib.Root, "kind", lib.Kind)
 	writeJSON(w, http.StatusCreated, lib)
 }
 
@@ -238,23 +387,25 @@ func (a *api) adminUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct {
-		Name *string `json:"name"`
-		Kind *string `json:"kind"`
-	}
+	var req libraryRequest
 	if !readJSON(w, r, &req) {
 		return
 	}
-	lib, err := a.Store.Library(r.Context(), id)
+	ctx := r.Context()
+	lib, err := a.Store.Library(ctx, id)
 	if err != nil {
 		if !notFound(w, err) {
 			a.internal(w, r, err)
 		}
 		return
 	}
-	if req.Kind != nil && !store.ValidKind(*req.Kind) {
-		writeError(w, http.StatusBadRequest, "kind must be books, comics or manga")
-		return
+	var u store.LibraryUpdate
+	if req.Kind != nil {
+		if !store.ValidKind(*req.Kind) {
+			writeError(w, http.StatusBadRequest, "kind must be books, comics or manga")
+			return
+		}
+		u.Kind = req.Kind
 	}
 	if req.Name != nil {
 		name, err := libraryName(*req.Name)
@@ -262,16 +413,73 @@ func (a *api) adminUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if name == lib.Name {
-			req.Name = nil
-		} else if lib.Source == store.SourceEnv {
-			writeError(w, http.StatusConflict, "this library's name is set in MONTERREY_LIBRARIES")
-			return
-		} else {
-			req.Name = &name
+		if name != lib.Name {
+			if lib.Source == store.SourceEnv {
+				writeError(w, http.StatusConflict, "this library's name is set in MONTERREY_LIBRARIES")
+				return
+			}
+			u.Name = &name
 		}
 	}
-	err = a.Store.UpdateLibrary(r.Context(), id, req.Name, req.Kind)
+	opts, err := req.options(lib.LibraryOptions)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !sameOptions(opts, lib.LibraryOptions) {
+		u.Options = &opts
+	}
+	if paths, ok := req.folders(); ok {
+		folders, ok := a.libraryFolders(w, paths, id)
+		if !ok {
+			return
+		}
+		if spec := strings.Join(folders, "; "); spec != lib.Root {
+			if lib.Source == store.SourceEnv {
+				writeError(w, http.StatusConflict, "this library's folders are set in MONTERREY_LIBRARIES")
+				return
+			}
+			u.Root = &spec
+		}
+	}
+
+	// A change to what the scan finds waits for a running scan, then scans again.
+	kind := lib.Kind
+	if u.Kind != nil {
+		kind = *u.Kind
+	}
+	// Comics and Manga libraries read folders of images; others don't (B8.6).
+	imageFolders := func(k string) bool { return k == store.KindComics || k == store.KindManga }
+	rescan := u.Root != nil || u.Options != nil && (!slices.Equal(opts.Formats, lib.Formats) ||
+		!slices.Equal(opts.Exclude, lib.Exclude) || opts.Watch != lib.Watch) || imageFolders(kind) != imageFolders(lib.Kind)
+	save := func() error { return a.Store.UpdateLibrary(ctx, id, u) }
+	var current library.Root
+	var kept bool
+	if a.Scanner != nil {
+		current, kept = a.Scanner.Root(id)
+	}
+	switch {
+	case rescan && kept:
+		next := current.WithOptions(opts).WithKind(kind)
+		if u.Name != nil {
+			next.Name = *u.Name
+		}
+		if u.Root != nil {
+			c, err := config.LibraryFromSpec(next.Name, *u.Root)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			u.OldBase, u.NewBase = current.Path, c.Path
+			next.Path, next.Folders = c.Path, c.Folders
+		}
+		err = a.Scanner.Update(next, save)
+	default:
+		err = save()
+		if err == nil && u.Name != nil && kept {
+			a.Scanner.Rename(id, *u.Name)
+		}
+	}
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "a library already has that name")
 		return
@@ -282,13 +490,20 @@ func (a *api) adminUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if req.Name != nil {
-		a.Scanner.Rename(id, *req.Name)
-	}
-	lib, err = a.Store.Library(r.Context(), id)
+	lib, err = a.Store.Library(ctx, id)
 	if err != nil {
 		a.internal(w, r, err)
 		return
+	}
+	// A library whose folders couldn't be read at startup is scanned once they're fixed.
+	if rescan && !kept && a.Scanner != nil && lib.Source == store.SourceWeb {
+		if root, err := rootOf(lib); err == nil {
+			a.Scanner.Add(root)
+		}
+	}
+	if u.Root != nil || u.Options != nil {
+		a.log.Info("library changed", "library", lib.Name, "folders", lib.Root, "formats", lib.Formats, "exclude", lib.Exclude,
+			"watch", lib.Watch, "onHome", lib.OnHome, "inSearch", lib.InSearch)
 	}
 	writeJSON(w, http.StatusOK, lib)
 }

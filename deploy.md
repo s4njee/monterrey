@@ -166,6 +166,50 @@ New, changed and removed books are picked up within seconds, and a full rescan r
 `MONTERREY_SCAN_INTERVAL` (6 h). **Admin → Libraries** shows unreadable files and has
 **Rescan now**.
 
+### Free comics and manga
+
+**Manga** in the web app, and **Manga and comics** in the phone and tablet app, show comics that may
+be kept and links to manga that publishers let anyone read free. Only this page makes the server
+contact other sites unless you set up the ones in the next section, and only when someone opens it
+or downloads from it: `peppercarrot.com`,
+`archive.org` and AniList (for covers). They see the server's address, not the reader's. The rest of
+the server works without the internet.
+
+An admin can download the comics. They go into **Uploads**, so set `MONTERREY_UPLOADS_DIR` first.
+Without it, the page shows them without a Download button.
+
+### Details from online sources, and notices
+
+Both are off until an admin sets them up under **Admin**.
+
+- **Online sources:** Open Library, AniList and ComicVine can fill in a book's details. ComicVine
+  needs your own key. Each receives the words you search for and the server's address, and nothing
+  is applied until you've reviewed it. Files are never changed.
+- **When books arrive:** the server can post to a webhook (JSON) or an
+  [ntfy](https://ntfy.sh) topic. Both receive the titles, and anyone who knows a public ntfy topic's
+  name can read it.
+
+### Text from scanned PDFs
+
+Scanned PDFs hold pictures of pages, so they can't be searched. An admin can open such a book in the
+browser, choose **Page text**, then **Read the text**, and Tesseract on the server reads it. The text is kept in the database, shows in every app, and can be deleted there too. The
+file is never changed, and nothing leaves the server. It uses one processor core and a few seconds a
+page, and carries on after a restart.
+
+The Docker image has Tesseract with English. For other languages, name them in `.env` and build
+again with `make up`. Each adds 2 to 40 MB:
+
+```bash
+OCR_LANGUAGES=eng deu fra
+```
+
+The names are Tesseract's: `deu` German, `fra` French, `spa` Spanish, `ita` Italian, `jpn` Japanese,
+`chi_sim` Simplified Chinese. Outside Compose, use `--build-arg OCR_LANGUAGES="eng deu fra"`. The Pi
+and VPS scripts build with English only.
+
+Without Docker, install Tesseract yourself. It's found in `PATH`, or set `MONTERREY_TESSERACT` to
+the program.
+
 ### Backups
 
 Everything worth keeping is in `./data/monterrey.db` (users, reading positions,
@@ -194,8 +238,11 @@ docker compose run --rm --no-deps monterrey restore /data/backups/monterrey-2026
 tools/deploy.sh server
 ```
 
-Restoring goes back to that moment: reading progress, highlights and accounts made since are
-gone (they're still in the kept file).
+Restoring goes back to that moment. Accounts and reading lists made since are gone, though they're
+still in the kept file. The app and the desktop notice the restore at their next sync. They read
+everything again, and send back the newer places, highlights, notes, ratings and collections they
+have. Changes that no device had synced, and time spent reading, aren't sent back. Deletions
+aren't repeated, so what was deleted since the backup is there again.
 
 On the VPS and the Pi, where the scripts start the container with `docker run`, the data
 folder is `/srv/monterrey/data` on the VPS and `~/monterrey/data` on the Pi (tag

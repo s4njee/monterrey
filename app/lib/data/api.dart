@@ -4,8 +4,13 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
+import 'decades.dart';
+import 'filters.dart';
+import 'manga.dart';
 import 'models.dart';
+import 'personal.dart';
 import 'reading_defaults.g.dart';
+import 'series.dart';
 
 /// The server's minimum password length (server/internal/auth.MinPasswordLen).
 const minPasswordLength = 10;
@@ -103,7 +108,7 @@ class MonterreyApi {
   Future<T> _request<T>(
     String path, {
     String method = 'GET',
-    Json? data,
+    Object? data,
     ResponseType? type,
   }) async {
     try {
@@ -244,23 +249,275 @@ class MonterreyApi {
 
   Future<Json> home() => _request<Json>('/api/home');
 
+  /// The libraries the signed-in user can see, with their book counts.
+  Future<List<LibrarySummary>> libraries() async =>
+      (await _request<List<Object?>>('/api/libraries'))
+          .cast<Json>()
+          .map(LibrarySummary.fromJson)
+          .toList();
+
   Future<Json> books({
     String? status,
     String sort = 'recent',
     String? query,
     String? cursor,
+    int? library,
+    String decade = '',
+    int? year,
+    BookFilters filters = const BookFilters(),
   }) => _request<Json>(
+    _listing(
+      '/api/books',
+      status: status,
+      sort: sort,
+      query: query,
+      cursor: cursor,
+      library: library,
+      decade: decade,
+      year: year,
+      filters: filters,
+    ),
+  );
+
+  /// The series of the books a listing would show (B10.1).
+  Future<Json> series({
+    String? status,
+    String sort = 'recent',
+    String? query,
+    String? cursor,
+    int? library,
+    String decade = '',
+    int? year,
+    BookFilters filters = const BookFilters(),
+  }) => _request<Json>(
+    _listing(
+      '/api/series',
+      status: status,
+      sort: sort,
+      query: query,
+      cursor: cursor,
+      library: library,
+      decade: decade,
+      year: year,
+      filters: filters,
+    ),
+  );
+
+  String _listing(
+    String path, {
+    String? status,
+    required String sort,
+    String? query,
+    String? cursor,
+    int? library,
+    required String decade,
+    int? year,
+    required BookFilters filters,
+  }) => Uri(
+    path: path,
+    queryParameters: {
+      'sort': sort,
+      // Comics by decade run to thousands: more at a time keeps ahead of a
+      // fast scroll.
+      'limit': decade.isEmpty ? '36' : '120',
+      'status': ?status,
+      if (library != null) 'library': '$library',
+      if (query != null && query.isNotEmpty) ...{'q': query, 'text': '1'},
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      if (decade.isNotEmpty) 'decade': decade,
+      if (year != null) 'year': '$year',
+      ...filters.query,
+    },
+  ).toString();
+
+  String _seriesPath(String id) => '/api/series/${Uri.encodeComponent(id)}';
+  Future<SeriesDetail> seriesDetail(String id) async =>
+      SeriesDetail(await _request<Json>(_seriesPath(id)));
+
+  /// Marks all of a series: 'finished', 'want', or '' for not read.
+  Future<SeriesDetail> markSeries(String id, String status) async =>
+      SeriesDetail(
+        await _request<Json>(
+          '${_seriesPath(id)}/state',
+          method: 'PUT',
+          data: {'status': status},
+        ),
+      );
+
+  /// What to read after a book (B10.2), in [order]: the query of the listing it
+  /// was opened from, or '' for its series.
+  Future<Book?> next(String id, [String order = '']) async =>
+      switch ((await _request<Json>(
+        '${bookPath(id)}/next${order.isEmpty ? '' : '?$order'}',
+      ))['next']) {
+        final Json book => Book(book),
+        _ => null,
+      };
+
+  /// The home page's shelves (B10.3).
+  Future<List<HomeShelf>> homeShelves() async => [
+    for (final shelf
+        in ((await _request<Json>('/api/home/shelves'))['shelves'] as List)
+            .cast<Json>())
+      HomeShelf(shelf),
+  ];
+
+  /// Names in [role] with how many books each has (B10.5).
+  Future<({List<(String, int)> names, int total})> browse(
+    String role, {
+    String find = '',
+    int limit = 200,
+  }) async {
+    final result = await _request<Json>(
+      Uri(
+        path: '/api/browse/$role',
+        queryParameters: {'limit': '$limit', if (find.isNotEmpty) 'find': find},
+      ).toString(),
+    );
+    return (
+      names: [
+        for (final item in (result['items'] as List).cast<Json>())
+          (item['name'] as String, item['books'] as int),
+      ],
+      total: result['total'] as int,
+    );
+  }
+
+  /// What the reader keeps in their account: saved filters, the order of
+  /// shelves and collections, goals. [value] null deletes one.
+  Future<List<Json>> items(String kind) async =>
+      (await _request<List<Object?>>('/api/me/items?kind=$kind')).cast<Json>();
+  Future<void> putItem(String kind, String id, Json? value) =>
+      _request<Object?>(
+        '/api/me/items/$kind/${Uri.encodeComponent(id)}',
+        method: 'PUT',
+        data: {
+          if (value == null) 'deleted': true else 'value': value,
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        },
+      );
+
+  Future<ReadingStats> stats(int year, String zone) async => ReadingStats(
+    await _request<Json>(
+      Uri(
+        path: '/api/me/stats',
+        queryParameters: {'year': '$year', 'zone': zone},
+      ).toString(),
+    ),
+  );
+
+  /// The statistics as CSV: 'days' or 'finished'.
+  Future<Uint8List> statsExport(String what, String zone) => bytes(
     Uri(
-      path: '/api/books',
-      queryParameters: {
-        'sort': sort,
-        'limit': '36',
-        'status': ?status,
-        if (query != null && query.isNotEmpty) ...{'q': query, 'text': '1'},
-        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
-      },
+      path: '/api/me/stats/export',
+      queryParameters: {'of': what, 'zone': zone},
     ).toString(),
   );
+
+  // Reading lists (B10.6).
+  String _listPath(String id) => '/api/lists/${Uri.encodeComponent(id)}';
+  Future<List<ReadingList>> lists() async => [
+    for (final list in (await _request<List<Object?>>(
+      '/api/lists',
+    )).cast<Json>())
+      ReadingList(list),
+  ];
+  Future<ReadingList> list(String id) async =>
+      ReadingList(await _request<Json>(_listPath(id)));
+  Future<ReadingList> createList(String name, List<ListEntry> entries) async =>
+      ReadingList(
+        await _request<Json>(
+          '/api/lists',
+          method: 'POST',
+          data: {
+            'name': name,
+            'entries': [for (final entry in entries) entry.value],
+          },
+        ),
+      );
+
+  /// Changes a list's name, description, sharing (an admin's) or entries.
+  Future<ReadingList> updateList(String id, Json change) async => ReadingList(
+    await _request<Json>(_listPath(id), method: 'PATCH', data: change),
+  );
+  Future<void> deleteList(String id) =>
+      _request<Object?>(_listPath(id), method: 'DELETE');
+
+  /// Renames a collection; one of that name already takes its books.
+  Future<void> renameCollection(String name, String to) => _request<Object?>(
+    '/api/collections/${Uri.encodeComponent(name)}',
+    method: 'PATCH',
+    data: {'name': to},
+  );
+  Future<void> deleteCollection(String name) => _request<Object?>(
+    '/api/collections/${Uri.encodeComponent(name)}',
+    method: 'DELETE',
+  );
+
+  /// The Manga page (B9.6). Choosing a country or following answers with the page.
+  Future<MangaListing> manga() async =>
+      MangaListing.fromJson(await _request<Json>('/api/manga'));
+
+  Future<MangaListing> setMangaCountry(String country) async =>
+      MangaListing.fromJson(
+        await _request<Json>(
+          '/api/manga/country',
+          method: 'POST',
+          data: {'country': country},
+        ),
+      );
+
+  Future<MangaListing> followManga(int id, bool follow) async =>
+      MangaListing.fromJson(
+        await _request<Json>(
+          '/api/manga/follow',
+          method: 'POST',
+          data: {'id': id, 'follow': follow},
+        ),
+      );
+
+  Future<FreeListing> freeComics() async =>
+      FreeListing.fromJson(await _request<Json>('/api/comics'));
+
+  /// Following again marks a series' issues so far as seen.
+  Future<FreeListing> followComics(String id, bool follow) async =>
+      FreeListing.fromJson(
+        await _request<Json>(
+          '/api/comics/follow',
+          method: 'POST',
+          data: {'id': id, 'follow': follow},
+        ),
+      );
+
+  /// Starts a download into the server's Uploads; [freeComics] shows how it goes.
+  Future<void> downloadComic(String id) => _request<Object?>(
+    '/api/comics/download',
+    method: 'POST',
+    data: {'id': id},
+  );
+
+  /// How many comics [books] would list from each decade (B9.2).
+  Future<Decades> decades({
+    String? status,
+    String? query,
+    int? library,
+    BookFilters filters = const BookFilters(),
+  }) async {
+    final parameters = {
+      'status': ?status,
+      if (library != null) 'library': '$library',
+      if (query != null && query.isNotEmpty) ...{'q': query, 'text': '1'},
+      ...filters.query,
+    };
+    return Decades.fromJson(
+      await _request<Json>(
+        Uri(
+          path: '/api/books/decades',
+          queryParameters: parameters.isEmpty ? null : parameters,
+        ).toString(),
+      ),
+    );
+  }
 
   /// Finds [query] in one book. For a PDF, one result per page from the
   /// server's text index, and `searchable` false for a scan (PR-4).
@@ -271,6 +528,11 @@ class MonterreyApi {
           queryParameters: {'q': query, 'limit': '$limit'},
         ).toString(),
       );
+
+  /// One page of a PDF as text: `text`, and `source` (file, recognised or
+  /// none) (B6.7, B6.8).
+  Future<Json> pageText(String id, int page) =>
+      _request<Json>('/api/books/$id/text/$page');
 
   /// Books in [series] (the server's search matches series names), in series
   /// order. A few pages at most: enough for "Download next 3 in series".
@@ -307,9 +569,49 @@ class MonterreyApi {
   Future<Json> updateState(String id, Json data) =>
       _request<Json>('${bookPath(id)}/state', method: 'PUT', data: data);
 
-  /// Changes after [since], with bookmarks and page notes (PR-8).
+  /// Changes after [since], with bookmarks and page notes (PR-8), kept words
+  /// (B4.7), and ratings and the dates books were read (B10.8).
   Future<Json> syncChanges(int since) =>
-      _request<Json>('/api/sync?since=$since&marks=1');
+      _request<Json>('/api/sync?since=$since&marks=1&words=1&diary=1');
+
+  /// The reader's rating and private review of a book.
+  Future<void> updateReview(String id, Json data) =>
+      _request<Object?>('${bookPath(id)}/review', method: 'PUT', data: data);
+
+  /// One time the book was read.
+  Future<void> updateReading(String id, String reading, Json data) =>
+      _request<Object?>(
+        '${bookPath(id)}/readings/${Uri.encodeComponent(reading)}',
+        method: 'PUT',
+        data: data,
+      );
+
+  /// Time spent reading a book on a day.
+  Future<void> updateSession(String id, String session, Json data) =>
+      _request<Object?>(
+        '${bookPath(id)}/sessions/${Uri.encodeComponent(session)}',
+        method: 'PUT',
+        data: data,
+      );
+
+  /// Keeps or deletes a looked-up word.
+  Future<Json> updateWord(String id, String word, Json data) => _request<Json>(
+    '${bookPath(id)}/words/${Uri.encodeComponent(word)}',
+    method: 'PUT',
+    data: data,
+  );
+
+  /// The dictionaries an admin added for everyone (B4.6).
+  Future<Json> dictionaries() => _request<Json>('/api/dictionaries');
+
+  /// Saves a file from the server as it arrives, however large.
+  Future<void> saveTo(String path, File file) async {
+    await _http.downloadUri(
+      endpoint(path),
+      file.path,
+      options: Options(headers: headers),
+    );
+  }
 
   /// Saves or deletes a bookmark or page note.
   Future<Json> updateMark(String id, String mark, Json data) => _request<Json>(
@@ -337,6 +639,9 @@ class MonterreyApi {
   /// The reading settings the user chose, shared by their devices:
   /// `{settings, version, updatedAt}` (format v2: chosen values only).
   Future<Json> readingSettings() => _request<Json>('/api/me/settings');
+
+  /// Fonts an admin uploaded for everyone (B3.9).
+  Future<Json> fonts() => _request<Json>('/api/fonts');
 
   /// Saves every value the reader chose; anything left out follows the default.
   Future<Json> saveReadingSettings(Json settings, int updatedAt) =>

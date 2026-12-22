@@ -527,3 +527,122 @@ fn account_password_and_devices_on_the_server() {
     let _ = ipad.json("POST", "/api/auth/logout", None);
     let _ = admin.json("POST", "/api/auth/logout", None);
 }
+
+/// Epic 10: series, saved filters, reviews, times read and reading lists travel both ways.
+#[test]
+fn series_and_personal_data_sync_with_a_server() {
+    let (Ok(address), Ok(user), Ok(password)) = (
+        std::env::var("MONTERREY_TEST_SERVER"),
+        std::env::var("MONTERREY_TEST_USER"),
+        std::env::var("MONTERREY_TEST_PASSWORD"),
+    ) else {
+        eprintln!("skipped: set MONTERREY_TEST_SERVER, MONTERREY_TEST_USER and MONTERREY_TEST_PASSWORD");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Store::open(dir.path().join("data"), dir.path().join("cache")));
+    let get = |url: &str| {
+        let r = call(&core, "GET", url, Value::Null);
+        assert_eq!(r.status, 200, "{url}: {}", json(&r));
+        json(&r)
+    };
+    let send = |method: &str, url: &str, body: Value| {
+        let r = call(&core, method, url, body);
+        assert!(r.status < 300, "{method} {url}: {} {}", r.status, json(&r));
+        json(&r)
+    };
+    // A filter made before signing in goes to the account; one for a folder here stays.
+    let mark = now();
+    let value = |query: &str| json!({"name": format!("Test {mark}"), "query": query, "series": false, "pinned": false});
+    let (mine, here) = (format!("t{mark}"), format!("h{mark}"));
+    send("PUT", &format!("/api/me/items/filter/{mine}"), json!({"updatedAt": now(), "value": value("status=want")}));
+    send("PUT", &format!("/api/me/items/filter/{here}"), json!({"updatedAt": now(), "value": value("folder=abc")}));
+    let account = json!({"address": address, "username": user, "password": password});
+    send("POST", "/api/local/server/sign-in", account);
+    let login = json!({"username": user, "password": password, "client": "device", "deviceName": "Test iPad", "platform": "ios"});
+    let other = Client::new(&address, None).json("POST", "/api/auth/login", Some(&login)).unwrap();
+    let other_device = other["device"]["id"].as_i64().unwrap();
+    let other = Client::new(&address, other["token"].as_str().map(String::from));
+    let theirs = |url: &str| other.json("GET", url, None).unwrap();
+    let ids = |items: &Value| -> Vec<String> {
+        items.as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect()
+    };
+    core.sync_now(true).unwrap();
+    let filters = ids(&theirs("/api/me/items?kind=filter"));
+    assert!(filters.contains(&mine) && !filters.contains(&here), "{filters:?}");
+
+    // The same series, in the same order, as the server's own answer.
+    let list = theirs("/api/series?sort=title&limit=500");
+    assert_eq!(ids(&get("/api/series?sort=title&limit=500")["items"]), ids(&list["items"]));
+    let series = list["items"].as_array().unwrap().iter().find(|s| s["books"].as_i64() > Some(2)).expect("a series");
+    let url = format!("/api/series/{}", series["id"].as_str().unwrap());
+    let (ours, server) = (get(&url), theirs(&url));
+    for key in ["name", "kind", "books", "finished", "readingDirection", "firstYear", "library", "libraryId"] {
+        assert_eq!(ours[key], server[key], "{key}");
+    }
+    let order = ids(&ours["items"]);
+    assert_eq!(order, ids(&server["items"]));
+    for role in ["author", "genre", "publisher"] {
+        assert_eq!(
+            get(&format!("/api/browse/{role}"))["items"],
+            theirs(&format!("/api/browse/{role}"))["items"],
+            "{role}"
+        );
+    }
+
+    // Marked, rated and timed here; seen there.
+    let book = format!("/api/books/{}", order[0]);
+    send("PUT", &format!("{book}/review"), json!({"rating": 3, "text": "From the desktop", "updatedAt": now()}));
+    send(
+        "PUT",
+        &format!("{book}/readings/r{mark}"),
+        json!({"startedAt": 1000, "finishedAt": 2000, "updatedAt": now()}),
+    );
+    let day = chrono::Local::now().date_naive().to_string();
+    let before = get("/api/me/stats")["total"]["seconds"].as_i64().unwrap();
+    send("PUT", &format!("{book}/sessions/s{mark}"), json!({"day": day, "seconds": 60, "pages": 3}));
+    assert_eq!(get("/api/me/stats")["total"]["seconds"], before + 60);
+    core.sync_now(true).unwrap();
+    assert_eq!(get("/api/me/stats")["total"]["seconds"], before + 60, "sending it doesn't count it twice");
+    let diary = theirs(&format!("{book}/diary"));
+    assert_eq!(diary[0]["value"]["text"], "From the desktop");
+    assert!(ids(&diary).contains(&format!("r{mark}")), "{diary}");
+    assert_eq!(theirs("/api/me/stats")["total"]["seconds"], before + 60);
+
+    // Rated there and a filter taken away there; seen here.
+    let later = now() + 1;
+    other
+        .json(
+            "PUT",
+            &format!("{book}/review"),
+            Some(&json!({"rating": 5, "text": "From the iPad", "updatedAt": later})),
+        )
+        .unwrap();
+    let gone = json!({"deleted": true, "updatedAt": later});
+    other.json("PUT", &format!("/api/me/items/filter/{mine}"), Some(&gone)).unwrap();
+    core.sync_now(true).unwrap();
+    assert_eq!(get(&format!("{book}/diary"))[0]["value"]["rating"], 5);
+    let filters = ids(&get("/api/me/items?kind=filter"));
+    assert!(filters.contains(&here) && !filters.contains(&mine), "{filters:?}");
+
+    // A list of the server's books is kept there, and read here when it can't be reached.
+    let entries: Vec<Value> = order.iter().take(3).rev().map(|id| json!({"bookId": id})).collect();
+    let made = send("POST", "/api/lists", json!({"name": "Backwards", "entries": entries}));
+    assert_eq!((made["local"].as_bool(), made["books"].as_i64()), (Some(false), Some(3)));
+    let list = format!("/api/lists/{}", made["id"].as_str().unwrap());
+    assert_eq!(theirs(&list)["items"][0]["bookId"], order[2]);
+    other.json("PATCH", &list, Some(&json!({"name": "Forwards"}))).unwrap();
+    send("POST", "/api/local/server/sync", Value::Null);
+    assert_eq!(get(&list)["name"], "Forwards");
+    let next = get(&format!("/api/books/{}/next?list={}", order[2], made["id"].as_str().unwrap()));
+    assert_eq!(next["next"]["id"], order[1]);
+
+    // Tidy up on the server, and sign out.
+    send("DELETE", &list, Value::Null);
+    assert!(other.json("GET", &list, None).is_err());
+    let at = now().max(later + 1);
+    other.json("PUT", &format!("{book}/review"), Some(&json!({"rating": 0, "text": "", "updatedAt": at}))).unwrap();
+    other.json("PUT", &format!("{book}/readings/r{mark}"), Some(&json!({"deleted": true, "updatedAt": at}))).unwrap();
+    other.json("DELETE", &format!("/api/me/devices/{other_device}"), None).unwrap();
+    send("POST", "/api/local/server/sign-out", Value::Null);
+}

@@ -3,6 +3,7 @@
     <application
         android:label="Cafe"
         android:allowBackup="false"
+        android:supportsRtl="true"
         android:networkSecurityConfig="@xml/network_security_config"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
@@ -43,6 +44,9 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TRANSLATE"/>
         </intent>
     </queries>
 </manifest>

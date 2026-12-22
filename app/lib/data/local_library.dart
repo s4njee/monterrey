@@ -254,6 +254,11 @@ class LocalLibrary extends GeneratedDatabase {
   File download(String account, Book book) =>
       File('${directory.path}/${downloadDirectory(account)}/${filename(book)}');
 
+  /// A bookmarked page's small picture (B8.9).
+  File bookmarkPicture(String account, String bookId, int page) => File(
+    '${directory.path}/bookmarks/$account/${storageKey(bookId)}-$page.pic',
+  );
+
   File cover(String account, String path) =>
       File('${directory.path}/covers/$account/${storageKey(path)}.jpg');
 

@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react'
-import { fontFamily, fonts, margins } from './readingSettings'
+import { fontFamily, fonts, fontStack, margins, noBookFont } from './readingSettings'
 import { marginChars } from './readingDefaults'
 import { GoogleFontPicker } from './GoogleFontPicker'
 import { useLocalFont, type LocalFont } from './localFonts'
@@ -14,6 +14,8 @@ export type TypographyControlProps = {
   change: (patch: TypeChange) => void
   transcript?: boolean
   managed?: LocalFont[]
+  /** False when the book names no font: Book's own is greyed out (B3.1). */
+  bookFont?: boolean
 }
 
 export function TypeSizeControls({ size, change, canReset }: {
@@ -38,12 +40,12 @@ function previewStyle(type: DesktopTypography, managedFamily?: string): CSSPrope
     fontSize: `${type.size}px`, lineHeight: type.lineHeight, maxWidth: `${typeMeasure(type)}ch`,
     paddingInline: `min(${type.padding}px, 12%)`,
     letterSpacing: `${type.letter ?? 0}em`, wordSpacing: `${type.word ?? 0}em`,
-    fontFamily: family ? `"${family}", serif` : undefined,
+    fontFamily: family ? fontStack(family) : undefined,
     textAlign: type.justify ? 'justify' : 'start',
   }
 }
 
-export function TypographyControls({ type, saved, change, transcript, managed }: TypographyControlProps) {
+export function TypographyControls({ type, saved, change, transcript, managed, bookFont }: TypographyControlProps) {
   const [draft, setDraft] = useState<Partial<Record<TypeRange, number>>>({})
   const [open, setOpen] = useState(false)
   const publisher = !transcript && type.mode === 'publisher'
@@ -65,7 +67,9 @@ export function TypographyControls({ type, saved, change, transcript, managed }:
       <label>Font
         <select data-setting="font" value={type.font} disabled={publisher}
           onChange={(event) => change({ font: event.currentTarget.value })}>
-          {fonts.map((font) => <option key={font.id} value={font.id}>{font.label}</option>)}
+          {fonts.map((font) => font.id === 'publisher' && bookFont === false
+            ? <option key={font.id} value={font.id} disabled>{font.label} (none in this book)</option>
+            : <option key={font.id} value={font.id}>{font.label}</option>)}
           {managed?.map((font) => <option key={font.id} value={font.id}>{font.name} ({font.source === 'google' ? 'Google Fonts' : 'local'})</option>)}
           {!fonts.some((font) => font.id === type.font) && !managed?.some((font) => font.id === type.font) &&
             <option value={type.font}>Unavailable local font · fallback</option>}
@@ -73,6 +77,7 @@ export function TypographyControls({ type, saved, change, transcript, managed }:
       </label>
       {managed && <GoogleFontPicker installed={managed} font={publisher ? '' : type.font}
         choose={(font) => change({ font, mode: 'reader' })} />}
+      {bookFont === false && <p>{noBookFont}</p>}
       <p>{publisher
         ? 'Keep the book’s font, spacing, alignment and hyphenation. Text size, page width and padding still work.'
         : 'Override selected text properties. Headings, emphasis, links and other publisher styling remain. Some languages and vertical layouts limit which overrides apply.'}</p>

@@ -4,9 +4,9 @@ package store
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
 	"database/sql"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -28,6 +28,9 @@ var ErrNotFound = errors.New("not found")
 type Store struct {
 	DB  *sql.DB
 	now func() time.Time
+	// History names this run of the sync feed. Restoring a backup starts another, which
+	// tells clients that the cursors they keep mean nothing here any more.
+	History string
 }
 
 // Open opens (creating if needed) the database at file and applies migrations.
@@ -50,6 +53,10 @@ func Open(ctx context.Context, file string) (*Store, error) {
 	}
 	s := &Store{DB: db, now: time.Now}
 	if err := s.migrate(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := s.loadHistory(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}

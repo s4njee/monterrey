@@ -1,9 +1,11 @@
+import { api, type ReadingLocator } from '../api'
 import type { PDFDocumentProxy, TextContent } from 'pdfjs-dist/types/src/display/api'
 
 export type PdfTextRun = { item: number; start: number; end: number }
 export type PdfHit = {
   page: number; before: string; text: string; after: string
-  first: { item: number; offset: number }; last: { item: number; offset: number }
+  /** Where it is in the page's text; a scan's page only has the page. */
+  first?: { item: number; offset: number }; last?: { item: number; offset: number }
 }
 export type PdfFind = (query: string, signal: AbortSignal, update: (pages: number) => void) =>
   Promise<{ matches: PdfHit[]; hasText: boolean; limited: boolean }>
@@ -48,6 +50,17 @@ export function pdfMatches(source: ReturnType<typeof pdfText>, query: string, pa
 }
 
 const maxMatches = 200
+
+/** Finds words in a scan's text, which the server recognised and searches (B6.8). */
+export function serverFinder(path: string): PdfFind {
+  return async (query, signal) => {
+    const found = await api<{ total: number; results: { locator: ReadingLocator }[] }>('GET',
+      `${path}/search?limit=${maxMatches}&q=${encodeURIComponent(query)}`, undefined, { signal })
+    const matches = found.results.flatMap(({ locator: { locations, text } }): PdfHit[] => locations?.position
+      ? [{ page: locations.position, before: text?.before ?? '', text: text?.highlight ?? '', after: text?.after ?? '' }] : [])
+    return { matches, hasText: true, limited: found.total > matches.length }
+  }
+}
 
 export function pdfFinder(doc: PDFDocumentProxy): PdfFind {
   const recent = new Map<number, ReturnType<typeof pdfText>>()

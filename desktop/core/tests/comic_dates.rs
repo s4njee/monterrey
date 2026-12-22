@@ -156,3 +156,42 @@ fn an_archive_of_issues_lists_one_book_per_issue() {
     assert_eq!(all.len(), 1, "{all:#?}");
     assert_eq!((all[0]["title"].as_str(), all[0]["year"].as_i64()), (Some("Amazing Spider-Man v1"), Some(2004)));
 }
+
+#[test]
+fn copies_of_one_issue_in_local_folders_show_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (one, two) = (tmp.path().join("Marvel"), tmp.path().join("Chronology"));
+    archive(&one.join("196311 Amazing Spider-Man v1 006.cbz"), &["a1.jpg", "a2.jpg"]);
+    archive(&two.join("1963/196311 Amazing Spider-Man 006.cbz"), &["b1.jpg", "b2.jpg", "b3.jpg"]);
+    archive(&two.join("1963/196312 Amazing Spider-Man 007.cbz"), &["c1.jpg"]);
+    // Without a date, two books with one title may be different comics.
+    archive(&one.join("Watchmen 001.cbz"), &["d1.jpg"]);
+    archive(&two.join("Watchmen 001.cbz"), &["e1.jpg", "e2.jpg"]);
+    let core = Core::new(Store::open(tmp.path().join("data"), tmp.path().join("cache")));
+    core.store.add_folder(&one).unwrap();
+    let first = books(&core);
+    let opened = first.iter().find(|b| b["title"] == "Amazing Spider-Man v1 #6").unwrap()["id"].as_str().unwrap();
+    core.store.add_folder(&two).unwrap();
+
+    let pages = |core: &Core| -> Vec<u64> {
+        let all = books(core);
+        assert_eq!(all.len(), 4, "{all:#?}");
+        all.iter()
+            .filter(|b| b["title"].as_str().unwrap().ends_with("#6"))
+            .map(|b| b["pageCount"].as_u64().unwrap())
+            .collect()
+    };
+    assert_eq!(pages(&core), [3], "the copy with more pages");
+    let r = core.handle(&Request { method: "GET", path: "/api/books/decades", query: "", body: b"" });
+    let decades: Value = serde_json::from_slice(&r.body).unwrap();
+    assert_eq!(decades["decades"], serde_json::json!([{"decade": 1960, "count": 2}]));
+
+    // The other copy still opens, and one that has been opened is the one listed.
+    assert_eq!(get(&core, &format!("/api/books/{opened}")).0, 200);
+    let place =
+        br#"{"locator":{"href":"1.jpg","type":"image/jpeg","locations":{"position":1}},"totalProgression":0.5}"#;
+    let r =
+        core.handle(&Request { method: "PUT", path: &format!("/api/books/{opened}/progress"), query: "", body: place });
+    assert!(r.status < 300, "{} {}", r.status, String::from_utf8_lossy(&r.body));
+    assert_eq!(pages(&core), [2], "the copy being read");
+}

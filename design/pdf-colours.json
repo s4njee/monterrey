@@ -1,0 +1,61 @@
+{
+  "$comment": "Dark PDF pages (backlog B6.3), the same rule in the app (app/lib/reader/pdf_colours.dart) and the web reader (web/src/reader/pdfColours.ts). Lightness is turned over and hues are kept (CSS invert(1) hue-rotate(180deg), as one matrix), then white paper becomes the theme's page and black text its ink. Each case gives a page and ink colour and what some colours on the page turn into.",
+  "matrix": [
+    [
+      -0.574,
+      1.43,
+      0.144
+    ],
+    [
+      0.426,
+      0.43,
+      0.144
+    ],
+    [
+      0.426,
+      1.43,
+      -0.856
+    ]
+  ],
+  "cases": [
+    {
+      "bg": "#14100C",
+      "ink": "#E8DCC8",
+      "colours": {
+        "#FFFFFF": "#14100C",
+        "#000000": "#E8DCC8",
+        "#808080": "#7E766A",
+        "#C0392B": "#FB826B",
+        "#2E86C1": "#4888A6",
+        "#27AE60": "#208841",
+        "#FFF3B0": "#2C1D00"
+      }
+    },
+    {
+      "bg": "#4A3A30",
+      "ink": "#F2E4D0",
+      "colours": {
+        "#FFFFFF": "#4A3A30",
+        "#000000": "#F2E4D0",
+        "#808080": "#9E8F80",
+        "#C0392B": "#FF9981",
+        "#2E86C1": "#739EB3",
+        "#27AE60": "#549E5D",
+        "#FFF3B0": "#5D4510"
+      }
+    },
+    {
+      "bg": "#000000",
+      "ink": "#FFFFFF",
+      "colours": {
+        "#FFFFFF": "#000000",
+        "#000000": "#FFFFFF",
+        "#808080": "#7F7F7F",
+        "#C0392B": "#FF8F81",
+        "#2E86C1": "#3E96D1",
+        "#27AE60": "#0F9648",
+        "#FFF3B0": "#1D1100"
+      }
+    }
+  ]
+}

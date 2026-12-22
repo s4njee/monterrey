@@ -228,3 +228,32 @@ class BookCover extends StatelessWidget {
     );
   }
 }
+
+/// A cover lifts a little under a mouse or trackpad pointer (B5.4).
+class HoverLift extends StatefulWidget {
+  const HoverLift({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<HoverLift> createState() => _HoverLiftState();
+}
+
+class _HoverLiftState extends State<HoverLift> {
+  bool _over = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    opaque: false,
+    onEnter: (_) => setState(() => _over = true),
+    onExit: (_) => setState(() => _over = false),
+    child: AnimatedScale(
+      scale: _over ? 1.03 : 1,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      child: widget.child,
+    ),
+  );
+}

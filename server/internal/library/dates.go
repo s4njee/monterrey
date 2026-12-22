@@ -122,6 +122,17 @@ func (s *Scanner) dateComics(ctx context.Context, libraryID int64, h hints) erro
 		return err
 	}
 
+	// An admin's choice between copies stands (B10.11).
+	choices, err := s.Store.DuplicateChoices(ctx, libraryID)
+	if err != nil {
+		return err
+	}
+	for i := range all {
+		if as, ok := choices[all[i].ID]; ok {
+			all[i].DuplicateOf = as
+		}
+	}
+
 	var changed []store.ComicDate
 	for i, c := range all {
 		if !sameDate(c, before[i]) {
@@ -183,7 +194,7 @@ func dateFromSeries(all []store.ComicDate) {
 			continue
 		}
 		for _, c := range issues {
-			if c.Year != nil {
+			if c.Year != nil || c.DateSource == "edited" {
 				continue
 			}
 			// The last dated issue numbered at or before this one, or the first after it.

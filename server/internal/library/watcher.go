@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	"monterrey/server/internal/comics"
 )
 
 // Debounce is how long the watcher waits for a burst of file events (e.g. copying
@@ -32,6 +34,9 @@ func (s *Scanner) Run(ctx context.Context, watch bool, interval time.Duration) {
 		} else {
 			defer w.Close()
 			for _, r := range s.Roots() {
+				if r.NoWatch {
+					continue
+				}
 				for _, dir := range r.Dirs() {
 					s.watchTree(w, dir)
 				}
@@ -55,7 +60,7 @@ func (s *Scanner) Run(ctx context.Context, watch bool, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case r := <-s.added:
-			if w != nil {
+			if w != nil && !r.NoWatch {
 				for _, dir := range r.Dirs() {
 					s.watchTree(w, dir)
 				}
@@ -72,7 +77,7 @@ func (s *Scanner) Run(ctx context.Context, watch bool, interval time.Duration) {
 				events = nil
 				continue
 			}
-			if r, ok := s.rootFor(ev.Name); ok && relevant(ev) {
+			if r, ok := s.rootFor(ev.Name); ok && !r.NoWatch && relevant(ev) && !r.excluded(ev.Name) {
 				pending[r.ID] = true
 				// New folders need their own watch (fsnotify isn't recursive).
 				if ev.Has(fsnotify.Create) {
@@ -105,7 +110,9 @@ func relevant(ev fsnotify.Event) bool {
 		return false
 	}
 	// Folder events (no extension) and book files matter; temp files from copies don't.
-	return formatOf(base) != "" || filepath.Ext(base) == "" || ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename)
+	// Images matter too: a folder of them is a comic in a Comics or Manga library (B8.6).
+	return formatOf(base) != "" || comics.IsImage(base) || filepath.Ext(base) == "" ||
+		ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename)
 }
 
 func (s *Scanner) rootFor(p string) (Root, bool) {
@@ -119,12 +126,18 @@ func (s *Scanner) rootFor(p string) (Root, bool) {
 	return Root{}, false
 }
 
+// excludedByAny reports whether p is excluded by the library it's in.
+func (s *Scanner) excludedByAny(p string) bool {
+	r, ok := s.rootFor(p)
+	return ok && r.excluded(p)
+}
+
 func (s *Scanner) watchTree(w *fsnotify.Watcher, dir string) {
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
 			return nil
 		}
-		if strings.HasPrefix(d.Name(), ".") && p != dir {
+		if strings.HasPrefix(d.Name(), ".") && p != dir || s.excludedByAny(p) {
 			return fs.SkipDir
 		}
 		if err := w.Add(p); err != nil {

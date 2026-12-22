@@ -22,6 +22,7 @@ import (
 	_ "golang.org/x/image/webp" // cover format
 
 	"monterrey/server/internal/comics"
+	"monterrey/server/internal/convert"
 )
 
 // Cover sizes, by width in pixels. Grid covers render ~121pt wide (×2 for
@@ -137,15 +138,27 @@ func removeCovers(dataDir, bookID string) {
 	}
 }
 
-// formatOf decides by extension.
 // comicFormats are the formats a comics-only library indexes.
-var comicFormats = map[string]bool{"cbz": true, "cbr": true}
+var comicFormats = map[string]bool{"cbz": true, "cbr": true, "cb7": true, "cbt": true, "images": true}
 
-// IsBookFile reports whether the scanner reads a file with this name (EPUB, PDF, CBZ, CBR).
-func IsBookFile(name string) bool { return formatOf(name) != "" }
+// IsBookFile reports whether the scanner reads a file with this name (EPUB, PDF, CBZ,
+// CBR, CB7, CBT, Kindle and FB2). The second and later parts of a split archive aren't
+// books, and text files usually aren't: a library reads those only when asked to.
+func IsBookFile(name string) bool {
+	return formatOf(name) != "" && convert.GroupOf(name) != convert.Text
+}
 
+// formatOf decides by extension. A file that is converted has its extension for a
+// format (mobi, txt); its book is an "epub".
 func formatOf(name string) string {
+	if comics.LaterPart(name) {
+		return ""
+	}
 	switch strings.ToLower(filepath.Ext(name)) {
+	case ".cb7":
+		return "cb7"
+	case ".cbt":
+		return "cbt"
 	case ".epub":
 		return "epub"
 	case ".cbz":
@@ -155,5 +168,16 @@ func formatOf(name string) string {
 	case ".pdf":
 		return "pdf"
 	}
+	if convert.GroupOf(name) != "" {
+		return strings.ToLower(filepath.Ext(name)[1:])
+	}
 	return ""
+}
+
+// readAs is the format of the book a file of this format becomes.
+func readAs(format string) string {
+	if convert.GroupOf("x."+format) != "" {
+		return "epub"
+	}
+	return format
 }

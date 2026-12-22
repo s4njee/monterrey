@@ -98,5 +98,13 @@ func TestComicDecades(t *testing.T) {
 		t.Fatalf("undated = %q", undated)
 	}
 	dev.json("GET", "/api/books?decade=1965", nil, 400, nil)
+
+	// A search has its own counts, and a decade narrows what it finds (B9.3).
+	var found counts
+	dev.json("GET", "/api/books/decades?q=amazing&text=1", nil, 200, &found)
+	if len(found.Decades) != 2 || in(found, 1960) != 2 || in(found, 1970) != 1 || found.Undated != 0 {
+		t.Fatalf("decades of a search = %+v", found)
+	}
+	same(titles("q=amazing&text=1&decade=1970&sort=published"), "Amazing Spider-Man v1 #133")
 	dev.json("GET", "/api/books?sort=sideways", nil, 400, nil)
 }

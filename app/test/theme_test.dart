@@ -32,19 +32,37 @@ void main() {
 
   test('pressed state darkens by day and lightens at night', () {
     final accentDay = PaperColors.paper.accent;
-    expect(PaperTheme.day.pressed(accentDay).computeLuminance(), lessThan(accentDay.computeLuminance()));
+    expect(
+      PaperTheme.day.pressed(accentDay).computeLuminance(),
+      lessThan(accentDay.computeLuminance()),
+    );
     final accentNight = PaperColors.paperNight.accent;
-    expect(PaperTheme.night.pressed(accentNight).computeLuminance(), greaterThan(accentNight.computeLuminance()));
+    expect(
+      PaperTheme.night.pressed(accentNight).computeLuminance(),
+      greaterThan(accentNight.computeLuminance()),
+    );
   });
 
   test('placeholder cover colours are stable per title', () {
-    expect(BookCover.placeholderColors('Middlemarch'), BookCover.placeholderColors('middlemarch'));
+    expect(
+      BookCover.placeholderColors('Middlemarch'),
+      BookCover.placeholderColors('middlemarch'),
+    );
     expect(coverPalette, contains(BookCover.placeholderColors('Moby-Dick')));
   });
 
   test('placeholder hash matches the web client (web/src/components/placeholderColors.test.ts)', () {
-    for (final (title, index) in const [('Middlemarch', 6), ('Moby-Dick', 5), ('My Ántonia', 8), ('Bleak House', 0)]) {
-      expect(BookCover.placeholderColors(title), coverPalette[index], reason: title);
+    for (final (title, index) in const [
+      ('Middlemarch', 6),
+      ('Moby-Dick', 5),
+      ('My Ántonia', 8),
+      ('Bleak House', 0),
+    ]) {
+      expect(
+        BookCover.placeholderColors(title),
+        coverPalette[index],
+        reason: title,
+      );
     }
   });
 
@@ -56,7 +74,12 @@ void main() {
   });
 
   test('reader page themes cover the 1b swatches', () {
-    expect(ReaderPageTheme.values.map((t) => t.label), ['Paper', 'Sepia', 'Dusk', 'Night']);
+    expect(ReaderPageTheme.values.map((t) => t.label), [
+      'Paper',
+      'Sepia',
+      'Dusk',
+      'Night',
+    ]);
     expect(ReaderPageTheme.dusk.isDark, isTrue);
   });
 }

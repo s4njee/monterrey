@@ -1,3 +1,5 @@
+import { contrast, contrastingInk } from '../colors'
+import { pageColorDefaults } from './readingDefaults'
 import { useContext, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Chapter } from '../api'
 import { ContentsList } from '../components/ContentsList'
@@ -416,7 +418,8 @@ export function ReaderShell(props: Props) {
   const palette = props.palette
   const paletteStyle = (palette && (desktop
     ? { '--reader-view-bg': palette.bg, '--reader-view-ink': palette.ink }
-    : { '--color-bg': palette.bg, '--color-ink': palette.ink })) as CSSProperties | undefined
+    // The controls stay legible on custom colours that are hard to read, so they can be put right (B3.8).
+    : { '--color-bg': palette.bg, '--color-ink': contrast(palette.ink, palette.bg) < pageColorDefaults.minContrast ? contrastingInk(palette.bg) : palette.ink })) as CSSProperties | undefined
   const quickSettings = <>
     {props.settings}
     {desktop && <button className={styles.control} type="button"
@@ -517,7 +520,7 @@ export function ReaderShell(props: Props) {
     {panel === 'search' && props.search && <ReaderDialog title="Search in book" initialFocus="input[type=search]" close={() => setPanel(undefined)}>
       {props.search(() => setPanel(undefined))}
     </ReaderDialog>}
-    {panel === 'text' && props.pageText && <ReaderDialog title="Page text" close={closeReaderDialog}>{props.pageText}</ReaderDialog>}
+    {panel === 'text' && props.pageText && <ReaderDialog title="Page text" wide close={closeReaderDialog}>{props.pageText}</ReaderDialog>}
     {panel === 'notes' && notes && <ReaderDialog title="Notes and highlights" close={closeReaderDialog}>
       {notes(closeReaderDialog)}
     </ReaderDialog>}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"strings"
 )
 
@@ -28,12 +29,36 @@ type EnvLibrary struct {
 	Name, Root, Kind string
 }
 
+// LibraryOptions are a library's settings in Admin besides its name, folders and kind,
+// like Kavita's.
+type LibraryOptions struct {
+	// Formats are the formats the library lists (epub, pdf, cbz, cbr); empty lists every one.
+	Formats []string `json:"formats"`
+	// Exclude holds patterns of files and folders the scan skips.
+	Exclude []string `json:"exclude"`
+	// Watch starts a scan when files change; periodic scans run either way.
+	Watch bool `json:"watch"`
+	// OnHome puts the library's books on Home's shelf.
+	OnHome bool `json:"onHome"`
+	// InSearch has a search across every library look in this one.
+	InSearch bool `json:"inSearch"`
+}
+
+// DefaultLibraryOptions lists every format, skips nothing, watches for changes, and
+// shows the library on Home and in search.
+func DefaultLibraryOptions() LibraryOptions {
+	return LibraryOptions{Formats: []string{}, Exclude: []string{}, Watch: true, OnHome: true, InSearch: true}
+}
+
 type Library struct {
-	ID             int64  `json:"id"`
-	Name           string `json:"name"`
-	Root           string `json:"root"`
-	Source         string `json:"source"` // "env" or "web"
-	Kind           string `json:"kind"`   // "books", "comics" or "manga"
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Root   string `json:"root"`
+	Source string `json:"source"` // "env" or "web"
+	Kind   string `json:"kind"`   // "books", "comics" or "manga"
+	// Folders are the library's folders: Root split at each ";".
+	Folders []string `json:"folders"`
+	LibraryOptions
 	ScanStartedAt  *int64 `json:"scanStartedAt,omitempty"`
 	ScanFinishedAt *int64 `json:"scanFinishedAt,omitempty"`
 	ScanError      string `json:"scanError,omitempty"`
@@ -81,6 +106,35 @@ func (s *Store) SyncLibraries(ctx context.Context, libs []EnvLibrary) (map[strin
 	return ids, err
 }
 
+// libraryColumns are read by scanLibrary.
+const libraryColumns = `l.id, l.name, l.root, l.source, l.kind, l.formats, l.exclude, l.watch, l.on_home, l.in_search`
+
+type rowScanner interface{ Scan(...any) error }
+
+// scanLibrary reads libraryColumns, then extra.
+func scanLibrary(row rowScanner, l *Library, extra ...any) error {
+	var formats, exclude string
+	dest := append([]any{&l.ID, &l.Name, &l.Root, &l.Source, &l.Kind, &formats, &exclude, &l.Watch, &l.OnHome, &l.InSearch}, extra...)
+	if err := row.Scan(dest...); err != nil {
+		return err
+	}
+	l.Folders = splitList(l.Root, ";")
+	l.Formats = splitList(formats, ",")
+	l.Exclude = splitList(exclude, "\n")
+	return nil
+}
+
+// splitList splits s at sep, trimmed, without empty items.
+func splitList(s, sep string) []string {
+	out := []string{}
+	for _, item := range strings.Split(s, sep) {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 // notIn is " AND column NOT IN (?, ...)" for n values, or "" when n is 0.
 func notIn(column string, n int) string {
 	if n == 0 {
@@ -89,18 +143,28 @@ func notIn(column string, n int) string {
 	return " AND " + column + " NOT IN (" + strings.TrimSuffix(strings.Repeat("?, ", n), ", ") + ")"
 }
 
-// WebLibraries lists the libraries set up in the browser that aren't removed: id, name
-// and folders (as Spec writes them).
+// WebLibraries lists the libraries set up in the browser that aren't removed, with their
+// folders (as Spec writes them) and settings.
 func (s *Store) WebLibraries(ctx context.Context) ([]Library, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, name, root, kind FROM libraries WHERE source = 'web' AND removed_at IS NULL ORDER BY id`)
+	return s.activeLibraries(ctx, `l.source = 'web'`)
+}
+
+// ActiveLibraries lists every library that isn't removed, with its settings but without
+// counts.
+func (s *Store) ActiveLibraries(ctx context.Context) ([]Library, error) {
+	return s.activeLibraries(ctx, "1")
+}
+
+func (s *Store) activeLibraries(ctx context.Context, where string) ([]Library, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+libraryColumns+` FROM libraries l WHERE `+where+` AND l.removed_at IS NULL ORDER BY l.id`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var out []Library
 	for rows.Next() {
-		l := Library{Source: SourceWeb}
-		if err := rows.Scan(&l.ID, &l.Name, &l.Root, &l.Kind); err != nil {
+		var l Library
+		if err := scanLibrary(rows, &l); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -110,9 +174,8 @@ func (s *Store) WebLibraries(ctx context.Context) ([]Library, error) {
 
 // Library returns one library that isn't removed (without counts).
 func (s *Store) Library(ctx context.Context, id int64) (*Library, error) {
-	l := Library{ID: id}
-	err := s.DB.QueryRowContext(ctx, `SELECT name, root, source, kind FROM libraries WHERE id = ? AND removed_at IS NULL`, id).
-		Scan(&l.Name, &l.Root, &l.Source, &l.Kind)
+	var l Library
+	err := scanLibrary(s.DB.QueryRowContext(ctx, `SELECT `+libraryColumns+` FROM libraries l WHERE l.id = ? AND l.removed_at IS NULL`, id), &l)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -125,7 +188,8 @@ func (s *Store) Library(ctx context.Context, id int64) (*Library, error) {
 // CreateLibrary adds a library set up in the browser. A removed library with the same
 // folders comes back instead, with its books and reading history. ErrConflict means the
 // name is taken.
-func (s *Store) CreateLibrary(ctx context.Context, name, root, kind string) (*Library, error) {
+func (s *Store) CreateLibrary(ctx context.Context, name, root, kind string, o LibraryOptions) (*Library, error) {
+	formats, exclude := strings.Join(o.Formats, ","), strings.Join(o.Exclude, "\n")
 	var id int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var taken int64
@@ -143,14 +207,17 @@ func (s *Store) CreateLibrary(ctx context.Context, name, root, kind string) (*Li
 		}
 		err = tx.QueryRowContext(ctx, `SELECT id FROM libraries WHERE root = ? AND removed_at IS NOT NULL ORDER BY removed_at DESC LIMIT 1`, root).Scan(&id)
 		if err == nil {
-			_, err = tx.ExecContext(ctx, `UPDATE libraries SET name = ?, kind = ?, source = 'web', removed_at = NULL WHERE id = ?`, name, kind, id)
+			_, err = tx.ExecContext(ctx, `UPDATE libraries SET name = ?, kind = ?, source = 'web', removed_at = NULL,
+				formats = ?, exclude = ?, watch = ?, on_home = ?, in_search = ? WHERE id = ?`,
+				name, kind, formats, exclude, o.Watch, o.OnHome, o.InSearch, id)
 			return err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		return tx.QueryRowContext(ctx, `INSERT INTO libraries (name, root, source, kind) VALUES (?, ?, 'web', ?) RETURNING id`,
-			name, root, kind).Scan(&id)
+		return tx.QueryRowContext(ctx, `INSERT INTO libraries (name, root, source, kind, formats, exclude, watch, on_home, in_search)
+			VALUES (?, ?, 'web', ?, ?, ?, ?, ?, ?) RETURNING id`,
+			name, root, kind, formats, exclude, o.Watch, o.OnHome, o.InSearch).Scan(&id)
 	})
 	if err != nil {
 		return nil, err
@@ -158,12 +225,23 @@ func (s *Store) CreateLibrary(ctx context.Context, name, root, kind string) (*Li
 	return s.Library(ctx, id)
 }
 
-// UpdateLibrary renames a library and changes its kind (nil leaves either as it is).
-func (s *Store) UpdateLibrary(ctx context.Context, id int64, name, kind *string) error {
+// LibraryUpdate is a change to a library; nil fields stay as they are.
+type LibraryUpdate struct {
+	Name, Kind *string
+	// Root is the library's new folders, as Spec writes them. When the folder its book
+	// paths are relative to moves from OldBase to NewBase, the paths are rewritten, so
+	// adding or removing a folder keeps every book's id and reading history.
+	Root             *string
+	OldBase, NewBase string
+	Options          *LibraryOptions
+}
+
+// UpdateLibrary changes a library's name, kind, folders and settings.
+func (s *Store) UpdateLibrary(ctx context.Context, id int64, u LibraryUpdate) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		if name != nil {
+		if u.Name != nil {
 			var taken int64
-			err := tx.QueryRowContext(ctx, `SELECT id FROM libraries WHERE name = ? COLLATE NOCASE AND id != ? AND removed_at IS NULL`, *name, id).Scan(&taken)
+			err := tx.QueryRowContext(ctx, `SELECT id FROM libraries WHERE name = ? COLLATE NOCASE AND id != ? AND removed_at IS NULL`, *u.Name, id).Scan(&taken)
 			if err == nil {
 				return ErrConflict
 			}
@@ -171,20 +249,73 @@ func (s *Store) UpdateLibrary(ctx context.Context, id int64, name, kind *string)
 				return err
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE libraries SET name = name || ' (removed ' || id || ')'
-				WHERE name = ? COLLATE NOCASE AND id != ? AND removed_at IS NOT NULL`, *name, id); err != nil {
+				WHERE name = ? COLLATE NOCASE AND id != ? AND removed_at IS NOT NULL`, *u.Name, id); err != nil {
 				return err
 			}
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE libraries SET name = COALESCE(?, name), kind = COALESCE(?, kind)
-			WHERE id = ? AND removed_at IS NULL`, name, kind, id)
+		var formats, exclude *string
+		var watch, onHome, inSearch *bool
+		if o := u.Options; o != nil {
+			f, e := strings.Join(o.Formats, ","), strings.Join(o.Exclude, "\n")
+			formats, exclude, watch, onHome, inSearch = &f, &e, &o.Watch, &o.OnHome, &o.InSearch
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE libraries SET name = COALESCE(?, name), kind = COALESCE(?, kind),
+			root = COALESCE(?, root), formats = COALESCE(?, formats), exclude = COALESCE(?, exclude),
+			watch = COALESCE(?, watch), on_home = COALESCE(?, on_home), in_search = COALESCE(?, in_search)
+			WHERE id = ? AND removed_at IS NULL`, u.Name, u.Kind, u.Root, formats, exclude, watch, onHome, inSearch, id)
 		if err != nil {
 			return err
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return ErrNotFound
 		}
+		if u.Root != nil && u.OldBase != u.NewBase && u.OldBase != "" && u.NewBase != "" {
+			return rebase(ctx, tx, id, u.OldBase, u.NewBase)
+		}
 		return nil
 	})
+}
+
+// rebase rewrites a library's book paths, relative to from, to be relative to to. A book
+// that is no longer under to gets a path starting "../", which no scan sees, so it is
+// marked missing; if its folder comes back, its path does too.
+func rebase(ctx context.Context, tx *sql.Tx, id int64, from, to string) error {
+	for _, table := range []string{"books", "scan_errors"} {
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT rel_path FROM `+table+` WHERE library_id = ?`, id)
+		if err != nil {
+			return err
+		}
+		var paths []string
+		for rows.Next() {
+			var p string
+			if err := rows.Scan(&p); err != nil {
+				rows.Close()
+				return err
+			}
+			paths = append(paths, p)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		// Each path is first written with a \x01 in front, so a new path never meets an old
+		// one that hasn't moved yet (UNIQUE), then the marks are taken off together.
+		for _, p := range paths {
+			moved, err := filepath.Rel(to, filepath.Join(from, filepath.FromSlash(p)))
+			if err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET rel_path = ? WHERE library_id = ? AND rel_path = ?`,
+				"\x01"+filepath.ToSlash(moved), id, p); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE `+table+` SET rel_path = substr(rel_path, 2)
+			WHERE library_id = ? AND substr(rel_path, 1, 1) = char(1)`, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RemoveLibrary hides a library. Its books are marked missing, not deleted, so adding the
@@ -222,11 +353,11 @@ func (s *Store) ScanFinished(ctx context.Context, id int64, scanErr error) error
 // Libraries lists libraries with book, missing and error counts. If userID is
 // non-zero, only libraries that user can access are returned.
 func (s *Store) Libraries(ctx context.Context, userID int64) ([]Library, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT l.id, l.name, l.root, l.source, l.kind, l.scan_started_at, l.scan_finished_at, COALESCE(l.scan_error, ''),
+	rows, err := s.DB.QueryContext(ctx, `SELECT `+libraryColumns+`, l.scan_started_at, l.scan_finished_at, COALESCE(l.scan_error, ''),
 		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NULL AND duplicate_of IS NULL),
 		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NOT NULL),
 		(SELECT COUNT(*) FROM scan_errors WHERE library_id = l.id),
-		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND format IN ('cbz', 'cbr') AND missing_since IS NULL AND duplicate_of IS NULL AND year IS NULL),
+		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND format IN ('cbz', 'cbr', 'cb7', 'cbt', 'images') AND missing_since IS NULL AND duplicate_of IS NULL AND year IS NULL),
 		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NULL AND duplicate_of IS NOT NULL)
 		FROM libraries l
 		WHERE l.removed_at IS NULL AND (? = 0 OR NOT EXISTS (SELECT 1 FROM user_libraries WHERE user_id = ?)
@@ -239,7 +370,7 @@ func (s *Store) Libraries(ctx context.Context, userID int64) ([]Library, error) 
 	out := []Library{}
 	for rows.Next() {
 		var l Library
-		if err := rows.Scan(&l.ID, &l.Name, &l.Root, &l.Source, &l.Kind, &l.ScanStartedAt, &l.ScanFinishedAt, &l.ScanError, &l.Books, &l.Missing, &l.Errors, &l.Undated, &l.Duplicates); err != nil {
+		if err := scanLibrary(rows, &l, &l.ScanStartedAt, &l.ScanFinishedAt, &l.ScanError, &l.Books, &l.Missing, &l.Errors, &l.Undated, &l.Duplicates); err != nil {
 			return nil, err
 		}
 		out = append(out, l)

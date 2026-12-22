@@ -41,12 +41,28 @@ describe('desktop reading presentation', () => {
   })
 
   it('copies preset fields rather than linking to preset lifecycle', () => {
-    const large = readingPresets[0]
+    const large = readingPresets.find((p) => p.id === 'large-print')!
     const books = { sample: applyTypeChange({ padding: 28 }, large.values) }
     const presets = [{ ...large, values: { size: 64 } }]
     const state = parsePresentation(JSON.stringify({ version: 1, books, presets }))
     expect(state.books.sample).toMatchObject({ size: 46, padding: 28 })
     expect(state.presets[0].values.size).toBe(64)
     expect(Object.hasOwn(state.books.sample, 'layout')).toBe(false)
+  })
+})
+
+describe('spacing chosen in the app or on the web (B3.2)', () => {
+  it('reaches the desktop through the synced settings, and 0 leaves the book’s own', () => {
+    const shared = resolve({ paragraphSpacing: 1, letterSpacing: 0.04, wordSpacing: 0 })
+    expect(resolveTypography(shared)).toMatchObject({ paragraph: 1, letter: 0.04 })
+    expect(Object.hasOwn(resolveTypography(shared), 'word')).toBe(false)
+    expect(resolveTypography(shared, {}, { letter: 0.1 }).letter).toBe(0.1)
+  })
+
+  it('offers Easier to read: Atkinson Hyperlegible, wider spacing, no justification', () => {
+    const easier = readingPresets.find((p) => p.id === 'easier')!
+    expect(easier.values).toMatchObject({ font: 'atkinson', justify: false })
+    expect(easier.values.letter).toBeGreaterThan(0)
+    expect(easier.values.word).toBeGreaterThan(0)
   })
 })

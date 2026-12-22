@@ -17,6 +17,19 @@ const _readingPath = 'design/reading-settings.json';
 const _readingDartOut = 'app/lib/data/reading_defaults.g.dart';
 const _readingTsOut = 'web/src/reader/readingDefaults.ts';
 const _readingGoOut = 'server/internal/httpapi/reading_defaults.go';
+// The book page stylesheet (B3.3) is copied as it is to the web and the app.
+const _pagesPath = 'design/reader-pages.css';
+const _pagesOuts = [
+  'web/public/fonts/reader-pages.css',
+  'app/assets/reader/pages.css',
+];
+
+// The Manga page's lists, copied into the server, which can only build in files
+// from its own module.
+const _copies = {
+  'design/manga-free.json': 'server/internal/freecomics/manga-free.json',
+  'design/free-comics.json': 'server/internal/freecomics/free-comics.json',
+};
 
 void main(List<String> args) {
   final check = args.contains('--check');
@@ -33,6 +46,10 @@ void main(List<String> args) {
     _readingDartOut: _genReadingDart(reading),
     _readingTsOut: _genReadingTs(reading),
     _readingGoOut: _genReadingGo(reading),
+    for (final out in _pagesOuts)
+      out: File('$_root/$_pagesPath').readAsStringSync(),
+    for (final MapEntry(key: from, value: to) in _copies.entries)
+      to: File('$_root/$from').readAsStringSync(),
   };
 
   var stale = false;
@@ -589,12 +606,53 @@ String _genReadingDart(Map<String, dynamic> r) {
   }
   b.writeln();
   for (final MapEntry(key: k, value: v) in ranges.entries) {
+    if (k.startsWith(r'$')) continue;
     final range = v as List;
     b
       ..writeln('  static const ${k}Min = ${_dartDouble(range[0] as num)};')
       ..writeln('  static const ${k}Max = ${_dartDouble(range[1] as num)};');
   }
   b
+    ..writeln()
+    ..writeln('  /// Named presets: the values each one sets (backlog B3.2).')
+    ..writeln('  static const presets = <({String id, String name, Map<String, Object> values})>[');
+  for (final preset in r['presets'] as List) {
+    final p = _obj(preset);
+    final values = [
+      for (final MapEntry(key: k, value: v) in _obj(p['values']).entries)
+        "'$k': ${v is num ? (k == 'textSize' ? '${v.toInt()}' : _dartDouble(v)) : _lit(v, dart: true)}",
+    ].join(', ');
+    b.writeln("    (id: '${p['id']}', name: '${p['name']}', values: {$values}),");
+  }
+  final colors = _obj(r['pageColors']);
+  final schedule = _obj(r['schedule']);
+  String look(Object? v) {
+    final m = _obj(v);
+    return "(pageTheme: '${m['pageTheme']}', warmth: ${_dartDouble(m['warmth'] as num)})";
+  }
+  b
+    ..writeln('  ];')
+    ..writeln()
+    ..writeln('  /// Custom page colours to start from, and the contrast below which the')
+    ..writeln('  /// editor warns (WCAG AA, backlog B3.8).')
+    ..writeln("  static const customBg = '${colors['bg']}';")
+    ..writeln("  static const customInk = '${colors['ink']}';")
+    ..writeln('  static const minContrast = ${_dartDouble(colors['minContrast'] as num)};')
+    ..writeln()
+    ..writeln('  /// A new schedule (B3.8).')
+    ..writeln("  static const scheduleDayAt = '${schedule['dayAt']}';")
+    ..writeln("  static const scheduleNightAt = '${schedule['nightAt']}';")
+    ..writeln('  static const scheduleDay = ${look(schedule['day'])};')
+    ..writeln('  static const scheduleNight = ${look(schedule['night'])};')
+    ..writeln()
+    ..writeln('  /// Places to work out sunrise and sunset for.')
+    ..writeln('  static const places = <({String name, double lat, double lon})>[');
+  for (final place in r['places'] as List) {
+    final p = _obj(place);
+    b.writeln("    (name: '${p['name']}', lat: ${_dartDouble(p['lat'] as num)}, lon: ${_dartDouble(p['lon'] as num)}),");
+  }
+  b
+    ..writeln('  ];')
     ..writeln()
     ..writeln('  /// The M5 (v1) format, for migrating stored settings.')
     ..writeln('  static const v1Defaults = <String, Object>{');
@@ -632,6 +690,23 @@ String _genReadingTs(Map<String, dynamic> r) {
     ..writeln('export const readingDefaults = ${obj(_obj(r['defaults']))} as const')
     ..writeln('export const readingChoices = ${obj(_obj(r['choices']))} as const')
     ..writeln('export const readingRanges = ${obj(_obj(r['ranges']))} as const')
+    ..writeln('/** Named presets: the values each one sets (backlog B3.2). */')
+    ..writeln('export const readingPresetValues = [')
+    ..writeln([
+      for (final preset in r['presets'] as List)
+        "  { id: '${_obj(preset)['id']}', name: '${_obj(preset)['name']}', values: ${obj(_obj(_obj(preset)['values']))} },",
+    ].join('\n'))
+    ..writeln('] as const')
+    ..writeln('/** Custom page colours to start from, and the contrast below which the editor warns (B3.8). */')
+    ..writeln('export const pageColorDefaults = ${obj(_obj(r['pageColors']))} as const')
+    ..writeln('/** A new schedule (B3.8). */')
+    ..writeln("export const scheduleDefaults = { dayAt: '${_obj(r['schedule'])['dayAt']}', nightAt: '${_obj(r['schedule'])['nightAt']}', day: ${obj(_obj(_obj(r['schedule'])['day']))}, night: ${obj(_obj(_obj(r['schedule'])['night']))} } as const")
+    ..writeln('/** Places to work out sunrise and sunset for. */')
+    ..writeln('export const places = [')
+    ..writeln([
+      for (final place in r['places'] as List) '  ${obj(_obj(place))},',
+    ].join('\n'))
+    ..writeln('] as const')
     ..writeln('/** The M5 (v1) format, for migrating stored settings. */')
     ..writeln('export const v1 = {')
     ..writeln('  defaults: ${obj(_obj(v1['defaults']))},')
@@ -682,6 +757,7 @@ String _genReadingGo(Map<String, dynamic> r) {
   }
   b.writeln();
   for (final MapEntry(key: k, value: v) in ranges.entries) {
+    if (k.startsWith(r'$')) continue;
     final range = v as List;
     b.writeln('var ${k}Range = [2]float64{${goFloat(range[0] as num)}, ${goFloat(range[1] as num)}}');
   }

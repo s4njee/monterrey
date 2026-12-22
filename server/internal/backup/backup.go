@@ -18,6 +18,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"monterrey/server/internal/store"
 )
 
 const (
@@ -157,6 +159,10 @@ func Restore(ctx context.Context, file, dbPath string, maxSchema int, now time.T
 		_ = os.Remove(tmp)
 		return "", err
 	}
+	if err := newHistory(ctx, tmp); err != nil {
+		_ = os.Remove(tmp)
+		return "", fmt.Errorf("preparing the backup: %w", err)
+	}
 	if _, err := os.Stat(dbPath); err == nil {
 		kept = dbPath + ".before-restore-" + now.UTC().Format(stamp)
 		for _, ext := range []string{"", "-wal", "-shm"} {
@@ -170,6 +176,25 @@ func Restore(ctx context.Context, file, dbPath string, maxSchema int, now time.T
 		return kept, err
 	}
 	return kept, nil
+}
+
+// newHistory makes the server start another run of the sync feed when it opens file, so
+// that phones and tablets read everything again instead of only what's after the last
+// change they saw. A backup from before there were settings has nothing to remove.
+func newHistory(ctx context.Context, file string) error {
+	db, err := sql.Open("sqlite", "file:"+file+"?_pragma=journal_mode(DELETE)")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var has bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'server_settings')`).Scan(&has); err != nil || !has {
+		return err
+	}
+	if _, err := db.ExecContext(ctx, `DELETE FROM server_settings WHERE key = ?`, store.HistoryKey); err != nil {
+		return err
+	}
+	return db.Close()
 }
 
 func copyFile(src, dst string) error {

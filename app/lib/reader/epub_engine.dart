@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_readium/flutter_readium.dart' hide Chapter;
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,11 @@ import '../data/reading_settings.dart';
 import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
+import '../data/server_fonts.dart';
+import 'book_fonts.dart';
+import 'ios_page_script.dart';
+import 'page_files.dart';
+import 'print_page_list.dart';
 import 'reader_engine.dart';
 import 'fixed_layout.dart';
 import 'page_turns.dart';
@@ -31,7 +37,11 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     required this.pagesChanged,
     this.linked,
     this.imageTapped,
+    this.tapZones = usualTaps,
   });
+
+  /// What a tap at the sides does (B5.3).
+  final ValueGetter<TapZones> tapZones;
 
   final Book book;
   final ValueNotifier<bool> controls;
@@ -91,14 +101,10 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   int get _columns {
     final wanted = epubColumns(
       pages,
-      spreadWindow(_window),
+      book.fixed ? spreadWindow(_window) : textSpreadWindow(_window),
       !book.fixed && _settings.layout == ReadingLayout.scroll,
     );
     if (book.fixed) {
-      // Readium for Android pairs pages left to right whatever the book's
-      // direction, so right-to-left spreads would read backwards: Auto shows
-      // one page. (Two pages is still there to choose.)
-      if (book.rtl && Platform.isAndroid && pages == PageChoice.auto) return 1;
       // Fixed-layout pages are scaled to fit, so two always fit.
       return wanted;
     }
@@ -114,7 +120,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   /// The least space between the screen's edge and the page, which Minimal and
   /// Slim margins shrink with the gutter.
   static double _edge(double width, ReadingSettings s) =>
-      (width >= 600 ? 24.0 : 4.0) * min(1.0, s.margins.gutter * 2);
+      (width >= _tablet ? 24.0 : 4.0) * min(1.0, s.margins.gutter * 2);
 
   /// The last position Readium reported while the layout was settled, with its
   /// text: where to return after a reflow (backlog R3.3).
@@ -134,6 +140,12 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     _settling = true;
     _returned = false;
     _returnWhenQuiet();
+  }
+
+  /// The reader moved on while the layout was settling (a page turned as a
+  /// panel closed): there's no going back to the place before it.
+  void _letGo() {
+    if (_settling) _anchor = null;
   }
 
   bool _returned = false;
@@ -156,6 +168,9 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   }
 
   // The reading fonts offered in the settings sheet, injected into the book.
+  /// The bundled fonts are variable, with a weight axis. Each is declared at
+  /// the weights reading uses, so the WebView draws bold from the font
+  /// instead of thickening the regular (B3.2).
   static final _fonts = [
     for (final (name, file) in const [
       ('Literata', 'Literata'),
@@ -166,14 +181,25 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
       ReaderFontFamily(
         name: name,
         faces: [
-          ReaderFontFace(asset: 'assets/fonts/$file.ttf'),
-          ReaderFontFace(
-            asset: 'assets/fonts/$file-Italic.ttf',
-            style: ReaderFontStyle.italic,
-          ),
+          for (final weight in const [400, 600, 700]) ...[
+            ReaderFontFace(asset: 'assets/fonts/$file.ttf', weight: weight),
+            ReaderFontFace(
+              asset: 'assets/fonts/$file-Italic.ttf',
+              style: ReaderFontStyle.italic,
+              weight: weight,
+            ),
+          ],
         ],
       ),
   ];
+
+  /// Whether text is drawn bolder, following the system's Bold Text (B3.2).
+  /// Set before [open] and [preferences].
+  bool boldText = false;
+
+  /// Readium's font weight is a multiple of 400: 1.5 is semibold, the weight
+  /// iOS Bold Text gives body text.
+  static const _boldWeight = 1.5;
 
   Future<void> open(
     File file,
@@ -184,28 +210,48 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     Chapter? chapter,
     bool restart,
   ) async {
+    namesFont = await epubNamesFont(file);
+    controls.addListener(_turnAtChapterEdge);
     _colors = colors;
-    _settings = settings;
+    _settings = _asRead(settings);
     _textScale = textScale;
     _window = window;
-    _preferences = _paperPreferences(
+    _preferences = paperPreferences(
       colors,
-      settings,
+      _settings,
       textScale,
       _columns,
       fixed: book.fixed,
+      boldText: boldText,
+      gutter: _gutter,
     );
-    _applied = _key(colors, settings, textScale, _columns);
-    _layout.value = (settings, textScale, _columns);
+    _applied = _key(colors, _settings, textScale, _columns, _gutter);
+    _layout.value = (_settings, textScale, _columns);
     _readium.setDefaultPreferences(_preferences);
-    await _readium.setCssInjections(const [
-      InjectionAsset(assetPath: 'assets/reader/paper.css'),
+    if (Platform.isIOS) await IosPageScript.instance.ready();
+    await _readium.setCssInjections([
+      for (final path in PageFiles.css(fixed: book.fixed))
+        InjectionAsset(assetPath: path),
     ]);
     // A plain path, not a file:// URL: the iOS plugin reads any non-http
     // string as a path (a URL there fails with FileSystemError, because of the
     // %20 in "Application Support"); Android accepts either.
     _publication = await _readium.openPublication(file.path);
     _path = file.path;
+    _printed = PrintPageList(
+      [for (final link in _publication.pageList) (link.href, link.title ?? '')],
+      [for (final link in _publication.readingOrder) link.href],
+    );
+    // Added as each page of the book loads, which is after this.
+    if (Platform.isAndroid) {
+      await _readium.setJavaScriptInjections([
+        for (final path in PageFiles.androidScripts(
+          fixed: book.fixed,
+          printed: !_printed.isEmpty,
+        ))
+          InjectionAsset(assetPath: path),
+      ]);
+    }
     if (book.fixed) _pageSize = await fixedPageSize(file.path);
     _opened = true;
     _positions = book.positions.map(Locator.fromJson).nonNulls.toList();
@@ -219,6 +265,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
       _readium.onReaderStatusChanged.listen((status) {
         if (status == ReadiumReaderStatus.ready) {
           _ready = true;
+          _tellTapZones();
           if (!_shown.isCompleted) _shown.complete();
           unawaited(
             _readium.setEPUBPreferences(_preferences).catchError(failed),
@@ -229,65 +276,102 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     );
     _subscriptions.add(
       _readium.onTextLocatorChanged.listen((locator) {
+        _locatorNow = locator;
         if (!_ready) return;
-        if (!_settling) {
+        _tellTapZones(); // a page just loaded doesn't know them yet
+        if (!_settling || _anchor == null) {
           _anchor = locator;
         } else if (!_returned) {
           _returnWhenQuiet(); // Readium is still reflowing: wait for quiet
         }
-        changed(locator.toJson());
+        changed(_withPrintedPage(locator));
       }),
     );
+  }
+
+  /// Whether the book names a font of its own (B3.1); null until it's known
+  /// or when the file can't be read, so Book's own stays available.
+  bool? namesFont;
+
+  /// The uploaded fonts this book can be read in (B3.9). Readium learns its
+  /// fonts when a book opens: one that arrives later waits for the next.
+  final List<ServerFont> serverFonts = ServerFonts.instance.servable;
+
+  /// iOS: whether Look up is the app's rather than the system's. Set before
+  /// the book shows; the menu keeps to it while the book is open.
+  bool ownLookUp = false;
+
+  /// The settings as read: Book's own falls back to Literata when the book
+  /// names no font.
+  ReadingSettings _asRead(ReadingSettings s) {
+    final font = fontFor(s.font, namesFont);
+    // One the open book can't load reads in the default font.
+    if (s.serverFont != null && !serverFonts.any((f) => f.id == s.serverFont)) {
+      return s.copyWith(font: font);
+    }
+    // An uploaded font (B3.9) is kept as chosen.
+    return font == s.font ? s : s.copyWith(font: font);
   }
 
   /// Maps the reading settings onto Readium preferences. With the book's own
   /// font, no family is set so the publisher's CSS applies. A fixed-layout
   /// book shows its pages as made, one at a time or as spreads; Readium fits
   /// them to the screen and zooms them with a pinch.
-  static EPUBPreferences _paperPreferences(
+  @visibleForTesting
+  static EPUBPreferences paperPreferences(
     PaperColors colors,
     ReadingSettings s,
     double textScale,
     int columns, {
     bool fixed = false,
+    bool boldText = false,
+    double? gutter,
   }) => EPUBPreferences(
     backgroundColor: colors.bg,
     textColor: colors.ink,
-    fontFamily: s.font.family,
+    fontFamily: s.family,
     fontSize: s.fontScale(textScale),
     lineHeight: s.lineHeight,
     // The view's padding sets the line length (see _padding); Readium adds its
     // gutter inside it, on each side of each column: its standard gutter, or
-    // less for Minimal and Slim margins.
-    pageMargins: s.margins.gutter,
+    // less for Minimal and Slim margins and on a small tablet (see fit).
+    pageMargins: gutter ?? s.margins.gutter,
     columnCount: columns == 2 ? EpubColumnCount.two : EpubColumnCount.one,
     textAlign: s.justify ? TextAlign.justify : TextAlign.start,
     hyphens: s.hyphens,
     publisherStyles: s.publisherStyles,
+    // Spacing as on the web and the desktop (B3.2); 0 leaves the book's own.
+    // Readium halves letter spacing (rem = value / 2), so it's doubled here.
+    paragraphSpacing: s.paragraphSpacing > 0 ? s.paragraphSpacing : null,
+    letterSpacing: s.letterSpacing > 0 ? s.letterSpacing * 2 : null,
+    wordSpacing: s.wordSpacing > 0 ? s.wordSpacing : null,
+    fontWeight: boldText ? _boldWeight : null,
     scroll: !fixed && s.layout == ReadingLayout.scroll,
     spread: fixed ? (columns == 2 ? 'always' : 'never') : null,
   );
 
-  static String _key(
+  String _key(
     PaperColors colors,
     ReadingSettings s,
     double scale,
     int columns,
+    double gutter,
   ) =>
-      '${colors.bg.toARGB32()}|${colors.ink.toARGB32()}|${s.toJson()}|$scale|$columns';
+      '${colors.bg.toARGB32()}|${colors.ink.toARGB32()}|${s.toJson()}|$scale|$columns|$boldText|$gutter';
 
   /// Readium's own gutter on each side of each column inside the view's
   /// padding: its standard gutter, which Readium CSS widens with the page,
   /// times `pageMargins`.
   static double _readiumGutter(double page, ReadingSettings s) =>
-      s.margins.gutter *
-      (page >= 1200
-          ? 50
-          : page >= 720
-          ? 40
-          : page >= 560
-          ? 30
-          : 20);
+      s.margins.gutter * _standardGutter(page);
+
+  static double _standardGutter(double page) => (page >= 1200
+      ? 50
+      : page >= 720
+      ? 40
+      : page >= 560
+      ? 30
+      : 20);
 
   /// A typical line of prose, for the average character width of a font.
   static const _sample =
@@ -295,16 +379,25 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
       'nothing in the letter was quite what anyone had expected of him.';
   static final _charWidths = <(String, double), double>{};
 
-  /// Horizontal padding that gives lines of about the chosen margin's length
+  /// The view's horizontal padding and Readium's gutter (as a factor of its
+  /// standard one) that give lines of about the chosen margin's length
   /// (minimal ≈ 120, slim ≈ 95, narrow ≈ 80, normal ≈ 66, wide ≈ 55 characters) in the font in effect,
   /// in each of [columns] columns.
-  static double _padding(
+  ///
+  /// On a small tablet held upright a larger text size leaves no room for the
+  /// line and the margins. The margins give way first (B3.10): a single column
+  /// keeps Normal's length, or the choice's own if that's shorter, until the
+  /// text is [_leastSide] from the screen's edges. Phones never have the room,
+  /// so they keep their margins.
+  @visibleForTesting
+  static ({double padding, double gutter}) fit(
     double width,
     ReadingSettings s,
     double textScale,
     int columns,
   ) {
-    final line = _charWidth(s, textScale) * s.margins.chars;
+    final character = _charWidth(s, textScale);
+    final line = character * s.margins.chars;
     // The gutter depends on the page width the padding leaves: settle both.
     final edge = _edge(width, s);
     var padding = edge;
@@ -312,12 +405,39 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
       final gutter = _readiumGutter(width - 2 * padding, s);
       padding = max(edge, (width - columns * (line + 2 * gutter)) / 2);
     }
-    return padding;
+    final gutter = _readiumGutter(width - 2 * padding, s);
+    final kept = character * min(s.margins.chars, MarginChoice.normal.chars);
+    if (columns == 1 &&
+        width >= _tablet &&
+        width - 2 * (padding + gutter) < kept) {
+      final side = max(_leastSide, (width - kept) / 2);
+      if (side < padding + gutter) {
+        padding = max(4, side - gutter);
+        return (
+          padding: padding,
+          gutter: (side - padding) / _standardGutter(width - 2 * padding),
+        );
+      }
+    }
+    return (padding: padding, gutter: s.margins.gutter);
   }
+
+  static const _tablet = 600.0;
+
+  /// The least space beside a line that needs the room.
+  static const _leastSide = 16.0;
+
+  double get _gutter => book.fixed
+      ? _settings.margins.gutter
+      : fit(_width ?? _window.width, _settings, _textScale, _columns).gutter;
 
   /// The average width of a character of prose in the reading font.
   static double _charWidth(ReadingSettings s, double textScale) {
-    final family = s.font.family ?? 'Literata';
+    // A WOFF2 upload can't be measured in Flutter: Literata stands in.
+    final kept = ServerFonts.instance.byId(s.serverFont);
+    final family = kept != null && kept.format != 'woff2'
+        ? kept.cssFamily
+        : s.font.family ?? 'Literata';
     final px = ReadingDefaults.basePx * s.fontScale(textScale);
     return _charWidths.putIfAbsent((family, px), () {
       final painter = TextPainter(
@@ -352,18 +472,20 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   bool get tapTurns => book.fixed || _settings.layout == ReadingLayout.paged;
 
   @override
+  bool get wheelTurns => tapTurns;
+
+  @override
   Widget view() => ValueListenableBuilder(
     valueListenable: _layout,
     builder: (context, layout, child) => LayoutBuilder(
       builder: (context, constraints) {
-        // The page got wider or narrower: keep the reader's place.
+        // The page or the window changed size: keep the reader's place. A
+        // stacked split changes only the height (B5.6).
         // Turned sideways, or the sidebar opened: the number of columns may
         // change too.
         final window = MediaQuery.sizeOf(context);
         if (_width != constraints.maxWidth || window != _window) {
-          if (_width != null && _width != constraints.maxWidth && _ready) {
-            _holdPlace();
-          }
+          if (_width != null && _ready) _holdPlace();
           _width = constraints.maxWidth;
           _window = window;
           WidgetsBinding.instance.addPostFrameCallback((_) => _update());
@@ -373,18 +495,24 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
           // the slots take the pages' shape. The margins beside them work like
           // the pages: a tap shows the controls, a swipe turns the page.
           final margin = _fixedPadding(context, constraints.biggest, layout.$3);
-          return Stack(
-            fit: StackFit.expand,
-            children: [
-              _margins(paged: true),
-              Row(
-                children: [
-                  SizedBox(width: margin),
-                  Expanded(child: child!),
-                  SizedBox(width: margin),
-                ],
-              ),
-            ],
+          return SideTaps(
+            rtl: book.rtl,
+            zones: tapZones,
+            turn: _tapTurn,
+            toggleControls: () => controls.value = !controls.value,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _margins(paged: true),
+                Row(
+                  children: [
+                    SizedBox(width: margin),
+                    Expanded(child: child!),
+                    SizedBox(width: margin),
+                  ],
+                ),
+              ],
+            ),
           );
         }
         // The margins beside the text work like the page: Readium's own
@@ -399,12 +527,12 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
                   : const Duration(milliseconds: 180),
               curve: Curves.easeOut,
               padding: EdgeInsets.symmetric(
-                horizontal: _padding(
+                horizontal: fit(
                   constraints.maxWidth,
                   layout.$1,
                   layout.$2,
                   layout.$3,
-                ),
+                ).padding,
               ),
               child: child,
             ),
@@ -412,62 +540,200 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
         );
       },
     ),
-    child: ReadiumReaderWidget(
-      key: _viewKey,
-      publication: _publication,
-      initialLocator: _initial,
-      shouldShowControls: controls,
-      loadingWidget: const Center(child: CircularProgressIndicator()),
-      fontFamilyDeclarations: _fonts,
-      // iOS has the system Look Up (and Search Web with it); Android has no
-      // dictionary of its own, so Look up is ours there (see lookup.dart).
-      allowedDefaultActions: {
-        DefaultSelectionAction.copy,
-        if (Platform.isIOS) DefaultSelectionAction.lookup,
-      },
-      selectionActions: [
-        const SelectionAction(id: 'quote', title: 'Quote'),
-        const SelectionAction(id: 'note', title: 'Note'),
-        if (Platform.isAndroid)
-          const SelectionAction(id: 'lookup', title: 'Look up'),
-        const SelectionAction(id: 'search', title: 'Search in book'),
-        if (Platform.isAndroid)
-          const SelectionAction(id: 'copy', title: 'Copy'),
-      ],
-      onSelectionAction: (event) =>
-          selected(event.actionId, event.locator.toJson(), event.selectedText),
-      onInternalLinkActivated: (event) =>
-          linked?.call(event.from?.toJson(), event.target.href),
-      onImageTapped: (event) =>
-          imageTapped?.call(event.href, event.caption ?? event.alt),
-      onDecorationInteraction: (event) {
-        if (event.group == _highlightGroup) {
-          highlightTapped(event.decorationId);
-        }
-      },
+    child: _withEdgeTaps(
+      ReadiumReaderWidget(
+        key: _viewKey,
+        publication: _publication,
+        initialLocator: _initial,
+        shouldShowControls: controls,
+        loadingWidget: const Center(child: CircularProgressIndicator()),
+        fontFamilyDeclarations: [
+          ..._fonts,
+          // Fonts an admin uploaded, kept on this device (B3.9).
+          for (final f in serverFonts)
+            ReaderFontFamily(
+              name: f.cssFamily,
+              faces: [ReaderFontFace(asset: f.assetPath)],
+            ),
+        ],
+        // iOS has the system Look Up (and Search Web with it) and Translate;
+        // Android has no dictionary of its own, so Look up is ours there (see
+        // lookup.dart). It's ours on iOS too when there's a dictionary to
+        // search or words are kept (B4.6, B4.7), with the system's one tap
+        // further.
+        allowedDefaultActions: {
+          DefaultSelectionAction.copy,
+          if (Platform.isIOS && !ownLookUp) DefaultSelectionAction.lookup,
+          if (Platform.isIOS) DefaultSelectionAction.translate,
+        },
+        selectionActions: [
+          const SelectionAction(id: 'quote', title: 'Quote'),
+          const SelectionAction(id: 'note', title: 'Note'),
+          if (Platform.isAndroid || ownLookUp)
+            const SelectionAction(id: 'lookup', title: 'Look up'),
+          if (Platform.isAndroid)
+            const SelectionAction(id: 'translate', title: 'Translate'),
+          const SelectionAction(id: 'search', title: 'Search in book'),
+          if (Platform.isAndroid)
+            const SelectionAction(id: 'copy', title: 'Copy'),
+        ],
+        onSelectionAction: (event) => selected(
+          event.actionId,
+          event.locator.toJson(),
+          event.selectedText,
+        ),
+        onInternalLinkActivated: (event) =>
+            linked?.call(event.from?.toJson(), event.target.href),
+        onImageTapped: (event) =>
+            imageTapped?.call(event.href, event.caption ?? event.alt),
+        onDecorationInteraction: (event) {
+          if (event.group == _highlightGroup) {
+            highlightTapped(event.decorationId);
+          }
+        },
+      ),
     ),
   );
+
+  Locator? _locatorNow;
+
+  /// Turns a two-page spread from the margins (B3.4). flutter_readium turns
+  /// fixed-layout books one page of the reading order at a time, so from the
+  /// first page of a spread "forward" is the page beside it, and nothing
+  /// moves. Readium pairs the cover alone and the rest two by two.
+  Future<void> _turnSpread(bool forward) async {
+    final at = _locatorNow;
+    if (at == null) return;
+    final order = _publication.readingOrder;
+    String plain(String href) =>
+        href.split('#').first.replaceFirst(RegExp(r'^/+'), '');
+    final page = order.indexWhere((link) => plain(link.href) == plain(at.href));
+    final target = spreadTurnTarget(page, order.length, forward: forward);
+    if (target == null) return;
+    final locator = _publication.locatorFromLink(order[target]);
+    if (locator != null) await _readium.goToLocator(locator);
+  }
+
+  /// Readium for Android scrolls vertical text and ignores taps on it. An
+  /// injected script scrolls by a screen on an edge tap (vertical-taps.js);
+  /// at a chapter's start or end it lets the tap through, and the app turns
+  /// to the next or previous chapter here (B3.4).
+  Widget _withEdgeTaps(Widget reader) => _scrollsVertically
+      ? EdgeTaps(rtl: book.rtl, zones: tapZones, turn: _edgeTurn, child: reader)
+      : reader;
+
+  bool get _scrollsVertically =>
+      Platform.isAndroid &&
+      readiumScrollsVerticalText(
+        languages: _publication.metadata.languages,
+        rtl: book.rtl,
+        fixed: book.fixed,
+      );
+
+  (DateTime, bool)? _edgeTap;
+
+  /// An edge tap: the script has scrolled already, unless the text was at
+  /// its start or end. Then Readium reports the tap, which shows or hides the
+  /// controls ([_turnAtChapterEdge]).
+  void _edgeTurn(bool forward) => _edgeTap = (DateTime.now(), forward);
+
+  void _turnAtChapterEdge() {
+    final tap = _edgeTap;
+    if (tap == null) return;
+    _edgeTap = null;
+    if (DateTime.now().difference(tap.$1) > const Duration(milliseconds: 700)) {
+      return;
+    }
+    controls.value = false;
+    unawaited(
+      turnReadium(
+        _readium,
+        _viewKey.currentContext,
+        forward: tap.$2,
+        animated: false,
+      ).catchError((Object _) {}),
+    );
+  }
+
+  static const _pagesChannel = MethodChannel('dev.monterrey/pages');
+  TapZones _toldZones = TapZones.sides;
+  Timer? _tellAgain;
+
+  /// Tells the pages on show what a tap at their sides does: Readium takes the
+  /// taps on the text, and only knows the usual zones (tap-zones.js).
+  void _tellTapZones() {
+    final zones = tapZones();
+    if (book.fixed) return; // see SideTaps
+    // The usual ones are what a page starts with.
+    if (zones == TapZones.sides && _toldZones == TapZones.sides) return;
+    _toldZones = zones;
+    void tell() => unawaited(
+      _pagesChannel
+          .invokeMethod<void>('tapZones', {'mode': zones.name, 'rtl': book.rtl})
+          .catchError((Object _) {}),
+    );
+    tell();
+    // And once more for a page that was still loading.
+    _tellAgain?.cancel();
+    _tellAgain = Timer(const Duration(milliseconds: 600), tell);
+  }
 
   /// Behind the reader view, so it only gets taps and swipes on the margins
   /// beside the text or the fixed-layout pages.
   Widget _margins({required bool paged}) => PageMargins(
     rtl: book.rtl,
+    zones: tapZones,
     paged: paged,
     // Without the slide, always: Readium turns the page instantly on a tap
     // in the text, so a tap in the margin does the same (TAB-4).
-    turn: (forward) {
-      controls.value = false;
-      unawaited(
-        turnReadium(
-          _readium,
-          _viewKey.currentContext,
-          forward: forward,
-          animated: false,
-        ).catchError((Object _) {}),
-      );
-    },
+    turn: _tapTurn,
     toggleControls: () => controls.value = !controls.value,
   );
+
+  void _tapTurn(bool forward) {
+    controls.value = false;
+    unawaited(turn(forward).catchError((Object _) {}));
+  }
+
+  @override
+  Future<void> turn(bool forward) async {
+    _letGo();
+    // Readium would turn a whole chapter of vertical text (B3.4).
+    if (_scrollsVertically &&
+        await _pagesChannel.invokeMethod<bool>('verticalTurn', forward) ==
+            true) {
+      return;
+    }
+    await (book.fixed && _columns == 2
+        ? _turnSpread(forward)
+        : turnReadium(
+            _readium,
+            _viewKey.currentContext,
+            forward: forward,
+            animated: false,
+          ));
+  }
+
+  @override
+  Future<void> toChapterEdge(int position, {required bool end}) async {
+    final (first, last) = chapterPages(book, position, pageCount);
+    final at = end ? last : first;
+    if (!end || book.fixed || _positions.isEmpty) return seek(at);
+    // The last position is where the last page or two begin. When the chapter
+    // ends with its file, the end of the file is the last page itself.
+    final target = _positions[at - 1];
+    final next = at < _positions.length ? _positions[at] : null;
+    if (next?.href == target.href) return seek(at);
+    final fileEnd = Locator(
+      href: target.href,
+      type: target.type,
+      locations: const Locations(progression: 0.99999),
+    );
+    _letGo();
+    if (!await _readium.goToLocator(fileEnd)) {
+      throw const AppError('This page could not be opened.');
+    }
+  }
 
   /// The padding for fixed-layout pages, worked out once for each window size
   /// and number of pages. Readium sizes a page as it loads it and doesn't fit
@@ -510,6 +776,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
 
   @override
   Future<void> jump(Chapter chapter) async {
+    _letGo();
     final target = _chapter(chapter);
     if (target == null || !await _readium.goToLocator(target)) {
       throw const AppError('This chapter could not be opened.');
@@ -518,6 +785,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
 
   @override
   Future<void> goTo(Json locator) async {
+    _letGo();
     final target = Locator.fromJson(locator);
     if (target == null || !await _readium.goToLocator(target)) {
       throw const AppError('This reading position could not be opened.');
@@ -528,11 +796,29 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   Future<Footnote?> footnote(String target, {String? from}) =>
       readFootnote(_path, targetHref: target, sourceHref: from);
 
-  /// Opens a place in the book by its href, with its fragment.
+  PrintPageList _printed = PrintPageList(const [], const []);
+
   /// The print edition's page numbers, when the EPUB has a page list (PR-5).
-  List<String> get printPages => [
-    for (final link in _publication.pageList) link.title?.trim() ?? '',
-  ];
+  List<String> get printPages => _printed.labels;
+
+  /// [locator] with the printed page on the screen (B4.3) in place of
+  /// Readium's own guess, or of what printed-page.js reported.
+  Json _withPrintedPage(Locator locator) {
+    final json = locator.toJson();
+    final locations = json['locations'];
+    if (locations is! Json) return json;
+    final page = book.fixed
+        ? _printed.ofFile(locator.href)
+        : _printed.onScreen(locator.href, locations['physicalPage']);
+    return {
+      ...json,
+      'locations': {
+        for (final MapEntry(:key, :value) in locations.entries)
+          if (key != 'physicalPage') key: value,
+        'physicalPage': ?page,
+      },
+    };
+  }
 
   Future<void> goToPrintPage(int index) async {
     final link = _publication.pageList[index];
@@ -541,6 +827,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     }
   }
 
+  /// Opens a place in the book by its href, with its fragment.
   Future<void> goToHref(String href) async {
     if (!await _readium.goByLink(Link(href: href), _publication)) {
       throw const AppError('This place in the book could not be opened.');
@@ -618,6 +905,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
 
   @override
   Future<void> seek(int page) async {
+    _letGo();
     if (_positions.isEmpty) return;
     if (!await _readium.goToLocator(
       _positions[(page - 1).clamp(0, _positions.length - 1)],
@@ -633,8 +921,9 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     double textScale,
   ) async {
     _colors = colors;
-    _settings = settings;
+    _settings = _asRead(settings);
     _textScale = textScale;
+    _tellTapZones();
     await _update();
   }
 
@@ -650,15 +939,18 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   Future<void> _update() async {
     if (_closed) return;
     final columns = _columns;
-    final key = _key(_colors, _settings, _textScale, columns);
+    final gutter = _gutter;
+    final key = _key(_colors, _settings, _textScale, columns, gutter);
     if (key == _applied) return;
     _applied = key;
-    _preferences = _paperPreferences(
+    _preferences = paperPreferences(
       _colors,
       _settings,
       _textScale,
       columns,
       fixed: book.fixed,
+      boldText: boldText,
+      gutter: gutter,
     );
     _layout.value = (_settings, _textScale, columns);
     if (!_ready) return;
@@ -672,10 +964,12 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    controls.removeListener(_turnAtChapterEdge);
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
     _settle?.cancel();
+    _tellAgain?.cancel();
     _layout.dispose();
     dispose();
     if (_opened) await _readium.closePublication();

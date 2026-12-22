@@ -10,7 +10,7 @@ import (
 func (s *Store) ContinueReading(ctx context.Context, userID int64) (*BookWithState, error) {
 	var id string
 	err := s.DB.QueryRowContext(ctx, `SELECT ub.book_id FROM user_books ub JOIN books b ON b.id = ub.book_id
-		WHERE ub.user_id = ? AND ub.last_opened_at IS NOT NULL AND COALESCE(ub.status, '') != 'finished' AND b.missing_since IS NULL AND `+accessClause+`
+		WHERE ub.user_id = ? AND ub.last_opened_at IS NOT NULL AND COALESCE(ub.status, '') NOT IN ('finished', 'stopped') AND b.missing_since IS NULL AND `+accessClause+`
 		ORDER BY ub.last_opened_at DESC, ub.opened_updated_at DESC, b.id LIMIT 1`, userID, userID, userID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -34,7 +34,7 @@ func (s *Store) StatusCounts(ctx context.Context, userID int64) (map[string]int,
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]int{"reading": 0, "want": 0, "finished": 0}
+	out := map[string]int{"reading": 0, "want": 0, "finished": 0, "stopped": 0}
 	for rows.Next() {
 		var st string
 		var n int

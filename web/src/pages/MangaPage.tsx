@@ -1,19 +1,26 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { GalleryCover } from '../components/GalleryCover'
-import { onCommand, openManga } from '../platform'
+import { desktop, onCommand, openManga } from '../platform'
+import { FreeComics } from './FreeComics'
 import { countryName, elsewhere, mangaShelves, type MangaListing, type MangaSeries } from './manga'
 import gallery from './gutenberg.module.css'
 import styles from './manga.module.css'
 import shared from './pages.module.css'
 
-const endpoint = '/api/local/manga'
+const base = desktop ? '/api/local' : '/api'
+const endpoint = `${base}/manga`
 
 /**
- * Popular manga that publishers offer free (backlog-desktop.md MNG-2). Each card opens
- * the series on the publisher's own site in the browser: nothing is downloaded or scraped.
+ * Popular manga that publishers offer free (docs/legacy/backlog-desktop.md MNG-2). Each card
+ * opens the series on the publisher's own site in the browser: nothing is downloaded or
+ * scraped. Below them, comics that may be kept (backlog B9.5).
  */
-export function MangaPage({ actions }: { actions: ReactNode }) {
+export function MangaPage({ actions, onNavigate }: {
+  /** The page's header buttons on the desktop, where it has its own header. */
+  actions?: ReactNode
+  onNavigate: (path: string) => void
+}) {
   const [listing, setListing] = useState<MangaListing>()
   const [loadError, setLoadError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -69,19 +76,19 @@ export function MangaPage({ actions }: { actions: ReactNode }) {
     <header className={shared.header}>
       <div>
         <p className={`t-eyebrow ${gallery.eyebrow}`}>Discover</p>
-        <h1 className="t-screen-title">Manga</h1>
+        <h1 className="t-screen-title">Manga and comics</h1>
       </div>
-      <nav className={shared.headerActions} aria-label="Desktop controls">{actions}</nav>
+      <nav className={shared.headerActions} aria-label={desktop ? 'Desktop controls' : 'Navigation'}>{actions}</nav>
     </header>
-    <p className={`${gallery.intro} ${styles.lead}`}>Popular manga and webtoons that their publishers let you read free,
-      grouped by where to read them. <strong>Read free</strong> opens the series on the publisher’s site in your browser.
-      Monterrey doesn’t download their chapters or check for new ones. <strong>Follow</strong> keeps a series at the top
-      of this page.</p>
+    <p className={`${gallery.intro} ${styles.lead}`}>First, comics that are yours to keep: <strong>Download</strong> adds one
+      to {desktop ? 'your library' : 'the library'}. Then popular manga and webtoons that their publishers let you read free,
+      grouped by where to read them: <strong>Read free</strong> opens the series on the publisher’s site in your browser.
+      Their chapters aren’t downloaded or checked for new ones. <strong>Follow</strong> keeps a series at the top.</p>
     {listing && <div className={styles.controls}>
       <div>
         <label htmlFor="manga-filter">Find a series</label>
         <input ref={search} id="manga-filter" type="search" maxLength={80} value={filter}
-          placeholder="Try One Piece or Kodansha" onChange={(event) => setFilter(event.target.value)} />
+          placeholder="Try One Piece or Little Nemo" onChange={(event) => setFilter(event.target.value)} />
       </div>
       <div>
         <label htmlFor="manga-country">Your country</label>
@@ -109,6 +116,12 @@ export function MangaPage({ actions }: { actions: ReactNode }) {
     {listing && Boolean(listing.country) && hidden.length > 0 && <p className={gallery.notice}>
       {listing.country === elsewhere ? 'Hidden because they’re free only in certain countries' : `Not free in ${countryName(listing.country)}`}: {hidden.join(', ')}.
     </p>}
+    <FreeComics endpoint={`${base}/comics`} filter={filter} link={(path, label, name) =>
+      <a href={path} aria-label={name} onClick={(event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        onNavigate(path)
+      }}>{label}</a>} />
     {listing && !shelves.length && <p role="status">{filter.trim() ? 'No series match.' : 'No services offer free chapters in your country yet.'}</p>}
     {shelves.map((shelf) => <section key={shelf.key} aria-labelledby={`manga-${shelf.key}`}>
       <h2 id={`manga-${shelf.key}`} className="t-section-title">{shelf.title}</h2>
@@ -124,8 +137,10 @@ export function MangaPage({ actions }: { actions: ReactNode }) {
               <p dir="auto">{series.publisher}</p>
             </div>
             <div className={styles.actions}>
-              {(shelf.service ? [shelf.service] : series.services).map((service) =>
-                <button key={service} className={shared.secondaryButton} type="button"
+              {(shelf.service ? [shelf.service] : series.services).map((service) => series.links
+                ? <a key={service} className={shared.secondaryButton} href={series.links[service]} target="_blank"
+                  rel="noopener noreferrer">Read free on {service}</a>
+                : <button key={service} className={shared.secondaryButton} type="button"
                   onClick={() => { void open(series, service, key) }}>
                   Read free on {service}
                 </button>)}

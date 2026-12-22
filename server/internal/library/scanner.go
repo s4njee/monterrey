@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"monterrey/server/internal/convert"
 	"monterrey/server/internal/store"
 )
 
@@ -32,6 +34,46 @@ type Root struct {
 	Writable bool
 	// ComicsOnly indexes comic archives only.
 	ComicsOnly bool
+	// Formats, when set, are the only formats indexed (a library's settings in Admin).
+	Formats []string
+	// Exclude holds patterns of files and folders the scan skips (see Excluded).
+	Exclude []string
+	// NoWatch leaves the library to periodic scans: file changes don't start one.
+	NoWatch bool
+	// ImageFolders reads a folder of images, with no books beside them, as a comic
+	// (B8.6). Comics and Manga libraries do; elsewhere they're cover art.
+	ImageFolders bool
+	// Kind picks the rules that place books in series (B10.1).
+	Kind string
+}
+
+// WithKind is r for a library of this kind (books, comics or manga).
+func (r Root) WithKind(kind string) Root {
+	r.Kind = kind
+	r.ImageFolders = kind == store.KindComics || kind == store.KindManga
+	return r
+}
+
+// WithOptions is r with a library's settings from Admin.
+func (r Root) WithOptions(o store.LibraryOptions) Root {
+	r.Formats = o.Formats
+	r.Exclude = o.Exclude
+	r.NoWatch = !o.Watch
+	return r
+}
+
+// excluded reports whether an Exclude pattern matches abs, a file or folder in one of the
+// library's folders.
+func (r Root) excluded(abs string) bool {
+	if len(r.Exclude) == 0 {
+		return false
+	}
+	for _, dir := range r.Dirs() {
+		if rel, err := filepath.Rel(dir, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return Excluded(r.Exclude, filepath.ToSlash(rel))
+		}
+	}
+	return false
 }
 
 // Dirs are the folders to scan and watch.
@@ -44,8 +86,69 @@ func (r Root) Dirs() []string {
 
 // indexes reports whether a file of this format belongs in the library.
 func (r Root) indexes(format string) bool {
-	return format != "" && (!r.ComicsOnly || comicFormats[format])
+	if format == "" || r.ComicsOnly && !comicFormats[format] {
+		return false
+	}
+	if group := convert.GroupOf("x." + format); group != "" {
+		format = group
+	}
+	if len(r.Formats) == 0 {
+		// Folders of books have notes and web pages in them that aren't books. What
+		// was uploaded is one.
+		return format != convert.Text || r.Writable
+	}
+	return slices.Contains(r.Formats, format)
 }
+
+// Excluded reports whether the scan skips a file or folder, given its path from the
+// library folder it's in (slash-separated). A pattern without a "/" is matched against
+// each folder and file name on the way ("Extras", "*.tmp"); one with a "/" against the
+// path from the start ("Marvel/Previews/*"), or anywhere in it if it starts with "**/".
+// Case doesn't matter.
+func Excluded(patterns []string, rel string) bool {
+	if rel == "" || rel == "." {
+		return false
+	}
+	rel = strings.ToLower(rel)
+	parts := strings.Split(rel, "/")
+	for _, p := range patterns {
+		p = strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(p), "/"), "/"))
+		if p == "" {
+			continue
+		}
+		if anywhere, ok := strings.CutPrefix(p, "**/"); ok {
+			for i := range parts {
+				if ok, _ := path.Match(anywhere, strings.Join(parts[i:], "/")); ok {
+					return true
+				}
+			}
+			continue
+		}
+		if !strings.Contains(p, "/") {
+			for _, part := range parts {
+				if ok, _ := path.Match(p, part); ok {
+					return true
+				}
+			}
+			continue
+		}
+		if ok, _ := path.Match(p, rel); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidExclude checks a pattern for Excluded.
+func ValidExclude(p string) bool {
+	p = strings.TrimSpace(p)
+	_, err := path.Match(strings.TrimPrefix(p, "**/"), "")
+	return p != "" && err == nil
+}
+
+// Formats are the formats a library can list, for its settings.
+// Without any, a library lists all but the last.
+var Formats = []string{"epub", "pdf", "cbz", "cbr", "cb7", "cbt", "images", convert.Kindle, convert.Text}
 
 type Scanner struct {
 	Store   *store.Store
@@ -61,6 +164,38 @@ type Scanner struct {
 	progress map[int64]*progress
 	// added carries libraries added while Run is running, so it watches and scans them.
 	added chan Root
+	// Converter makes EPUBs of books in formats the readers don't open (B11.4, B11.5).
+	Converter *convert.Converter
+
+	// arrived is told of books a scan or an upload added.
+	arrived func([]store.AddedBook)
+
+	// parts are the uploads being sent in parts (parts.go).
+	parts      partsState
+	partsStart sync.Mutex
+}
+
+// OnAdded has fn told of the books each scan or upload adds. A library's first scan
+// isn't news.
+func (s *Scanner) OnAdded(fn func([]store.AddedBook)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.arrived = fn
+}
+
+func (s *Scanner) tellAdded(ctx context.Context, libraryID, since int64) {
+	s.mu.Lock()
+	fn := s.arrived
+	s.mu.Unlock()
+	if fn == nil {
+		return
+	}
+	books, err := s.Store.AddedSince(ctx, libraryID, since)
+	if err != nil {
+		s.Log.Warn("new books not looked for", "err", err)
+	} else if len(books) > 0 {
+		fn(books)
+	}
 }
 
 // Progress is how far a running scan has got.
@@ -95,7 +230,7 @@ func NewScanner(st *store.Store, dataDir string, roots []Root, log *slog.Logger,
 	s := &Scanner{
 		Store: st, DataDir: dataDir, Log: log, MissingGrace: grace,
 		roots: map[int64]Root{}, locks: map[int64]*sync.Mutex{}, progress: map[int64]*progress{},
-		added: make(chan Root, 16),
+		added: make(chan Root, 16), Converter: convert.New(filepath.Join(dataDir, "converted"), ""),
 	}
 	for _, r := range roots {
 		s.roots[r.ID] = r
@@ -130,6 +265,33 @@ func (s *Scanner) Add(r Root) {
 	}
 }
 
+// Update applies a change to a library's folders or settings from Admin. It waits for a
+// scan of the library to finish, runs save (which writes the change to the database) and,
+// if that works, keeps r and scans the library again (Run watches any new folders).
+func (s *Scanner) Update(r Root, save func() error) error {
+	_, lock, ok := s.root(r.ID)
+	if !ok {
+		return fmt.Errorf("unknown library %d", r.ID)
+	}
+	lock.Lock()
+	err := save()
+	if err == nil {
+		s.mu.Lock()
+		s.roots[r.ID] = r
+		s.mu.Unlock()
+	}
+	lock.Unlock()
+	if err != nil {
+		return err
+	}
+	select {
+	case s.added <- r:
+	default:
+		s.Log.Warn("library changed while many others were waiting; it is scanned on the next pass", "library", r.Name)
+	}
+	return nil
+}
+
 // Rename changes a library's name for logs and scan reports.
 func (s *Scanner) Rename(id int64, name string) {
 	s.mu.Lock()
@@ -146,6 +308,12 @@ func (s *Scanner) Remove(id int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.roots, id)
+}
+
+// Root is the library the scanner keeps with this id, if it keeps one.
+func (s *Scanner) Root(id int64) (Root, bool) {
+	r, _, ok := s.root(id)
+	return r, ok
 }
 
 func (s *Scanner) root(id int64) (Root, *sync.Mutex, bool) {
@@ -196,19 +364,26 @@ var ErrRootUnavailable = errors.New("library folder unavailable")
 type job struct {
 	rel, abs    string
 	size, mtime int64
+	calibre     int // calibreVersion
 	format      string
+	kind        string // the library's
 }
 
 // Scan walks one library: new or changed files are parsed and saved, unchanged
 // files are skipped (size + mtime), vanished files are marked missing, and books
 // missing for longer than MissingGrace are purged.
 func (s *Scanner) Scan(ctx context.Context, libraryID int64) (Stats, error) {
-	root, lock, ok := s.root(libraryID)
+	_, lock, ok := s.root(libraryID)
 	if !ok {
 		return Stats{}, fmt.Errorf("unknown library %d", libraryID)
 	}
 	lock.Lock()
 	defer lock.Unlock()
+	// Read again: the library's folders may have changed while this scan waited (Update).
+	root, _, ok := s.root(libraryID)
+	if !ok {
+		return Stats{}, fmt.Errorf("library %d was removed", libraryID)
+	}
 
 	start := time.Now()
 	stats := Stats{Library: root.Name}
@@ -241,11 +416,17 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress
 	if err != nil {
 		return err
 	}
+	latest, err := s.Store.LatestAdded(ctx)
+	if err != nil {
+		return err
+	}
+	calibre := s.Converter.Calibre() != "" // installed since the last scan, it's worth another try
 	seen := map[string]bool{}
 	var jobs []job
 	dates := hints{}
+	calibreDir, calibreAt := "", 0 // the last folder looked at
 
-	walk := func(abs string, d fs.DirEntry, err error) error {
+	walk := func(abs string, d fs.DirEntry, err error) (out error) {
 		if err != nil {
 			if slices.Contains(root.Dirs(), abs) {
 				return err
@@ -260,36 +441,60 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress
 			return ctx.Err()
 		}
 		name := d.Name()
-		if strings.HasPrefix(name, ".") && !slices.Contains(root.Dirs(), abs) {
+		if strings.HasPrefix(name, ".") && !slices.Contains(root.Dirs(), abs) || root.excluded(abs) {
 			if d.IsDir() {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if d.IsDir() {
-			return nil
-		}
-		format := formatOf(name)
-		if !root.indexes(format) || !d.Type().IsRegular() {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		if comicFormats[format] {
-			dates.add(root.Path, abs, info.Size() == 0)
-		}
-		if info.Size() == 0 && comicFormats[format] {
-			return nil // empty comic archives are placeholders for issues to come
+		var format string
+		var size, mtime int64
+		switch {
+		case d.IsDir():
+			// A folder of images is a comic; the folders below it aren't read.
+			if !root.ImageFolders || !root.indexes("images") || slices.Contains(root.Dirs(), abs) {
+				return nil
+			}
+			var ok bool
+			if size, mtime, ok = imageFolder(abs); !ok {
+				return nil
+			}
+			format = "images"
+			dates.add(root.Path, abs, false)
+			defer func() {
+				if out == nil {
+					out = fs.SkipDir
+				}
+			}()
+		default:
+			format = formatOf(name)
+			if !root.indexes(format) || !d.Type().IsRegular() {
+				return nil
+			}
+			if readAs(format) != format && convert.HasBetter(abs) {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			if comicFormats[format] {
+				dates.add(root.Path, abs, info.Size() == 0)
+			}
+			if info.Size() == 0 && comicFormats[format] {
+				return nil // empty comic archives are placeholders for issues to come
+			}
+			size, mtime = info.Size(), info.ModTime().UnixNano()
 		}
 		rel, _ := filepath.Rel(root.Path, abs)
 		rel = filepath.ToSlash(rel)
 		seen[rel] = true
 		stats.Seen++
 		p.found.Add(1)
-		size, mtime := info.Size(), info.ModTime().UnixNano()
-		if current, ok := unchanged(known[rel], size, mtime, extractVersion(format)); ok {
+		if dir := filepath.Dir(abs); dir != calibreDir {
+			calibreDir, calibreAt = dir, calibreVersion(abs)
+		}
+		if current, ok := unchanged(known[rel], size, mtime, calibreAt*sidecarSteps+extractVersion(format)); ok {
 			stats.Unchanged++
 			for _, k := range current {
 				if k.Missing {
@@ -298,11 +503,11 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress
 			}
 			return nil
 		}
-		if e, ok := knownErrs[rel]; ok && e.Size == size && e.MTime == mtime {
+		if e, ok := knownErrs[rel]; ok && e.Size == size && e.MTime == mtime && !(calibre && e.Error == noCalibre) {
 			stats.Unchanged++ // still broken; don't retry until it changes
 			return nil
 		}
-		jobs = append(jobs, job{rel: rel, abs: abs, size: size, mtime: mtime, format: format})
+		jobs = append(jobs, job{rel: rel, abs: abs, size: size, mtime: mtime, format: format, kind: root.Kind, calibre: calibreAt})
 		return nil
 	}
 	for _, dir := range root.Dirs() {
@@ -328,8 +533,23 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress
 	p.total.Store(int64(len(jobs)))
 	p.reading.Store(true)
 	s.process(ctx, root, jobs, stats, p)
+	if err := s.placeBooks(ctx, root); err != nil {
+		s.Log.Warn("books not placed in their series", "library", root.Name, "err", err)
+	}
 	if err := s.dateComics(ctx, root.ID, dates); err != nil {
 		s.Log.Warn("comics not dated", "library", root.Name, "err", err)
+	}
+	if err := s.Store.ShowOrphanedCopies(ctx); err != nil {
+		return err
+	}
+	if err := s.Store.TakeRatings(ctx); err != nil {
+		s.Log.Warn("Calibre's ratings not taken", "err", err)
+	}
+	if err := s.Store.MatchLists(ctx); err != nil {
+		s.Log.Warn("reading lists not matched", "err", err)
+	}
+	if len(known) > 0 && len(jobs) > 0 {
+		s.tellAdded(ctx, root.ID, latest)
 	}
 	// Books that moved were reclaimed by process; count only the ones still gone.
 	if fresh, _, err := s.Store.LibraryFiles(ctx, root.ID); err == nil {
@@ -352,6 +572,10 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress
 		return err
 	}
 
+	s.sweepDatabases()
+	if prints, err := s.Store.Fingerprints(ctx); err == nil {
+		s.Converter.Sweep(func(fp string) bool { return prints[fp] })
+	}
 	if s.MissingGrace > 0 {
 		purged, err := s.Store.PurgeMissing(ctx, time.Now().Add(-s.MissingGrace).Unix())
 		if err != nil {
@@ -418,6 +642,48 @@ func (s *Scanner) process(ctx context.Context, root Root, jobs []job, stats *Sta
 	wg.Wait()
 }
 
+// extract reads a file's books, converting it first if it needs it.
+func (s *Scanner) extract(ctx context.Context, j job, fp string) ([]*extracted, error) {
+	books, err := s.extractFile(ctx, j, fp)
+	if len(books) == 1 {
+		addCalibre(books[0], j.abs)
+	}
+	return books, err
+}
+
+func (s *Scanner) extractFile(ctx context.Context, j job, fp string) ([]*extracted, error) {
+	if readAs(j.format) == j.format {
+		return extractBook(ctx, j)
+	}
+	if j.size == 0 {
+		return nil, ErrEmpty
+	}
+	epub, err := s.Converter.EPUB(ctx, j.abs, fp)
+	if err != nil {
+		return nil, err
+	}
+	name := j.abs
+	j.abs, j.format = epub, readAs(j.format)
+	books, err := extractBook(ctx, j)
+	for _, ex := range books {
+		b := &ex.book
+		if b.Title == strings.TrimSuffix(filepath.Base(epub), ".epub") { // it has none; its own file names it
+			b.Title = strings.TrimSuffix(filepath.Base(name), filepath.Ext(name))
+			b.SortTitle = SortTitle(b.Title)
+		}
+		b.Identifiers = slices.DeleteFunc(b.Identifiers, func(id string) bool { return strings.HasPrefix(id, "urn:cafe:") })
+	}
+	return books, err
+}
+
+// Readable is the file to read a book from: its own, or the EPUB made of it.
+func (s *Scanner) Readable(ctx context.Context, file, fingerprint string) (string, error) {
+	if convert.GroupOf(file) == "" {
+		return file, nil
+	}
+	return s.Converter.EPUB(ctx, file, fingerprint)
+}
+
 // extractBook reads a file's books: one, or one per issue of a comic archive.
 func extractBook(ctx context.Context, j job) (_ []*extracted, err error) {
 	defer func() {
@@ -437,8 +703,8 @@ func extractBook(ctx context.Context, j job) (_ []*extracted, err error) {
 	switch j.format {
 	case "epub":
 		return one(extractEPUB(ctx, j.abs))
-	case "cbz", "cbr":
-		return extractComic(j.abs)
+	case "cbz", "cbr", "cb7", "cbt", "images":
+		return extractComic(j.kind, j.rel, j.abs)
 	case "pdf":
 		return one(extractPDF(ctx, j.abs))
 	default:
@@ -451,7 +717,7 @@ func (s *Scanner) processOne(ctx context.Context, root Root, j job) error {
 	if err != nil {
 		return err
 	}
-	books, err := extractBook(ctx, j)
+	books, err := s.extract(ctx, j, fp)
 	if err != nil {
 		return err
 	}
@@ -487,10 +753,23 @@ func (s *Scanner) index(ctx context.Context, root Root, j job, fp string, ex *ex
 	b := ex.book
 	b.LibraryID, b.RelPath, b.Size, b.MTime, b.Fingerprint = root.ID, j.rel, j.size, j.mtime, partFingerprint(fp, b.Part)
 	b.ExtractVersion = extractVersion(b.Format)
+	if readAs(j.format) != j.format {
+		b.ExtractVersion = extractVersion(j.format)
+	}
+	b.ExtractVersion += j.calibre * sidecarSteps
+	if !comicFormats[b.Format] {
+		p := placeBook(root.Kind, store.Placed{RelPath: b.RelPath, Format: b.Format, Tagged: b.Tagged, Title: b.Title})
+		b.Series, b.SeriesIndex, b.Volume, b.Chapter, b.Special = p.Series, p.Index, p.Volume, p.Chapter, p.Special
+	}
 	b.HasCover = len(ex.cover) > 0
 	id, err := s.Store.SaveIndexedBook(ctx, &b, ex.text)
 	if err != nil {
 		return "", err
+	}
+	if edited, err := s.Store.EditedFields(ctx, []string{id}); err != nil {
+		return "", err
+	} else if slices.Contains(edited[id], "cover") {
+		return id, s.Store.LockCover(ctx, id, "kept")
 	}
 	if b.HasCover {
 		if err := writeCovers(s.DataDir, id, ex.cover); err != nil {

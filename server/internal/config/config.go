@@ -72,6 +72,8 @@ type Config struct {
 	BackupKeep     int           // MONTERREY_BACKUP_KEEP, default 14 backups in DATA_DIR/backups
 	PageCache      int64         // MONTERREY_PAGE_CACHE, default 2GB of resized comic pages; 0 keeps none
 	MinFree        int64         // MONTERREY_MIN_FREE, default 1GB; below it uploads stop and pages aren't cached
+	EbookConvert   string        // MONTERREY_EBOOK_CONVERT, Calibre's ebook-convert, for Kindle and FB2 books; default: the one installed
+	Tesseract      string        // MONTERREY_TESSERACT, the program that reads scans; default: tesseract, if it's in PATH
 }
 
 // Error names the offending environment variable.
@@ -157,6 +159,9 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		c.PublicURL = u
 	}
+
+	c.EbookConvert = get("MONTERREY_EBOOK_CONVERT", "")
+	c.Tesseract = get("MONTERREY_TESSERACT", "")
 
 	if v := get("MONTERREY_TRUSTED_PROXIES", ""); v != "" {
 		proxies, err := parseProxies(v)

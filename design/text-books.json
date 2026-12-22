@@ -1,0 +1,185 @@
+[
+  {
+    "name": "a Gutenberg text",
+    "file": "test.txt",
+    "input": "Project Gutenberg's The Test, by A. N. Author\n\nTitle: The Test\nAuthor: A. N. Author\n\nCONTENTS\n\nCHAPTER I.\n\nCHAPTER II.\n\nCHAPTER III.\n\nCHAPTER I.\nThe Beginning\n\nIt was a long line of prose that someone cut to a fixed width, and\nit went on over several lines, because that is how these files are\nmade.\n\n  Short lines\n  are verse\n  & stay <apart>\n\nCHAPTER II.\n\nThe second chapter's only paragraph, which is short.\n\nEpilogue\n\nThe end.\n",
+    "title": "The Test",
+    "author": "A. N. Author",
+    "language": "",
+    "images": [],
+    "chapters": [
+      {
+        "title": "The Test",
+        "html": "<p>Project Gutenberg's The Test, by A. N. Author</p>\n<p>Title: The Test<br/>Author: A. N. Author</p>\n<p>CONTENTS</p>\n"
+      },
+      {
+        "title": "CHAPTER I. The Beginning",
+        "html": "<h2>CHAPTER I.</h2>\n<h2>CHAPTER II.</h2>\n<h2>CHAPTER III.</h2>\n<h2>CHAPTER I.<br/>The Beginning</h2>\n<p>It was a long line of prose that someone cut to a fixed width, and it went on over several lines, because that is how these files are made.</p>\n<p>Short lines<br/>are verse<br/>&amp; stay &lt;apart&gt;</p>\n"
+      },
+      {
+        "title": "CHAPTER II.",
+        "html": "<h2>CHAPTER II.</h2>\n<p>The second chapter's only paragraph, which is short.</p>\n"
+      },
+      {
+        "title": "Epilogue",
+        "html": "<h2>Epilogue</h2>\n<p>The end.</p>\n"
+      }
+    ]
+  },
+  {
+    "name": "text with no headings",
+    "file": "My_notes.txt",
+    "input": "One paragraph.\r\n\r\nAnother “quoted” one.\r\n",
+    "title": "My notes",
+    "author": "",
+    "language": "",
+    "images": [],
+    "chapters": [
+      {
+        "title": "My notes",
+        "html": "<p>One paragraph.</p>\n<p>Another “quoted” one.</p>\n"
+      }
+    ]
+  },
+  {
+    "name": "a line for each paragraph",
+    "file": "lines.txt",
+    "input": "PART ONE\nParagraph number 1 stands on its own line.\nParagraph number 2 stands on its own line.\nParagraph number 3 stands on its own line.\nParagraph number 4 stands on its own line.\nParagraph number 5 stands on its own line.\nParagraph number 6 stands on its own line.\nParagraph number 7 stands on its own line.\nParagraph number 8 stands on its own line.\nParagraph number 9 stands on its own line.\nParagraph number 10 stands on its own line.\nParagraph number 11 stands on its own line.\nParagraph number 12 stands on its own line.\nParagraph number 13 stands on its own line.\nParagraph number 14 stands on its own line.\nParagraph number 15 stands on its own line.\nParagraph number 16 stands on its own line.\nParagraph number 17 stands on its own line.\nParagraph number 18 stands on its own line.\nParagraph number 19 stands on its own line.\nParagraph number 20 stands on its own line.\nParagraph number 21 stands on its own line.\nParagraph number 22 stands on its own line.\nParagraph number 23 stands on its own line.\nParagraph number 24 stands on its own line.\nParagraph number 25 stands on its own line.\nPART TWO\nThe last one.",
+    "title": "lines",
+    "author": "",
+    "language": "",
+    "images": [],
+    "chapters": [
+      {
+        "title": "PART ONE",
+        "html": "<h2>PART ONE</h2>\n<p>Paragraph number 1 stands on its own line.</p>\n<p>Paragraph number 2 stands on its own line.</p>\n<p>Paragraph number 3 stands on its own line.</p>\n<p>Paragraph number 4 stands on its own line.</p>\n<p>Paragraph number 5 stands on its own line.</p>\n<p>Paragraph number 6 stands on its own line.</p>\n<p>Paragraph number 7 stands on its own line.</p>\n<p>Paragraph number 8 stands on its own line.</p>\n<p>Paragraph number 9 stands on its own line.</p>\n<p>Paragraph number 10 stands on its own line.</p>\n<p>Paragraph number 11 stands on its own line.</p>\n<p>Paragraph number 12 stands on its own line.</p>\n<p>Paragraph number 13 stands on its own line.</p>\n<p>Paragraph number 14 stands on its own line.</p>\n<p>Paragraph number 15 stands on its own line.</p>\n<p>Paragraph number 16 stands on its own line.</p>\n<p>Paragraph number 17 stands on its own line.</p>\n<p>Paragraph number 18 stands on its own line.</p>\n<p>Paragraph number 19 stands on its own line.</p>\n<p>Paragraph number 20 stands on its own line.</p>\n<p>Paragraph number 21 stands on its own line.</p>\n<p>Paragraph number 22 stands on its own line.</p>\n<p>Paragraph number 23 stands on its own line.</p>\n<p>Paragraph number 24 stands on its own line.</p>\n<p>Paragraph number 25 stands on its own line.</p>\n"
+      },
+      {
+        "title": "PART TWO",
+        "html": "<h2>PART TWO</h2>\n<p>The last one.</p>\n"
+      }
+    ]
+  },
+  {
+    "name": "numbers for chapters",
+    "file": "n.txt",
+    "input": "I\n\nOne.\n\nII\n\nTwo.\n\nIII\n\nThree.\n",
+    "title": "n",
+    "author": "",
+    "language": "",
+    "images": [],
+    "chapters": [
+      {
+        "title": "I",
+        "html": "<h2>I</h2>\n<p>One.</p>\n"
+      },
+      {
+        "title": "II",
+        "html": "<h2>II</h2>\n<p>Two.</p>\n"
+      },
+      {
+        "title": "III",
+        "html": "<h2>III</h2>\n<p>Three.</p>\n"
+      }
+    ]
+  },
+  {
+    "name": "Chinese chapters",
+    "file": "书.txt",
+    "input": "第一章 开始\n\n很久以前。\n\n第二章 结束\n\n完。\n",
+    "title": "书",
+    "author": "",
+    "language": "",
+    "images": [],
+    "chapters": [
+      {
+        "title": "第一章 开始",
+        "html": "<h2>第一章 开始</h2>\n<p>很久以前。</p>\n"
+      },
+      {
+        "title": "第二章 结束",
+        "html": "<h2>第二章 结束</h2>\n<p>完。</p>\n"
+      }
+    ]
+  },
+  {
+    "name": "not headings",
+    "file": "x.txt",
+    "input": "Chapter and verse were quoted.\n\nPart of me agreed.\n\nIntroductions were made.\n",
+    "title": "x",
+    "author": "",
+    "language": "",
+    "images": [],
+    "chapters": [
+      {
+        "title": "x",
+        "html": "<p>Chapter and verse were quoted.</p>\n<p>Part of me agreed.</p>\n<p>Introductions were made.</p>\n"
+      }
+    ]
+  },
+  {
+    "name": "Markdown",
+    "file": "guide.md",
+    "input": "---\ntitle: \"A Guide\"\nauthor: Me\n---\n# Start\n\nSome *emphasis*, **strong**, ***both***, ~~gone~~, `co<de>` and snake_case_words. Café – naïve.\nA line that goes on,  \nthen breaks. An \\*escaped\\* star, 5 * 3 * 2, AT&T &copy; and <https://example.org/a?b=1&c=2>.\n\n- one\n- two\n  - inner\n  - more\n- three\n\n1. first\n\n   with a second paragraph\n2. second\n\n> Quoted\n> text\n\n---\n\n## Within\n\n| Name | Value |\n|------|:-----:|\n| a \\| b | `1` |\n\n```go\nif a < b { }\n```\n\n    indented code\n\n# Next\n\n[Back](#start \"t\"), [ref][Site], [site] and [nothing]. ![A picture](pic.png) ![Lost one](gone.png)\n\n<div id=\"start\">Raw <b>HTML</b><script>alert(1)</script></div>\n\nTitle in setext\n===============\n\nEnd.\n\n[site]: https://example.org/ \"Site\"\n",
+    "title": "A Guide",
+    "author": "Me",
+    "language": "",
+    "images": [
+      "images/1.png"
+    ],
+    "chapters": [
+      {
+        "title": "Start",
+        "html": "<h1>Start</h1>\n<p>Some <em>emphasis</em>, <strong>strong</strong>, <em><strong>both</strong></em>, <del>gone</del>, <code>co&lt;de&gt;</code> and snake_case_words. Café – naïve.\nA line that goes on,<br/>\nthen breaks. An *escaped* star, 5 * 3 * 2, AT&amp;T © and <a href=\"https://example.org/a?b=1&amp;c=2\">https://example.org/a?b=1&amp;c=2</a>.</p>\n<ul>\n<li>one</li>\n<li>two\n<ul>\n<li>inner</li>\n<li>more</li>\n</ul></li>\n<li>three</li>\n</ul>\n<ol>\n<li><p>first</p>\n<p>with a second paragraph</p></li>\n<li><p>second</p></li>\n</ol>\n<blockquote>\n<p>Quoted\ntext</p>\n</blockquote>\n<hr/>\n<h2>Within</h2>\n<table>\n<thead>\n<tr><th>Name</th><th>Value</th></tr>\n</thead>\n<tbody>\n<tr><td>a | b</td><td><code>1</code></td></tr>\n</tbody>\n</table>\n<pre><code>if a &lt; b { }</code></pre>\n<pre><code>indented code</code></pre>\n"
+      },
+      {
+        "title": "Next",
+        "html": "<h1>Next</h1>\n<p><a href=\"#start\">Back</a>, <a href=\"https://example.org/\">ref</a>, <a href=\"https://example.org/\">site</a> and [nothing]. <img src=\"images/1.png\" alt=\"A picture\"/> [Lost one]</p>\n<div id=\"start\"></div>\n<p>Raw <b>HTML</b></p>\n"
+      },
+      {
+        "title": "Title in setext",
+        "html": "<h1>Title in setext</h1>\n<p>End.</p>\n"
+      }
+    ]
+  },
+  {
+    "name": "a web page",
+    "file": "page.html",
+    "input": "<!doctype html><html lang=\"en-GB\"><head><title>A  Page</title><meta name=\"Author\" content=\"Someone\"><style>p{}</style></head>\n<body onload=\"x()\"><nav>Menu</nav><header>Site</header><main><h1>A Page</h1>\nLoose text <b>bold</b> <span>in a span</span><div><p onclick=\"x()\">First &amp; last.</p><p> </p><p>&nbsp;Kept</p></div>\n<h2 id=\"one\">One</h2><section id=\"s1\"><p>See <a href=\"#two\">two</a>, <a href=\"#gone\">gone</a>, <a href=\"javascript:x()\">bad</a>, <a href=\"https://example.org/\">good</a>.</p></section>\n<ul><li>a<li>b<div>c</div></ul><table><tr><th colspan=2>H<td>1</table><pre>\n x < y\n</pre><hr><img src=\"../secret.png\" alt=\"Outside\"><img src=\"pic.png\"><img src=\"https://example.org/i.png\" alt=\"Remote\">\n<h2 id=\"two\">Two <br>lines</h2><p>Back to <a href=\"#one\">one</a> and <a href=\"#s1\">the section</a>. <tt>t</tt> <strike>s</strike><iframe src=\"x\">no</iframe></p></main><footer>Foot</footer></body></html>",
+    "title": "A Page",
+    "author": "Someone",
+    "language": "en-GB",
+    "images": [
+      "images/1.png"
+    ],
+    "chapters": [
+      {
+        "title": "A Page",
+        "html": "<h1>A Page</h1>\n<p>Loose text <b>bold</b> in a span</p>\n<p>First &amp; last.</p>\n<p> Kept</p>\n"
+      },
+      {
+        "title": "One",
+        "html": "<h2 id=\"one\">One</h2>\n<div id=\"s1\"></div>\n<p>See <a href=\"c3.xhtml#two\">two</a>, <a>gone</a>, <a>bad</a>, <a href=\"https://example.org/\">good</a>.</p>\n<ul><li>a</li><li>b<div>c</div></li></ul>\n<table><tbody><tr><th colspan=\"2\">H</th><td>1</td></tr></tbody></table>\n<pre> x &lt; y\n</pre>\n<hr/>\n<p>[Outside]<img src=\"images/1.png\" alt=\"\"/>[Remote]</p>\n"
+      },
+      {
+        "title": "Two lines",
+        "html": "<h2 id=\"two\">Two <br/>lines</h2>\n<p>Back to <a href=\"c2.xhtml#one\">one</a> and <a href=\"c2.xhtml#s1\">the section</a>. <code>t</code> <s>s</s></p>\n"
+      }
+    ]
+  },
+  {
+    "name": "an article",
+    "file": "a_b.htm",
+    "input": "<body><div>Junk</div><article><h3>Only heading</h3><p>Text.</article><aside>More</aside>",
+    "title": "a b",
+    "author": "",
+    "language": "",
+    "images": [],
+    "chapters": [
+      {
+        "title": "Only heading",
+        "html": "<h3>Only heading</h3>\n<p>Text.</p>\n"
+      }
+    ]
+  }
+]

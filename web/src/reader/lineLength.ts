@@ -5,6 +5,8 @@
 const sample = 'The evening light fell across the table, and she turned the page slowly; ' +
   'nothing in the letter was quite what anyone had expected of him.'
 const ratios = new Map<string, number>()
+const keywords = new Set(['system-ui', 'serif', 'sans-serif', 'monospace'])
+const css = (family: string) => keywords.has(family) ? family : `"${family}"`
 let canvas: HTMLCanvasElement | undefined
 
 /**
@@ -14,11 +16,11 @@ let canvas: HTMLCanvasElement | undefined
 export function proseRatio(family: string): number | undefined {
   const cached = ratios.get(family)
   if (cached) return cached
-  if (!document.fonts.check(`16px "${family}"`)) return undefined
+  if (!document.fonts.check(`16px ${css(family)}`)) return undefined
   canvas ??= document.createElement('canvas')
   const context = canvas.getContext('2d')
   if (!context) return undefined
-  context.font = `16px "${family}"`
+  context.font = `16px ${css(family)}`
   const prose = context.measureText(sample).width / sample.length
   const zero = context.measureText('0'.repeat(20)).width / 20
   const ratio = zero / prose
@@ -29,7 +31,7 @@ export function proseRatio(family: string): number | undefined {
 /** Resolves once the font can be measured (fonts load lazily). */
 export async function loadForMeasuring(family: string) {
   try {
-    await document.fonts.load(`16px "${family}"`, sample)
+    await document.fonts.load(`16px ${css(family)}`, sample)
   } catch { /* measured with the fallback ratio */ }
 }
 

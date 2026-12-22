@@ -1,15 +1,16 @@
 import { useId, useRef, useState } from 'react'
-import type { Locator } from '@readium/shared'
-import type { KeyboardPassage } from './keyboardPassage'
 import { lookupTerm } from './lookup'
 import { passageKeys } from './passageKeys'
 import { ReaderDialog } from './ReaderDialog'
 import styles from './reader.module.css'
 
-export type PassageAction = 'highlight' | 'note' | 'search' | 'lookup'
+export type PassageAction = 'highlight' | 'note' | 'search' | 'lookup' | 'translate'
 
-export function PassageDialog({ passages, close, apply }: {
-  passages: KeyboardPassage[]; close: () => void; apply: (action: PassageAction, anchor: Locator) => void
+/** Text to pick from, and what a part of it is in the book. */
+export type Passage<Anchor> = { label: string; text: string; locatorAt: (start: number, end: number) => Anchor | undefined }
+
+export function PassageDialog<Anchor>({ passages, close, apply }: {
+  passages: Passage<Anchor>[]; close: () => void; apply: (action: PassageAction, anchor: Anchor) => void
 }) {
   const text = useRef<HTMLTextAreaElement>(null)
   const help = useId()
@@ -18,7 +19,7 @@ export function PassageDialog({ passages, close, apply }: {
   const [selected, setSelected] = useState('')
   const [paragraph, setParagraph] = useState('')
   const [failure, setFailure] = useState('')
-  const captured = useRef<{ page: number; from: number; to: number; locator: Locator } | undefined>(undefined)
+  const captured = useRef<{ page: number; from: number; to: number; locator: Anchor } | undefined>(undefined)
   const passage = passages[index]
   const paragraphs = [...(passage?.text ?? '').matchAll(/[^\n]+/g)].filter(match => match[0].trim()).slice(0, 80)
   function locatorFor(from: number, to: number) {
@@ -87,7 +88,8 @@ export function PassageDialog({ passages, close, apply }: {
         <button type="button" className={styles.control} disabled={!selected} onClick={() => submit('highlight')}>Highlight</button>
         <button type="button" className={styles.control} disabled={!selected} onClick={() => submit('note')}>Note</button>
         <button type="button" className={styles.control} disabled={!selected} onClick={() => submit('search')}>Search this book</button>
-        <button type="button" className={styles.control} disabled={!lookupTerm(selected)} onClick={() => submit('lookup')}>Look up in Wiktionary</button>
+        <button type="button" className={styles.control} disabled={!lookupTerm(selected)} onClick={() => submit('lookup')}>Look up</button>
+        <button type="button" className={styles.control} disabled={!selected} onClick={() => submit('translate')}>Translate</button>
       </div>
     </div> : <p>No selectable text on this page.</p>}
   </ReaderDialog>

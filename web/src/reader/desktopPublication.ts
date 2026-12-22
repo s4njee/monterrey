@@ -71,7 +71,7 @@ export function desktopPublication(manifestUrl: string) {
     meta.setAttribute('data-monterrey', 'publication')
     meta.setAttribute('content', [
       "default-src 'none'", "connect-src 'none'", `base-uri ${book}`, "form-action 'none'",
-      `style-src ${book} ${origin}/fonts/reader-fonts.css blob: 'unsafe-inline'`,
+      `style-src ${book} ${origin}/fonts/reader-fonts.css ${origin}/fonts/reader-pages.css blob: 'unsafe-inline'`,
       `img-src ${book} data:`, `font-src ${book} ${origin}/fonts/ data:`, `media-src ${book}`,
     ].join('; '))
     doc.head.prepend(meta)

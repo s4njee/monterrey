@@ -2,25 +2,35 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../reader/lookup.dart';
+import '../reader/tap_zones.dart';
 import '../theme/accent.dart';
 import 'addresses.dart';
 import 'api.dart';
+import 'decades.dart';
 import 'device_name.dart';
+import 'dictionaries.dart';
 import 'download_policy.dart';
 import 'downloads.dart';
 import 'local_library.dart';
 import 'models.dart';
+import 'personal.dart';
 import 'reading_defaults.g.dart';
 import 'reading_marks.dart';
+import 'reading_session.dart';
 import 'reading_settings.dart';
 import 'reading_sync.dart';
+import 'series.dart';
+import 'server_fonts.dart';
 import 'sync_client.dart';
 import 'sync_journal.dart';
+import 'words.dart';
 
 class Session extends ChangeNotifier {
   Session(
@@ -90,6 +100,39 @@ class Session extends ChangeNotifier {
   bool _readingDirty = false; // changed here, not yet on the server
   Future<void>? _readingSync;
 
+  /// The clock the schedule reads; tests set it.
+  DateTime Function() clock = DateTime.now;
+  Timer? _scheduleTick;
+
+  /// The reading settings in effect now: a schedule sets the page theme and
+  /// warmth by time of day (B3.8). Listeners hear when the schedule switches.
+  ReadingSettings get readingNow {
+    _watchSchedule();
+    return reading.inEffect(clock());
+  }
+
+  /// Notifies at the schedule's next switch, checking at least each minute
+  /// so a device that slept catches up.
+  void _watchSchedule() {
+    final schedule = reading.themeSchedule;
+    if (schedule == null || _scheduleTick != null) return;
+    final now = clock();
+    final next = schedule.nextChange(now);
+    var wait = const Duration(minutes: 1);
+    if (next != null && next.difference(now) < wait) {
+      wait = next.difference(now) + const Duration(milliseconds: 500);
+    }
+    _scheduleTick = Timer(wait, () {
+      _scheduleTick = null;
+      if (reading.themeSchedule == schedule &&
+          schedule.isNight(clock()) != schedule.isNight(now)) {
+        notifyListeners();
+      } else if (hasListeners) {
+        _watchSchedule();
+      }
+    });
+  }
+
   /// Learned reading speed; 250 until the server has measured enough pages.
   double wordsPerMinute = 250;
   final List<Json> _speedSamples = [];
@@ -108,12 +151,17 @@ class Session extends ChangeNotifier {
 
   Future<bool> syncNow({bool flushProgress = false}) async {
     unawaited(syncReading());
+    if (api case final client?) {
+      unawaited(ServerFonts.instance.sync(client));
+      unawaited(Dictionaries.instance.sync(client));
+    }
     return _sync?.run(flushProgress: flushProgress) ?? false;
   }
 
   @override
   void dispose() {
     _watch?.cancel();
+    _scheduleTick?.cancel();
     _sync?.close();
     api?.close();
     syncUpdates.dispose();
@@ -366,6 +414,8 @@ class Session extends ChangeNotifier {
       onChanged: () => _refreshSync(key),
     )..schedule(Duration.zero);
     unawaited(syncReading());
+    unawaited(ServerFonts.instance.sync(client));
+    unawaited(Dictionaries.instance.sync(client));
     unawaited(_nameDevice(client));
   }
 
@@ -488,6 +538,8 @@ class Session extends ChangeNotifier {
       orElse: () => ThemeMode.system,
     );
     accent = AppAccent.byName(await local.setting(key, 'accent'));
+    unawaited(ServerFonts.instance.load(local.directory));
+    unawaited(Dictionaries.instance.load(local.directory));
     final savedReading = await local.setting(key, 'reading');
     if (savedReading != null) {
       // Stored without "v" before format v2 (M5): converted by fromJson.
@@ -511,6 +563,7 @@ class Session extends ChangeNotifier {
     pageTurn =
         PageTurn.values.asNameMap()[await local.setting(key, 'pageTurn')] ??
         PageTurn.slide;
+    followBoldText = await local.setting(key, 'followBoldText') != 'false';
     readerBrightness = {
       for (final theme in PageTheme.values)
         if (double.tryParse(
@@ -520,6 +573,19 @@ class Session extends ChangeNotifier {
           theme: level.clamp(0, 1),
     };
     readerClock = await local.setting(key, 'readerClock') == 'true';
+    volumeTurns = await local.setting(key, 'volumeTurns') == 'true';
+    tapZones =
+        TapZones.values.asNameMap()[await local.setting(key, 'tapZones')] ??
+        TapZones.sides;
+    keepWords = await local.setting(key, 'keepWords') == 'true';
+    downloadsNext = await local.setting(key, 'downloadsNext') != 'false';
+    final order = await local.setting(key, 'collectionOrder');
+    collectionOrder = order == null
+        ? const []
+        : (jsonDecode(order) as List).cast<String>();
+    translateService = TranslateService.byName(
+      await local.setting(key, 'translateService'),
+    );
   }
 
   Future<Set<String>> _downloadIds(String key) async => {
@@ -750,8 +816,9 @@ class Session extends ChangeNotifier {
     return withLocalState(record);
   }
 
-  /// Adds [book] to the download queue and returns at once (A1.6).
-  Future<void> queueDownload(Book book) async {
+  /// Adds [book] to the download queue and returns at once (A1.6). With
+  /// [wifiOnly] it waits for Wi-Fi.
+  Future<void> queueDownload(Book book, {bool wifiOnly = false}) async {
     final key = account;
     final client = api;
     if (client == null) throw const AppError('Sign in to download this book.');
@@ -762,8 +829,152 @@ class Session extends ChangeNotifier {
       record,
       client,
       sessionIsCurrent: () => api == client,
+      wifiOnly: wifiOnly,
     );
     unawaited(cover(record));
+  }
+
+  /// Queues every one of [books] that isn't here or in the queue already, for a
+  /// series, a list or books chosen on a shelf. Returns how many were queued.
+  Future<int> downloadAll(Iterable<Book> books) async {
+    final key = account;
+    var queued = 0;
+    for (final book in books) {
+      if (downloaded(book) || downloads.item(key, book) != null) continue;
+      await queueDownload(book);
+      queued++;
+    }
+    return queued;
+  }
+
+  /// The kind of library [book] is in: books, comics or manga. As last heard
+  /// from the server, so it's known offline too.
+  Future<String> kindOf(Book book) async =>
+      (await savedLibraries())
+          .where((l) => l.id == book.libraryId)
+          .firstOrNull
+          ?.kind ??
+      (book.comic ? 'comics' : 'books');
+
+  Future<List<LibrarySummary>> savedLibraries() async {
+    final saved = await local.setting(account, 'libraries');
+    if (saved == null || saved.isEmpty) return const [];
+    return [
+      for (final json in (jsonDecode(saved) as List).cast<Json>())
+        LibrarySummary.fromJson(json),
+    ];
+  }
+
+  /// What to read after [book] (B10.2), in [order]: the query of the listing it
+  /// was opened from (a decade, a reading list), or '' for its series. Without
+  /// the server, the next that's downloaded.
+  Future<Book?> nextBook(Book book, String order) async {
+    try {
+      final client = api;
+      if (client == null) throw const AppError('', unreachable: true);
+      final next = await client.next(book.id, order);
+      return next == null ? null : withLocalState(next);
+    } on AppError catch (error) {
+      if (!error.unreachable) return null;
+    }
+    final here = await offlineBooks();
+    final query = Uri(query: order).queryParameters;
+    if (query['list'] case final id?) {
+      final list = await savedList(id);
+      final ids = [for (final entry in list?.items ?? const []) entry.bookId];
+      final at = ids.indexOf(book.id);
+      if (at < 0) return null;
+      final byId = {for (final b in here) b.id: b};
+      return ids.skip(at + 1).map((id) => byId[id]).nonNulls.firstOrNull;
+    }
+    if (query['decade'] case final decade?) {
+      final choice = (decade: decade, year: int.tryParse(query['year'] ?? ''));
+      final books = here.where((b) => inDecade(b, choice)).toList()
+        ..sort(query['sort'] == 'grouped' ? bySeries : byCoverDate);
+      final at = books.indexWhere((b) => b.id == book.id);
+      return at < 0 ? null : books.skip(at + 1).firstOrNull;
+    }
+    return nextOf(book, here, await kindOf(book));
+  }
+
+  /// Whether the next book comes down on Wi-Fi as one is being read, on this
+  /// device (B10.2).
+  bool downloadsNext = true;
+
+  Future<void> setDownloadsNext(bool value) async {
+    if (value == downloadsNext) return;
+    downloadsNext = value;
+    notifyListeners();
+    await local.setSetting(account, 'downloadsNext', '$value');
+  }
+
+  /// Queues what comes after [book], which is being read from this device, to
+  /// come down on Wi-Fi.
+  Future<void> prepareNext(Book book, String order) async {
+    if (!downloadsNext || !downloaded(book) || api == null) return;
+    final next = await nextBook(book, order);
+    if (next == null ||
+        next.status == 'finished' ||
+        downloaded(next) ||
+        downloads.item(account, next) != null) {
+      return;
+    }
+    await queueDownload(next, wifiOnly: true);
+  }
+
+  /// A reading list, kept for reading offline.
+  Future<ReadingList> readingList(String id) async {
+    final key = account;
+    try {
+      final client = api;
+      if (client == null) throw const AppError('Sign in again.', status: 401);
+      final list = await client.list(id);
+      await keepList(list);
+      return list;
+    } on AppError catch (error) {
+      final saved = error.unreachable && account == key
+          ? await savedList(id)
+          : null;
+      if (saved == null) rethrow;
+      return saved;
+    }
+  }
+
+  Future<void> keepList(ReadingList list) =>
+      local.setSetting(account, 'list.${list.id}', jsonEncode(list.json));
+
+  Future<ReadingList?> savedList(String id) async {
+    final saved = await local.setting(account, 'list.$id');
+    return saved == null || saved.isEmpty
+        ? null
+        : ReadingList(jsonDecode(saved) as Json);
+  }
+
+  /// A series with what's read here, sent or not. Offline, its downloads.
+  Future<SeriesDetail> seriesDetail(String id) async {
+    try {
+      final client = api;
+      if (client == null) throw const AppError('Sign in again.', status: 401);
+      final series = await client.seriesDetail(id);
+      return series.withBooks([
+        for (final book in series.items) withLocalState(book),
+      ]);
+    } on AppError catch (error) {
+      if (!error.unreachable) rethrow;
+      final books = [
+        for (final book in await offlineBooks())
+          if (book.seriesId == id) book,
+      ];
+      if (books.isEmpty) rethrow;
+      final library = (await savedLibraries())
+          .where((l) => l.id == books.first.libraryId)
+          .firstOrNull;
+      return seriesFrom(
+        books,
+        library?.name ?? '',
+        library?.kind ?? await kindOf(books.first),
+      );
+    }
   }
 
   Future<void> pauseDownload(DownloadItem item) => downloads.pause(item.taskId);
@@ -808,6 +1019,16 @@ class Session extends ChangeNotifier {
   /// How pages turn on a tap, on this device (TAB-4).
   PageTurn pageTurn = PageTurn.slide;
 
+  /// Whether books follow the system's Bold Text, on this device (B3.2).
+  bool followBoldText = true;
+
+  Future<void> setFollowBoldText(bool value) async {
+    if (value == followBoldText) return;
+    followBoldText = value;
+    notifyListeners();
+    await local.setSetting(account, 'followBoldText', '$value');
+  }
+
   Future<void> setPageTurn(PageTurn value) async {
     if (value == pageTurn) return;
     pageTurn = value;
@@ -843,6 +1064,47 @@ class Session extends ChangeNotifier {
     readerClock = value;
     notifyListeners();
     await local.setSetting(account, 'readerClock', '$value');
+  }
+
+  /// Whether the volume buttons turn pages on Android (B5.2).
+  bool volumeTurns = false;
+
+  Future<void> setVolumeTurns(bool value) async {
+    if (value == volumeTurns) return;
+    volumeTurns = value;
+    notifyListeners();
+    await local.setSetting(account, 'volumeTurns', '$value');
+  }
+
+  /// What a tap at the sides of a page does, on this device (B5.3).
+  TapZones tapZones = TapZones.sides;
+
+  Future<void> setTapZones(TapZones value) async {
+    if (value == tapZones) return;
+    tapZones = value;
+    notifyListeners();
+    await local.setSetting(account, 'tapZones', value.name);
+  }
+
+  /// Whether looked-up words are kept, on this device (B4.7): off until the
+  /// reader turns it on.
+  bool keepWords = false;
+
+  Future<void> setKeepWords(bool value) async {
+    if (value == keepWords) return;
+    keepWords = value;
+    notifyListeners();
+    await local.setSetting(account, 'keepWords', '$value');
+  }
+
+  /// The service the reader agreed to send text to (B4.6); null asks first.
+  TranslateService? translateService;
+
+  Future<void> setTranslateService(TranslateService? value) async {
+    if (value == translateService) return;
+    translateService = value;
+    notifyListeners();
+    await local.setSetting(account, 'translateService', value?.name ?? '');
   }
 
   /// Sets the storage limit and applies it at once.
@@ -955,19 +1217,99 @@ class Session extends ChangeNotifier {
     await _queued(key);
   }
 
-  Future<void> setStatus(Book book, String status) async {
+  Future<void> setStatus(Book book, String status) =>
+      setStatuses([book], status);
+
+  /// Marks [books]: 'reading', 'want', 'finished', 'stopped', or '' for not
+  /// started. The server keeps the dates in the reader's diary.
+  Future<void> setStatuses(Iterable<Book> books, String status) async {
     final key = account;
-    final updatedAt = _timestamp(
-      _snapshot.remoteBook(book.id)['statusUpdatedAt'] as int? ?? 0,
-    );
     await local.transaction(() async {
-      await local.setStatus(key, book.id, status);
-      await journal.enqueue(
-        key,
-        SyncRecord(SyncKind.status, book.id, '', updatedAt, {'status': status}),
-      );
+      for (final book in books) {
+        final updatedAt = _timestamp(
+          _snapshot.remoteBook(book.id)['statusUpdatedAt'] as int? ?? 0,
+        );
+        await local.setStatus(key, book.id, status);
+        await journal.enqueue(
+          key,
+          SyncRecord(SyncKind.status, book.id, '', updatedAt, {
+            'status': status,
+          }),
+        );
+      }
     });
-    _updateLocalState(key, book.id, {'status': status});
+    for (final book in books) {
+      _updateLocalState(key, book.id, {'status': status});
+    }
+    await _queued(key);
+  }
+
+  /// The reader's rating (0 for none) and private review of a book (B10.8).
+  Review review(String bookId) {
+    final value = _snapshot
+        .objects(SyncKind.review, bookId: bookId)
+        .values
+        .firstOrNull
+        ?.value;
+    return (
+      rating: value?['rating'] as int? ?? 0,
+      text: value?['text'] as String? ?? '',
+    );
+  }
+
+  Future<void> saveReview(Book book, Review review) =>
+      _saveDiary(SyncKind.review, book.id, '', {
+        'rating': review.rating,
+        'text': review.text.trim(),
+        if (review.rating == 0 && review.text.trim().isEmpty) 'deleted': true,
+      });
+
+  /// Each time a book was read, latest first. The server keeps them as the
+  /// book's status changes.
+  List<Reading> readings(String bookId) =>
+      [
+        for (final record
+            in _snapshot.objects(SyncKind.reading, bookId: bookId).values)
+          Reading.fromJson(record.id, record.value),
+      ]..sort(
+        (a, b) => (b.endedAt ?? b.startedAt ?? 0).compareTo(
+          a.endedAt ?? a.startedAt ?? 0,
+        ),
+      );
+
+  Future<void> saveReading(Book book, Reading reading) =>
+      _saveDiary(SyncKind.reading, book.id, reading.id, reading.value);
+
+  Future<void> deleteReading(Book book, Reading reading) =>
+      _saveDiary(SyncKind.reading, book.id, reading.id, {'deleted': true});
+
+  Future<void> _saveDiary(
+    SyncKind kind,
+    String bookId,
+    String id,
+    Json value,
+  ) async {
+    final key = account;
+    final before = _snapshot.remote[(kind, bookId, id)]?.updatedAt ?? 0;
+    await journal.enqueue(
+      key,
+      SyncRecord(kind, bookId, id, _timestamp(before), value),
+    );
+    await _queued(key);
+  }
+
+  /// Keeps time spent reading for the reader's statistics (B10.9), and sends it
+  /// with the next sync. The same sitting is sent again as it grows.
+  Future<void> saveSitting(String key, String bookId, Sitting sitting) async {
+    if (sitting.seconds < leastSessionSeconds) return;
+    await journal.enqueue(
+      key,
+      SyncRecord(SyncKind.session, bookId, sitting.id, _timestamp(), {
+        'day': sitting.day,
+        'seconds': sitting.seconds.round(),
+        'pages': sitting.pages,
+      }),
+    );
     await _queued(key);
   }
 
@@ -1036,6 +1378,53 @@ class Session extends ChangeNotifier {
     );
   }
 
+  /// Every book's bookmarks, newest first, for the comic bookmarks page (B8.9).
+  Future<Map<String, List<ReadingMark>>> allBookmarks() async {
+    await _moveLocalMarks(account);
+    final out = <String, List<ReadingMark>>{};
+    for (final record in _snapshot.objects(SyncKind.mark).values) {
+      final mark = readingMarkFromSync(record);
+      if (mark == null || mark.kind != ReadingMarkKind.bookmark) continue;
+      out.putIfAbsent(record.bookId, () => []).add(mark);
+    }
+    for (final marks in out.values) {
+      marks.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    }
+    return out;
+  }
+
+  /// A bookmarked comic page's small picture (B8.9): the one kept on this
+  /// device, else the server's, kept from then on. Null when neither can be
+  /// had: a bookmark made on another device, read offline.
+  Future<Uint8List?> bookmarkPicture(Book book, int page) async {
+    final file = local.bookmarkPicture(account, book.id, page);
+    try {
+      if (await file.exists()) return await file.readAsBytes();
+    } catch (_) {
+      // Fetched again below.
+    }
+    final api = this.api;
+    if (api == null || !book.comic || page < 1) return null;
+    try {
+      final bytes = await api.bytes(
+        '${api.bookPath(book.id)}/pages/${page - 1}?w=160',
+      );
+      await keepBookmarkPicture(book, page, bytes);
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<bool> hasBookmarkPicture(Book book, int page) =>
+      local.bookmarkPicture(account, book.id, page).exists();
+
+  Future<void> keepBookmarkPicture(Book book, int page, Uint8List bytes) async {
+    final file = local.bookmarkPicture(account, book.id, page);
+    await file.parent.create(recursive: true);
+    await file.writeAsBytes(bytes, flush: true);
+  }
+
   /// Every book's highlights and page notes, for the notes page (PR-12).
   Future<Map<String, (List<SyncRecord>, List<ReadingMark>)>> allNotes() async {
     final key = account;
@@ -1050,6 +1439,70 @@ class Session extends ChangeNotifier {
       out.putIfAbsent(record.bookId, () => ([], [])).$2.add(mark);
     }
     return out;
+  }
+
+  /// The kept words (B4.7), newest first.
+  List<KeptWord> words() =>
+      [
+        for (final record in _snapshot.objects(SyncKind.word).values)
+          ?KeptWord.fromSync(record),
+      ]..sort(
+        (a, b) => a.createdAt != b.createdAt
+            ? b.createdAt.compareTo(a.createdAt)
+            : a.word.compareTo(b.word),
+      );
+
+  /// Keeps a word once for its book: a card being learnt isn't started again.
+  Future<void> keepWord(
+    String bookId,
+    String word, {
+    String meaning = '',
+    String sentence = '',
+    String language = '',
+  }) async {
+    final id = wordId(word);
+    final record = _snapshot.objects(
+      SyncKind.word,
+      bookId: bookId,
+    )[(SyncKind.word, bookId, id)];
+    final old = record == null ? null : KeptWord.fromSync(record);
+    if (old != null) {
+      if (old.meaning.isEmpty && meaning.isNotEmpty) {
+        await saveWord(old.copyWith(meaning: _capped(meaning)));
+      }
+      return;
+    }
+    final now = SyncClient.now();
+    await saveWord(
+      KeptWord(
+        bookId: bookId,
+        id: id,
+        word: word,
+        meaning: _capped(meaning),
+        sentence: sentence,
+        language: language,
+        due: now,
+        createdAt: now,
+      ),
+    );
+  }
+
+  static String _capped(String meaning) =>
+      meaning.length <= 4000 ? meaning : '${meaning.substring(0, 3999)}…';
+
+  Future<void> saveWord(KeptWord word) =>
+      _saveWord(word.bookId, word.id, word.value);
+
+  Future<void> forgetWord(KeptWord word) =>
+      _saveWord(word.bookId, word.id, {'deleted': true});
+
+  Future<void> _saveWord(String bookId, String id, Json value) async {
+    final key = account;
+    await journal.enqueue(
+      key,
+      SyncRecord(SyncKind.word, bookId, id, _timestamp(), value),
+    );
+    await _queued(key);
   }
 
   /// A book's details by id: the downloaded copy's, else the server's; null
@@ -1176,31 +1629,103 @@ class Session extends ChangeNotifier {
     'deleted': true,
   });
 
+  /// The reader's collections in their own order; those without a place come
+  /// last, by name.
   Map<String, List<Book>> collections() {
     final collections = <String, List<Book>>{};
     for (final item in _snapshot.objects(SyncKind.collection).values) {
       final book = Book(item.value['book'] as Json);
       (collections[item.id] ??= []).add(withLocalState(book));
     }
-    final names = collections.keys.toList()..sort();
+    int place(String name) {
+      final at = collectionOrder.indexOf(name);
+      return at < 0 ? collectionOrder.length : at;
+    }
+
+    final names = collections.keys.toList()
+      ..sort((a, b) {
+        final order = place(a) - place(b);
+        return order != 0 ? order : a.toLowerCase().compareTo(b.toLowerCase());
+      });
     return {for (final name in names) name: collections[name]!};
   }
 
-  Future<void> setCollection(
-    Book book,
+  /// The order of the collections (B10.7), as last heard from the server.
+  List<String> collectionOrder = const [];
+
+  Future<void> refreshCollectionOrder() async {
+    final key = account;
+    final client = api;
+    if (client == null) return;
+    try {
+      final item = (await client.items('collections')).firstOrNull;
+      final order = ((item?['value'] as Json?)?['order'] as List? ?? [])
+          .cast<String>();
+      if (account == key) await _keepOrder(order);
+    } on AppError {
+      // Offline, or an older server: the kept order stands.
+    }
+  }
+
+  Future<void> _keepOrder(List<String> order) async {
+    collectionOrder = order;
+    await local.setSetting(account, 'collectionOrder', jsonEncode(order));
+  }
+
+  Future<void> orderCollections(List<String> names) async {
+    await _online((client) async {
+      await client.putItem('collections', 'order', {'order': names});
+      await _keepOrder(names);
+    });
+  }
+
+  /// Renames a collection; one called [to] already takes its books in.
+  Future<void> renameCollection(String name, String to) async {
+    await _online((client) => client.renameCollection(name, to));
+    await refreshCollectionOrder();
+  }
+
+  Future<void> deleteCollection(String name) async {
+    await _online((client) => client.deleteCollection(name));
+    await refreshCollectionOrder();
+  }
+
+  /// Does [action] on the server once what's waiting here has been sent, then
+  /// takes in what it changed.
+  Future<void> _online(Future<void> Function(MonterreyApi) action) async {
+    final client = api;
+    if (client == null || !await syncNow()) {
+      throw const AppError(
+        'Connect to your server to change this.',
+        unreachable: true,
+      );
+    }
+    await action(client);
+    await syncNow();
+  }
+
+  Future<void> setCollection(Book book, String name, {required bool remove}) =>
+      setCollectionFor([book], name, remove: remove);
+
+  Future<void> setCollectionFor(
+    Iterable<Book> books,
     String name, {
     required bool remove,
   }) async {
     final key = account;
-    final previous = _snapshot.remote[(SyncKind.collection, book.id, name)];
-    final updatedAt = _timestamp(previous?.updatedAt ?? 0);
-    await journal.enqueue(
-      key,
-      SyncRecord(SyncKind.collection, book.id, name, updatedAt, {
-        'deleted': remove,
-        if (!remove) 'book': book.json,
-      }),
-    );
+    await local.transaction(() async {
+      for (final book in books) {
+        final previous = _snapshot.remote[(SyncKind.collection, book.id, name)];
+        final updatedAt = _timestamp(previous?.updatedAt ?? 0);
+        await journal.enqueue(
+          key,
+          SyncRecord(SyncKind.collection, book.id, name, updatedAt, {
+            'deleted': remove,
+            if (!remove) 'book': book.json,
+          }),
+        );
+      }
+    });
     await _queued(key);
   }
 

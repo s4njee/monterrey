@@ -1,0 +1,25 @@
+{
+  "$comment": "Words you looked up (backlog B4.7), reviewed as flash cards and exported for Anki. The web (web/src/words.ts) and the app (app/lib/data/words.dart) both run these cases. A word sits in a box from 0 up. Knowing it moves it up one box and hides it for that box's days; not knowing it puts it back in box 0, due at once. A new word is in box 0 and due.",
+  "days": [0, 1, 3, 7, 16, 35, 90],
+  "review": [
+    { "name": "known once", "box": 0, "known": true, "now": 1000, "after": { "box": 1, "due": 86401000 } },
+    { "name": "known again", "box": 1, "known": true, "now": 0, "after": { "box": 2, "due": 259200000 } },
+    { "name": "the last box stays", "box": 6, "known": true, "now": 0, "after": { "box": 6, "due": 7776000000 } },
+    { "name": "forgotten", "box": 4, "known": false, "now": 5000, "after": { "box": 0, "due": 5000 } }
+  ],
+  "$id": "A word's id within its book, so a word looked up twice, or on two devices, is kept once: its key (as in lookup.json: lower case, straight apostrophes, single spaces) in UTF-8, hashed with 32-bit FNV-1a from 811c9dc5 and again from 9e3779b9, as 16 hex digits.",
+  "id": [
+    {"word": "lamp", "id": "6bf0ef3b4a94bf2f"},
+    {"word": "Lamp", "id": "6bf0ef3b4a94bf2f"},
+    {"word": "fox’s den", "id": "4a76089787315373"},
+    {"word": "狐", "id": "b6a1a3a52b3d1609"},
+    {"word": "Étés", "id": "eec5b56c4242da68"}
+  ],
+  "$csv": "Anki reads the # lines; other programs can skip them. Fields are quoted when they hold a comma, a quote or a line break. A field that starts like a formula gets a ' in front, so a spreadsheet shows it as text.",
+  "csvHeader": "#separator:Comma\n#html:false\n#columns:Word,Meaning,Sentence,Book\n",
+  "csv": [
+    { "name": "plain", "word": "lamp", "meaning": "a light", "sentence": "The lamp burned.", "book": "The Relief", "row": "lamp,a light,The lamp burned.,The Relief" },
+    { "name": "commas, quotes and lines", "word": "log", "meaning": "1. wood\n2. a record", "sentence": "\"A log,\" he said.", "book": "", "row": "log,\"1. wood\n2. a record\",\"\"\"A log,\"\" he said.\"," },
+    { "name": "not a formula", "word": "lamp", "meaning": "=1+1", "sentence": "- so it burned", "book": "@home", "row": "lamp,'=1+1,'- so it burned,'@home" }
+  ]
+}

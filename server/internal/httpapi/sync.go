@@ -25,8 +25,9 @@ func (a *api) syncChanges(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	marks := r.URL.Query().Get("marks") == "1"
-	items, err := a.Store.SyncChanges(r.Context(), currentUser(r).ID, since, syncPageSize+1, marks)
+	marks, words := r.URL.Query().Get("marks") == "1", r.URL.Query().Get("words") == "1"
+	diary := r.URL.Query().Get("diary") == "1"
+	items, err := a.Store.SyncChanges(r.Context(), currentUser(r).ID, since, syncPageSize+1, marks, words, diary)
 	if err != nil {
 		a.internal(w, r, err)
 		return
@@ -37,9 +38,18 @@ func (a *api) syncChanges(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(items) > 0 {
 		since = items[len(items)-1].Seq
+	} else if since > 0 {
+		// A cursor ahead of the feed comes from before a backup was put back by hand, or
+		// from another server at this address. The lower one says to start again.
+		latest, err := a.Store.LatestSeq(r.Context())
+		if err != nil {
+			a.internal(w, r, err)
+			return
+		}
+		since = min(since, latest)
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"changes": items, "nextCursor": since, "hasMore": more})
+	writeJSON(w, http.StatusOK, map[string]any{"changes": items, "nextCursor": since, "hasMore": more, "history": a.Store.History})
 }
 
 func validClientTime(w http.ResponseWriter, timestamp int64) bool {
@@ -160,8 +170,9 @@ func (a *api) putHighlight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("highlightId")
-	if b.Format != "epub" || !highlightID.MatchString(id) {
-		writeError(w, http.StatusBadRequest, "a valid EPUB highlight id is required")
+	// A PDF highlight (B6.5) has its page as the position and its lines' boxes in locations.rects.
+	if (b.Format != "epub" && b.Format != "pdf") || !highlightID.MatchString(id) {
+		writeError(w, http.StatusBadRequest, "a valid highlight id in an EPUB or PDF is required")
 		return
 	}
 	var req struct {

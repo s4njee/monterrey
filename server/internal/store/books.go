@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"monterrey/server/internal/comics"
 )
 
 type Author struct {
@@ -49,7 +51,7 @@ type Book struct {
 	// Part is the issue folder inside a comic archive that holds several issues, each
 	// its own book; "" for a whole file.
 	Part        string
-	Format      string // "epub" | "cbz" | "cbr" | "pdf"
+	Format      string // "epub" | "pdf" | "cbz" | "cbr" | "cb7" | "cbt" | "images"
 	Size        int64
 	MTime       int64
 	Fingerprint string
@@ -82,51 +84,115 @@ type Book struct {
 	AddedAt        int64
 	UpdatedAt      int64
 	MissingSince   *int64
+	// Credits are a comic's people, characters and tags from ComicInfo (B8.13).
+	Credits Credits
 	// LibraryKind is the kind of the book's library (SRV-8).
 	LibraryKind string
+	// SeriesID is the series' record, "" for a book outside one (B10.1). Volume,
+	// Chapter and Special say what in the series the book is.
+	SeriesID        string
+	Volume, Chapter *float64
+	Special         bool
+	// Tagged is what the file itself says about its series.
+	Tagged comics.Tagged
+	// SeriesDirection is the direction an admin gave the series, or "".
+	SeriesDirection string
 }
 
-// Direction is the way the book reads: its own, or right to left for a comic in a Manga
-// library whose file doesn't say (SRV-8).
+// Credits are who made a comic and what it's about, from its ComicInfo.xml.
+type Credits struct {
+	Writers      []string `json:"writers,omitempty"`
+	Pencillers   []string `json:"pencillers,omitempty"`
+	Inkers       []string `json:"inkers,omitempty"`
+	Colorists    []string `json:"colorists,omitempty"`
+	Letterers    []string `json:"letterers,omitempty"`
+	CoverArtists []string `json:"coverArtists,omitempty"`
+	Editors      []string `json:"editors,omitempty"`
+	Translators  []string `json:"translators,omitempty"`
+	Characters   []string `json:"characters,omitempty"`
+	Teams        []string `json:"teams,omitempty"`
+	Locations    []string `json:"locations,omitempty"`
+	StoryArcs    []string `json:"storyArcs,omitempty"`
+	Genres       []string `json:"genres,omitempty"`
+	Tags         []string `json:"tags,omitempty"`
+	Imprint      string   `json:"imprint,omitempty"`
+	AgeRating    string   `json:"ageRating,omitempty"`
+	Web          string   `json:"web,omitempty"`
+}
+
+// Empty reports credits with nothing in them.
+func (c Credits) Empty() bool {
+	data, _ := json.Marshal(c)
+	return string(data) == "{}"
+}
+
+func comicFormat(format string) bool {
+	return format == "cbz" || format == "cbr" || format == "cb7" || format == "cbt" || format == "images"
+}
+
+// Direction is the way the book reads (B8.5). Right to left when its file says
+// so or it's a comic in a Manga library (taggers often write Manga "No" by
+// default, so that doesn't outweigh the library). Otherwise a stated left to
+// right holds, and a comic in Japanese with nothing stated reads right to left.
 func (b *Book) Direction() string {
-	if b.ReadingDirection == "rtl" || (b.LibraryKind == KindManga && (b.Format == "cbz" || b.Format == "cbr" || b.Format == "cb7")) {
+	comic := comicFormat(b.Format)
+	switch {
+	case b.SeriesDirection != "":
+		return b.SeriesDirection
+	case b.ReadingDirection == "rtl" || comic && b.LibraryKind == KindManga:
+		return "rtl"
+	case b.ReadingDirection == "ltr":
+		return "ltr"
+	case comic && strings.EqualFold(primaryLanguage(b.Language), "ja"):
 		return "rtl"
 	}
-	if b.ReadingDirection == "" {
-		return "ltr"
-	}
-	return b.ReadingDirection
+	return "ltr"
+}
+
+// primaryLanguage is a language tag's first part: "ja" for "ja-JP".
+func primaryLanguage(tag string) string {
+	first, _, _ := strings.Cut(strings.TrimSpace(tag), "-")
+	first, _, _ = strings.Cut(first, "_")
+	return first
 }
 
 const bookColumns = `b.id, b.library_id, b.rel_path, b.format, b.size, b.mtime, b.fingerprint, b.title, b.sort_title,
 	COALESCE(b.subtitle, ''), b.authors, b.sort_author, COALESCE(b.series, ''), b.series_index, b.year,
 	COALESCE(b.language, ''), COALESCE(b.description, ''), COALESCE(b.publisher, ''), b.identifiers,
 	b.page_count, b.print_page_count, b.word_count, b.reading_direction, b.layout, b.toc, b.spine, b.pages,
-	b.has_cover, b.added_at, b.updated_at, b.missing_since, b.part, b.month,
-	COALESCE((SELECT kind FROM libraries WHERE id = b.library_id), 'books')`
+	b.has_cover, b.added_at, b.updated_at, b.missing_since, b.part, b.month, b.credits,
+	COALESCE((SELECT kind FROM libraries WHERE id = b.library_id), 'books'),
+	COALESCE(b.series_id, ''), b.volume, b.chapter, b.special, b.tagged,
+	COALESCE((SELECT direction FROM series WHERE id = b.series_id), '')`
 
 type scanner interface{ Scan(...any) error }
 
 func scanBook(r scanner, extra ...any) (*Book, error) {
 	var b Book
-	var authors, ids, toc, spine, pages string
+	var authors, ids, toc, spine, pages, credits, tagged string
 	dst := []any{&b.ID, &b.LibraryID, &b.RelPath, &b.Format, &b.Size, &b.MTime, &b.Fingerprint, &b.Title, &b.SortTitle,
 		&b.Subtitle, &authors, &b.SortAuthor, &b.Series, &b.SeriesIndex, &b.Year,
 		&b.Language, &b.Description, &b.Publisher, &ids,
 		&b.PageCount, &b.PrintPageCount, &b.WordCount, &b.ReadingDirection, &b.Layout, &toc, &spine, &pages,
-		&b.HasCover, &b.AddedAt, &b.UpdatedAt, &b.MissingSince, &b.Part, &b.Month, &b.LibraryKind}
+		&b.HasCover, &b.AddedAt, &b.UpdatedAt, &b.MissingSince, &b.Part, &b.Month, &credits, &b.LibraryKind,
+		&b.SeriesID, &b.Volume, &b.Chapter, &b.Special, &tagged, &b.SeriesDirection}
 	if err := r.Scan(append(dst, extra...)...); err != nil {
 		return nil, err
 	}
 	for _, f := range []struct {
 		raw string
 		dst any
-	}{{authors, &b.Authors}, {ids, &b.Identifiers}, {toc, &b.TOC}, {spine, &b.Spine}, {pages, &b.Pages}} {
+	}{{authors, &b.Authors}, {ids, &b.Identifiers}, {toc, &b.TOC}, {spine, &b.Spine}, {pages, &b.Pages}, {credits, &b.Credits}, {tagged, &b.Tagged}} {
 		if err := json.Unmarshal([]byte(f.raw), f.dst); err != nil {
 			return nil, fmt.Errorf("book %s: %w", b.ID, err)
 		}
 	}
 	return &b, nil
+}
+
+func creditsJSON(c Credits) string {
+	data, _ := json.Marshal(c)
+	return string(data)
 }
 
 func mustJSON(v any) string {
@@ -149,6 +215,8 @@ type FileState struct {
 	Missing bool
 	// ExtractVersion produced the stored metadata; older books are re-extracted.
 	ExtractVersion int
+	// Error is why a file couldn't be read, for one that couldn't.
+	Error string
 }
 
 // LibraryFiles returns the known books and recorded errors of a library, keyed by
@@ -169,7 +237,7 @@ func (s *Store) LibraryFiles(ctx context.Context, libraryID int64) (books map[st
 		books[p] = append(books[p], f)
 	}
 	rows.Close()
-	rows, err = s.DB.QueryContext(ctx, `SELECT rel_path, size, mtime FROM scan_errors WHERE library_id = ?`, libraryID)
+	rows, err = s.DB.QueryContext(ctx, `SELECT rel_path, size, mtime, error FROM scan_errors WHERE library_id = ?`, libraryID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -177,12 +245,30 @@ func (s *Store) LibraryFiles(ctx context.Context, libraryID int64) (books map[st
 	for rows.Next() {
 		var p string
 		var f FileState
-		if err := rows.Scan(&p, &f.Size, &f.MTime); err != nil {
+		if err := rows.Scan(&p, &f.Size, &f.MTime, &f.Error); err != nil {
 			return nil, nil, err
 		}
 		errs[p] = f
 	}
 	return books, errs, rows.Err()
+}
+
+// Fingerprints are those of every book the server knows, missing ones too.
+func (s *Store) Fingerprints(ctx context.Context) (map[string]bool, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT fingerprint FROM books`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var fp string
+		if err := rows.Scan(&fp); err != nil {
+			return nil, err
+		}
+		out[fp] = true
+	}
+	return out, rows.Err()
 }
 
 // HasPresentFingerprint checks across libraries, including those restricted to other readers.
@@ -226,33 +312,33 @@ func (s *Store) saveBook(ctx context.Context, b *Book, passages *[]Passage) (str
 			return err
 		}
 		b.ID = id
+		if err := keepEdits(ctx, tx, b); err != nil {
+			return err
+		}
+		if b.SeriesID, b.Series, err = s.linkSeries(ctx, tx, b.LibraryID, b.Series); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, `UPDATE books SET library_id = ?, rel_path = ?, part = ?, format = ?, size = ?, mtime = ?, fingerprint = ?,
 			title = ?, sort_title = ?, subtitle = NULLIF(?, ''), authors = ?, sort_author = ?, series = NULLIF(?, ''), series_index = ?,
 			year = ?, month = ?, date_source = ?, language = NULLIF(?, ''), description = NULLIF(?, ''), publisher = NULLIF(?, ''), identifiers = ?,
 			page_count = ?, print_page_count = ?, word_count = ?, reading_direction = ?, layout = ?, toc = ?, spine = ?, pages = ?,
-			has_cover = ?, extract_version = ?, updated_at = ?, missing_since = NULL WHERE id = ?`,
+			has_cover = ?, extract_version = ?, credits = ?, updated_at = ?, missing_since = NULL,
+			series_id = NULLIF(?, ''), volume = ?, chapter = ?, special = ?, tagged = ? WHERE id = ?`,
 			b.LibraryID, b.RelPath, b.Part, b.Format, b.Size, b.MTime, b.Fingerprint,
 			b.Title, b.SortTitle, b.Subtitle, mustJSON(b.Authors), b.SortAuthor, b.Series, b.SeriesIndex,
 			b.Year, b.Month, b.DateSource, b.Language, b.Description, b.Publisher, mustJSON(b.Identifiers),
 			b.PageCount, b.PrintPageCount, b.WordCount, b.ReadingDirection, layoutOrDefault(b.Layout), mustJSON(b.TOC), mustJSON(b.Spine), mustJSON(b.Pages),
-			b.HasCover, max(b.ExtractVersion, 1), now, id)
+			b.HasCover, max(b.ExtractVersion, 1), creditsJSON(b.Credits), now,
+			b.SeriesID, b.Volume, b.Chapter, b.Special, mustJSON(b.Tagged), id)
 		if err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM scan_errors WHERE library_id = ? AND rel_path = ?`, b.LibraryID, b.RelPath); err != nil {
 			return err
 		}
-		names := make([]string, len(b.Authors))
-		for i, a := range b.Authors {
-			names[i] = a.Name
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM books_fts WHERE book_id = ?`, id); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO books_fts (book_id, title, authors, series) VALUES (?, ?, ?, ?)`,
-			id, strings.TrimSpace(b.Title+" "+b.Subtitle), strings.Join(names, ", "), b.Series)
+		err = indexBook(ctx, tx, b)
 		if err == nil && passages != nil {
-			err = replacePassages(ctx, tx, id, *passages)
+			err = replacePassages(ctx, tx, id, b.Fingerprint, *passages)
 		}
 		return err
 	})
@@ -392,11 +478,15 @@ type BookWithState struct {
 	State UserState
 }
 
+// NoSeries as a SeriesID lists the books that are in no series.
+const NoSeries = "none"
+
 type ListOptions struct {
 	UserID     int64
 	Status     string // "", reading, want, finished
 	Collection string // exact collection name
 	Series     string // exact indexed series name
+	SeriesID   string // a series' record, or NoSeries
 	LibraryID  int64  // 0 = all accessible
 	Query      string // full-text over title/author/series
 	SearchText bool   // include indexed book text and passage snippets in results
@@ -406,9 +496,18 @@ type ListOptions struct {
 	Decade  int
 	Undated bool
 	Year    int
-	Cursor  string
-	Offset  int // for page-number clients; a supplied Cursor takes precedence
-	Limit   int // default 50, max 500
+	// Filters that combine (B10.5). Kind is a library's; Format is a book's, or "comics".
+	Kind, Format       string
+	Terms              []Term
+	YearFrom, YearTo   int
+	Language           string
+	PagesMin, PagesMax int
+	Rating             int // the reader's own, at least this
+	// Home leaves out libraries set not to show on Home.
+	Home   bool
+	Cursor string
+	Offset int // for page-number clients; a supplied Cursor takes precedence
+	Limit  int // default 50, max 500
 }
 
 type ListResult struct {
@@ -455,44 +554,10 @@ func (s *Store) ListBooks(ctx context.Context, o ListOptions) (ListResult, error
 	}
 
 	where, args := listWhere(o)
+	where, args = o.dates(where, args)
 	query := ftsQuery(o.Query)
-	if query != "" {
-		metadata := "b.id IN (SELECT book_id FROM books_fts WHERE books_fts MATCH ?)"
-		args = append(args, query)
-		if o.SearchText {
-			metadata = "(" + metadata + ` OR b.id IN (SELECT p.book_id FROM book_text_fts
-				JOIN book_passages p ON p.id = book_text_fts.rowid WHERE book_text_fts MATCH ?))`
-			args = append(args, query)
-		}
-		where = append(where, metadata)
-	}
-	switch {
-	case o.Undated:
-		where = append(where, comicFormats, "b.year IS NULL")
-	case o.Decade != 0:
-		where = append(where, comicFormats, "b.year BETWEEN ? AND ?")
-		args = append(args, o.Decade, o.Decade+9)
-	}
-	if o.Year != 0 {
-		where = append(where, comicFormats, "b.year = ?")
-		args = append(args, o.Year)
-	}
-	order := map[string]string{
-		"recent":   "COALESCE(ub.last_opened_at, 0) DESC, b.added_at DESC, b.sort_title",
-		"added":    "b.added_at DESC, b.sort_title",
-		"title":    "b.sort_title COLLATE NOCASE",
-		"author":   "b.sort_author COLLATE NOCASE, b.series COLLATE NOCASE, b.series_index, b.sort_title COLLATE NOCASE",
-		"progress": "COALESCE(ub.total_progression, 0) DESC, b.sort_title COLLATE NOCASE",
-		"series":   "b.series_index IS NULL, b.series_index, b.sort_title COLLATE NOCASE",
-		// As published, which is the chronology's reading order.
-		"published": "b.year IS NULL, b.year, COALESCE(b.month, 0), b.series COLLATE NOCASE, b.series_index, b.sort_title COLLATE NOCASE",
-		// Each series together, its issues in order.
-		"grouped": "b.series = '', b.series COLLATE NOCASE, b.series_index IS NULL, b.series_index, b.year, COALESCE(b.month, 0), b.sort_title COLLATE NOCASE",
-	}[o.Sort]
-	if order == "" {
-		order = "COALESCE(ub.last_opened_at, 0) DESC, b.added_at DESC, b.sort_title"
-	}
 	from := ` FROM books b LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ? WHERE ` + strings.Join(where, " AND ")
+	order := listOrder(o.Sort)
 
 	var res ListResult
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*)`+from, args...).Scan(&res.Total); err != nil {
@@ -527,16 +592,72 @@ func (s *Store) ListBooks(ctx context.Context, o ListOptions) (ListResult, error
 	return res, err
 }
 
-const comicFormats = "b.format IN ('cbz', 'cbr')"
+// dates adds the decade and year a listing is narrowed to.
+func (o ListOptions) dates(where []string, args []any) ([]string, []any) {
+	switch {
+	case o.Undated:
+		where = append(where, comicFormats, "b.year IS NULL")
+	case o.Decade != 0:
+		where = append(where, comicFormats, "b.year BETWEEN ? AND ?")
+		args = append(args, o.Decade, o.Decade+9)
+	}
+	if o.Year != 0 {
+		where = append(where, comicFormats, "b.year = ?")
+		args = append(args, o.Year)
+	}
+	return where, args
+}
+
+func listOrder(sort string) string {
+	if order := listOrders[sort]; order != "" {
+		return order
+	}
+	return listOrders["recent"]
+}
+
+var listOrders = map[string]string{
+	"recent":   "COALESCE(ub.last_opened_at, 0) DESC, b.added_at DESC, b.sort_title",
+	"added":    "b.added_at DESC, b.sort_title",
+	"title":    "b.sort_title COLLATE NOCASE",
+	"author":   "b.sort_author COLLATE NOCASE, b.series COLLATE NOCASE, b.series_index, b.sort_title COLLATE NOCASE",
+	"progress": "COALESCE(ub.total_progression, 0) DESC, b.sort_title COLLATE NOCASE",
+	"series":   seriesOrder,
+	// As published, which is the chronology's reading order.
+	"published": "b.year IS NULL, b.year, COALESCE(b.month, 0), b.series COLLATE NOCASE, b.series_index, b.sort_title COLLATE NOCASE",
+	// Each series together, its issues in order.
+	"grouped": "b.series = '', b.series COLLATE NOCASE, " + seriesOrder,
+}
+
+// BookAfter is the book that follows id in the listing o describes, or ErrNotFound at
+// its end or when the listing doesn't hold it.
+func (s *Store) BookAfter(ctx context.Context, o ListOptions, id string) (*BookWithState, error) {
+	where, args := listWhere(o)
+	where, args = o.dates(where, args)
+	var next sql.NullString
+	err := s.DB.QueryRowContext(ctx, `SELECT next FROM (SELECT b.id, LEAD(b.id) OVER (ORDER BY `+listOrder(o.Sort)+`, b.id) AS next
+		FROM books b LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ? WHERE `+strings.Join(where, " AND ")+`) WHERE id = ?`,
+		append(args, id)...).Scan(&next)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && !next.Valid {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.BookForUser(ctx, o.UserID, next.String)
+}
+
+const comicFormats = "b.format IN ('cbz', 'cbr', 'cb7', 'cbt', 'images')"
 
 // listWhere is what every listing shares: present, listed once, accessible, and the
-// shelf, collection, library and series filters. Its args start with the user id
+// shelf, collection, library, series and search filters. Its args start with the user id
 // for the LEFT JOIN on user_books.
 func listWhere(o ListOptions) ([]string, []any) {
 	// A copy of an issue that's listed under another book isn't listed itself (C2.3).
 	where := []string{"b.missing_since IS NULL", "b.duplicate_of IS NULL", accessClause}
 	args := []any{o.UserID, o.UserID, o.UserID} // LEFT JOIN + accessClause
-	if o.Status != "" {
+	if o.Status == "unread" {
+		where = append(where, "COALESCE(ub.status, 'want') = 'want' AND ub.last_opened_at IS NULL AND COALESCE(ub.total_progression, 0) = 0")
+	} else if o.Status != "" {
 		where = append(where, "ub.status = ?")
 		args = append(args, o.Status)
 	}
@@ -556,6 +677,29 @@ func listWhere(o ListOptions) ([]string, []any) {
 		where = append(where, "b.series = ?")
 		args = append(args, o.Series)
 	}
+	if o.SeriesID == NoSeries {
+		where = append(where, "COALESCE(b.series_id, '') = ''")
+	} else if o.SeriesID != "" {
+		where = append(where, "b.series_id = ?")
+		args = append(args, o.SeriesID)
+	}
+	where, args = o.filter(where, args)
+	if o.Home {
+		where = append(where, "b.library_id NOT IN (SELECT id FROM libraries WHERE on_home = 0)")
+	}
+	if query := ftsQuery(o.Query); query != "" {
+		match := "b.id IN (SELECT book_id FROM books_fts WHERE books_fts MATCH ?)"
+		args = append(args, query)
+		if o.SearchText {
+			match = "(" + match + ` OR b.id IN (SELECT p.book_id FROM book_text_fts
+				JOIN book_passages p ON p.id = book_text_fts.rowid WHERE book_text_fts MATCH ?))`
+			args = append(args, query)
+		}
+		where = append(where, match)
+		if o.LibraryID == 0 { // a search of every library skips those set to stay out of it
+			where = append(where, "b.library_id NOT IN (SELECT id FROM libraries WHERE in_search = 0)")
+		}
+	}
 	return where, args
 }
 
@@ -565,8 +709,8 @@ type DecadeCount struct {
 	Count  int `json:"count"`
 }
 
-// Decades counts the comics a listing with o's shelf, collection, library and
-// series filters would show, by decade, and those without a date (C3.1). Only
+// Decades counts the comics a listing with o's shelf, collection, library,
+// series and search filters would show, by decade, and those without a date (C3.1). Only
 // decades with comics in them are returned, earliest first.
 func (s *Store) Decades(ctx context.Context, o ListOptions) ([]DecadeCount, int, error) {
 	where, args := listWhere(o)
@@ -595,10 +739,10 @@ func (s *Store) Decades(ctx context.Context, o ListOptions) ([]DecadeCount, int,
 }
 
 // accessClause restricts to libraries the user may see (no user_libraries rows =
-// all libraries), leaving out libraries removed in Admin. It binds the user id twice.
+// all libraries), leaving out libraries removed in Admin and hidden books. It binds the user id twice.
 const accessClause = `((NOT EXISTS (SELECT 1 FROM user_libraries WHERE user_id = ?)
 	OR b.library_id IN (SELECT library_id FROM user_libraries WHERE user_id = ?))
-	AND b.library_id NOT IN (SELECT id FROM libraries WHERE removed_at IS NOT NULL))`
+	AND b.library_id NOT IN (SELECT id FROM libraries WHERE removed_at IS NOT NULL) AND b.hidden = 0)`
 
 // BookForUser returns a book with the user's state, or ErrNotFound if missing or not accessible.
 func (s *Store) BookForUser(ctx context.Context, userID int64, id string) (*BookWithState, error) {
@@ -622,4 +766,34 @@ func layoutOrDefault(layout string) string {
 		return "reflowable"
 	}
 	return layout
+}
+
+// AddedBook is a book that just arrived.
+type AddedBook struct{ ID, Title, Series, Library string }
+
+// LatestAdded marks a point after which new books come, for AddedSince.
+func (s *Store) LatestAdded(ctx context.Context) (int64, error) {
+	var last int64
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(rowid), 0) FROM books`).Scan(&last)
+	return last, err
+}
+
+// AddedSince lists the books of a library that came after LatestAdded, in their order.
+func (s *Store) AddedSince(ctx context.Context, libraryID, since int64) ([]AddedBook, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT b.id, b.title, COALESCE(b.series, ''), l.name FROM books b JOIN libraries l ON l.id = b.library_id
+		WHERE b.library_id = ? AND b.rowid > ? AND b.missing_since IS NULL AND b.hidden = 0 AND b.duplicate_of IS NULL
+		ORDER BY b.sort_title COLLATE NOCASE`, libraryID, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AddedBook
+	for rows.Next() {
+		var b AddedBook
+		if err := rows.Scan(&b.ID, &b.Title, &b.Series, &b.Library); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
 }

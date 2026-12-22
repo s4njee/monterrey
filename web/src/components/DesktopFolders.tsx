@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { folderHref, libraryChanged, removeLibraryFolder, rescanFolder, type FolderScan, type LocalFolder } from '../platform'
+import { folderHref, libraryChanged, removeLibraryFolder, rescanFolder, setFolderKind, type FolderScan, type LocalFolder } from '../platform'
+import type { LibraryKind } from '../api'
 import buttons from '../pages/pages.module.css'
 import styles from './desktopFolders.module.css'
 
@@ -62,6 +63,13 @@ export function DesktopFolders({ folders, current, onNavigate }: {
           {!folder.available && <p>{folder.unavailableReason ?? 'Reconnect the source drive and rescan.'}</p>}
         </div>
         <div className={styles.actions}>
+          <select className={buttons.secondaryButton} aria-label={`What ${folder.name} holds`} title="Decides how its files group into series"
+            disabled={Boolean(busy)} value={folder.kind ?? 'books'} onChange={(e) => {
+              setNotice(undefined)
+              setFolderKind(folder.id, e.target.value as LibraryKind).catch((error: Error) => setNotice({ message: error.message, error: true })).finally(libraryChanged)
+            }}>
+            <option value="books">Books</option><option value="comics">Comics</option><option value="manga">Manga</option>
+          </select>
           <button type="button" className={buttons.secondaryButton} aria-label={`Rescan ${folder.name}`} disabled={Boolean(busy)}
             onClick={() => { void run(folder, 'scan') }}>{busy?.id === folder.id && busy.action === 'scan' ? 'Scanning…' : 'Rescan'}</button>
           <button type="button" className={buttons.secondaryButton} aria-label={`Remove ${folder.name} from library`}

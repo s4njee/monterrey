@@ -6,6 +6,8 @@ export type MangaSeries = {
   publisher: string
   /** The services offering it in the reader's country, in the list's order. */
   services: string[]
+  /** The page on each service: only from a server. The desktop shell looks its own up. */
+  links?: Record<string, string>
   anilist: string
   /** Whether a cover can be asked for. */
   cover: boolean
@@ -22,10 +24,42 @@ export type MangaListing = {
 }
 export type MangaShelf = { key: string; title: string; about?: string; service?: string; series: MangaSeries[] }
 
+/** A comic that may be kept: in the public domain, or openly licensed (backlog B9.5). */
+export type FreeComic = {
+  id: string
+  title: string
+  author: string
+  year?: number
+  number?: number
+  page: string
+  size?: number
+  /** Came out after the reader followed the series. */
+  new: boolean
+  /** Set once it's in the library. */
+  bookId?: string
+  state?: 'downloading' | 'failed'
+  error?: string
+}
+export type FreeShelf = {
+  id: string
+  title: string
+  about: string
+  page: string
+  source: string
+  licence: { name: string; url: string }
+  /** Still published, so it can be followed. */
+  followable: boolean
+  followed: boolean
+  /** The newest issues couldn't be looked up. */
+  unavailable: boolean
+  items: FreeComic[]
+}
+export type FreeListing = { canDownload: boolean; shelves: FreeShelf[] }
+
 /** The country picked as "somewhere else": only services offered everywhere are shown. */
 export const elsewhere = 'ZZ'
 
-function fold(text: string) {
+export function fold(text: string) {
   return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()
 }
 

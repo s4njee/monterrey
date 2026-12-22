@@ -96,3 +96,23 @@ func TestInspectPageLabels(t *testing.T) {
 		t.Fatalf("a PDF without page labels has %q", plain.Labels)
 	}
 }
+
+// A page drawn for the app's thumbnails keeps its shape at the width asked for (B8.3).
+func TestRenderPage(t *testing.T) {
+	file := fixture(t, "field-guide.pdf")
+	data, err := RenderPage(context.Background(), file, 4, 160)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	size := img.Bounds().Size()
+	if size.X != 160 || size.Y < 180 || size.Y > 260 {
+		t.Fatalf("page 5 drawn %v", size)
+	}
+	if _, err := RenderPage(context.Background(), file, 40, 160); err == nil {
+		t.Fatal("a page past the end was drawn")
+	}
+}

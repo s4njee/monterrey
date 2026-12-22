@@ -22,3 +22,40 @@
   -webkit-column-width: auto !important;
   column-width: auto !important;
 }
+
+/* Readium CSS stops a line at 40rem, about 80 characters. The view's padding
+   sets the line length for each margin choice, so Slim and Minimal can fill a
+   wide page (B3.10). */
+:root[style*="--USER__"] body {
+  max-width: none !important;
+}
+
+/* The reader plugin breaks a table that has a header row into one cell per
+   line, each under its heading. Keep the rows and columns: the shared styles
+   scroll a wide table sideways (B3.3). Its script also moves an empty-headed
+   first cell's text into a small heading, which should look like the cell. And
+   it lets words break anywhere in a table, which squeezes the columns. */
+:root table {
+  word-break: normal !important;
+}
+:root table.has-header tr,
+:root table.has-header thead tr:first-child,
+:root table.has-first-row-headers tr:first-child {
+  display: table-row !important;
+}
+:root table.has-header tr td {
+  display: table-cell !important;
+  width: auto !important;
+  border-top-width: 1px;
+}
+:root table.has-header tr td:not(.mobile-header)::before {
+  content: none !important;
+}
+:root table.has-header tr td.mobile-header {
+  background-color: transparent !important;
+  text-transform: none !important;
+}
+:root table.has-header tr td.mobile-header h6 {
+  color: inherit !important;
+  font: inherit !important;
+}

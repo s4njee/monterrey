@@ -53,7 +53,9 @@ impl Cache {
     fn load(root: PathBuf, limit: u64, local: HashSet<String>, aliases: HashSet<String>, prune: bool) -> Self {
         let mut state = State { local, ..State::default() };
         if directory(&root).is_ok() {
-            for relative in ["rar", "pages", "server-covers", "gutenberg-covers", "manga-covers", "opds-covers"] {
+            for relative in
+                ["rar", "pages", "server-covers", "gutenberg-covers", "manga-covers", "comic-covers", "opds-covers"]
+            {
                 for child in list(&root.join(relative)) {
                     let relative = Path::new(relative).join(child.file_name());
                     let Ok(meta) = child.path().symlink_metadata() else { continue };
@@ -207,7 +209,7 @@ impl Cache {
     }
 
     /// A gallery cover fetched from the web: `folder` is "gutenberg-covers",
-    /// "manga-covers" or "opds-covers" (keyed by a hash of the cover's address).
+    /// "manga-covers", "comic-covers" or "opds-covers" (the last two keyed by a hash).
     pub(crate) fn web_cover(&self, folder: &str, id: u64) -> Option<Vec<u8>> {
         let key = Path::new(folder).join(format!("{id}.jpg"));
         self.read(&mut self.lock(), &key, &key)

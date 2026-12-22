@@ -25,7 +25,7 @@ type ComicDate struct {
 func (s *Store) ComicDates(ctx context.Context, libraryID int64) ([]ComicDate, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, title, COALESCE(series, ''), series_index, year, month, date_source,
 		COALESCE(duplicate_of, ''), CASE WHEN part = '' THEN size ELSE 0 END, page_count
-		FROM books WHERE library_id = ? AND format IN ('cbz', 'cbr') AND missing_since IS NULL`, libraryID)
+		FROM books WHERE library_id = ? AND format IN ('cbz', 'cbr', 'cb7', 'cbt', 'images') AND missing_since IS NULL AND hidden = 0`, libraryID)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +87,7 @@ func (s *Store) SetComicDates(ctx context.Context, comics []ComicDate) error {
 // UndatedComics lists a library's comics that have no date, for the admin page.
 func (s *Store) UndatedComics(ctx context.Context, libraryID int64, limit int) ([]UndatedComic, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, title, rel_path, part FROM books
-		WHERE library_id = ? AND format IN ('cbz', 'cbr') AND missing_since IS NULL AND duplicate_of IS NULL AND year IS NULL
+		WHERE library_id = ? AND format IN ('cbz', 'cbr', 'cb7', 'cbt', 'images') AND missing_since IS NULL AND duplicate_of IS NULL AND year IS NULL
 		ORDER BY rel_path, part LIMIT ?`, libraryID, limit)
 	if err != nil {
 		return nil, err

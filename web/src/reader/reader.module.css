@@ -263,6 +263,16 @@
   box-shadow: 0 5px 22px rgb(0 0 0 / 22%);
 }
 .wordMenu button { inline-size: 100%; text-align: start; overflow-wrap: anywhere; }
+/* Meanings of a looked-up word (B4.6). */
+.wordResults { max-block-size: min(46vh, 380px); overflow: auto; margin-block: 12px; overflow-wrap: anywhere; }
+.wordResults h3 { margin: 14px 0 4px; }
+.wordResults h3:first-child { margin-block-start: 0; }
+.wordResults p { margin: 0 0 8px; }
+.wordResults .headword { font-weight: 600; margin-block-end: 0; }
+.wordResults .meaning { white-space: pre-line; }
+.keepWords { display: flex; align-items: center; gap: 8px; margin-block-start: 14px; font: 400 13px var(--font-sans); }
+.translateText { max-block-size: 22vh; overflow: auto; margin: 12px 0; padding-inline-start: 12px; border-inline-start: 2px solid var(--color-line-strong); }
+.services { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
 .dialog {
   width: min(500px, calc(100vw - 28px));
   max-height: min(78vh, 660px);
@@ -331,8 +341,8 @@
 .notesList li { border-bottom: 1px solid var(--color-line); padding: 10px 0; }
 .notesList blockquote { margin: 0; font: 400 16px var(--font-serif); }
 .notesList p { margin: 6px 0; white-space: pre-wrap; }
-.noteForm { display: grid; gap: 12px; margin: 12px 0; }
-.noteForm label { display: grid; gap: 6px; }
+.noteForm { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 12px 0; }
+.noteForm label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .noteForm textarea { resize: vertical; min-height: 100px; }
 .noteForm blockquote { font: 400 16px var(--font-serif); margin: 0; }
 @media (max-width: 700px) {
@@ -387,7 +397,9 @@
   inset: 0;
   pointer-events: none;
 }
-.comicPage:has(> .comicUpscaled) > img[data-comic-original] { opacity: 0; }
+/* The page's picture: the box a crop is placed in, and what turns when a page is sideways. */
+.comicPicture { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.comicPicture:has(> .comicUpscaled) > img[data-comic-original] { opacity: 0; }
 .mangaUpscale p {
   margin: 0 0 .45rem;
   font-size: .85rem;
@@ -412,7 +424,10 @@
   height: 100%;
   background: #fff; /* PDF pages are drawn on white paper */
 }
+/* Dark pages (B6.3): white paper turns into the theme's page. */
+[data-pdf-dark] .pdfCanvas canvas { filter: url(#pdf-dark); }
 .pdfPage { position: relative; }
+.pdfSheet { position: relative; width: 100%; height: 100%; display: grid; }
 .pdfTextHost, .pdfMatchHost { position: absolute; inset: 0; pointer-events: none; }
 .pdfTextLayer {
   position: absolute;
@@ -442,6 +457,17 @@
 }
 .pdfTextLayer ::selection { background: #2278e969; color: transparent; }
 .pdfMatchHost span { position: absolute; background: #ffcb4270; outline: 1px solid #925d00; }
+.pdfMatchHost i { position: absolute; border-radius: 2px; }
+.pdfMatchHost i[data-note]::after {
+  content: ''; position: absolute; inset-block-start: -3px; inset-inline-start: -7px;
+  width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent);
+}
+.pdfSelection {
+  position: fixed; z-index: 30; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+  max-inline-size: calc(100vw - 16px); padding: 5px; border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control); background: var(--color-sheet); color: var(--color-ink);
+  box-shadow: 0 5px 22px rgb(0 0 0 / 22%);
+}
 .pdfMatchHost span[data-pdf-quote] { background: #f7c73766; outline: none; }
 .pdfScanNotice {
   position: absolute; bottom: .4rem; inset-inline-start: .4rem;
@@ -804,13 +830,97 @@
 .pdfOutlineRow { display: flex; align-items: center; gap: .4rem; }
 .pdfOutline button { text-align: start; white-space: normal; }
 .pdfOutline [aria-current="page"] { font-weight: 700; text-decoration: underline; }
-.pdfTranscript { display: grid; gap: .5rem; }
-.pdfTranscript textarea {
-  box-sizing: border-box;
-  width: 100%;
-  padding: .6rem;
-  resize: vertical;
-  font: inherit;
+/* A PDF page as text in the reading font (B6.7). */
+.wideDialog { width: min(960px, calc(100vw - 28px)); height: calc(100dvh - 40px); max-height: none; }
+.wideDialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
+.pageText { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.pageTextNav { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.pageTextBody {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 28px 24px;
+  border-radius: var(--radius-card);
   color: var(--reader-view-ink, var(--color-ink));
   background: var(--reader-view-bg, var(--color-bg));
+}
+.pageTextColumn { margin-inline: auto; }
+.pageTextColumn > [dir] > p { margin: 0 0 var(--paragraph); }
+.pageTextNote { font: 400 14px var(--font-sans); }
+.recognition { display: grid; gap: 10px; justify-items: start; margin-top: 24px; }
+.recognition h3, .recognition p { margin: 0; }
+
+/* Brightness, contrast, sharpness and greyscale chosen for this comic (B8.10). */
+.comicPicture img { filter: var(--comic-filter, none); }
+.filters { position: absolute; width: 0; height: 0; overflow: hidden; }
+.loupe {
+  position: fixed; z-index: 30; pointer-events: none; border-radius: 50%;
+  background-repeat: no-repeat; background-color: var(--paper, #fff);
+  border: 2px solid rgb(0 0 0 / 0.35); box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+  filter: var(--comic-filter, none);
+}
+
+/* Presets and the reset question (B3.2). */
+.presets { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-s8); }
+.presets > span { flex-basis: 100%; }
+.confirmReset { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-s12); }
+.confirmReset p { flex-basis: 100%; margin: 0; font: 400 14px var(--font-sans); color: var(--color-ink); }
+
+/* Custom page colours and the schedule (B3.8). */
+.pageColors, .schedule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s8) var(--space-s16, 16px);
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: 400 14px var(--font-sans);
+}
+.pageColors legend { padding: 0; margin-bottom: var(--space-s8); }
+.pageColors label, .scheduleTimes label, .scheduleLook label {
+  display: flex;
+  gap: var(--space-s8);
+  align-items: center;
+}
+.pageColors input[type='color'] {
+  width: 40px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+}
+.pageColors p, .schedule p { flex-basis: 100%; margin: 0; }
+.pageColors p[data-warning] { color: var(--color-ink); font-weight: 600; }
+.schedule { flex-direction: column; align-items: stretch; }
+.scheduleTimes, .scheduleLook {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s8) var(--space-s16, 16px);
+  align-items: center;
+}
+.scheduleTimes input, .scheduleTimes select, .scheduleLook select {
+  color: var(--color-ink);
+  background: var(--color-bg);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  padding: 6px 8px;
+  font: inherit;
+}
+.scheduleTimes input[type='number'] { width: 7em; }
+.scheduleLook input[type='range'] { width: 120px; }
+.swatch:disabled, .warmth input:disabled { opacity: 0.5; cursor: not-allowed; }
+.cropWindow { display: grid; gap: var(--space-s16); margin-top: var(--space-s16); }
+.cropPicture { position: relative; width: 200px; margin-inline: auto; overflow: hidden; border: 1px solid var(--color-sheet-border); }
+.cropFrame { position: absolute; outline: 2px solid var(--color-accent); box-shadow: 0 0 0 999px #000a; pointer-events: none; }
+.cropSides { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0 var(--space-s16); }
+.pageColorsWindow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s16);
+  max-height: 56vh;
+  overflow-y: auto;
+  margin-top: var(--space-s16);
 }

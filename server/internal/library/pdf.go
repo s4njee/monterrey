@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
+	"monterrey/server/internal/freecomics"
 	"monterrey/server/internal/pdfdoc"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
@@ -48,6 +51,11 @@ func extractPDF(ctx context.Context, file string) (*extracted, error) {
 	}
 	if len(b.Authors) > 0 {
 		b.SortAuthor = b.Authors[0].Sort
+	}
+	if st, err := os.Stat(file); err == nil {
+		if year := freecomics.YearOf(filepath.Base(file), st.Size()); year > 0 {
+			info.Year = year // a free comic's PDF has the date it was scanned (B9.5)
+		}
 	}
 	if info.Year > 0 {
 		y := int64(info.Year)

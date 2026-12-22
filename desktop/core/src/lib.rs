@@ -3,14 +3,19 @@
 
 pub mod api;
 mod archive;
+mod browse;
 mod cache;
+mod calibre;
 mod catalog;
 pub mod comic;
 mod comic_dates;
 pub mod comic_names;
 mod comic_sources;
+mod convert;
+pub mod dictionary;
 pub mod discovery;
 pub mod epub;
+pub mod free_comics;
 pub mod google_fonts;
 mod gutenberg;
 mod gutenberg_cover;
@@ -22,14 +27,18 @@ mod notes;
 mod opds;
 pub mod open;
 pub mod pdf;
+mod personal_api;
 pub mod profile;
 pub mod quotes;
 mod rar;
 pub mod remote;
+mod series;
 pub mod server;
 pub mod store;
+mod textbook;
 pub mod upscale;
 pub mod util;
+mod words;
 
 pub use api::{Core, Request, Response};
 pub use server::{MemorySecrets, Secrets};

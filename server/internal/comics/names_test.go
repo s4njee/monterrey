@@ -28,6 +28,7 @@ func TestParseName(t *testing.T) {
 	}
 	for _, c := range spec.Cases {
 		got := ParseName(c.Input)
+		got.Stem = "" // what PlaceComic starts from, covered by its own cases
 		want := Name{Year: c.Year, Month: c.Month, Series: c.Series, Number: c.Number, Title: c.Title, YearTag: c.YearTag}
 		if got != want {
 			t.Errorf("%s: ParseName(%q)\n got %+v\nwant %+v", c.Name, c.Input, got, want)

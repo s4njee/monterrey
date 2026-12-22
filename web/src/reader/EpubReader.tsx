@@ -1,9 +1,9 @@
 // The authenticated EPUB reader and the locator harness share one Readium navigator.
 import { DecorationStyleType, EpubNavigator, EpubPreferences, TextAlignment, type EpubNavigatorListeners } from '@readium/navigator'
 import { HttpFetcher, Locator, LocatorLocations, Manifest, Publication } from '@readium/shared'
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { api, bookPath, type Chapter, type ReadingLocator } from '../api'
-import { desktop } from '../platform'
+import { desktop, systemDictionary } from '../platform'
 import { readerThemes, type ReaderThemeName } from '../styles/tokens'
 import demo from '../spike/SpikeReader.module.css'
 import { loadForMeasuring, proseRatio, zerosFor } from './lineLength'
@@ -14,19 +14,25 @@ import { rangeAnchor, selectionAnchor } from './selectionAnchor'
 import { keyboardPassage, type KeyboardPassage } from './keyboardPassage'
 import { BookSearch } from './BookSearch'
 import { NotesPanel } from './NotesPanel'
+import { HighlightDialog } from './HighlightDialog'
+import { tints } from './highlightTints'
+import { mergeHighlights, newHighlightId } from './useHighlights'
 import { PassageDialog, type PassageAction } from './PassageDialog'
-import { ReaderDialog } from './ReaderDialog'
 import { FinishNotice, ResumeNotice, finishPrompt, resumePrompt } from './ReaderOptions'
 import { ReadingSettingsPanel } from './ReadingSettingsPanel'
 import { localFontId, presentationCapabilities, typeMeasure, type DesktopTypography } from './typography'
 import { installFontRule, useLocalFont } from './localFonts'
-import { fontFamily, fontScale, pagePalette, recordReading, resolve, warmthTint, type ReadingSettings } from './readingSettings'
+import { serverFontId, serverFontRule, useServerFonts } from './serverFonts'
+import { markZoom } from './pageZoom'
+import { fontFamily, fontFor, fontScale, fontStack, pagePalette, recordReading, resolve, warmthTint, type ReadingSettings } from './readingSettings'
+import { publicationNamesFont } from './bookFonts'
 import { marginChars, marginGutters } from './readingDefaults'
 import { useMedia } from './useMedia'
-import { epubColumns, SPREAD_QUERY } from './spreads'
+import { epubColumns, SPREAD_QUERY, TEXT_SPREAD_QUERY } from './spreads'
 import { lookupTerm } from './lookup'
 import { useWordLookup } from './useWordLookup'
-import { watchEpubWords } from './wordLookup'
+import { selectedSentence, watchEpubWords } from './wordLookup'
+import { sentenceAround } from './sentence'
 import { useQuotes } from './useQuotes'
 import { useBookNotes } from './useBookNotes'
 import { applyView, defaultView, saveView, savedView, setPages, zoomStep, type FixedFit, type FixedView } from './fixedLayout'
@@ -43,10 +49,6 @@ const highlightGroup = 'monterrey-highlights'
 const quoteGroup = 'monterrey-quotes'
 const noteJumpGroup = 'monterrey-note-jump'
 const searchGroup = 'monterrey-search'
-const tints: Record<string, [string, string]> = {
-  paper: ['#F0D9B8', '#523720'], rose: ['#F2CBC0', '#69423D'],
-  sage: ['#D5E1B9', '#405139'], lavender: ['#E3D4EE', '#594865'],
-}
 const noop = () => {}
 // Reduce Motion: turn pages without the slide.
 const animatedTurns = () => !matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -87,14 +89,17 @@ function preferencesFor(
   return new EpubPreferences({
     backgroundColor: palette.bg,
     textColor: palette.ink,
+    // A character the font lacks comes from the next font in the stack, then the
+    // device's, rather than showing as a box (B3.1).
     fontFamily: publisher ? null : localFontId(requested)
       ? `"${family}", "Literata", "Noto Sans Arabic", "Noto Sans CJK JP", "Noto Color Emoji", system-ui, sans-serif`
-      : family ?? null,
+      : family ? fontStack(family) : null,
     fontSize: typography ? typography.size / 16 : fontSize ?? fontScale(s.textSize),
     lineHeight: publisher ? null : typography?.lineHeight ?? s.lineHeight,
-    paragraphSpacing: publisher ? null : typography?.paragraph ?? null,
-    letterSpacing: publisher ? null : typography?.letter ?? null,
-    wordSpacing: publisher ? null : typography?.word ?? null,
+    // 0 leaves the book's own spacing (B3.2).
+    paragraphSpacing: publisher ? null : typography?.paragraph ?? (s.paragraphSpacing || null),
+    letterSpacing: publisher ? null : typography?.letter ?? (s.letterSpacing || null),
+    wordSpacing: publisher ? null : typography?.word ?? (s.wordSpacing || null),
     // Margins are a line length (backlog R2.3): ts-toolkit measures characters in
     // the chosen font and narrows the column to fit; the gutter is only the edge,
     // smaller for Minimal and Slim margins.
@@ -111,18 +116,8 @@ function preferencesFor(
   })
 }
 
-function mergeHighlights(previous: Highlight[], remote: Highlight[]) {
-  const records = new Map(previous.map((item) => [item.id, item]))
-  for (const item of remote) {
-    if ((records.get(item.id)?.updatedAt ?? 0) <= item.updatedAt) records.set(item.id, item)
-  }
-  return [...records.values()]
-}
-
 function newNote(locator: Locator): Draft {
-  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
-    (byte) => byte.toString(16).padStart(2, '0')).join('')
-  return { id, updatedAt: 0, locator, color: 'paper', note: '' }
+  return { id: newHighlightId(), updatedAt: 0, locator, color: 'paper', note: '' }
 }
 
 function normalizeHref(href: string) {
@@ -191,7 +186,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const [language, setLanguage] = useState<string>()
   const quotes = useQuotes(bookId)
   const bookNotes = useBookNotes(bookId)
-  const wordLookup = useWordLookup(language)
+  const wordLookup = useWordLookup(language, bookId)
   const onWordMenu = useEffectEvent((event: MouseEvent, root: Element) => wordLookup.context(event, root, (range) => {
     const frame = root.ownerDocument.defaultView?.frameElement as HTMLIFrameElement | null
     const href = frame?.dataset.originalHref
@@ -252,19 +247,33 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     window.clearTimeout(release.current)
   }, [])
   const rtl = reader?.book.readingDirection === 'rtl'
-  const landscape = useMedia(SPREAD_QUERY)
+  const landscape = useMedia(fixed ? SPREAD_QUERY : TEXT_SPREAD_QUERY)
   const columns = epubColumns(pageChoice, landscape, !fixed && reader?.reading.layout === 'scroll')
-  const settings = reader?.reading ?? demoSettings
-  const palette = reader ? pagePalette(settings.pageTheme, reader.appDark, desktop ? settings.warmth : 0) : readerThemes[demoTheme]
+  const chosen = reader?.reading ?? demoSettings
+  // Whether the book names a font of its own: until it's known, Book's own applies.
+  const [bookFont, setBookFont] = useState<boolean>()
+  // An uploaded font (B3.9) that has since been removed reads in Literata.
+  const serverFonts = useServerFonts()
+  const serverId = serverFontId(chosen.font)
+  const serverFont = serverFonts?.find((f) => f.id === serverId)
+  const settings = useMemo(() => {
+    let font = fontFor(chosen.font, bookFont)
+    if (serverId && serverFonts && !serverFont) font = 'literata'
+    return font === chosen.font ? chosen : { ...chosen, font }
+  }, [chosen, bookFont, serverId, serverFonts, serverFont])
+  const palette = reader ? pagePalette(settings.pageTheme, reader.appDark, desktop ? settings.warmth : 0, settings.pageColors) : readerThemes[demoTheme]
   const fontSize = reader ? undefined : demoSize
-  const typography = reader?.typography?.type
+  const chosenType = reader?.typography?.type
+  const typography = useMemo(() => chosenType?.font === 'publisher' && bookFont === false
+    ? { ...chosenType, font: 'literata' } : chosenType, [chosenType, bookFont])
   const localFont = useLocalFont(fixed || typography?.mode !== 'reader' ? undefined : typography.font)
-  const fontReady = useEffectEvent((doc: Document) => installFontRule(doc, localFont?.rule))
+  const fontRule = localFont?.rule ?? (serverFont && !fixed ? serverFontRule(serverFont) : undefined)
+  const fontReady = useEffectEvent((doc: Document) => installFontRule(doc, fontRule))
   useEffect(() => {
     for (const iframe of container.current?.querySelectorAll('iframe') ?? []) {
-      if (iframe.contentDocument) installFontRule(iframe.contentDocument, localFont?.rule)
+      if (iframe.contentDocument) installFontRule(iframe.contentDocument, fontRule)
     }
-  }, [localFont])
+  }, [fontRule])
 
   // Line lengths are measured in the reading font; re-apply once it has loaded.
   const family = localFont?.family ?? fontFamily((typography?.font ?? settings.font) as typeof settings.font) ?? 'Literata'
@@ -277,7 +286,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   }, [family])
   const preferencesKey = JSON.stringify(desktop && fixed ? [columns] : [
     palette.bg, palette.ink, settings.font, settings.textSize, settings.margins, settings.layout,
-    settings.lineHeight, settings.justify, settings.hyphens, fontSize, bookId ? columns : null, measured, typography, localFont?.family,
+    settings.lineHeight, settings.justify, settings.hyphens, settings.paragraphSpacing, settings.letterSpacing, settings.wordSpacing, fontSize, bookId ? columns : null, measured, typography, localFont?.family,
   ])
   const columnsNow = useEffectEvent(() => columns)
   const initialPreferences = useEffectEvent(() => {
@@ -355,7 +364,8 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     }
     else if (action === 'search') {
       setSearchFor((current) => ({ text: quote.replace(/\s+/g, ' ').trim().slice(0, 100), request: current.request + 1 }))
-    } else wordLookup.lookup(quote)
+    } else if (action === 'translate') wordLookup.translate(quote)
+    else wordLookup.lookup(quote, sentenceAround(target.text?.before ?? '', quote, target.text?.after ?? ''))
   }
 
   async function saveQuote(target: Locator) {
@@ -455,6 +465,8 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       const fonts = isolated?.fonts ?? `${location.origin}/fonts/`
       webAssets = !desktop && apiPath ? webPublication(manifestUrl, signal) : undefined
       const publication = new Publication({ manifest, fetcher: isolated?.fetcher ?? webAssets ?? new HttpFetcher(undefined, manifestUrl) })
+      setBookFont(undefined)
+      void publicationNamesFont(publication).then((names) => { if (!signal.aborted) setBookFont(names) }, () => {})
       const positions = rawPositions.positions.map(Locator.deserialize).filter((p): p is Locator => !!p)
       allPositions.current = positions
       const manual = new URLSearchParams(location.search).get('loc')
@@ -477,6 +489,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         frameLoaded: (view) => {
           const frame = view.frameElement
           if (frame) frame.setAttribute('title', view.document.title || 'Book text')
+          if (!fixed) markZoom(view.document)
           if (desktop && !fixed) {
             fontReady(view.document)
             // Keep long prose and table cell content usable at large text
@@ -484,7 +497,8 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
             if (!view.document.head.querySelector('[data-monterrey-overflow]')) {
               const style = view.document.createElementNS('http://www.w3.org/1999/xhtml', 'style')
               style.setAttribute('data-monterrey-overflow', '')
-              style.textContent = ':where(p, li, blockquote, dd, td, th){overflow-wrap:anywhere} :where(pre){max-inline-size:100%;overflow:auto}'
+              // Tables and code scroll sideways instead (reader-pages.css, B3.3).
+              style.textContent = ':where(p, li, blockquote, dd){overflow-wrap:anywhere}'
               view.document.head.append(style)
             }
           }
@@ -540,7 +554,12 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           rules: [
             {
               resources: [/\.x?html$/i, /.*/],
-              append: [{ as: 'link', rel: 'stylesheet', url: `${fonts}reader-fonts.css`, condition: isolated?.protectFrame }],
+              append: [
+                { as: 'link', rel: 'stylesheet', url: `${fonts}reader-fonts.css`, condition: isolated?.protectFrame },
+                // Whole tables, code, headings kept with their text, figures
+                // (B3.3). A fixed-layout page is shown as made.
+                ...(fixed ? [] : [{ as: 'link' as const, rel: 'stylesheet', url: `${fonts}reader-pages.css` }]),
+              ],
             },
           ],
           allowedDomains: [isolated ? fonts : location.origin],
@@ -648,6 +667,11 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       if (revision !== preferencesRevision.current || nav.current !== navigator) return
       try {
         await navigator.submitPreferences(next)
+        if (!fixed) {
+          for (const iframe of container.current?.querySelectorAll('iframe') ?? []) {
+            if (iframe.contentDocument?.body) markZoom(iframe.contentDocument)
+          }
+        }
         if (revision === preferencesRevision.current && nav.current === navigator) {
           if (fixed) showView(navigator)
           else returnToPlace(navigator)
@@ -741,13 +765,16 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   }
 
   async function markFinished() {
-    if (!apiPath) return
+    if (!apiPath) return false
     try {
       await api('PUT', `${apiPath}/state`, { status: 'finished' })
+      reader?.progress.flush()
       setFinish(false)
       setAnnotationError('')
+      return true
     } catch (e) {
       setAnnotationError((e as Error).message)
+      return false
     }
   }
 
@@ -840,8 +867,11 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           else setDraft(newNote(selection))
         }}>Note</button>
         {lookupTerm(selection.text?.highlight ?? '') && <button className={styles.control} type="button" disabled={wordLookup.busy}
-          title={desktop ? 'Look up in Wiktionary (opens your browser)' : 'Look up in Wiktionary (opens a new tab)'}
-          onClick={() => wordLookup.lookup(selection.text?.highlight ?? '')}>Look up</button>}
+          title={wordLookup.elsewhere && `Look up in ${wordLookup.elsewhere} (opens ${systemDictionary ? 'the app' : desktop ? 'your browser' : 'a new tab'})`}
+          onClick={() => wordLookup.lookup(selection.text?.highlight ?? '', selectedSentence(container.current) ??
+            sentenceAround(selection.text?.before ?? '', selection.text?.highlight ?? '', selection.text?.after ?? ''))}>Look up</button>}
+        <button className={styles.control} type="button" disabled={wordLookup.busy}
+          onClick={() => wordLookup.translate(selection.text?.highlight ?? '')}>Translate</button>
         {apiPath && <button className={styles.control} type="button" onClick={() => {
           const text = (selection.text?.highlight ?? '').replace(/\s+/g, ' ').trim().slice(0, 100)
           clearSelection()
@@ -850,12 +880,12 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         <button className={styles.control} type="button" aria-label="Clear selection" onClick={clearSelection}>×</button>
       </div> : ready && apiPath && <button className={styles.control} type="button" title="Select passage (S)"
         onClick={selectPassage}>Select passage</button>}
-      settings={<ReadingSettingsPanel settings={settings} update={reader.setReading} appDark={reader.appDark}
-        typography={!fixed ? reader.typography : undefined}
+      settings={<ReadingSettingsPanel settings={reader.chosenReading} update={reader.setReading} appDark={reader.appDark}
+        typography={!fixed && reader.typography ? { ...reader.typography, bookFont } : undefined} bookFont={bookFont}
         managed={reader.typography?.managed} applyPreset={reader.applyReadingPreset}
         formatNote={desktop ? presentationCapabilities[fixed ? 'fixed' : 'epub'].note : undefined}
         pageScope={reader.pageThemeScope}
-        reset={reader.resetReading} isDefault={reader.readingIsDefault} type={!fixed}>
+        reset={reader.resetReading} isDefault={reader.readingIsDefault} chosen={reader.readingChosen} type={!fixed}>
         <label className={styles.option}>Pages
           <select data-setting="epub-pages" value={pageChoice} onChange={(e) => {
             const next = Number(e.target.value)
@@ -914,7 +944,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           reader.resolve(false)
         }} />
         {annotationError && <p role="alert">{annotationError}</p>}
-      </> : finish ? <FinishNotice finish={() => { void markFinished() }} later={() => setFinish(false)} error={annotationError} />
+      </> : finish ? <FinishNotice bookId={reader.book.id} finish={markFinished} later={() => setFinish(false)} error={annotationError} />
         : annotationError && !draft ? <p role="alert">{annotationError}</p> : undefined}
     >
       <div ref={container} className={styles.epub} data-columns={columns} data-layout={fixed ? 'fixed' : undefined}
@@ -930,29 +960,10 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       {passages && <PassageDialog passages={passages} close={() => setPassages(undefined)} apply={applyPassage} />}
       {quotes.error && <span className="visually-hidden" role="alert">{quotes.error}</span>}
       {wordLookup.overlay}
-      {draft && <ReaderDialog title={draft.updatedAt ? 'Edit highlight' : 'Add note'} close={() => setDraft(undefined)} initialFocus="textarea">
-        <form className={styles.noteForm} onSubmit={(event) => {
-          event.preventDefault()
-          void saveHighlight(draft)
-        }}>
-          <blockquote>{draft.locator.text?.highlight}</blockquote>
-          <label>Note
-            <textarea value={draft.note} maxLength={3500} onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
-          </label>
-          <label>Color
-            <select value={draft.color} onChange={(e) => setDraft({ ...draft, color: e.target.value })}>
-              {Object.keys(tints).map((color) => <option key={color} value={color}>{color}</option>)}
-            </select>
-          </label>
-          {annotationError && <p role="alert">{annotationError}</p>}
-          <div className={styles.noticeActions}>
-            {draft.updatedAt > 0 && <button className={styles.control} type="button"
-              disabled={saving} onClick={() => { void saveHighlight(draft, true) }}>Delete</button>}
-            <button className={styles.control} type="button" onClick={() => setDraft(undefined)}>Cancel</button>
-            <button className={styles.control} type="submit" disabled={saving}>Save</button>
-          </div>
-        </form>
-      </ReaderDialog>}
+      {draft && <HighlightDialog existing={draft.updatedAt > 0} quote={draft.locator.text?.highlight} note={draft.note} color={draft.color}
+        change={(next) => setDraft({ ...draft, ...next })} close={() => setDraft(undefined)}
+        save={() => { void saveHighlight(draft) }} remove={() => { void saveHighlight(draft, true) }}
+        saving={saving} error={annotationError} />}
     </ReaderShell>
   }
 

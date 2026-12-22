@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { LookupHit } from './wordLookup'
 import styles from './reader.module.css'
 
-export function WordLookupMenu({ hit, close, choose, quote, note }: {
+export function WordLookupMenu({ hit, close, choose, quote, note, translate }: {
   hit: LookupHit; close: (restoreFocus: boolean) => void; choose: () => void; quote?: () => void; note?: () => void
+  translate?: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -44,5 +45,6 @@ export function WordLookupMenu({ hit, close, choose, quote, note }: {
     {quote && <button type="button" role="menuitem" className={styles.control} onClick={quote}>Quote</button>}
     {note && <button type="button" role="menuitem" className={styles.control} onClick={note}>Add note</button>}
     {hit.term && <button type="button" role="menuitem" className={styles.control} onClick={choose}>Look up “{hit.term}”</button>}
+    {translate && <button type="button" role="menuitem" className={styles.control} onClick={translate}>Translate</button>}
   </div>
 }

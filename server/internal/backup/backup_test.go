@@ -135,6 +135,8 @@ func TestRestoreKeepsTheCurrentDatabase(t *testing.T) {
 	}
 	st.Close()
 
+	before := st.History
+
 	when := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	kept, err := Restore(ctx, filepath.Join(data, "backups", b.Name), dbPath, store.LatestSchema(), when)
 	if err != nil {
@@ -154,6 +156,17 @@ func TestRestoreKeepsTheCurrentDatabase(t *testing.T) {
 	again, err := store.Open(ctx, dbPath)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if before == "" || again.History == "" || again.History == before {
+		t.Fatalf("sync history %q after restoring, was %q; want another", again.History, before)
+	}
+	restored := again.History
+	again.Close()
+	if again, err = store.Open(ctx, dbPath); err != nil {
+		t.Fatal(err)
+	}
+	if again.History != restored {
+		t.Fatal("the sync history changed without a restore")
 	}
 	again.Close()
 

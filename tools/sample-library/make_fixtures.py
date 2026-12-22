@@ -333,6 +333,60 @@ def textbook_features(dest):
     _write_epub(os.path.join(dest, "textbook-features.epub"), files)
 
 
+def printed_pages(dest):
+    """An EPUB with a page list (B4.3): the numbers of its print edition, xi to 24.
+
+    The parts that go wrong: a chapter wrapped in one section, a page that runs on from one
+    file into the next, markers that are empty, hidden or plain anchors, and roman numerals."""
+    words = "The keeper wrote down the wind, the hour and the state of the sea before the lamp was lit. "
+    marker = {
+        "empty": '<span epub:type="pagebreak" role="doc-pagebreak" id="pg{0}" aria-label="{0}"></span>',
+        "hidden": '<span epub:type="pagebreak" id="pg{0}" title="{0}" style="display:none">{0}</span>',
+        "anchor": '<a id="pg{0}"></a>',
+    }
+    # The third chapter starts in the middle of page 19.
+    chapters = [
+        ("preface.xhtml", "Preface", "empty", ["xi", "xii"], False),
+        ("one.xhtml", "1 The Lamp", "empty", list(range(1, 11)), False),
+        ("two.xhtml", "2 The Log", "hidden", list(range(11, 20)), False),
+        ("three.xhtml", "3 The Relief", "anchor", list(range(20, 25)), True),
+    ]
+
+    def page(title, body):
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml" '
+            'xmlns:epub="http://www.idpf.org/2007/ops" lang="en"><head><title>' + title + "</title></head><body>"
+            + body + "</body></html>"
+        )
+
+    files, pages = [], []
+    for href, title, kind, numbers, runs_on in chapters:
+        body = f"<h1>{title}</h1>" + (f"<p>Still on the page before. {words * 5}</p>" * 2 if runs_on else "")
+        for i, n in enumerate(numbers):
+            mark = marker[kind].format(n)
+            pages.append((f"{href}#pg{n}", n))
+            # Every other page starts in the middle of a paragraph.
+            body += (f"{mark}<p>Printed page {n} starts here. " if i % 2 == 0 else f"<p>{words * 3}{mark}Printed page {n} starts here. ")
+            body += f"{words * 6}</p><p>{words * 8}</p>"
+        files.append((f"OEBPS/{href}", page(title, f'<section epub:type="chapter" id="{href[:-6]}">{body}</section>')))
+
+    items = "".join(f'<item id="c{i}" href="{c[0]}" media-type="application/xhtml+xml"/>' for i, c in enumerate(chapters))
+    opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="id">urn:uuid:5d7c2f0e-9a51-4b1e-8f6a-0c0ffee70002</dc:identifier>
+<dc:title>Printed Pages</dc:title><dc:creator>Ada Fixture</dc:creator><dc:language>en</dc:language>
+<meta property="dcterms:modified">2026-12-21T00:00:00Z</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>{items}</manifest>
+<spine>{"".join(f'<itemref idref="c{i}"/>' for i in range(len(chapters)))}</spine></package>"""
+    nav = (
+        '<nav epub:type="toc"><ol>' + "".join(f'<li><a href="{c[0]}">{c[1]}</a></li>' for c in chapters) + "</ol></nav>"
+        '<nav epub:type="page-list" hidden=""><ol>' + "".join(f'<li><a href="{h}">{n}</a></li>' for h, n in pages) + "</ol></nav>"
+    )
+    files = [("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf), ("OEBPS/nav.xhtml", page("Contents", nav))] + files
+    _write_epub(os.path.join(dest, "printed-pages.epub"), files)
+
+
 def corrupt(dest):
     good = io.BytesIO()
     with zipfile.ZipFile(good, "w") as z:
@@ -680,6 +734,7 @@ def main():
     pdf_field_guide(books)
     pdf_untitled(books)
     textbook_features(books)
+    printed_pages(books)
 
     cbz_with_comicinfo(comics)
     cbz_nested_natural_sort(comics)

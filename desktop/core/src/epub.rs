@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use crate::archive::{MAX_ENTRY, MAX_MARKUP, Zip};
 use crate::images::require_dimensions;
-use crate::model::{SpineItem, TocEntry};
+use crate::model::{Credits, SpineItem, TocEntry};
 use crate::util::{attrs, encode_href, entity, mime_for, parent_dir, percent_decode, plain_text, resolve};
 
 const MAX_LOCATORS: usize = 100_000;
@@ -50,6 +50,7 @@ pub struct Meta {
     pub publisher: String,
     pub year: Option<i64>,
     pub identifiers: Vec<String>,
+    pub credits: Credits,
     pub series: String,
     pub series_index: Option<f64>,
     pub rtl: bool,
@@ -76,6 +77,9 @@ struct Package {
     page_spread: HashMap<String, &'static str>,
     direction: String,
     ncx_id: Option<String>,
+    unique_id: Option<String>,
+    version: String,
+    prefixes: HashMap<String, String>,
 }
 
 /// One element inside `<metadata>`: its name, attributes and text.
@@ -100,75 +104,8 @@ impl Epub {
         let opf = read_markup(&mut zip, &opf_path)?.ok_or("the package document (OPF) is missing")?;
         let opf_dir = parent_dir(&opf_path);
 
-        let mut package = Package::default();
-        let mut metadata: Vec<MetaElement> = Vec::new();
-        let mut unique_id: Option<String> = None;
-        let mut version = String::new();
-        let mut prefixes = HashMap::new();
-        let mut in_metadata = false;
-        let mut open: Option<MetaElement> = None;
-        let mut reader = Reader::from_str(&opf);
-        loop {
-            match reader.read_event() {
-                Ok(Event::Start(e)) => {
-                    let name = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
-                    if name == "package" {
-                        let a = attrs(&e);
-                        unique_id = a.get("unique-identifier").cloned();
-                        version = a.get("version").cloned().unwrap_or_default();
-                        if let Some(p) = a.get("prefix") {
-                            let mut words = p.split_ascii_whitespace();
-                            while let (Some(name), Some(vocabulary)) = (words.next(), words.next()) {
-                                if let Some(name) = name.strip_suffix(':') {
-                                    prefixes.insert(name.to_string(), vocabulary.to_string());
-                                }
-                            }
-                        }
-                    } else if name == "metadata" {
-                        in_metadata = true;
-                    } else if in_metadata {
-                        open = Some(MetaElement { name, attrs: attrs(&e), text: String::new() });
-                    } else {
-                        package.element(&name, &e, &opf_dir);
-                    }
-                }
-                Ok(Event::Empty(e)) => {
-                    let name = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
-                    if in_metadata {
-                        metadata.push(MetaElement { name, attrs: attrs(&e), text: String::new() });
-                    } else {
-                        package.element(&name, &e, &opf_dir);
-                    }
-                }
-                Ok(Event::Text(t)) => {
-                    if let Some(m) = open.as_mut() {
-                        m.text.push_str(&t.decode().unwrap_or_default());
-                    }
-                }
-                Ok(Event::CData(t)) => {
-                    if let Some(m) = open.as_mut() {
-                        m.text.push_str(&String::from_utf8_lossy(&t));
-                    }
-                }
-                Ok(Event::GeneralRef(r)) => {
-                    if let Some(m) = open.as_mut() {
-                        m.text.push_str(&entity(&r));
-                    }
-                }
-                Ok(Event::End(e)) => {
-                    if e.local_name().as_ref() == b"metadata" {
-                        in_metadata = false;
-                    } else if let Some(mut m) = open.take() {
-                        m.text = m.text.trim().to_string();
-                        metadata.push(m);
-                    }
-                }
-                Ok(Event::Eof) | Err(_) => break,
-                _ => {}
-            }
-        }
-
-        let Package { items, resources, order, page_spread, direction, ncx_id } = package;
+        let (package, metadata) = read_package(&opf, &opf_dir);
+        let Package { items, resources, order, page_spread, direction, ncx_id, unique_id, version, prefixes } = package;
         let mut meta = read_metadata(&metadata, &items, unique_id.as_deref());
         meta.rtl = direction == "rtl";
         let global_meta = |namespace, name| {
@@ -535,6 +472,91 @@ fn legacy_display_options(xml: &str) -> Option<bool> {
     }
 }
 
+/// Reads a package document's metadata elements, and the rest of what it lists.
+fn read_package(opf: &str, opf_dir: &str) -> (Package, Vec<MetaElement>) {
+    let mut package = Package::default();
+    let mut metadata: Vec<MetaElement> = Vec::new();
+    let mut in_metadata = false;
+    let mut open: Option<MetaElement> = None;
+    let mut reader = Reader::from_str(opf);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                let name = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                if name == "package" {
+                    let a = attrs(&e);
+                    package.unique_id = a.get("unique-identifier").cloned();
+                    package.version = a.get("version").cloned().unwrap_or_default();
+                    if let Some(p) = a.get("prefix") {
+                        let mut words = p.split_ascii_whitespace();
+                        while let (Some(name), Some(vocabulary)) = (words.next(), words.next()) {
+                            if let Some(name) = name.strip_suffix(':') {
+                                package.prefixes.insert(name.to_string(), vocabulary.to_string());
+                            }
+                        }
+                    }
+                } else if name == "metadata" {
+                    in_metadata = true;
+                } else if in_metadata {
+                    open = Some(MetaElement { name, attrs: attrs(&e), text: String::new() });
+                } else {
+                    package.element(&name, &e, opf_dir);
+                }
+            }
+            Ok(Event::Empty(e)) => {
+                let name = String::from_utf8_lossy(e.local_name().as_ref()).into_owned();
+                if in_metadata {
+                    metadata.push(MetaElement { name, attrs: attrs(&e), text: String::new() });
+                } else {
+                    package.element(&name, &e, opf_dir);
+                }
+            }
+            Ok(Event::Text(t)) => {
+                if let Some(m) = open.as_mut() {
+                    m.text.push_str(&t.decode().unwrap_or_default());
+                }
+            }
+            Ok(Event::CData(t)) => {
+                if let Some(m) = open.as_mut() {
+                    m.text.push_str(&String::from_utf8_lossy(&t));
+                }
+            }
+            Ok(Event::GeneralRef(r)) => {
+                if let Some(m) = open.as_mut() {
+                    m.text.push_str(&entity(&r));
+                }
+            }
+            Ok(Event::End(e)) => {
+                if e.local_name().as_ref() == b"metadata" {
+                    in_metadata = false;
+                } else if let Some(mut m) = open.take() {
+                    m.text = m.text.trim().to_string();
+                    metadata.push(m);
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+    }
+    (package, metadata)
+}
+
+/// A package document that lies beside a book, as Calibre keeps one: its details, and its
+/// metadata elements as (name, scheme or meta name, text or content).
+pub(crate) fn loose_package(opf: &str) -> (Meta, Vec<(String, String, String)>) {
+    let (package, metadata) = read_package(opf, "");
+    let meta = read_metadata(&metadata, &package.items, None);
+    let elements = metadata
+        .into_iter()
+        .map(|mut e| {
+            let key = e.attrs.remove("scheme").or_else(|| e.attrs.remove("name")).unwrap_or_default();
+            let text = e.attrs.remove("content").unwrap_or(e.text);
+            (e.name, key, text)
+        })
+        .collect();
+    (meta, elements)
+}
+
 /// Dublin Core and the series/cover conventions (EPUB 3 refines, calibre metas).
 fn read_metadata(elements: &[MetaElement], items: &HashMap<String, Item>, unique_id: Option<&str>) -> Meta {
     let mut m = Meta::default();
@@ -567,8 +589,17 @@ fn read_metadata(elements: &[MetaElement], items: &HashMap<String, Item>, unique
                 roles.extend(e.attrs.get("role").cloned());
                 let elsewhere = ["trl", "edt", "art", "ill", "clr", "nrt", "pbl"];
                 if roles.iter().any(|r| r == "aut") || !roles.iter().any(|r| elsewhere.contains(&r.as_str())) {
-                    m.authors.push(text);
+                    m.authors.push(text.clone());
                 }
+                credit(&mut m.credits, &roles, &text);
+            }
+            "contributor" if !text.is_empty() => {
+                let mut roles = all(e, "role");
+                roles.extend(e.attrs.get("role").cloned());
+                credit(&mut m.credits, &roles, &text);
+            }
+            "subject" if !text.is_empty() && !m.credits.genres.contains(&text) && m.credits.genres.len() < 50 => {
+                m.credits.genres.push(text);
             }
             "description" if m.description.is_empty() => m.description = plain_text(&e.text),
             "language" if m.language.is_empty() => m.language = text,
@@ -626,6 +657,22 @@ fn read_metadata(elements: &[MetaElement], items: &HashMap<String, Item>, unique
         m.cover = Some(item.href.clone());
     }
     m
+}
+
+/// Files someone under what they did, by their MARC relator codes.
+fn credit(credits: &mut Credits, roles: &[String], name: &str) {
+    for role in roles {
+        let list = match role.as_str() {
+            "art" | "ill" => &mut credits.pencillers,
+            "clr" => &mut credits.colorists,
+            "edt" => &mut credits.editors,
+            "trl" => &mut credits.translators,
+            _ => continue,
+        };
+        if !list.iter().any(|had| had == name) {
+            list.push(name.to_string());
+        }
+    }
 }
 
 /// The first image the first reading-order document shows (the server's fallback cover).

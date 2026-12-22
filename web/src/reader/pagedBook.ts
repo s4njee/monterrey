@@ -3,6 +3,7 @@ import type { ReadingLocator } from '../api'
 import type { ComicManifest, ComicPage } from './comicPages'
 import type { PdfOutlineEntry } from './pdfOutline'
 import type { PdfFind, PdfHit } from './pdfText'
+import type { PdfCrop } from './pdfCrop'
 
 /**
  * A book read page by page: a comic, whose pages are images from the server, or a
@@ -13,7 +14,7 @@ export type PagedBook = {
   manifest: ComicManifest
   renderPage: (page: ComicPage, width: number, lazy: boolean, match?: PdfHit, enhanced?: string) => ReactNode
   /** A small picture of the page for the page slider. */
-  preview: (page: ComicPage) => ReactNode
+  preview: (page: ComicPage, width?: number) => ReactNode
   /** Starts loading a page that's likely to be shown next. */
   prefetch: (page: ComicPage, width: number) => void
   locator: (page: ComicPage, index: number, total: number) => ReadingLocator
@@ -22,5 +23,7 @@ export type PagedBook = {
   outline?: () => Promise<PdfOutlineEntry[]>
   find?: PdfFind
   pageText?: (page: number) => Promise<string>
+  /** Finds what to show of a PDF's pages with their margins cropped (B6.4). */
+  findCrop?: (signal: AbortSignal) => Promise<PdfCrop>
   close: () => void
 }

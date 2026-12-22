@@ -5,7 +5,24 @@ import 'package:drift/drift.dart';
 import 'local_library.dart';
 import 'models.dart';
 
-enum SyncKind { book, progress, status, opened, highlight, collection, mark }
+enum SyncKind {
+  book,
+  progress,
+  status,
+  opened,
+  highlight,
+  collection,
+  mark,
+  word,
+
+  /// The reader's rating and review of a book, and each time they read it
+  /// (B10.8).
+  review,
+  reading,
+
+  /// Time spent reading (B10.9): sent, never received.
+  session,
+}
 
 /// Whether this build knows a kind of change the server sent: a newer server
 /// may send kinds an older app can't read, and those are skipped.
@@ -103,11 +120,14 @@ class SyncJournal {
   SyncJournal(this.local);
   final LocalLibrary local;
 
+  /// Changes to send. A time a book was read goes before the shelf it comes from,
+  /// which would otherwise start another one on the server.
   Future<List<SyncRecord>> pending(String account) async =>
       (await local
               .customSelect(
                 '''
-        SELECT * FROM sync_outbox WHERE account = ? ORDER BY updated_at, kind
+        SELECT * FROM sync_outbox WHERE account = ?
+        ORDER BY kind != 'reading', updated_at, kind
       ''',
                 variables: [Variable(account)],
               )
@@ -205,6 +225,82 @@ class SyncJournal {
     }
     if (cursor > await this.cursor(account)) {
       await local.setSetting(account, 'syncCursor', '$cursor');
+    }
+  });
+
+  /// What this device last had from the server that is newer than in [records],
+  /// as changes to send. Deletions are left out: what a backup brought back
+  /// stays back.
+  Future<List<SyncRecord>> newerThan(
+    String account,
+    List<SyncRecord> records,
+  ) async {
+    final theirs = {for (final record in records) record.key: record};
+    final newer = <SyncRecord>[];
+    for (final record in (await snapshot(account)).remote.values) {
+      final mine = record.value;
+      switch (record.kind) {
+        case SyncKind.book:
+          final other = theirs[record.key]?.value ?? const {};
+          void add(SyncKind kind, Json value) {
+            final clock = '${kind.name}UpdatedAt';
+            final at = mine[clock] as int? ?? 0;
+            if (at <= (other[clock] as int? ?? 0)) return;
+            newer.add(SyncRecord(kind, record.bookId, '', at, value));
+          }
+          if (mine['locator'] is Map) {
+            add(SyncKind.progress, {
+              'locator': mine['locator'],
+              'totalProgression': mine['totalProgression'] ?? 0,
+            });
+          }
+          add(SyncKind.status, {'status': mine['status'] ?? ''});
+          add(SyncKind.opened, {'opened': true});
+        case SyncKind.highlight:
+        case SyncKind.collection:
+        case SyncKind.mark:
+        case SyncKind.word:
+        case SyncKind.review:
+        case SyncKind.reading:
+          if (mine['deleted'] == true ||
+              record.updatedAt <= (theirs[record.key]?.updatedAt ?? 0)) {
+            continue;
+          }
+          newer.add(
+            SyncRecord(
+              record.kind,
+              record.bookId,
+              record.id,
+              record.updatedAt,
+              mine,
+            ),
+          );
+        case SyncKind.progress:
+        case SyncKind.status:
+        case SyncKind.opened:
+        case SyncKind.session:
+          break;
+      }
+    }
+    return newer;
+  }
+
+  /// Replaces what's kept from the server with [records], all it has now, and
+  /// queues [resend]. For a server restored from a backup, whose changes are
+  /// numbered from an earlier point.
+  Future<void> startAgain(
+    String account,
+    List<SyncRecord> records,
+    List<SyncRecord> resend,
+    int cursor,
+  ) => local.transaction(() async {
+    await local.customStatement('DELETE FROM sync_cache WHERE account = ?', [
+      account,
+    ]);
+    await local.setSetting(account, 'syncCursor', '0');
+    await applyPage(account, records, cursor);
+    for (final record in resend) {
+      await enqueue(account, record);
     }
   });
 

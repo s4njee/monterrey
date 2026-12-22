@@ -56,13 +56,13 @@ export type UploadProgress = { loaded: number; total: number }
  * POSTs a file like `api`, reporting progress (fetch can't report it for uploads).
  * Rejects with an `ApiError`, or an `AbortError` DOMException when `signal` aborts.
  */
-export function uploadFile<T>(path: string, file: Blob, onProgress: (p: UploadProgress) => void, signal?: AbortSignal): Promise<T> {
+export function uploadFile<T>(path: string, file: Blob, onProgress: (p: UploadProgress) => void, signal?: AbortSignal, method = 'POST'): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     const aborted = () => reject(new DOMException('Upload cancelled.', 'AbortError'))
     if (signal?.aborted) return aborted()
     signal?.addEventListener('abort', () => xhr.abort(), { once: true })
-    xhr.open('POST', path)
+    xhr.open(method, path)
     xhr.withCredentials = true
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     xhr.setRequestHeader('X-Monterrey-CSRF', '1')
@@ -92,12 +92,22 @@ export type User = {
 export type BookSummary = {
   id: string
   pdfLocked?: boolean
-  format: 'epub' | 'cbz' | 'cbr' | 'pdf'
+  /** images: a folder of images, read as a comic in a Comics or Manga library. */
+  format: 'epub' | 'pdf' | 'cbz' | 'cbr' | 'cb7' | 'cbt' | 'images'
   title: string
   subtitle?: string
   authors: string[]
   series?: string
+  /** Its place in the series: a chapter, else a volume, else an issue number. */
   seriesIndex?: number
+  /** The series' record, for its page (B10.1). */
+  seriesId?: string
+  volume?: number
+  chapter?: number
+  /** An annual, one-shot or extra, listed apart. */
+  special?: boolean
+  /** The library the book is in. */
+  libraryId?: number
   tags?: string[]
   metadataEdited?: boolean
   pageCount: number
@@ -116,7 +126,7 @@ export type BookSummary = {
   readingUnavailable?: string
 }
 
-export type ShelfStatus = 'reading' | 'want' | 'finished'
+export type ShelfStatus = 'reading' | 'want' | 'finished' | 'stopped'
 
 export type ReadingLocator = {
   href: string
@@ -155,19 +165,59 @@ export type Chapter = {
   state: 'unread' | 'read' | 'current'
 }
 
+/** A comic's people, characters and tags from ComicInfo.xml (B8.13). */
+export type Credits = Partial<Record<
+  'writers' | 'pencillers' | 'inkers' | 'colorists' | 'letterers' | 'coverArtists' | 'editors' | 'translators'
+  | 'characters' | 'teams' | 'locations' | 'storyArcs' | 'genres' | 'tags', string[]>>
+  & { imprint?: string; ageRating?: string; web?: string }
+
 export type BookDetail = BookSummary & {
   description?: string
+  publisher?: string
+  credits?: Credits
   minutesLeft: number
   wordCount: number
   highlights: number
   contents: Chapter[] | null
-  file: { name: string; size: number; library: string; path?: string }
+  /** source: the original's name, for a book converted to EPUB (B11.4, B11.5). */
+  file: { name: string; size: number; library: string; path?: string; source?: string }
   /** Monterrey Desktop only: where the book is (this computer, the server, or both). */
   desktop?: { local: boolean; server: boolean; downloaded: boolean; serverName: string }
 }
 
 export type BookList = { items: BookSummary[]; total: number; nextCursor: string }
+
+export type SeriesSummary = {
+  id: string
+  name: string
+  libraryId?: number
+  library: string
+  kind: LibraryKind
+  books: number
+  finished: number
+  started: number
+  progression: number
+  firstYear?: number
+  lastYear?: number
+  updatedAt: number
+  lastOpenedAt?: number
+  readingDirection: 'ltr' | 'rtl'
+  cover: { small: string; medium: string } | null
+  /** Books added since you last looked, in a series you read (B10.14). */
+  new?: number
+}
+export type SeriesDetail = SeriesSummary & {
+  description?: string
+  /** The book to go on with, null when all are finished. */
+  continue: BookSummary | null
+  items: BookSummary[]
+}
+/** `others`: how many books the filters find that are in no series; an older server doesn't say. */
+export type SeriesList = { items: SeriesSummary[]; total: number; others?: number; nextCursor: string }
 export type CollectionSummary = { name: string; books: number }
+/** GET /api/libraries: the libraries the signed-in reader can see. */
+export type LibrarySummary = { id: number; name: string; books: number; kind: LibraryKind }
+
 /** How many comics a listing holds in each decade (1960 = 1960–1969), and how many are undated. */
 export type Decades = { decades: { decade: number; count: number }[]; undated: number }
 
@@ -175,12 +225,36 @@ export function bookPath(id: string) {
   return `/api/books/${encodeURIComponent(id)}`
 }
 
-export function detailHref(id: string) {
-  return `/books/${encodeURIComponent(id)}`
+/**
+ * `order` is the listing the book is opened from, as a query string ("decade=1960"),
+ * for what to read next (B10.2). Without one it's the book's series.
+ */
+export function detailHref(id: string, order?: string) {
+  return `/books/${encodeURIComponent(id)}${order ? `?${new URLSearchParams({ in: order })}` : ''}`
 }
 
-export function readerHref(id: string, options?: { chapter?: Chapter; restart?: boolean; notes?: boolean; locator?: ReadingLocator }) {
+export function seriesPath(id: string) {
+  return `/api/series/${encodeURIComponent(id)}`
+}
+
+export function seriesHref(id: string) {
+  return `/series/${encodeURIComponent(id)}`
+}
+
+/** The order the book at this address was opened from. */
+export function openedIn(search = location.search) {
+  return new URLSearchParams(search).get('in') ?? ''
+}
+
+/** For links that a plain click follows without loading the page again. */
+export function navigate(path: string) {
+  history.pushState(null, '', path)
+  dispatchEvent(new PopStateEvent('popstate'))
+}
+
+export function readerHref(id: string, options?: { chapter?: Chapter; restart?: boolean; notes?: boolean; locator?: ReadingLocator; order?: string }) {
   const query = new URLSearchParams()
+  if (options?.order) query.set('in', options.order)
   if (options?.chapter) {
     query.set('chapter', options.chapter.href)
     if (options.chapter.startPosition > 0) query.set('page', String(options.chapter.startPosition))
@@ -201,11 +275,30 @@ export type Home = {
 /** Sets reading defaults: a Manga library's comics read right to left (SRV-8). */
 export type LibraryKind = 'books' | 'comics' | 'manga'
 
-export type AdminLibrary = {
+/** The formats a library can list. */
+export type LibraryFormat = 'epub' | 'pdf' | 'cbz' | 'cbr' | 'cb7' | 'cbt' | 'images' | 'kindle' | 'text'
+
+/** A library's settings in Admin besides its name, folders and kind, like Kavita's. */
+export type LibrarySettings = {
+  /** The formats it lists; empty lists every format. */
+  formats: LibraryFormat[]
+  /** Patterns of files and folders the scan skips. */
+  exclude: string[]
+  /** File changes start a scan; periodic scans run either way. */
+  watch: boolean
+  /** Its books are on Home's shelf. */
+  onHome: boolean
+  /** A search of every library looks in it. */
+  inSearch: boolean
+}
+
+export type AdminLibrary = LibrarySettings & {
   id: number
   name: string
   root: string
-  /** env: set in MONTERREY_LIBRARIES, so only its kind can change here; web: added in Admin. */
+  /** The library's folders. */
+  folders: string[]
+  /** env: set in MONTERREY_LIBRARIES, so its name and folders can't change here; web: added in Admin. */
   source: 'env' | 'web'
   kind: LibraryKind
   scanStartedAt?: number

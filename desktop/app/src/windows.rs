@@ -21,6 +21,8 @@ pub const HOME_PAGE: &str = "/gutenberg";
 pub const MANGA_PAGE: &str = "/manga";
 /// OPDS catalogs the reader added (SA-1).
 pub const CATALOGS_PAGE: &str = "/catalogs";
+/// Words the reader looked up (B4.7).
+pub const WORDS_PAGE: &str = "/words";
 /// Zoom steps for View ▸ Zoom In / Out.
 const ZOOM_STEPS: [f64; 11] = [0.5, 0.67, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5];
 

@@ -1,4 +1,7 @@
-// Sizes and times for the upload progress bar.
+// Sizes and times for the upload progress bar, and the files it takes.
+
+/** What Uploads takes. */
+export const BOOK_FILES = '.epub,.pdf,.cbz,.cbr,.cb7,.cbt,.mobi,.azw,.azw3,.prc,.fb2,.fbz,.txt,.md,.markdown,.html,.htm'
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${Math.round(bytes)} B`

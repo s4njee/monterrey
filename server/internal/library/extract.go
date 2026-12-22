@@ -12,7 +12,10 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode"
@@ -21,8 +24,10 @@ import (
 	"github.com/readium/go-toolkit/pkg/manifest"
 
 	"monterrey/server/internal/comics"
+	"monterrey/server/internal/convert"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
+	"monterrey/server/internal/textbook"
 )
 
 // extracted is everything parsed from one file, before it is saved.
@@ -35,6 +40,9 @@ type extracted struct {
 // Fingerprint identifies file content cheaply: size plus the first and last 64 KiB.
 // It survives renames and moves, so a moved book keeps its id and reading state.
 func Fingerprint(file string) (string, error) {
+	if st, err := os.Stat(file); err == nil && st.IsDir() {
+		return folderFingerprint(file)
+	}
 	f, err := os.Open(file)
 	if err != nil {
 		return "", err
@@ -62,12 +70,11 @@ func Fingerprint(file string) (string, error) {
 }
 
 var (
-	tagRE       = regexp.MustCompile(`(?s)<[^>]*>`)
-	scriptRE    = regexp.MustCompile(`(?is)<(script|style|head)\b.*?</(script|style|head)>`)
-	blockRE     = regexp.MustCompile(`(?i)</?(p|br|div|li|h[1-6])\b[^>]*>`)
-	spaceRE     = regexp.MustCompile(`[ \t\r\f\v]+`)
-	blankRE     = regexp.MustCompile(`\n\s*\n\s*`)
-	leadArticle = regexp.MustCompile(`(?i)^(the|a|an)\s+`)
+	tagRE    = regexp.MustCompile(`(?s)<[^>]*>`)
+	scriptRE = regexp.MustCompile(`(?is)<(script|style|head)\b.*?</(script|style|head)>`)
+	blockRE  = regexp.MustCompile(`(?i)</?(p|br|div|li|h[1-6])\b[^>]*>`)
+	spaceRE  = regexp.MustCompile(`[ \t\r\f\v]+`)
+	blankRE  = regexp.MustCompile(`\n\s*\n\s*`)
 )
 
 // plainText turns an HTML fragment into readable plain text with paragraph breaks.
@@ -107,18 +114,9 @@ func countWords(htmlText string) int {
 }
 
 // SortTitle drops a leading English article: "The Age of Innocence" -> "Age of Innocence".
-func SortTitle(title string) string {
-	return strings.TrimSpace(leadArticle.ReplaceAllString(title, ""))
-}
+func SortTitle(title string) string { return store.SortTitle(title) }
 
-// sortName turns "George Eliot" into "Eliot, George" when no explicit sort key exists.
-func sortName(name string) string {
-	parts := strings.Fields(name)
-	if len(parts) < 2 || strings.Contains(name, ",") {
-		return name
-	}
-	return parts[len(parts)-1] + ", " + strings.Join(parts[:len(parts)-1], " ")
-}
+func sortName(name string) string { return store.SortName(name) }
 
 // ExtractVersion is the version of what extraction stores about a book. Bump it
 // when extraction gains data; books saved by an older version are re-extracted
@@ -131,14 +129,24 @@ func sortName(name string) string {
 //	   titles, numbers and cover dates from their names (C2.1, C2.2).
 //	6: EPUBs and PDFs index their text for search (always so for those formats).
 //	7: PDFs name their pages by the numbers they print (PR-5).
+//	8: comics keep ComicInfo's credits, tags and chapters, and a direction only
+//	   when the file states one (B8.5, B8.12, B8.13).
+//	9: comics keep what ComicInfo says of their series, and have volumes, chapters
+//	   and specials (B10.1).
+//	EPUBs' 7: their subjects and everyone who made them, not only authors (B10.5).
 const ExtractVersion = 5
 
 func extractVersion(format string) int {
 	switch format {
+	case "cbz", "cbr", "cb7", "cbt", "images":
+		return max(ExtractVersion, 9)
 	case "pdf":
 		return max(ExtractVersion, 7)
 	case "epub":
-		return max(ExtractVersion, 6) // first version with full-text passages
+		return max(ExtractVersion, 7)
+	}
+	if convert.GroupOf("x."+format) != "" { // read as an EPUB, made by a converter of its own version
+		return extractVersion("epub")*100 + textbook.Version
 	}
 	return ExtractVersion
 }
@@ -182,6 +190,11 @@ func extractEPUB(ctx context.Context, file string) (*extracted, error) {
 		b.Series = coll[0].Name()
 		b.SeriesIndex = coll[0].Position
 	}
+	b.Tagged = comics.Tagged{Series: b.Series}
+	if b.SeriesIndex != nil {
+		b.Tagged.Number = strconv.FormatFloat(*b.SeriesIndex, 'f', -1, 64)
+	}
+	b.Credits = epubCredits(m)
 	if len(m.Languages) > 0 {
 		b.Language = m.Languages[0]
 	}
@@ -242,6 +255,31 @@ func extractEPUB(ctx context.Context, file string) (*extracted, error) {
 	return &extracted{book: b, cover: epubCover(ctx, pub), text: text.items}, nil
 }
 
+// epubCredits are the people an EPUB names besides its authors, and its subjects.
+func epubCredits(m manifest.Metadata) store.Credits {
+	names := func(lists ...manifest.Contributors) []string {
+		var out []string
+		for _, list := range lists {
+			for _, c := range list {
+				if name := strings.TrimSpace(c.Name()); name != "" && !slices.Contains(out, name) {
+					out = append(out, name)
+				}
+			}
+		}
+		return out
+	}
+	c := store.Credits{
+		Pencillers: names(m.Artists, m.Pencilers, m.Illustrators), Inkers: names(m.Inkers), Colorists: names(m.Colorists),
+		Letterers: names(m.Letterers), Editors: names(m.Editors), Translators: names(m.Translators),
+	}
+	for _, s := range m.Subjects {
+		if name := strings.TrimSpace(s.Name()); name != "" && !slices.Contains(c.Genres, name) && len(c.Genres) < 50 {
+			c.Genres = append(c.Genres, name)
+		}
+	}
+	return c
+}
+
 var idAttr = regexp.MustCompile(`\sid\s*=\s*["']([^"']+)["']`)
 
 // idProgressions maps each element id in an XHTML file to how far into the file
@@ -296,17 +334,16 @@ func convertTOC(links manifest.LinkList) []store.TOCEntry {
 // since many .cbr files are ZIPs. An archive that holds several issue folders, as
 // when a whole series was packed into one file, gives one book per issue
 // (backlog-comics C2.1); titles, numbers and dates come from the names (C2.2).
-func extractComic(file string) ([]*extracted, error) {
+//
+// kind is the library's, whose rules place the comic in a series, and rel its path there.
+func extractComic(kind, rel, file string) ([]*extracted, error) {
 	a, err := comics.Open(file)
 	if err != nil {
 		return nil, err
 	}
 	defer a.Close()
 
-	format := "cbz"
-	if a.Kind == comics.RAR {
-		format = "cbr"
-	}
+	format := a.Kind.Format()
 	issues := a.Issues()
 	var dated []comics.Issue
 	for _, is := range issues {
@@ -321,11 +358,17 @@ func extractComic(file string) ([]*extracted, error) {
 		if len(dated) == 1 {
 			name = comics.ParseName(dated[0].Name()) // the issue folder names it better
 		}
-		b := comicBook(format, name, a.Info)
+		tagged := a.Info.Tagged()
+		if len(dated) == 1 {
+			tagged.Folder = dated[0].Name()
+		}
+		b := comicBook(format, name, a.Info, comics.PlaceComic(kind, rel, "", tagged))
+		b.Tagged = tagged
 		all := make([]int, len(a.Pages))
 		for i := range all {
 			all[i] = i
 		}
+		b.TOC = comicChapters(a)
 		return []*extracted{{book: b, cover: comicPages(a, &b, all, a.CoverIndex)}}, nil
 	}
 
@@ -335,10 +378,16 @@ func extractComic(file string) ([]*extracted, error) {
 		if is.Dir != "" {
 			name = comics.ParseName(is.Name())
 		}
-		b := comicBook(format, name, nil)
+		b := comicBook(format, name, nil, comics.PlaceComic(kind, rel, is.Dir, comics.Tagged{}))
 		b.Part = is.Dir
-		if a.Info.RightToLeft() {
+		switch {
+		case a.Info.RightToLeft():
 			b.ReadingDirection = "rtl"
+		case a.Info.LeftToRight():
+			b.ReadingDirection = "ltr"
+		}
+		if a.Info != nil {
+			b.Language = a.Info.LanguageISO
 		}
 		out = append(out, &extracted{book: b, cover: comicPages(a, &b, is.Pages, 0)})
 	}
@@ -347,11 +396,11 @@ func extractComic(file string) ([]*extracted, error) {
 
 // comicBook is a comic's metadata from its name, with ComicInfo.xml, when there is
 // one, taking precedence.
-func comicBook(format string, name comics.Name, info *comics.ComicInfo) store.Book {
-	b := store.Book{Format: format, Title: name.Title, Series: name.Series, ReadingDirection: "ltr"}
-	if f, ok := name.Index(); ok && name.Series != "" {
-		b.SeriesIndex = &f
-	}
+func comicBook(format string, name comics.Name, info *comics.ComicInfo, place comics.Place) store.Book {
+	// No direction unless the file states one: a Manga library or the book's
+	// language decides the rest (store.Book.Direction).
+	b := store.Book{Format: format, Title: place.Title, Series: place.Series, SeriesIndex: place.Number,
+		Volume: place.Volume, Chapter: place.Chapter, Special: place.Special}
 	if name.Year > 0 {
 		y := int64(name.Year)
 		b.Year, b.DateSource = &y, "name"
@@ -364,20 +413,6 @@ func comicBook(format string, name comics.Name, info *comics.ComicInfo) store.Bo
 		}
 	}
 	if info != nil {
-		if info.Series != "" {
-			b.Series = info.Series
-		}
-		if f, err := strconv.ParseFloat(strings.TrimSpace(info.Number), 64); err == nil {
-			b.SeriesIndex = &f
-		}
-		switch {
-		case info.Title != "" && info.Series != "" && info.Number != "":
-			b.Title = fmt.Sprintf("%s #%s: %s", info.Series, info.Number, info.Title)
-		case info.Title != "":
-			b.Title = info.Title
-		case info.Series != "" && info.Number != "":
-			b.Title = fmt.Sprintf("%s #%s", info.Series, info.Number)
-		}
 		b.Description = plainText(info.Summary)
 		for _, w := range []string{info.Writer, info.Penciller} {
 			for _, name := range strings.Split(w, ",") {
@@ -396,18 +431,110 @@ func comicBook(format string, name comics.Name, info *comics.ComicInfo) store.Bo
 		}
 		b.Language = info.LanguageISO
 		b.Publisher = info.Publisher
-		if info.RightToLeft() {
+		switch {
+		case info.RightToLeft():
 			b.ReadingDirection = "rtl"
+		case info.LeftToRight():
+			b.ReadingDirection = "ltr"
 		}
-	}
-	if b.Title == "" {
-		b.Title = "Untitled"
+		b.Credits = comicCredits(info)
 	}
 	b.SortTitle = SortTitle(b.Title)
 	if len(b.Authors) > 0 {
 		b.SortAuthor = b.Authors[0].Sort
 	}
 	return b
+}
+
+// comicCredits are the people and tags ComicInfo lists, each a comma-separated
+// list in the file.
+func comicCredits(info *comics.ComicInfo) store.Credits {
+	list := func(s string) []string {
+		var out []string
+		seen := map[string]bool{}
+		for _, part := range strings.Split(s, ",") {
+			part = strings.TrimSpace(part)
+			if part != "" && !seen[strings.ToLower(part)] {
+				seen[strings.ToLower(part)] = true
+				out = append(out, part)
+			}
+		}
+		return out
+	}
+	return store.Credits{
+		Writers: list(info.Writer), Pencillers: list(info.Penciller), Inkers: list(info.Inker),
+		Colorists: list(info.Colorist), Letterers: list(info.Letterer), CoverArtists: list(info.CoverArtist),
+		Editors: list(info.Editor), Translators: list(info.Translator),
+		Characters: list(info.Characters), Teams: list(info.Teams), Locations: list(info.Locations),
+		StoryArcs: list(info.StoryArc), Genres: list(info.Genre), Tags: list(info.Tags),
+		Imprint: strings.TrimSpace(info.Imprint), AgeRating: ageRating(info.AgeRating), Web: webLink(info.Web),
+	}
+}
+
+func ageRating(s string) string {
+	s = strings.TrimSpace(s)
+	if strings.EqualFold(s, "Unknown") {
+		return ""
+	}
+	return s
+}
+
+// webLink is the first http(s) address in ComicInfo's Web field (it may list several).
+func webLink(s string) string {
+	for _, f := range strings.Fields(strings.ReplaceAll(s, ",", " ")) {
+		if u, err := url.Parse(f); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+			return u.String()
+		}
+	}
+	return ""
+}
+
+// comicChapters lists the chapters of a collected volume (B8.12): the pages
+// ComicInfo bookmarks, else the folders inside the archive when the pages are
+// in more than one.
+func comicChapters(a *comics.Archive) []store.TOCEntry {
+	var toc []store.TOCEntry
+	if a.Info != nil {
+		seen := map[int]bool{}
+		for _, p := range a.Info.Pages {
+			title := strings.TrimSpace(p.Bookmark)
+			if title == "" || p.Image < 0 || p.Image >= len(a.Pages) || seen[p.Image] {
+				continue
+			}
+			seen[p.Image] = true
+			toc = append(toc, store.TOCEntry{Title: title, Href: a.Pages[p.Image].Name})
+		}
+		sort.SliceStable(toc, func(i, j int) bool { return pageIndex(a, toc[i].Href) < pageIndex(a, toc[j].Href) })
+	}
+	if len(toc) > 0 {
+		return toc
+	}
+	folder := ""
+	for i, p := range a.Pages {
+		dir := path.Dir(strings.ReplaceAll(p.Name, `\`, "/"))
+		if i > 0 && dir == folder {
+			continue
+		}
+		folder = dir
+		title := path.Base(dir)
+		if dir == "." {
+			title = "Start"
+		}
+		toc = append(toc, store.TOCEntry{Title: title, Href: p.Name})
+	}
+	if len(toc) < 2 {
+		return nil
+	}
+	return toc
+}
+
+func pageIndex(a *comics.Archive, name string) int {
+	for i, p := range a.Pages {
+		if p.Name == name {
+			return i
+		}
+	}
+	return -1
 }
 
 // comicPages gives the book the archive pages at these indexes and returns the
@@ -432,4 +559,63 @@ func comicPages(a *comics.Archive, b *store.Book, pages []int, cover int) []byte
 	defer rc.Close()
 	data, _ := io.ReadAll(io.LimitReader(rc, 64<<20))
 	return data
+}
+
+// folderFingerprint identifies a folder of images by its pages' names and sizes
+// and the start of the first, so a moved folder finds its book again.
+func folderFingerprint(dir string) (string, error) {
+	pages, _, err := comics.FolderImages(dir)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	fmt.Fprint(h, "folder:")
+	for _, name := range pages {
+		st, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(h, "%s:%d;", name, st.Size())
+	}
+	if len(pages) > 0 {
+		if f, err := os.Open(filepath.Join(dir, pages[0])); err == nil {
+			_, _ = io.CopyN(h, f, 64<<10)
+			f.Close()
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:32], nil
+}
+
+// imageFolder reports a folder that is a comic (B8.6): two images or more
+// directly in it and no book files beside them. Its size is its pages', and its
+// time the latest of theirs and its own.
+func imageFolder(dir string) (size, mtime int64, ok bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, 0, false
+	}
+	for _, e := range entries {
+		if !e.IsDir() && IsBookFile(e.Name()) {
+			return 0, 0, false
+		}
+	}
+	pages, info, err := comics.FolderImages(dir)
+	if err != nil || len(pages) < 2 {
+		return 0, 0, false
+	}
+	if st, err := os.Stat(dir); err == nil {
+		mtime = st.ModTime().UnixNano()
+	}
+	if info != "" {
+		pages = append(pages, info)
+	}
+	for _, name := range pages {
+		st, err := os.Stat(filepath.Join(dir, name))
+		if err != nil {
+			return 0, 0, false
+		}
+		size += st.Size()
+		mtime = max(mtime, st.ModTime().UnixNano())
+	}
+	return size, mtime, size > 0
 }

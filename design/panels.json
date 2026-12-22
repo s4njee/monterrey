@@ -1,0 +1,30 @@
+{
+  "$comment": "Finding a comic page's panels, to read panel by panel (backlog B8.11). The web (web/src/reader/panels.ts) and the app (app/lib/reader/panels.dart) both run these cases. Each page is drawn on its gutter colour (white, black, or yellowed newsprint) with its rects (x0, y0, x1, y1 in pixels) filled with ink and its frames drawn as 1-pixel outlines. `panels` lists the rects found, in reading order, or `boxes` the panels found where they aren't rects; an empty list means the page shows whole.",
+  "cases": [
+    { "name": "a 2×2 grid, left to right", "width": 200, "height": 300, "gutter": "white", "rtl": false,
+      "rects": [[10, 10, 95, 145], [105, 10, 190, 145], [10, 155, 95, 290], [105, 155, 190, 290]], "panels": [0, 1, 2, 3] },
+    { "name": "the same grid as manga, right to left", "width": 200, "height": 300, "gutter": "white", "rtl": true,
+      "rects": [[10, 10, 95, 145], [105, 10, 190, 145], [10, 155, 95, 290], [105, 155, 190, 290]], "panels": [1, 0, 3, 2] },
+    { "name": "a wide panel over two", "width": 200, "height": 300, "gutter": "white", "rtl": false,
+      "rects": [[10, 10, 190, 100], [10, 110, 95, 290], [105, 110, 190, 290]], "panels": [0, 1, 2] },
+    { "name": "a tall panel beside two, right to left", "width": 200, "height": 300, "gutter": "white", "rtl": true,
+      "rects": [[10, 10, 95, 290], [105, 10, 190, 145], [105, 155, 190, 290]], "panels": [1, 2, 0] },
+    { "name": "black gutters", "width": 200, "height": 300, "gutter": "black", "rtl": false,
+      "rects": [[8, 8, 192, 146], [8, 154, 192, 292]], "panels": [0, 1] },
+    { "name": "yellowed newsprint gutters, as on an old scan", "width": 200, "height": 300, "gutter": "newsprint", "rtl": false,
+      "rects": [[10, 10, 95, 290], [105, 10, 190, 145], [105, 155, 190, 290]], "panels": [0, 1, 2] },
+    { "name": "a framed panel with white inside isn't cut through its middle", "width": 200, "height": 300, "gutter": "white", "rtl": false,
+      "frames": [[10, 10, 190, 145], [10, 155, 190, 290]], "rects": [[40, 30, 80, 50], [40, 100, 80, 120], [100, 200, 140, 220]],
+      "boxes": [[10, 10, 190, 145], [10, 155, 190, 290]] },
+    { "name": "a speck in the gutter doesn't join two panels", "width": 200, "height": 300, "gutter": "white", "rtl": false,
+      "rects": [[10, 10, 190, 145], [10, 155, 190, 290], [100, 150, 101, 151]], "panels": [0, 1] },
+    { "name": "a splash page shows whole", "width": 200, "height": 300, "gutter": "white", "rtl": false,
+      "rects": [[6, 6, 194, 294]], "panels": [] },
+    { "name": "art across the gutter makes one panel, so the page shows whole", "width": 200, "height": 300, "gutter": "white", "rtl": false,
+      "rects": [[10, 10, 190, 140], [10, 160, 190, 290], [90, 130, 110, 170]], "panels": [] },
+    { "name": "a gap of a pixel isn't a gutter", "width": 200, "height": 300, "gutter": "white", "rtl": false,
+      "rects": [[10, 10, 190, 149], [10, 150, 190, 290]], "panels": [] },
+    { "name": "a blank page shows whole", "width": 200, "height": 300, "gutter": "white", "rtl": false,
+      "rects": [], "panels": [] }
+  ]
+}

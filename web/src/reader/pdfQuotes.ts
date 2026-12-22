@@ -1,6 +1,9 @@
 import { createContext } from 'react'
+import type { PdfMark } from './pdfHighlights'
 import type { PdfQuoteAnchor, Quote, QuoteInput, TextOffset } from './quotes'
 
+/** The synced highlights to draw on a PDF's pages (B6.5). */
+export const PdfMarks = createContext<{ pages: ReadonlyMap<number, PdfMark[]>; dark: boolean } | undefined>(undefined)
 export const PdfQuotes = createContext<{ pages: ReadonlyMap<number, Quote[]>; focused?: string } | undefined>(undefined)
 
 function position(root: Element, node: Node, offset: number): TextOffset | undefined {

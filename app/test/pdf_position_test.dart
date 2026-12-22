@@ -41,4 +41,46 @@ void main() {
     );
     expect(pdfPage(null, 12), isNull);
   });
+
+  test('a passage keeps its page, lines and words, as the web saves it', () {
+    final passage = pdfPassage(
+      3,
+      12,
+      rects: [
+        [0.1, 0.2, 0.5, 0.2234567],
+        [-0.1, 0.23, 1.2, 0.25],
+      ],
+      text: 'moss and lichen',
+      before: 'On ',
+      after: ' grow',
+    );
+    expect(pdfPage(passage, 12), 3);
+    expect(pdfRects(passage), [
+      [0.1, 0.2, 0.5, 0.22346],
+      [0.0, 0.23, 1.0, 0.25],
+    ]);
+    expect(passage['text'], {
+      'before': 'On ',
+      'highlight': 'moss and lichen',
+      'after': ' grow',
+    });
+  });
+
+  test('lines that make no sense are not drawn', () {
+    expect(pdfRects(pdfLocator(1, 2)), isEmpty);
+    expect(
+      pdfRects({
+        'locations': {
+          'rects': [
+            [0.5, 0.1, 0.2, 0.2],
+            [0, 0, 1],
+            ['a', 0, 1, 1],
+            [0, 0, 2, 1],
+            'x',
+          ],
+        },
+      }),
+      isEmpty,
+    );
+  });
 }

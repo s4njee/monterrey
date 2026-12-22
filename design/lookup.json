@@ -21,5 +21,51 @@
     { "name": "a phrase is encoded", "term": "long grass", "language": "en", "url": "https://en.wiktionary.org/w/index.php?search=long%20grass" },
     { "name": "other scripts are encoded", "term": "狐", "language": "ja", "url": "https://ja.wiktionary.org/w/index.php?search=%E7%8B%90" },
     { "name": "an odd language tag falls back to English", "term": "grass", "language": "x-klingon!", "url": "https://en.wiktionary.org/w/index.php?search=grass" }
+  ],
+  "$forms": "Installed dictionaries (B4.6) are searched for these keys in order; the first with entries wins, dictionary by dictionary. A key is lower case, with straight apostrophes and single spaces. A single English-looking word also tries the words it may be an ending of.",
+  "dictionaryForms": [
+    { "name": "as it is", "term": "grass", "forms": ["grass"] },
+    { "name": "capitals and curly apostrophes", "term": "Fox’s", "forms": ["fox's", "fox"] },
+    { "name": "a plural owner", "term": "foxes'", "forms": ["foxes'", "foxes", "foxe", "fox"] },
+    { "name": "a plural", "term": "lamps", "forms": ["lamps", "lamp"] },
+    { "name": "a plural in es", "term": "boxes", "forms": ["boxes", "boxe", "box"] },
+    { "name": "a plural in ies", "term": "stories", "forms": ["stories", "story", "storie", "stori"] },
+    { "name": "double s isn't a plural", "term": "glass", "forms": ["glass"] },
+    { "name": "a past tense", "term": "walked", "forms": ["walked", "walke", "walk"] },
+    { "name": "a past tense in ied", "term": "carried", "forms": ["carried", "carry", "carrie", "carri"] },
+    { "name": "a doubled letter goes", "term": "planned", "forms": ["planned", "planne", "plann", "plan"] },
+    { "name": "ing after two consonants", "term": "singing", "forms": ["singing", "sing", "singe"] },
+    { "name": "ing after a short syllable had an e", "term": "hoping", "forms": ["hoping", "hope", "hop"] },
+    { "name": "ing after a doubled letter", "term": "running", "forms": ["running", "runn", "runne", "run"] },
+    { "name": "short words stay", "term": "his", "forms": ["his"] },
+    { "name": "a phrase isn't changed", "term": "Long  grasses", "forms": ["long grasses"] },
+    { "name": "other scripts aren't changed", "term": "狐", "forms": ["狐"] },
+    { "name": "accents aren't English", "term": "Étés", "forms": ["étés"] }
+  ],
+  "$sentence": "The sentence a word is in (B4.7), from the text before and after it. A sentence ends at . (but not after Mr, Mrs, Ms, Dr, St, Prof or a single capital) ! ? … or 。！？, with any closing quotes, before a space (or anything, after the full-width ones) or a new paragraph. It is at most sentenceMax characters: a longer one is cut at a space on each side of the word, with … where it was cut.",
+  "sentenceMax": 300,
+  "sentence": [
+    { "name": "between two others", "before": "It rained. The keeper lit the ", "word": "lamp", "after": " at dusk. Then he slept.", "sentence": "The keeper lit the lamp at dusk." },
+    { "name": "the only one", "before": "", "word": "Lamp", "after": "", "sentence": "Lamp" },
+    { "name": "quotes close a sentence", "before": "“Wait!” She held the ", "word": "lamp", "after": " higher.” He did not.", "sentence": "She held the lamp higher.”" },
+    { "name": "a decimal point doesn't end one", "before": "At 3.5 miles the ", "word": "lamp", "after": " went out.", "sentence": "At 3.5 miles the lamp went out." },
+    { "name": "line breaks become spaces, paragraphs end it", "before": "Chapter One\n\nThe old\n  ", "word": "lamp", "after": " burned", "sentence": "The old lamp burned" },
+    { "name": "a short title doesn't end one", "before": "He saw Mr. ", "word": "Lamb", "after": " and J. Ward leave. Later", "sentence": "He saw Mr. Lamb and J. Ward leave." },
+    { "name": "the word ends it", "before": "Light the ", "word": "lamp", "after": ". Now!", "sentence": "Light the lamp." },
+    { "name": "Japanese", "before": "雨だ。", "word": "狐", "after": "が来た。寝た。", "sentence": "狐が来た。" }
+  ],
+  "$translate": "Translating a selection (B4.6) where the system has no translator. The text is cut to translateMax characters at most. {text} and {to} are percent-encoded; {to} is the device's language, its primary subtag.",
+  "translateMax": 1500,
+  "translateServices": [
+    { "id": "google", "name": "Google Translate", "url": "https://translate.google.com/?sl=auto&tl={to}&op=translate&text={text}" },
+    { "id": "deepl", "name": "DeepL", "url": "https://www.deepl.com/translator#auto/{to}/{text}" },
+    { "id": "bing", "name": "Bing Translator", "url": "https://www.bing.com/translator?from=auto&to={to}&text={text}" }
+  ],
+  "translateUrl": [
+    { "name": "Google", "service": "google", "text": "Guten Tag & Weg", "to": "en-GB", "url": "https://translate.google.com/?sl=auto&tl=en&op=translate&text=Guten%20Tag%20%26%20Weg" },
+    { "name": "DeepL keeps slashes apart", "service": "deepl", "text": "und/oder", "to": "fr", "url": "https://www.deepl.com/translator#auto/fr/und%2Foder" },
+    { "name": "Bing", "service": "bing", "text": "狐", "to": "de-DE", "url": "https://www.bing.com/translator?from=auto&to=de&text=%E7%8B%90" },
+    { "name": "an odd language falls back to English", "service": "bing", "text": "a", "to": "??", "url": "https://www.bing.com/translator?from=auto&to=en&text=a" },
+    { "name": "an unknown service", "service": "else", "text": "a", "to": "en", "url": null }
   ]
 }

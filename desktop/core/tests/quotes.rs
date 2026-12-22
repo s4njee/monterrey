@@ -89,3 +89,21 @@ fn existing_plain_highlights_become_quotes_without_losing_legacy_notes_or_resurr
     assert_eq!(call(&core, "DELETE", &format!("{path}/{}", listed[0]["id"].as_str().unwrap()), Value::Null).0, 204);
     assert_eq!(call(&core, "GET", &path, Value::Null).1, json!([]));
 }
+
+#[test]
+fn a_pdf_highlight_is_saved_for_syncing_and_stays_out_of_the_local_quotes() {
+    let root = tempfile::tempdir().unwrap();
+    let core = core(root.path());
+    let pdf = root.path().join("book.pdf");
+    fs::write(&pdf, include_bytes!("fixtures/field-guide.pdf")).unwrap();
+    let id = core.store.add_file(&pdf, None).unwrap();
+    let locator = json!({"href":"publication.pdf","type":"application/pdf",
+        "locations":{"position":1,"rects":[[0.1,0.2,0.5,0.22]]},"text":{"highlight":"a line"}});
+    let path = format!("/api/books/{id}/highlights");
+    let body = json!({"locator":locator,"note":"A note","color":"sage","updatedAt":10});
+    assert_eq!(call(&core, "PUT", &format!("{path}/pdf-1"), body).0, 200);
+    let (_, listed) = call(&core, "GET", &path, Value::Null);
+    assert_eq!(listed[0]["value"]["locator"], locator);
+    assert_eq!(listed[0]["value"]["note"], "A note");
+    assert_eq!(call(&core, "GET", &format!("/api/local/books/{id}/quotes"), Value::Null).1, json!([]));
+}

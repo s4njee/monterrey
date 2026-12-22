@@ -15,6 +15,7 @@ class ContinueReadingCard extends StatelessWidget {
     this.cover,
     this.onTap,
     this.onLongPress,
+    this.onSecondaryTapUp,
   });
 
   final String title;
@@ -26,6 +27,7 @@ class ContinueReadingCard extends StatelessWidget {
   final ImageProvider? cover;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final GestureTapUpCallback? onSecondaryTapUp;
 
   @override
   Widget build(BuildContext context) {
@@ -36,6 +38,7 @@ class ContinueReadingCard extends StatelessWidget {
       child: GestureDetector(
         onTap: onTap,
         onLongPress: onLongPress,
+        onSecondaryTapUp: onSecondaryTapUp,
         child: Container(
           padding: const EdgeInsets.all(PaperSpace.s22),
           decoration: BoxDecoration(
@@ -44,11 +47,13 @@ class ContinueReadingCard extends StatelessWidget {
           ),
           child: Row(
             children: [
-              BookCover(
-                title: title,
-                author: author,
-                image: cover,
-                size: CoverSize.card,
+              HoverLift(
+                child: BookCover(
+                  title: title,
+                  author: author,
+                  image: cover,
+                  size: CoverSize.card,
+                ),
               ),
               const SizedBox(width: PaperSpace.s22),
               Expanded(

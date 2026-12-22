@@ -1,10 +1,10 @@
-import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { desktop, onCommand } from '../platform'
 import { api, bookPath, errorMessage } from '../api'
-import { comicGroups, comicImageURL, comicLocator, comicTurnTarget, comicWidth, pageAspect, restoreComic, type ComicFit, type ComicLayout, type ComicManifest, type ComicPage, type ComicView } from './comicPages'
+import { comicGroups, comicImageURL, comicLocator, comicTurnTarget, comicWidth, pageAspect, lookFilter, pageFailure, pagePart, plainLook, restoreComic, rotatedStyle, sharpenKernel, type ComicFit, type ComicLayout, type ComicManifest, type ComicPage, type ComicView } from './comicPages'
 import type { PagedBook } from './pagedBook'
 import { retryLocalPdf } from '../desktopPdfIndex'
-import { comicPairs, displayOrder, SPREAD_QUERY } from './spreads'
+import { comicPairs, displayOrder, isWebtoon, shiftAt, SPREAD_QUERY, stripWidth, wideParts, type StripWidth, type WidePages, type WidePart } from './spreads'
 import { useMedia } from './useMedia'
 import { ReaderShell } from './ReaderShell'
 import { tapSide } from './swipe'
@@ -15,19 +15,32 @@ import { LocalCbrPage } from './LocalCbrPage'
 import { ComicPageImage } from './ComicPageImage'
 import { UpscaledComicImage, useMangaUpscale } from './mangaUpscale'
 import { ComicThumbnails } from './ComicThumbnails'
-import { comicViewWriter, loadComicView } from './comicView'
+import { comicViewWriter, loadComicView, rememberSeriesDirection, rememberSeriesView } from './comicView'
 import { PdfContents } from './PdfContents'
 import { PdfSearch } from './PdfSearch'
 import { PdfPasswordDialog } from './PdfPasswordDialog'
-import { PdfPageText } from './PdfPageText'
+import { PdfPageText, type PdfPageWords } from './PdfPageText'
+import { RecognitionControls } from './RecognitionControls'
+import { useRecognition } from './recognition'
+import { serverFinder } from './pdfText'
 import { presentationCapabilities } from './typography'
 import type { PdfHit } from './pdfText'
 import { useWordLookup } from './useWordLookup'
 import { useQuotes } from './useQuotes'
 import { useBookNotes } from './useBookNotes'
-import { PdfQuotes, pdfQuoteAt } from './pdfQuotes'
+import { PdfMarks, PdfQuotes, pdfQuoteAt } from './pdfQuotes'
+import { usePdfHighlights } from './usePdfHighlights'
 import type { Quote } from './quotes'
 import { pagePalette, warmthTint } from './readingSettings'
+import { darkPdfColours } from './pdfColours'
+import { pageCrop, savedCrop, saveCrop } from './pdfCrop'
+import { PdfCropControls } from './PdfCropControls'
+import { backgroundColor, trimmed, usePageEdges, type ComicBackground, type Crop } from './comicEdges'
+import { usePanels } from './panels'
+import { loupeAt, loupeSize, type Loupe } from './loupe'
+
+const magnifierKey = 'monterrey.comic.magnifier'
+import { readerThemes } from '../styles/tokens'
 import type { BookReaderView } from './types'
 import styles from './reader.module.css'
 
@@ -58,12 +71,13 @@ function ComicImage({ page, width, lazy, enhanced }: { page: ComicPage; width: n
   return <div className={styles.comicPage} data-comic-page={page.index + 1}
     style={{ width, aspectRatio: pageAspect(page) }}>
     {failure === url ? <div className={styles.comicPageError}>
-      <p role="alert">{reason?.url === url ? reason.message : `Could not display this ${page.href?.split('.').at(-1)?.toUpperCase() ?? 'image'} page.`}</p>
+      <p role="alert">{reason?.url === url ? reason.message : pageFailure(page.href)}</p>
       <button className={styles.control} type="button" onClick={() => setRetry((n) => n + 1)}>Retry page {page.index + 1}</button>
-    </div> : <>
-      <ComicPageImage url={url} href={page.href} alt={`Comic page ${page.index + 1}`} lazy={lazy} onError={() => setFailure(url)} />
-      <UpscaledComicImage url={enhanced} />
-    </>}
+    </div> : <div className={styles.comicPicture} style={rotatedStyle(page, width)}>
+      <ComicPageImage url={url} href={page.href} alt={`Comic page ${page.index + 1}`} lazy={lazy} onError={() => setFailure(url)}
+        crop={page.crop} />
+      <UpscaledComicImage url={enhanced} crop={page.crop} />
+    </div>}
   </div>
 }
 
@@ -79,7 +93,9 @@ async function openComic(id: string, signal: AbortSignal): Promise<PagedBook> {
       : <ComicImage page={page} width={width} lazy={lazy} enhanced={enhanced} />,
     preview,
     prefetch: (page, width) => {
-      if (cbr || /\.avif$/i.test(page.href ?? '')) return // Do not start full AVIF decodes ahead of the reader.
+      // The server sends a resized AVIF page as JPEG, so it is fetched ahead like
+      // any other (B8.4). The desktop decodes AVIF itself: not ahead of the reader.
+      if (cbr || (desktop && /\.avif$/i.test(page.href ?? ''))) return
       const image = new Image()
       image.src = comicImageURL(page, width)
     },
@@ -103,7 +119,7 @@ function savedLayout(id: string): ComicLayout {
 export default function ComicReader(props: BookReaderView) {
   const { book, progress, offer, resolve, start, initial } = props
   const pdf = book.format === 'pdf'
-  const wordLookup = useWordLookup()
+  const wordLookup = useWordLookup(undefined, book.id)
   const quotes = useQuotes(pdf ? book.id : undefined)
   const bookNotes = useBookNotes(book.id)
   const [focusedQuote, setFocusedQuote] = useState<string>()
@@ -128,7 +144,11 @@ export default function ComicReader(props: BookReaderView) {
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const [index, setIndex] = useState(0)
-  const [layout, setLayout] = useState<ComicLayout>(() => pdf ? savedLayout(book.id) : 'auto')
+  const [chosenLayout, setLayout] = useState<ComicLayout>(() => pdf ? savedLayout(book.id) : 'auto')
+  // A webtoon reads as one long strip: Auto scrolls it (B8.2).
+  const webtoon = useMemo(() => !pdf && isWebtoon(manifest?.pages ?? []), [pdf, manifest])
+  const layout: ComicLayout = chosenLayout === 'auto' && webtoon ? 'scroll' : chosenLayout
+  const [strip, setStrip] = useState<StripWidth>()
   const [direction, setDirection] = useState<ComicView['direction']>('book')
   const [fitMode, setFitMode] = useState<ComicFit>(() => {
     if (pdf && desktop) try {
@@ -138,6 +158,21 @@ export default function ComicReader(props: BookReaderView) {
     return 'page'
   })
   const [zoom, setZoom] = useState(1)
+  const [background, setBackground] = useState<ComicBackground>('theme')
+  const [trim, setTrim] = useState(false)
+  const [crop, setCrop] = useState(() => pdf ? savedCrop(book.id) : undefined)
+  const [look, setLook] = useState(plainLook)
+  const [panelMode, setPanelMode] = useState(false)
+  // The magnifier (B8.10) is a tool for this device, not a choice per comic.
+  const [magnifier, setMagnifier] = useState(() => {
+    try { return localStorage.getItem(magnifierKey) === '1' } catch { return false }
+  })
+  const [loupe, setLoupe] = useState<Loupe>()
+  const loupeTouched = useRef(false)
+  // Pairs moved by a page, and what a wide page does shown alone (B8.8).
+  const [shifts, setShifts] = useState<number[]>([])
+  const [wide, setWide] = useState<WidePages>('whole')
+  const [part, setPart] = useState(0)
   const [comicError, setComicError] = useState('')
   const [geometry, setGeometry] = useState<([number, number] | null)[]>([])
   const [siblings, setSiblings] = useState<{ previous?: string; next?: string }>()
@@ -145,6 +180,11 @@ export default function ComicReader(props: BookReaderView) {
   const [thumbnails, setThumbnails] = useState(false)
   const thumbnailsButton = useRef<HTMLButtonElement>(null)
   const settingsWriter = useMemo(() => comicViewWriter(book.id, setComicError), [book.id])
+  /** Saves this comic's view with one or more choices changed. */
+  function saveView(change: Partial<ComicView>) {
+    settingsWriter.update({ layout: chosenLayout, direction, fit: fitMode, zoom, background, trim, shifts, wide, strip, look, panels: panelMode, ...change })
+    rememberSeriesView(book, { layout: change.layout, fit: change.fit })
+  }
   const [size, setSize] = useState({ width: 0, height: 0 })
   const [finish, setFinish] = useState(false)
   const [finishError, setFinishError] = useState('')
@@ -155,18 +195,39 @@ export default function ComicReader(props: BookReaderView) {
   const zoomAnchor = useRef<{ x: number; y: number; scrollX: number; scrollY: number } | undefined>(undefined)
   const scrollingFrame = useRef<number | undefined>(undefined)
   const ignoreScroll = useRef(false)
-  const pages = useMemo(() => manifest?.pages.map((page) => {
+  const measuredPages = useMemo(() => manifest?.pages.map((page) => {
     const measured = geometry[page.index]
     return measured ? { ...page, width: measured[0], height: measured[1], spread: measured[0] > measured[1] } : page
   }) ?? [], [manifest, geometry])
+  // Borders and the edge colour are read from the pages near this one (B8.7).
+  const edges = usePageEdges(measuredPages, index, !pdf && (trim || background === 'edge'))
+  const pages = useMemo(() => trim ? measuredPages.map((page) => trimmed(page, edges[page.index]?.crop))
+    : crop?.on ? measuredPages.map((page) => trimmed(page, pageCrop(crop.crop, page.index + 1))) : measuredPages,
+  [measuredPages, trim, edges, crop])
   const rtl = direction === 'book' ? manifest?.readingDirection === 'rtl' : direction === 'rtl'
   const landscape = useMedia(SPREAD_QUERY)
   const pairs = comicPairs(layout, landscape, size.width)
   const needGeometry = !!manifest?.localCbr
-  const groups = useMemo(() => comicGroups(pages, pairs, needGeometry), [pages, pairs, needGeometry])
+  const groups = useMemo(() => comicGroups(pages, pairs, needGeometry, shifts), [pages, pairs, needGeometry, shifts])
   const groupIndex = groups.findIndex((group) => group.includes(index))
   const visible = groups[groupIndex] ?? []
+  // Panel by panel (B8.11): a page shown alone steps through its panels, once found.
+  const panelsOf = usePanels(measuredPages, index, panelMode && !pdf && layout !== 'scroll', rtl)
+  const partsOf = (number: number): (WidePart | Crop)[] => {
+    if (layout === 'scroll' || pdf || (groups.find((g) => g.includes(number))?.length ?? 1) > 1) return ['whole']
+    const sides = wideParts(pages[number]?.spread ?? false, pairs, wide, rtl)
+    const panels = panelMode && sides.length === 1 ? panelsOf(number) : undefined
+    return panels?.length ? panels : sides
+  }
+  const parts = partsOf(index)
+  const shownPart = parts[Math.min(part, parts.length - 1)]
+  const shown = (number: number) => visible.length !== 1 ? pages[number]
+    : typeof shownPart === 'string' ? pagePart(pages[number], shownPart) : trimmed(measuredPages[number], shownPart)
   const pageCount = pages.length
+  const palette = pagePalette(props.reading.pageTheme, props.appDark, desktop ? props.reading.warmth : 0, props.reading.pageColors)
+  const darkPages = pdf && props.reading.darkPdf && palette.isDark
+  const viewBackground = pdf ? undefined
+    : backgroundColor(background, edges[visible[0] ?? index]?.color, readerThemes.paper.bg)
   const ready = Boolean(pageCount && size.width)
   const forward = comicTurnTarget(layout, groups, groupIndex, index, pageCount, 1)
   const upscale = useMangaUpscale(desktop && book.desktop?.local && !pdf ? book.id : undefined,
@@ -175,7 +236,8 @@ export default function ComicReader(props: BookReaderView) {
 
   function changeDirection(next: ComicView['direction']) {
     setDirection(next)
-    settingsWriter.update({ layout, direction: next, fit: fitMode, zoom })
+    saveView({ direction: next })
+    rememberSeriesDirection(book, next)
   }
   const menuDirection = useEffectEvent((next: ComicView['direction']) => {
     if (ready) changeDirection(next)
@@ -250,7 +312,8 @@ export default function ComicReader(props: BookReaderView) {
         }))
       }))
       : openComic(book.id, controller.signal)
-    const preferences = pdf ? undefined : loadComicView(book.id, controller.signal)
+    const preferences = pdf ? undefined
+      : loadComicView(book.id, controller.signal, { libraryId: book.libraryId, series: book.series })
     open.then(async (result) => {
       const view = await preferences
       if (controller.signal.aborted) {
@@ -270,6 +333,13 @@ export default function ComicReader(props: BookReaderView) {
         setFitMode(view.fit)
         zoomFactor.current = view.zoom
         setZoom(view.zoom)
+        setBackground(view.background ?? 'theme')
+        setTrim(view.trim ?? false)
+        setLook({ ...plainLook, ...view.look })
+        setPanelMode(view.panels ?? false)
+        setShifts(view.shifts ?? [])
+        setWide(view.wide ?? 'whole')
+        setStrip(view.strip)
       }
       setIndex(start.page ? Math.min(pages.length - 1, start.page - 1) : result.restore(pages, initial))
       setPaged(result)
@@ -283,7 +353,7 @@ export default function ComicReader(props: BookReaderView) {
       controller.abort()
       opened?.close()
     }
-  }, [book.id, pdf, initial, revision, start.page])
+  }, [book.id, book.libraryId, book.series, pdf, initial, revision, start.page])
 
   useEffect(() => {
     if (!ready || !pages[index] || !paged) return
@@ -314,7 +384,7 @@ export default function ComicReader(props: BookReaderView) {
     zoomAnchor.current = { x, y, scrollX: (left + x) * ratio, scrollY: (top + y) * ratio }
     zoomFactor.current = scale
     setZoom(scale)
-    if (!pdf) settingsWriter.update({ layout, direction, fit: fitMode, zoom: scale })
+    if (!pdf) saveView({ zoom: scale })
   }
 
   const zoomWheel = useEffectEvent((e: WheelEvent) => {
@@ -383,22 +453,37 @@ export default function ComicReader(props: BookReaderView) {
     })
   }
 
-  function moveTo(next: number) {
+  function moveTo(next: number, nextPart = 0) {
     if (!ready) return
     const target = Math.max(0, Math.min(pageCount - 1, next))
+    setPart(nextPart)
     if (layout === 'scroll') scrollTo(target)
     else viewport.current?.scrollTo({ left: 0, top: 0 })
     setIndex(target)
   }
 
   function turn(step: number) {
-    moveTo(comicTurnTarget(layout, groups, groupIndex, index, pageCount, step))
+    // The halves of a split page come before the next page (B8.8).
+    const within = part + step
+    if (within >= 0 && within < parts.length) {
+      setPart(within)
+      viewport.current?.scrollTo({ left: 0, top: 0 })
+      return
+    }
+    const target = comicTurnTarget(layout, groups, groupIndex, index, pageCount, step)
+    if (target === index) return
+    moveTo(target, step < 0 ? partsOf(target).length - 1 : 0)
   }
 
   // A tap or click on the left or right third of the page turns it (mirrored for
   // right-to-left books), as in other comic readers. Not while zoomed in, where a
   // drag pans, nor in the scrolled layout.
   function tapTurn(event: MouseEvent<HTMLDivElement>) {
+    if (loupeTouched.current) {
+      loupeTouched.current = false
+      return
+    }
+    if (pdf && event.button === 0 && highlights.tap(event)) return
     if (canPan || event.button !== 0) return
     if (pdf && ((event.target as Element).closest('[data-pdf-text]') || window.getSelection()?.isCollapsed === false)) return
     const rect = event.currentTarget.getBoundingClientRect()
@@ -407,6 +492,13 @@ export default function ComicReader(props: BookReaderView) {
   }
 
   function touchStart(event: PointerEvent<HTMLDivElement>) {
+    if (magnifier && !pdf && event.pointerType !== 'mouse') {
+      // With the magnifier on, a finger moves the loupe rather than the page.
+      event.currentTarget.setPointerCapture(event.pointerId)
+      loupeTouched.current = true
+      setLoupe(loupeAt(event.clientX, event.clientY, event.pointerType === 'touch'))
+      return
+    }
     if (event.pointerType === 'mouse' && (!canPan || event.button !== 0)) return
     if ((event.target as Element).closest('[data-pdf-text]') && pointers.current.size === 0 && event.pointerType === 'mouse') return
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
@@ -414,6 +506,10 @@ export default function ComicReader(props: BookReaderView) {
   }
 
   function touchMove(event: PointerEvent<HTMLDivElement>) {
+    if (magnifier && !pdf && (event.pointerType === 'mouse' || loupeTouched.current)) {
+      setLoupe(loupeAt(event.clientX, event.clientY, event.pointerType === 'touch'))
+      if (event.pointerType !== 'mouse') return
+    }
     const previous = pointers.current.get(event.pointerId)
     if (!previous) return
     const point = { x: event.clientX, y: event.clientY }
@@ -431,6 +527,7 @@ export default function ComicReader(props: BookReaderView) {
   }
 
   function endTouch(event: PointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== 'mouse' && loupeTouched.current) setLoupe(undefined)
     pointers.current.delete(event.pointerId)
   }
 
@@ -438,7 +535,7 @@ export default function ComicReader(props: BookReaderView) {
     zoomFactor.current = 1
     zoomAnchor.current = undefined
     setZoom(1)
-    if (!pdf) settingsWriter.update({ layout, direction, fit: fitMode, zoom: 1 })
+    if (!pdf) saveView({ zoom: 1 })
   }
 
   function stepZoom(step: 1 | -1) {
@@ -452,14 +549,15 @@ export default function ComicReader(props: BookReaderView) {
     resetZoom()
     setLayout(value)
     viewport.current?.scrollTo({ left: 0, top: 0 })
-    if (!pdf) settingsWriter.update({ layout: value, direction, fit: fitMode, zoom: 1 })
+    if (!pdf) saveView({ layout: value, zoom: 1 })
     else try { localStorage.setItem(`monterrey.comic.layout.${book.id}`, value) } catch { /* optional storage */ }
   }
 
   function fit(page: ComicPage, count: number) {
     return comicWidth(page, count, size.width, size.height, fitMode, zoom)
   }
-  const scrollBase = Math.min(size.width, 1040)
+  // A webtoon's strip, or one sized by hand, takes a share of the width (B8.2).
+  const scrollBase = webtoon || strip ? size.width * stripWidth(strip, landscape) / 100 : Math.min(size.width, 1040)
   const scrollFit = (page: ComicPage) => fitMode === 'page' ? scrollBase * zoom : comicWidth(page, 1, size.width, size.height, fitMode, zoom)
   const scrollWidth = layout === 'scroll' && fitMode !== 'page' ? Math.max(scrollBase, ...pages.map(scrollFit)) : scrollBase * zoom
 
@@ -493,10 +591,13 @@ export default function ComicReader(props: BookReaderView) {
   async function markFinished() {
     try {
       await api('PUT', `${bookPath(book.id)}/state`, { status: 'finished' })
+      progress.flush()
       setFinish(false)
       setFinishError('')
+      return true
     } catch (e) {
       setFinishError((e as Error).message)
+      return false
     }
   }
 
@@ -514,10 +615,34 @@ export default function ComicReader(props: BookReaderView) {
     setRevision((n) => n + 1)
   }
 
-  const outline = paged?.outline
-  const find = paged?.find
-  const pageText = paged?.pageText
-  return <PdfQuotes.Provider value={pdfQuotes}><ReaderShell title={book.title} back={props.back} rememberKey={book.id}
+  const [searchRequest, setSearchRequest] = useState(0)
+  const highlights = usePdfHighlights({
+    book: pdf ? book : undefined, always: !desktop || start.notes, dark: darkPages, viewport, wordLookup,
+    search: (text) => { setPdfQuery(text); setSearchRequest((n) => n + 1) },
+    go: (page) => { if (page > 0) moveTo(page - 1) },
+  })
+
+  // A comic's chapters (B8.12): ComicInfo's bookmarks or the archive's folders.
+  const comicChapters = useMemo(() => pdf ? [] : (book.contents ?? []).map((chapter) =>
+    ({ id: chapter.href, title: chapter.title, page: chapter.startPosition, children: [] })), [pdf, book.contents])
+  const chapterOutline = useMemo(() => comicChapters.length ? async () => comicChapters : undefined, [comicChapters])
+  const outline = paged?.outline ?? chapterOutline
+  // A scan's text is the server's to know; the desktop's own files stay with the desktop.
+  const { recognition, act: recognise, failed: recognitionFailed } = useRecognition(pdf && !desktop ? book.id : undefined)
+  const recognised = (recognition?.found ?? 0) > 0
+  const find = useMemo(() => recognised ? serverFinder(bookPath(book.id)) : paged?.find, [recognised, paged, book.id])
+  const fileText = paged?.pageText
+  // Asked again when a page is read while it shows.
+  const readUpTo = recognition?.found
+  const [pageHasText, setPageHasText] = useState(true)
+  const pageText = useMemo(() => fileText && (async (page: number): Promise<PdfPageWords> => {
+    const own = await fileText(page)
+    const scan = !own.trim() && readUpTo
+      ? await api<{ text: string; source: string }>('GET', `${bookPath(book.id)}/text/${page}`) : undefined
+    setPageHasText(!!own.trim())
+    return { text: scan?.text ?? own, recognised: scan?.source === 'recognised' }
+  }), [fileText, readUpTo, book.id])
+  return <PdfMarks.Provider value={highlights.marks}><PdfQuotes.Provider value={pdfQuotes}><ReaderShell title={book.title} back={props.back} rememberKey={book.id}
     bookSidebar={desktop ? {
       thumbnail: ready && paged && !needGeometry ? (number) => {
         const page = pages[number - 1]
@@ -543,9 +668,14 @@ export default function ComicReader(props: BookReaderView) {
       },
     } : undefined}
     page={index + 1} total={pageCount} ready={ready} rtl={rtl}
+    openNotes={pdf && start.notes} notes={highlights.notes} searchRequest={searchRequest}
+    selectPassage={ready ? highlights.selectPassage : undefined} selection={ready ? highlights.selectButton : undefined}
     contentsPanel={ready && outline ? (close) => <PdfContents outline={outline} page={index + 1}
       total={pageCount} jump={(page) => { moveTo(page - 1); close() }} /> : undefined}
-    pageText={ready && pageText ? <PdfPageText key={index} page={index + 1} read={pageText} typography={props.typography} /> : undefined}
+    pageText={ready && pageText ? <PdfPageText key={index} page={index + 1} total={pageCount}
+      seek={(page) => moveTo(page - 1)} read={pageText} reading={props.reading} typography={props.typography}
+      scan={recognition && <RecognitionControls recognition={recognition} act={(...change) => void recognise(...change)}
+        failed={recognitionFailed} isAdmin={props.isAdmin} pageHasText={pageHasText} />} /> : undefined}
     search={ready && find ? (close) => <PdfSearch find={find} query={pdfQuery} setQuery={setPdfQuery} visit={(hit) => {
       setPdfMatch(hit)
       moveTo(hit.page - 1)
@@ -571,19 +701,19 @@ export default function ComicReader(props: BookReaderView) {
         return true
       },
     } : undefined}
-    palette={pagePalette(props.reading.pageTheme, props.appDark, desktop ? props.reading.warmth : 0)} warmth={warmthTint(props.reading.warmth)}
+    palette={palette} warmth={warmthTint(props.reading.warmth)}
     status={pageCount - index - 1 === 1 ? '1 page left' : `${Math.max(0, pageCount - index - 1)} pages left`}
     announcement={pdfMatch?.page === index + 1 ? `Match on page ${pdfMatch.page}. ${pdfMatch.text}`
       : ready && offer ? resumePrompt(offer) : finish ? finishPrompt : undefined}
     seekPreview={(page) => pages[page - 1] && paged?.preview(pages[page - 1])}
-    settings={<ReadingSettingsPanel settings={props.reading} update={props.setReading} appDark={props.appDark} type={false}
+    settings={<ReadingSettingsPanel settings={props.chosenReading} update={props.setReading} appDark={props.appDark} type={false}
       formatNote={desktop ? presentationCapabilities[pdf ? 'pdf' : 'comic'].note : undefined}
       typography={pdf && props.typography ? { ...props.typography, transcript: true } : undefined}
       managed={props.typography?.managed} applyPreset={props.applyReadingPreset}
       pageScope={props.pageThemeScope}
-      reset={props.resetReading} isDefault={props.readingIsDefault}>
+      reset={props.resetReading} isDefault={props.readingIsDefault} chosen={props.readingChosen}>
       <label className={styles.option}>{pdf ? 'Page layout' : 'Comic layout'}
-        <select value={layout} onChange={(e) => setMode(e.target.value as ComicLayout)}>
+        <select value={chosenLayout} onChange={(e) => setMode(e.target.value as ComicLayout)}>
           <option value="auto">Auto</option>
           <option value="single">Single page</option>
           <option value="spread">Two pages</option>
@@ -597,11 +727,29 @@ export default function ComicReader(props: BookReaderView) {
           </select>
         </label>}
       {upscale.settings}
+      {!pdf && layout === 'scroll' && <label className={styles.option}>Strip width
+        <select data-setting="comic-strip" value={stripWidth(strip, landscape)} onChange={(event) => {
+          const value = Number(event.target.value) as StripWidth
+          setStrip(value)
+          saveView({ strip: value })
+        }}>
+          <option value="60">60%</option><option value="75">75%</option><option value="100">All</option>
+        </select>
+      </label>}
+      {pdf && paged?.findCrop && ready && <PdfCropControls saved={crop} page={index + 1} pageCount={pageCount}
+        change={(next) => { setCrop(next); saveCrop(book.id, next) }}
+        find={() => paged.findCrop!(new AbortController().signal)}
+        picture={(number, width) => measuredPages[number - 1] && paged.preview(measuredPages[number - 1], width)} />}
+      {pdf && <label className={styles.check}>
+        <input type="checkbox" data-setting="pdf-dark" checked={props.reading.darkPdf}
+          onChange={(event) => props.setReading({ darkPdf: event.target.checked })} /> Dark pages when the page colour is
+        dark: figures keep their hues
+      </label>}
       {(!pdf || desktop) && <label className={styles.option}>Page fit
         <select data-setting="page-fit" value={fitMode} onChange={(event) => {
           const value = event.target.value as ComicFit
           setFitMode(value)
-          if (!pdf) settingsWriter.update({ layout, direction, fit: value, zoom })
+          if (!pdf) saveView({ fit: value })
           else {
             resetZoom()
             viewport.current?.scrollTo({ left: 0, top: 0 })
@@ -612,6 +760,90 @@ export default function ComicReader(props: BookReaderView) {
           <option value="height">Fit height</option>{!pdf && <option value="original">Original size</option>}
         </select>
       </label>}
+      {!pdf && <label className={styles.option}>Background
+        <select data-setting="comic-background" value={background} onChange={(event) => {
+          const value = event.target.value as ComicBackground
+          setBackground(value)
+          saveView({ background: value })
+        }}>
+          <option value="theme">Reading theme</option><option value="black">Black</option>
+          <option value="white">White</option><option value="paper">Paper</option>
+          <option value="edge">Match the page edge</option>
+        </select>
+      </label>}
+      {!pdf && <label className={styles.check}>
+        <input type="checkbox" data-setting="comic-trim" checked={trim} onChange={(event) => {
+          setTrim(event.target.checked)
+          saveView({ trim: event.target.checked })
+        }} /> Trim white and black borders
+      </label>}
+      {!pdf && layout !== 'scroll' && <label className={styles.check}>
+        <input type="checkbox" data-setting="comic-panels" checked={panelMode} onChange={(event) => {
+          setPanelMode(event.target.checked)
+          setPart(0)
+          saveView({ panels: event.target.checked })
+        }} /> Panel by panel: each tap moves to the next panel
+      </label>}
+      {!pdf && <label className={styles.check}>
+        <input type="checkbox" data-setting="comic-magnifier" checked={magnifier} onChange={(event) => {
+          setMagnifier(event.target.checked)
+          setLoupe(undefined)
+          try { localStorage.setItem(magnifierKey, event.target.checked ? '1' : '0') } catch { /* this visit only */ }
+        }} /> Magnifier: follows the pointer, or your finger while it’s on
+      </label>}
+      {!pdf && <fieldset className={styles.option} data-setting="comic-look">
+        <legend>Picture</legend>
+        {(['brightness', 'contrast'] as const).map((key) => <label key={key} className={styles.option}>
+          {key === 'brightness' ? 'Brightness' : 'Contrast'}
+          <input type="range" min={-50} max={50} step={5} value={look[key]} data-setting={`comic-${key}`}
+            aria-valuetext={`${look[key] > 0 ? '+' : ''}${look[key]}%`} onChange={(event) => {
+              const next = { ...look, [key]: Number(event.target.value) }
+              setLook(next)
+              saveView({ look: next })
+            }} />
+        </label>)}
+        <label className={styles.option}>Sharpness
+          <select data-setting="comic-sharpness" value={look.sharpness} onChange={(event) => {
+            const next = { ...look, sharpness: Number(event.target.value) }
+            setLook(next)
+            saveView({ look: next })
+          }}>
+            <option value={0}>Off</option><option value={1}>Light</option>
+            <option value={2}>Medium</option><option value={3}>Strong</option>
+          </select>
+        </label>
+        <label className={styles.check}>
+          <input type="checkbox" data-setting="comic-greyscale" checked={look.greyscale} onChange={(event) => {
+            const next = { ...look, greyscale: event.target.checked }
+            setLook(next)
+            saveView({ look: next })
+          }} /> Greyscale
+        </label>
+        <button type="button" className={styles.control} disabled={!lookFilter(look)} onClick={() => {
+          setLook(plainLook)
+          saveView({ look: plainLook })
+        }}>Reset picture</button>
+      </fieldset>}
+      {!pdf && <label className={styles.option}>Wide pages
+        <select data-setting="comic-wide" value={wide} onChange={(event) => {
+          const value = event.target.value as WidePages
+          setWide(value)
+          setPart(0)
+          saveView({ wide: value })
+        }}>
+          <option value="whole">Whole</option><option value="split">Split in two</option>
+          <option value="rotate">Turn sideways</option>
+        </select>
+      </label>}
+      {!pdf && (pairs || shifts.length > 0) && <div className={styles.option}>
+        <span>{shifts.includes(visible[0]) ? 'Pairs shifted from here' : 'Pages out of step?'}</span>
+        <button type="button" className={styles.control} data-setting="comic-shift" disabled={!pairs || !visible.length}
+          onClick={() => {
+            const next = shiftAt(shifts, visible[0])
+            setShifts(next)
+            saveView({ shifts: next })
+          }}>{shifts.includes(visible[0]) ? 'Undo the shift' : 'Shift by one page'}</button>
+      </div>}
       <div className={styles.option}>
         <span>Zoom · {Math.round(zoom * 100)}%</span>
         <span className={styles.zoomButtons}>
@@ -624,14 +856,17 @@ export default function ComicReader(props: BookReaderView) {
     notice={ready && offer ? <ResumeNotice offer={offer} jump={() => {
       moveTo(paged?.restore(pages, offer.locator) ?? 0)
       resolve(true)
-    }} stay={() => resolve(false)} /> : finish ? <FinishNotice finish={() => { void markFinished() }}
+    }} stay={() => resolve(false)} /> : finish ? <FinishNotice bookId={book.id} finish={markFinished}
       later={() => setFinish(false)} error={finishError} /> : undefined}
   >
     <div className={styles.comicViewport} ref={viewport} onScroll={observeScroll}
       role="region" aria-label={pdf ? 'PDF pages' : 'Comic pages'} tabIndex={ready ? 0 : undefined}
       data-reader-pan={canPan ? '' : undefined}
       data-zoom={zoom.toFixed(2)} data-layout={layout} data-fit={fitMode} data-direction={rtl ? 'rtl' : 'ltr'}
-      style={{ touchAction: layout === 'scroll' || pdf ? 'pan-y' : 'none' }}
+      data-background={pdf ? undefined : background} data-trim={trim || undefined}
+      data-look={pdf ? undefined : lookFilter(look)} data-pdf-dark={darkPages || undefined}
+      style={{ touchAction: layout === 'scroll' || pdf ? 'pan-y' : 'none', background: viewBackground,
+        ...(!pdf && lookFilter(look) ? { '--comic-filter': lookFilter(look) } : {}) } as CSSProperties}
       onClick={tapTurn}
       onContextMenu={pdf && desktop ? (event) => {
         if (!(event.target instanceof Element)) return
@@ -650,21 +885,39 @@ export default function ComicReader(props: BookReaderView) {
         if (text) wordLookup.double(event.nativeEvent, text)
       } : undefined}
       onPointerDown={touchStart} onPointerMove={touchMove} onPointerUp={endTouch} onPointerCancel={endTouch}
-      onLostPointerCapture={endTouch}>
+      onLostPointerCapture={endTouch} onPointerLeave={() => setLoupe(undefined)}>
+      {loupe && <div className={styles.loupe} data-loupe="" aria-hidden="true" style={{
+        left: loupe.x - loupeSize / 2, top: loupe.y - loupeSize / 2 - (loupe.above ? loupeSize * 0.7 : 0),
+        width: loupeSize, height: loupeSize, backgroundImage: `url("${loupe.src}")`,
+        backgroundSize: loupe.backgroundSize, backgroundPosition: loupe.backgroundPosition,
+      }} />}
+      {darkPages && <svg className={styles.filters} aria-hidden="true">
+        <filter id="pdf-dark" colorInterpolationFilters="sRGB">
+          <feColorMatrix type="matrix" values={darkPdfColours(palette.bg, palette.ink).map((v) => v.toFixed(5)).join(' ')} />
+        </filter>
+      </svg>}
+      {!pdf && look.sharpness > 0 && <svg className={styles.filters} aria-hidden="true">
+        <filter id={`comic-sharpen-${look.sharpness}`} colorInterpolationFilters="sRGB">
+          <feConvolveMatrix order="3" kernelMatrix={sharpenKernel(look.sharpness)} preserveAlpha="true" />
+        </filter>
+      </svg>}
       {ready && (layout === 'scroll' ? <div className={styles.comicScroll} ref={scrollPages} style={{ width: scrollWidth }}>
         {pages.map((page, i) => <Fragment key={page.index}>
           {paged?.renderPage(page, scrollFit(page), Math.abs(i - index) > 2, pdfMatch?.page === i + 1 ? pdfMatch : undefined,
             i === index ? upscale.url : undefined)}
         </Fragment>)}
-      </div> : <div className={styles.comicStage} data-paired={visible.length === 2 || undefined}>
+      </div> : <div className={styles.comicStage} data-paired={visible.length === 2 || undefined}
+        data-part={shownPart === 'whole' ? undefined : typeof shownPart === 'string' ? shownPart : 'panel'}
+        data-panel={typeof shownPart === 'string' ? undefined : `${Math.min(part, parts.length - 1) + 1} of ${parts.length}`}>
         {displayOrder(visible, rtl).map((number) => <Fragment key={number}>
-          {paged?.renderPage(pages[number], fit(pages[number], visible.length), false,
+          {paged?.renderPage(shown(number), fit(shown(number), visible.length), false,
             pdfMatch?.page === number + 1 ? pdfMatch : undefined, number === index ? upscale.url : undefined)}
         </Fragment>)}
       </div>)}
     </div>
     {upscale.dialog}
-    {pdf && desktop && wordLookup.overlay}
+    {highlights.overlay}
+    {pdf && wordLookup.overlay}
     {comicError && <p className={styles.readerNotice} role="alert">{comicError}</p>}
     {thumbnails && paged && <ComicThumbnails pages={pages} index={index} jump={moveTo} preview={(page) =>
       !needGeometry || geometry[page.index] ? paged.preview(page) : <span>Not ready</span>}
@@ -682,5 +935,5 @@ export default function ComicReader(props: BookReaderView) {
         setRevision((value) => value + 1)
       }}>Enter password</button>
     </div>}
-  </ReaderShell></PdfQuotes.Provider>
+  </ReaderShell></PdfQuotes.Provider></PdfMarks.Provider>
 }

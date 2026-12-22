@@ -1,0 +1,22 @@
+{
+  "about": "How a series page sorts its books into sections, labels them, and says which numbers are missing (backlog B10.1, B10.11). Used by web/src/series.ts and app/lib/data/series.dart.",
+  "labels": [
+    { "kind": "manga", "book": { "title": "Naruto Vol. 1", "volume": 1, "seriesIndex": 1 }, "label": "Vol. 1", "section": "Volumes" },
+    { "kind": "manga", "book": { "title": "Naruto Ch. 14.5", "volume": 3, "chapter": 14.5, "seriesIndex": 14.5 }, "label": "Ch. 14.5", "section": "Chapters" },
+    { "kind": "manga", "book": { "title": "Naruto #12", "seriesIndex": 12 }, "label": "#12", "section": "Chapters" },
+    { "kind": "manga", "book": { "title": "Naruto SP1", "special": true, "seriesIndex": 1 }, "label": "Naruto SP1", "section": "Specials" },
+    { "kind": "comics", "book": { "title": "Thor #183: Trapped", "seriesIndex": 183 }, "label": "#183", "section": "Issues" },
+    { "kind": "comics", "book": { "title": "Saga Vol. 2", "volume": 2, "seriesIndex": 2 }, "label": "Vol. 2", "section": "Volumes" },
+    { "kind": "books", "book": { "title": "The Two Towers", "seriesIndex": 2 }, "label": "The Two Towers", "section": "Books" },
+    { "kind": "books", "book": { "title": "A Companion" }, "label": "A Companion", "section": "Books" }
+  ],
+  "have": [
+    { "numbers": [1, 2, 3, 4], "text": "" },
+    { "numbers": [], "text": "" },
+    { "numbers": [5], "text": "" },
+    { "numbers": [14, 1, 2, 3], "text": "You have 1–3 and 14" },
+    { "numbers": [1, 2, 5, 9, 10], "text": "You have 1–2, 5 and 9–10" },
+    { "numbers": [1, 1.5, 2, 4], "text": "You have 1–2 and 4" },
+    { "numbers": [1, 3, 5, 7, 9, 11, 13, 15], "text": "You have 8 of 1–15" }
+  ]
+}

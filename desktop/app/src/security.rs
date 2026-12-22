@@ -40,7 +40,11 @@ pub fn shell_url(url: &Url) -> bool {
         && url.password().is_none()
         && (matches!(
             url.path(),
-            "/" | "/server" | crate::windows::HOME_PAGE | crate::windows::MANGA_PAGE | crate::windows::CATALOGS_PAGE
+            "/" | "/server"
+                | crate::windows::HOME_PAGE
+                | crate::windows::MANGA_PAGE
+                | crate::windows::CATALOGS_PAGE
+                | crate::windows::WORDS_PAGE
         ) || url.path().starts_with("/books/")
             || url.path().starts_with("/read/")
             || (cfg!(feature = "pdf-spike") && url.path() == "/pdf-spike.html"))
@@ -73,6 +77,7 @@ mod tests {
         assert!(shell_url(&"monterrey://localhost/read/book".parse().unwrap()));
         assert!(shell_url(&"monterrey://localhost/gutenberg?q=frankenstein".parse().unwrap()));
         assert!(shell_url(&"monterrey://localhost/manga".parse().unwrap()));
+        assert!(shell_url(&"monterrey://localhost/words".parse().unwrap()));
         assert!(shell_url(
             &"monterrey://localhost/catalogs?catalog=a1&url=https%3A%2F%2Fx.org%2Fopds".parse().unwrap()
         ));

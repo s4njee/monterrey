@@ -124,6 +124,10 @@ func (s *Store) updateSyncBook(ctx context.Context, userID int64, bookID string,
 		return SyncBook{}, err
 	}
 	defer tx.Rollback()
+	was, err := readSyncBook(ctx, tx, userID, bookID)
+	if err != nil {
+		return SyncBook{}, err
+	}
 	result, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		return SyncBook{}, err
@@ -135,6 +139,17 @@ func (s *Store) updateSyncBook(ctx context.Context, userID int64, bookID string,
 	if count, err := result.RowsAffected(); err != nil {
 		return state, err
 	} else if count > 0 {
+		// Opening a book that was stopped takes it up again (B10.8).
+		if state.Status == "stopped" && was.Status == "stopped" && state.OpenedUpdated > max(was.OpenedUpdated, state.StatusUpdated) {
+			state.Status, state.StatusUpdated = "reading", state.OpenedUpdated
+			if _, err := tx.ExecContext(ctx, `UPDATE user_books SET status = 'reading', status_updated_at = ? WHERE user_id = ? AND book_id = ?`,
+				state.StatusUpdated, userID, bookID); err != nil {
+				return state, err
+			}
+		}
+		if err := s.keepDiary(ctx, tx, userID, bookID, was, state, updatedAt); err != nil {
+			return state, err
+		}
 		if err := writeBookSync(ctx, tx, userID, bookID, updatedAt, state); err != nil {
 			return state, err
 		}
@@ -181,18 +196,50 @@ func scanSyncItem(row scanner, item *SyncItem) error {
 }
 
 // SyncChanges lists changes after the cursor since. Bookmarks and page notes
-// (kind "mark") are left out unless marks is set: clients from before PR-8
-// stop at a kind they don't know.
-func (s *Store) SyncChanges(ctx context.Context, userID, since int64, limit int, marks bool) ([]SyncItem, error) {
-	return s.syncItems(ctx, `SELECT i.seq, i.book_id, i.kind, i.item_id, i.updated_at, i.payload
+// (kind "mark") are left out unless marks is set, and kept words (kind "word")
+// unless words is: older clients stop at a kind they don't know. Without diary, reviews
+// and readings are left out and a stopped book has no status.
+func (s *Store) SyncChanges(ctx context.Context, userID, since int64, limit int, marks, words, diary bool) ([]SyncItem, error) {
+	return s.syncItems(ctx, `SELECT i.seq, i.book_id, i.kind, i.item_id, i.updated_at,
+		CASE WHEN NOT ? AND i.kind = 'book' AND json_extract(i.payload, '$.status') = 'stopped' THEN json_set(i.payload, '$.status', '') ELSE i.payload END
 		FROM sync_items i JOIN books b ON b.id = i.book_id
-		WHERE i.user_id = ? AND i.seq > ? AND (? OR i.kind != 'mark') AND `+accessClause+` ORDER BY i.seq LIMIT ?`,
-		userID, since, marks, userID, userID, limit)
+		WHERE i.user_id = ? AND i.seq > ? AND (? OR i.kind != 'mark') AND (? OR i.kind != 'word')
+		AND (? OR i.kind NOT IN ('review', 'reading')) AND `+accessClause+` ORDER BY i.seq LIMIT ?`,
+		diary, userID, since, marks, words, diary, userID, userID, limit)
 }
 
 func (s *Store) BookHighlights(ctx context.Context, userID int64, bookID string) ([]SyncItem, error) {
 	return s.syncItems(ctx, `SELECT seq, book_id, kind, item_id, updated_at, payload FROM sync_items
 		WHERE user_id = ? AND book_id = ? AND kind = 'highlight' ORDER BY seq`, userID, bookID)
+}
+
+// Word is a kept word (B4.7) with the title of the book it was found in.
+type Word struct {
+	SyncItem
+	BookTitle string `json:"bookTitle"`
+}
+
+// Words lists a user's kept words, newest first.
+func (s *Store) Words(ctx context.Context, userID int64) ([]Word, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT i.seq, i.book_id, i.kind, i.item_id, i.updated_at, i.payload, b.title
+		FROM sync_items i JOIN books b ON b.id = i.book_id
+		WHERE i.user_id = ? AND i.kind = 'word' AND json_extract(i.payload, '$.deleted') IS NOT 1 AND `+accessClause+`
+		ORDER BY json_extract(i.payload, '$.createdAt') DESC, i.seq DESC`, userID, userID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	words := []Word{}
+	for rows.Next() {
+		var word Word
+		var payload string
+		if err := rows.Scan(&word.Seq, &word.BookID, &word.Kind, &word.ID, &word.UpdatedAt, &payload, &word.BookTitle); err != nil {
+			return nil, err
+		}
+		word.Value = json.RawMessage(payload)
+		words = append(words, word)
+	}
+	return words, rows.Err()
 }
 
 func (s *Store) HighlightCount(ctx context.Context, userID int64, bookID string) (int, error) {
@@ -217,4 +264,23 @@ func (s *Store) syncItems(ctx context.Context, query string, args ...any) ([]Syn
 		items = append(items, item)
 	}
 	return items, rows.Err()
+}
+
+// HistoryKey is the server setting that holds Store.History. backup.Restore removes it.
+const HistoryKey = "sync.history"
+
+func (s *Store) loadHistory(ctx context.Context) error {
+	if _, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO server_settings (key, value) VALUES (?, ?)`, HistoryKey, randomID()); err != nil {
+		return err
+	}
+	var err error
+	s.History, err = s.Setting(ctx, HistoryKey)
+	return err
+}
+
+// LatestSeq is the newest cursor the sync feed has given out, to anyone.
+func (s *Store) LatestSeq(ctx context.Context) (int64, error) {
+	var seq int64
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM sqlite_sequence WHERE name = 'sync_items'`).Scan(&seq)
+	return seq, err
 }

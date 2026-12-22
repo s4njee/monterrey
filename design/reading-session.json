@@ -1,0 +1,14 @@
+{
+  "about": "How the readers time reading for statistics (B10.9), shared by the web and the app. A turn is told with the page it shows. Time between turns counts up to idleSeconds. Going forward by up to pageStep pages counts as reading them; a jump doesn't. A session belongs to the day it's read on; past midnight a new one starts. Sessions under leastSeconds aren't sent.",
+  "idleSeconds": 300,
+  "pageStep": 4,
+  "leastSeconds": 10,
+  "cases": [
+    { "name": "steady reading", "turns": [["2026-12-21", 0, 1], ["2026-12-21", 40, 2], ["2026-12-21", 90, 3]], "end": ["2026-12-21", 100], "sessions": [{ "day": "2026-12-21", "seconds": 100, "pages": 2 }] },
+    { "name": "a long pause counts as five minutes", "turns": [["2026-12-21", 0, 1], ["2026-12-21", 5000, 2]], "end": ["2026-12-21", 5010], "sessions": [{ "day": "2026-12-21", "seconds": 310, "pages": 1 }] },
+    { "name": "two pages at a time", "turns": [["2026-12-21", 0, 2], ["2026-12-21", 30, 4], ["2026-12-21", 60, 6]], "end": ["2026-12-21", 60], "sessions": [{ "day": "2026-12-21", "seconds": 60, "pages": 4 }] },
+    { "name": "a jump and turning back aren't pages read", "turns": [["2026-12-21", 0, 1], ["2026-12-21", 20, 90], ["2026-12-21", 40, 89], ["2026-12-21", 60, 90]], "end": ["2026-12-21", 60], "sessions": [{ "day": "2026-12-21", "seconds": 60, "pages": 1 }] },
+    { "name": "past midnight", "turns": [["2026-12-21", 0, 1], ["2026-12-21", 60, 2], ["2026-12-22", 120, 3], ["2026-12-22", 180, 4]], "end": ["2026-12-22", 200], "sessions": [{ "day": "2026-12-21", "seconds": 60, "pages": 1 }, { "day": "2026-12-22", "seconds": 140, "pages": 2 }] },
+    { "name": "a glance", "turns": [["2026-12-21", 0, 1]], "end": ["2026-12-21", 6], "sessions": [] }
+  ]
+}

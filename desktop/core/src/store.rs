@@ -17,10 +17,12 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::cache::Cache;
+use crate::calibre;
 use crate::catalog::{Overlay, Versioned};
 use crate::comic;
 use crate::comic_dates::{Hints, date_all};
 use crate::comic_names;
+use crate::convert::{self, Converter};
 use crate::epub::{Epub, Meta};
 use crate::images::{COVER_SIZES, resize_jpeg};
 use crate::model::{Book, Kind, PageInfo};
@@ -28,10 +30,15 @@ use crate::mounts::Mounts;
 use crate::pdf::{self, ImportResult};
 use crate::profile::{BLOCKED, Profile, ProfileFile};
 use crate::quotes::Quotes;
+use crate::series::Tagged;
 use crate::util::{fingerprint, now_ms, sort_name, sort_title};
 
 #[path = "backup.rs"]
 mod backup;
+#[path = "personal.rs"]
+mod personal;
+
+pub(crate) use personal::{List, ListEntry, UserItem, valid_id};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct LibraryFile {
@@ -39,6 +46,9 @@ struct LibraryFile {
     folders: Vec<PathBuf>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     folder_mounts: BTreeMap<PathBuf, PathBuf>,
+    /// books, comics or manga, where the reader chose (B10.1).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    folder_kinds: BTreeMap<PathBuf, String>,
     #[serde(default)]
     books: BTreeMap<String, Book>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -100,6 +110,9 @@ pub struct BookState {
     pub comic_view_updated_at: i64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bookmark_deletions: BTreeMap<String, i64>,
+    /// The review ("review/") and the times it was read ("reading/<id>") (B10.8).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub diary: BTreeMap<String, SyncItem>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -109,6 +122,39 @@ pub struct ComicView {
     pub direction: String,
     pub fit: String,
     pub zoom: f64,
+    /// Behind the pages (B8.7): theme, black, white, paper or edge; missing in
+    /// views saved before, which follow the reading theme.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub background: String,
+    /// Hide plain white or black borders; the file is never changed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub trim: bool,
+    /// Pages after which the pairs move on by one (B8.8), in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shifts: Vec<u32>,
+    /// A wide page shown alone: whole, split or rotate.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub wide: String,
+    /// A vertical strip's share of the width, in percent (B8.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strip: Option<u8>,
+    /// Brightness, contrast, sharpness and greyscale (B8.10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<PageLook>,
+    /// Each tap moves to the next panel (B8.11).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub panels: bool,
+}
+
+/// For faded scans and e-ink: brightness and contrast in percent from -50 to 50,
+/// sharpness from 0 (off) to 3 (strong).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PageLook {
+    pub brightness: i8,
+    pub contrast: i8,
+    pub sharpness: u8,
+    pub greyscale: bool,
 }
 
 impl ComicView {
@@ -116,6 +162,14 @@ impl ComicView {
         matches!(self.layout.as_str(), "auto" | "single" | "spread" | "scroll")
             && matches!(self.direction.as_str(), "book" | "ltr" | "rtl")
             && matches!(self.fit.as_str(), "page" | "width" | "height" | "original")
+            && matches!(self.background.as_str(), "" | "theme" | "black" | "white" | "paper" | "edge")
+            && matches!(self.wide.as_str(), "" | "whole" | "split" | "rotate")
+            && matches!(self.strip, None | Some(60 | 75 | 100))
+            && self.look.as_ref().is_none_or(|look| {
+                (-50..=50).contains(&look.brightness) && (-50..=50).contains(&look.contrast) && look.sharpness <= 3
+            })
+            && self.shifts.len() <= 10_000
+            && self.shifts.windows(2).all(|pair| pair[0] < pair[1])
             && (1.0..=4.0).contains(&self.zoom)
     }
 }
@@ -148,6 +202,18 @@ struct StateFile {
     /// OPDS catalogs the reader added (SA-1), oldest first. Passwords are in the keychain.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     catalogs: Vec<crate::opds::SavedCatalog>,
+    /// Saved filters, shelves, the order of collections and goals, by "kind/id" (B10.3, B10.5).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    items: BTreeMap<String, UserItem>,
+    /// Reading lists kept on this computer (B10.6).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    lists: BTreeMap<String, List>,
+    /// Time spent reading here (B10.9), by session.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    sessions: BTreeMap<String, personal::Session>,
+    /// When each series was last looked at, so its books stop being new (B10.14).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    series_seen: BTreeMap<String, i64>,
     #[serde(default)]
     seq: i64,
 }
@@ -162,11 +228,21 @@ pub(crate) struct MangaState {
     /// Followed series by AniList id, oldest first.
     #[serde(default)]
     pub(crate) follows: Vec<u32>,
+    /// Followed free comics that are still published (free_comics.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) comics: Vec<ComicFollow>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct ComicFollow {
+    pub(crate) id: String,
+    /// The newest issue the reader knew of: later ones are marked new.
+    pub(crate) seen: u32,
 }
 
 impl MangaState {
     fn is_empty(&self) -> bool {
-        self.country.is_empty() && self.follows.is_empty()
+        self.country.is_empty() && self.follows.is_empty() && self.comics.is_empty()
     }
 }
 
@@ -177,6 +253,7 @@ pub struct Store {
     folder_ops: Mutex<()>,
     state: Mutex<StateFile>,
     pub(crate) quotes: Quotes,
+    converter: Converter,
 }
 
 /// The outcome of scanning a folder.
@@ -193,6 +270,7 @@ pub struct ScanReport {
 
 pub(crate) struct FolderInfo {
     pub path: PathBuf,
+    pub kind: String,
     pub books: usize,
     pub unavailable: Option<String>,
 }
@@ -206,16 +284,33 @@ impl Store {
         if !profile.blocked() && !library.books.is_empty() {
             let _ = quotes.register(library.books.values());
         }
+        let converter = Converter::new(profile.dir().join("converted"));
         let ids = library.books.keys().cloned().collect();
         let aliases = library.books.values().filter_map(|b| b.server_id.clone()).collect();
-        Self {
+        let store = Self {
             cache: Arc::new(Cache::open(cache_dir, ids, aliases, !profile.blocked())),
             profile,
             library: Mutex::new(library),
             folder_ops: Mutex::default(),
             state: Mutex::new(state),
             quotes,
+            converter,
+        };
+        if !store.profile.blocked() {
+            store.keep_searches();
+            store.converter.sweep(&store.books().into_iter().map(|b| b.fingerprint).collect());
         }
+        store
+    }
+
+    /// Calibre's `ebook-convert`, for one that isn't found by itself.
+    pub fn set_ebook_convert(&self, program: Option<PathBuf>) {
+        self.converter.set_program(program);
+    }
+
+    /// The EPUB to read a book from: its file, or the one made of it.
+    pub(crate) fn readable(&self, book: &Book) -> Result<PathBuf, String> {
+        self.converter.readable(&book.path, &book.fingerprint)
     }
 
     pub fn cache_dir(&self) -> &Path {
@@ -257,12 +352,28 @@ impl Store {
 
     pub(crate) fn display_book(&self, mut book: Book) -> Option<Book> {
         let library = self.library.lock().ok()?;
-        decorate(&library, &mut book).then_some(book)
+        let shown = decorate(&library, &mut book);
+        if let Some(folder) = book.folder.clone().filter(|_| shown && book.kind.is_comic()) {
+            read_as(&mut book, &folder_kind(&library, &folder));
+        }
+        shown.then_some(book)
     }
 
     pub(crate) fn display_books(&self) -> Vec<Book> {
         let library = self.library.lock().unwrap_or_else(|e| e.into_inner());
-        library.books.values().cloned().filter_map(|mut book| decorate(&library, &mut book).then_some(book)).collect()
+        let kinds: BTreeMap<&PathBuf, String> = library.folders.iter().map(|f| (f, folder_kind(&library, f))).collect();
+        library
+            .books
+            .values()
+            .cloned()
+            .filter_map(|mut book| {
+                let shown = decorate(&library, &mut book);
+                if let Some(kind) = book.folder.as_ref().and_then(|folder| kinds.get(folder)) {
+                    read_as(&mut book, kind);
+                }
+                shown.then_some(book)
+            })
+            .collect()
     }
 
     pub(crate) fn books_in_directory(&self, path: &Path) -> Vec<Book> {
@@ -369,7 +480,9 @@ impl Store {
                     old.comic_view,
                     old.comic_view_updated_at,
                 );
+                personal::merge_diary(st, old.diary, Some(server_id));
             }
+            personal::relabel(&mut merged, local_id, server_id);
             for members in merged.collections.values_mut() {
                 if let Some(&at) = members.get(local_id) {
                     let e = members.entry(server_id.to_string()).or_insert(at);
@@ -422,7 +535,7 @@ impl Store {
                     legacy.push(book.path.clone());
                 }
             }
-            snapshots.push((path.clone(), count, mount, legacy));
+            snapshots.push((path.clone(), folder_kind(&lib, path), count, mount, legacy));
         }
         let books = lib.books.len();
         let opened = lib.books.values().filter(|b| b.folder.is_none()).count();
@@ -431,9 +544,9 @@ impl Store {
         let mounts = Mounts::read();
         let folders = snapshots
             .into_iter()
-            .map(|(path, books, mount, legacy)| {
+            .map(|(path, kind, books, mount, legacy)| {
                 let unavailable = check_source(&mounts, &path, mount.as_deref(), &legacy).err();
-                FolderInfo { path, books, unavailable }
+                FolderInfo { path, kind, books, unavailable }
             })
             .collect();
         (folders, books, opened)
@@ -449,12 +562,17 @@ impl Store {
         let kind = if meta.is_dir() {
             Kind::ImageFolder
         } else {
-            Kind::from_path(&path).ok_or("Monterrey opens EPUB, PDF, CBZ, CBR, CB7, CBT and folders of images.")?
+            Kind::from_path(&path).ok_or(
+                "Monterrey opens EPUB, PDF, CBZ, CBR, CB7 and CBT files, folders of images, Kindle and FB2 books, and text, Markdown and web pages.",
+            )?
         };
         if !meta.is_file() && !meta.is_dir() {
             return Err("Choose a regular book file.".into());
         }
         let mtime = pdf::modified(&meta);
+        // Calibre's details count with the format's version: newer ones are read again.
+        let sidecar = calibre::version(&path) * calibre::STEPS;
+        let version = kind.version_of(&path) + sidecar;
 
         // Unchanged since the last look: nothing to read.
         if kind != Kind::ImageFolder
@@ -462,11 +580,13 @@ impl Store {
             && let Some(b) = lib.books.values().find(|b| b.path == path)
             && b.size == meta.len()
             && b.mtime == mtime
-            && b.extract_version == kind.extract_version()
+            && b.extract_version == version
             && (folder.is_none() || b.folder.as_deref() == folder)
         {
             return Ok(b.id.clone());
         }
+        let kind = kind.inside(&path);
+        let version = kind.version_of(&path) + sidecar;
         if kind == Kind::Pdf {
             pdf::check_header(&path, meta.len())?;
         }
@@ -484,9 +604,9 @@ impl Store {
         };
         // Same content elsewhere (moved or copied): keep the record, update the path.
         let known = self.library.lock().ok().and_then(|lib| lib.books.get(&id).cloned());
-        if let Some(mut b) = known.filter(|b| {
-            kind != Kind::Pdf && b.kind == kind && b.fingerprint == fp && b.extract_version == kind.extract_version()
-        }) {
+        if let Some(mut b) =
+            known.filter(|b| kind != Kind::Pdf && b.kind == kind && b.fingerprint == fp && b.extract_version == version)
+        {
             b.path = path.clone();
             b.mtime = mtime;
             if folder.is_some() {
@@ -506,7 +626,7 @@ impl Store {
             mtime,
             added_at: now,
             updated_at: now,
-            extract_version: kind.extract_version(),
+            extract_version: version,
             part: String::new(),
             folder: folder.map(Path::to_path_buf),
             title: String::new(),
@@ -515,6 +635,11 @@ impl Store {
             authors: Vec::new(),
             series: String::new(),
             series_index: None,
+            volume: None,
+            chapter: None,
+            special: false,
+            tagged: Tagged::default(),
+            credits: Default::default(),
             year: None,
             month: None,
             date_source: String::new(),
@@ -537,30 +662,49 @@ impl Store {
             remote: false,
             server_id: None,
             local_id: String::new(),
+            series_id: String::new(),
+            library_kind: String::new(),
+            library_id: 0,
+            remote_terms: BTreeMap::new(),
         };
+        let calibre = calibre::beside(&path);
         let cover = match kind {
             Kind::Pdf => {
                 book.title = pdf::filename(&path);
                 book.sort_title = sort_title(&book.title);
+                if let Some(calibre) = &calibre {
+                    calibre.apply(&mut book);
+                    let file = relative_path(&book);
+                    book.place("books", &file);
+                }
                 self.register_pdf(book)?;
+                self.take_rating(&id, calibre.as_ref());
                 return Ok(id);
             }
             Kind::Epub => {
-                let epub = Epub::open(&path)?;
+                let epub = Epub::open(&self.converter.readable(&path, &book.fingerprint)?)?;
                 let m = &epub.meta;
                 book.title = m.title.clone();
                 book.sort_title = m.sort_title.clone();
+                if m.title.starts_with(&book.fingerprint) {
+                    // The EPUB made of it has no title, so its own file names it.
+                    book.title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    book.sort_title = sort_title(&book.title);
+                }
                 book.subtitle = m.subtitle.clone();
                 book.authors = m.authors.clone();
-                book.series = m.series.clone();
-                book.series_index = m.series_index;
                 book.year = m.year;
                 book.language = m.language.clone();
                 book.publisher = m.publisher.clone();
                 book.description = m.description.clone();
-                book.identifiers = m.identifiers.clone();
+                book.identifiers = m.identifiers.iter().filter(|id| !id.starts_with("urn:cafe:")).cloned().collect();
                 book.reading_direction = if m.rtl { "rtl" } else { "ltr" }.into();
                 apply_epub_layout(&mut book, m);
+                if let Some(calibre) = &calibre {
+                    calibre.apply(&mut book);
+                }
+                let file = relative_path(&book);
+                book.place("books", &file);
                 match &m.cover {
                     Some(href) => epub.read(href)?,
                     None => None,
@@ -578,12 +722,18 @@ impl Store {
                 }
                 // One dated issue folder names the comic better than the file does.
                 comic_metadata(&mut book, scanned.info.as_ref(), dated.first().map(|i| i.name()));
+                if let Some(calibre) = &calibre {
+                    calibre.apply(&mut book);
+                    let kind = if book.reading_direction == "rtl" { "manga" } else { "comics" };
+                    let file = relative_path(&book);
+                    book.place(kind, &file);
+                }
                 book.page_count = scanned.pages.len();
                 book.pages = scanned.pages;
                 scanned.cover
             }
         };
-        if let Some(data) = cover {
+        if let Some(data) = calibre::cover(&path).filter(|_| calibre.is_some()).or(cover) {
             book.has_cover = self.write_covers(&id, &data);
         }
         if let Some(old) = self.book(&id) {
@@ -594,7 +744,24 @@ impl Store {
             }
         }
         self.put_book(book)?;
+        self.take_rating(&id, calibre.as_ref());
         Ok(id)
+    }
+
+    /// Takes Calibre's rating for a book its reader hasn't rated or reviewed. One they have
+    /// since cleared stays cleared.
+    fn take_rating(&self, id: &str, calibre: Option<&calibre::CalibreBook>) {
+        let Some(rating) = calibre.map(|c| c.rating).filter(|r| *r > 0) else { return };
+        let rated = |s: &BookState| s.diary.values().any(|item| item.kind == "review");
+        if !self.state.lock().is_ok_and(|s| s.books.get(id).is_some_and(rated)) {
+            let _ = self.put_diary(
+                id,
+                "review",
+                "",
+                now_ms(),
+                serde_json::json!({"deleted": false, "rating": rating, "text": ""}),
+            );
+        }
     }
 
     /// Lists an archive of several issues as one book per issue folder, with ids from
@@ -684,7 +851,7 @@ impl Store {
             if book.folder.is_none() {
                 book.folder.clone_from(&old.folder);
             }
-            if old.mtime == book.mtime && old.size == book.size && old.extract_version == Kind::Pdf.extract_version() {
+            if old.mtime == book.mtime && old.size == book.size && old.extract_version == book.extract_version {
                 book.page_count = old.page_count;
                 book.pages.clone_from(&old.pages);
                 book.pdf_error.clone_from(&old.pdf_error);
@@ -775,6 +942,9 @@ impl Store {
                     book.pdf_title = title.as_deref().and_then(pdf::embedded_title).map(str::to_string);
                     book.title = book.pdf_title.clone().unwrap_or_else(|| pdf::filename(&book.path));
                     book.sort_title = sort_title(&book.title);
+                    if let Some(calibre) = calibre::beside(&book.path) {
+                        calibre.apply(book);
+                    }
                     book.page_count = pages.len();
                     book.pages = pages
                         .into_iter()
@@ -795,7 +965,8 @@ impl Store {
 
     fn save_pdf_cover(&self, book: &mut Book, cover: Option<&str>) {
         book.pdf_cover_checked = true;
-        if let Some(bytes) = cover.and_then(pdf::cover_bytes) {
+        let beside = calibre::beside(&book.path).and_then(|_| calibre::cover(&book.path));
+        if let Some(bytes) = beside.or_else(|| cover.and_then(pdf::cover_bytes)) {
             book.has_cover = self.write_covers(&book.id, &bytes);
             if book.has_cover {
                 book.updated_at = now_ms();
@@ -901,6 +1072,26 @@ impl Store {
         Ok(self.scan_registered_folder(&folder))
     }
 
+    /// Says what a folder holds: books, comics or manga, or "" to go by its books. Its
+    /// books are placed in series again.
+    pub(crate) fn set_folder_kind(&self, folder: &Path, kind: &str) -> Result<(), String> {
+        let _operation = self.folder_ops.lock().map_err(|e| e.to_string())?;
+        self.update_library(|library| {
+            if kind.is_empty() {
+                library.folder_kinds.remove(folder);
+            } else {
+                library.folder_kinds.insert(folder.into(), kind.into());
+            }
+            place_books(library, folder);
+        })
+    }
+
+    /// The kind of each folder in the library.
+    pub(crate) fn folder_kinds(&self) -> BTreeMap<PathBuf, String> {
+        let library = self.library.lock().unwrap_or_else(|e| e.into_inner());
+        library.folders.iter().map(|folder| (folder.clone(), folder_kind(&library, folder))).collect()
+    }
+
     /// Forgets one book (its reading state is kept). Used for removed downloads.
     pub fn remove_book(&self, id: &str) -> Result<(), String> {
         let mut lib = self.library.lock().map_err(|e| e.to_string())?;
@@ -921,6 +1112,7 @@ impl Store {
         let mut next = lib.clone();
         next.folders.retain(|f| f != folder);
         next.folder_mounts.remove(folder);
+        next.folder_kinds.remove(folder);
         next.books.retain(|_, book| {
             if book.folder.as_deref() != Some(folder) {
                 return true;
@@ -1054,11 +1246,13 @@ impl Store {
                 }
             }
         }
-        // Dates for comics whose own names don't give one (PAR-1).
+        // Their places in series, by the kind of the folder (B10.1), then dates for comics
+        // whose own names don't give one (PAR-1).
         let mut dated = lib.clone();
+        let placed = place_books(&mut dated, folder);
         let mut comics: Vec<&mut Book> =
             dated.books.values_mut().filter(|b| b.kind.is_comic() && b.folder.as_deref() == Some(folder)).collect();
-        if date_all(&mut comics, &hints) > 0 {
+        if date_all(&mut comics, &hints) > 0 || placed {
             match self.profile.save(ProfileFile::Library, &dated) {
                 Ok(()) => *lib = dated,
                 Err(error) => report.failed.push((folder.to_path_buf(), error)),
@@ -1093,17 +1287,20 @@ impl Store {
         Ok(out)
     }
 
-    /// Sets the shelf status (Some("") clears it) and/or marks the book opened.
+    /// Sets the shelf status (Some("") clears it) and/or marks the book opened. With
+    /// `diary`, the times it's read are dated too (B10.8).
     pub fn set_status(
         &self,
         id: &str,
         status: Option<&str>,
         opened: bool,
         updated_at: i64,
+        diary: bool,
     ) -> Result<BookState, String> {
         let now = now_ms();
         let at = if updated_at > 0 { updated_at } else { now };
         self.update_state(|s| {
+            let was = s.books.get(id).cloned().unwrap_or_default();
             let st = s.books.entry(id.to_string()).or_default();
             if let Some(status) = status
                 && at >= st.status_updated_at
@@ -1113,19 +1310,34 @@ impl Store {
             }
             if opened && st.last_opened_at.is_none_or(|t| at >= t) {
                 st.last_opened_at = Some(at);
+                // Opening a book that was stopped takes it up again (B10.8).
+                if status.is_none() && st.status == "stopped" && at > st.status_updated_at {
+                    st.status = "reading".into();
+                    st.status_updated_at = at;
+                }
             }
-            st.clone()
+            let out = st.clone();
+            if diary {
+                personal::keep_diary(s, id, &was, at);
+            }
+            out
         })
     }
 
     /// Saves a position if it's newer than the stored one (last write wins).
-    pub fn set_progress(&self, id: &str, progress: Progress) -> Result<Progress, String> {
+    pub fn set_progress(&self, id: &str, progress: Progress, diary: bool) -> Result<Progress, String> {
         self.update_state(|s| {
+            let was = s.books.get(id).cloned().unwrap_or_default();
+            let at = progress.progress_updated_at;
             let st = s.books.entry(id.to_string()).or_default();
             if st.progress.as_ref().is_none_or(|p| progress.progress_updated_at >= p.progress_updated_at) {
                 st.progress = Some(progress);
             }
-            st.progress.clone().unwrap_or_default()
+            let out = st.progress.clone().unwrap_or_default();
+            if diary {
+                personal::keep_diary(s, id, &was, at);
+            }
+            out
         })
     }
 
@@ -1253,6 +1465,14 @@ impl Store {
         })
     }
 
+    /// Follows a series up to the issue `seen`, or stops when there is none.
+    pub(crate) fn follow_comics(&self, id: &str, seen: Option<u32>) -> Result<(), String> {
+        self.update_state(|s| {
+            s.manga.comics.retain(|known| known.id != id);
+            s.manga.comics.extend(seen.map(|seen| ComicFollow { id: id.into(), seen }));
+        })
+    }
+
     /// Adds reading-speed samples and returns (median words per minute, samples kept).
     pub fn add_speed_samples(&self, samples: &[f64]) -> Result<(f64, usize), String> {
         self.update_state(|s| {
@@ -1267,6 +1487,20 @@ impl Store {
     pub fn reading_speed(&self) -> f64 {
         let samples = self.state.lock().map(|s| s.speed_samples.clone()).unwrap_or_default();
         if samples.len() < 10 { 250.0 } else { median(&samples) }
+    }
+
+    /// Forgets which highlights, readings and collection members were deleted in the books
+    /// `of` picks, so a restored server's copies of them show again.
+    pub(crate) fn forget_deletions(&self, of: &dyn Fn(&str) -> bool) -> Result<(), String> {
+        self.update_state(|s| {
+            for (_, st) in s.books.iter_mut().filter(|(id, _)| of(id)) {
+                st.highlights.retain(|_, item| item.value["deleted"] != true);
+                st.diary.retain(|_, item| item.value["deleted"] != true);
+            }
+            for members in s.collection_deletions.values_mut() {
+                members.retain(|id, _| !of(id));
+            }
+        })
     }
 
     pub fn collections(&self) -> BTreeMap<String, BTreeMap<String, i64>> {
@@ -1289,18 +1523,24 @@ fn median(values: &[f64]) -> f64 {
     v[v.len() / 2]
 }
 
-/// Comic metadata from ComicInfo.xml, else guessed from the file name (as on the server).
+/// What a later version reads of an EPUB: its layout, and who and what it names.
 fn apply_epub_layout(book: &mut Book, meta: &Meta) {
     book.fixed_layout = meta.fixed_layout;
-    book.extract_version = Kind::Epub.extract_version();
+    book.extract_version = Kind::Epub.version_of(&book.path);
     book.page_count = meta.page_count;
     book.word_count = meta.word_count;
     book.spine.clone_from(&meta.spine);
     book.toc.clone_from(&meta.toc);
+    book.credits.clone_from(&meta.credits);
+    book.tagged = Tagged {
+        series: meta.series.clone(),
+        number: meta.series_index.map(|n| n.to_string()).unwrap_or_default(),
+        ..Tagged::default()
+    };
 }
 
-/// A comic's title, series and cover date from its name and ComicInfo.xml, by the
-/// server's rules (server/internal/library/extract.go comicBook).
+/// A comic's title, series, credits and cover date from its name and ComicInfo.xml, by
+/// the server's rules (server/internal/library/extract.go comicBook).
 fn comic_metadata(book: &mut Book, info: Option<&comic::ComicInfo>, issue: Option<&str>) {
     let stem = match issue {
         Some(folder) => folder.to_string(),
@@ -1309,41 +1549,27 @@ fn comic_metadata(book: &mut Book, info: Option<&comic::ComicInfo>, issue: Optio
             .unwrap_or_default(),
     };
     let name = comic_names::parse(&stem);
-    book.title = if name.title.is_empty() { stem.clone() } else { name.title.clone() };
-    book.series = name.series.clone();
-    book.series_index = if name.series.is_empty() { None } else { name.index() };
-    if book.series.is_empty()
-        && let Some((series, number)) = guess_series(&stem)
-    {
-        book.series = series;
-        book.series_index = number.parse().ok();
-    }
     (book.year, book.month, book.date_source) = (None, None, String::new());
     if name.year > 0 {
         book.year = Some(name.year);
         book.month = (name.month > 0).then_some(name.month);
         book.date_source = if name.year_tag { "year" } else { "name" }.into();
     }
+    book.tagged = Tagged::default();
     if let Some(info) = info {
-        if !info.series.is_empty() {
-            book.series = info.series.clone();
-        }
-        if let Ok(n) = info.number.trim().parse() {
-            book.series_index = Some(n);
-        }
-        if !info.title.is_empty() || (!info.series.is_empty() && !info.number.is_empty()) {
-            book.title = match (info.title.is_empty(), info.series.is_empty(), info.number.is_empty()) {
-                (false, false, false) => format!("{} #{}: {}", info.series, info.number, info.title),
-                (false, _, _) => info.title.clone(),
-                _ => format!("{} #{}", info.series, info.number),
-            };
-        }
+        book.tagged = Tagged {
+            series: info.series.clone(),
+            number: info.number.trim().into(),
+            volume: info.volume.trim().into(),
+            format: info.format.trim().into(),
+            title: info.title.clone(),
+            folder: String::new(),
+        };
+        book.credits = info.credits.clone();
         book.description = info.summary.clone();
-        for credit in [&info.writer, &info.penciller] {
-            for name in credit.split(',').map(str::trim).filter(|n| !n.is_empty()) {
-                if !book.authors.iter().any(|a| a == name) {
-                    book.authors.push(name.to_string());
-                }
+        for name in info.credits.writers.iter().chain(&info.credits.pencillers) {
+            if !book.authors.contains(name) {
+                book.authors.push(name.clone());
             }
         }
         if let Some(year) = info.year {
@@ -1355,7 +1581,65 @@ fn comic_metadata(book: &mut Book, info: Option<&comic::ComicInfo>, issue: Optio
             book.reading_direction = "rtl".into();
         }
     }
-    book.sort_title = sort_title(&book.title);
+    if let Some(folder) = issue.filter(|_| book.part.is_empty()) {
+        book.tagged.folder = folder.into();
+    }
+    // The folder's own kind places it again when its scan is done.
+    let kind = if book.reading_direction == "rtl" { "manga" } else { "comics" };
+    let file = relative_path(book);
+    book.place(kind, &file);
+}
+
+/// A book's path in its library folder, with `/` between folders; only its name for a
+/// file opened on its own.
+fn relative_path(book: &Book) -> String {
+    let inside = book.folder.as_deref().and_then(|folder| book.path.strip_prefix(folder).ok());
+    let path = inside.or_else(|| book.path.file_name().map(Path::new)).unwrap_or(&book.path);
+    path.iter().map(|part| part.to_string_lossy()).collect::<Vec<_>>().join("/")
+}
+
+/// What a folder holds, which picks how its comics are placed in series and whether it
+/// shows series or books: the reader's choice, or else what most of its books are and
+/// whether it's called Manga.
+fn folder_kind(library: &LibraryFile, folder: &Path) -> String {
+    if let Some(kind) = library.folder_kinds.get(folder) {
+        return kind.clone();
+    }
+    let (mut books, mut comics, mut rtl) = (0, 0, 0);
+    for book in library.books.values().filter(|b| b.folder.as_deref() == Some(folder)) {
+        books += 1;
+        if book.kind.is_comic() {
+            comics += 1;
+            rtl += usize::from(book.reading_direction == "rtl");
+        }
+    }
+    let named_manga = folder.file_name().is_some_and(|name| name.to_string_lossy().to_lowercase().contains("manga"));
+    if comics * 2 <= books {
+        "books"
+    } else if rtl * 2 > comics || named_manga {
+        "manga"
+    } else {
+        "comics"
+    }
+    .into()
+}
+
+/// Places a folder's books in series by its kind. Returns whether any changed. A book
+/// read by an older version is left as it is until it's read again.
+fn place_books(library: &mut LibraryFile, folder: &Path) -> bool {
+    let kind = folder_kind(library, folder);
+    let mut changed = false;
+    for book in library.books.values_mut().filter(|b| b.folder.as_deref() == Some(folder)) {
+        if book.extract_version < book.kind.extract_version() {
+            continue;
+        }
+        let place = |b: &Book| (b.title.clone(), b.series.clone(), b.series_index, b.volume, b.chapter, b.special);
+        let before = place(book);
+        let file = relative_path(book);
+        book.place(&kind, &file);
+        changed |= place(book) != before;
+    }
+    changed
 }
 
 /// An issue's fingerprint: the file's, or for an issue folder in an archive of
@@ -1368,24 +1652,20 @@ fn part_fingerprint(fingerprint: &str, part: &str) -> String {
     digest.iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 
-/// "Akira 01" -> ("Akira", "01"): a trailing number after a name.
-fn guess_series(stem: &str) -> Option<(String, String)> {
-    let stem = stem.trim();
-    let digits = stem.chars().rev().take_while(|c| c.is_ascii_digit()).count();
-    if digits == 0 || digits == stem.len() {
-        return None;
-    }
-    let (name, number) = stem.split_at(stem.len() - digits);
-    let name = name.trim_end_matches(|c: char| c.is_whitespace() || c == '#' || c == '-' || c == '_').trim();
-    (!name.is_empty()).then(|| (name.to_string(), number.to_string()))
-}
-
 fn owning_folder<'a>(folders: &'a [PathBuf], file: &Path) -> Option<&'a Path> {
     folders
         .iter()
         .filter(|folder| file.starts_with(folder))
         .max_by_key(|folder| folder.as_os_str().len())
         .map(PathBuf::as_path)
+}
+
+/// A comic in a manga folder reads right to left, whatever its file says: taggers often
+/// write "No" by default (the server's Book.Direction).
+fn read_as(book: &mut Book, kind: &str) {
+    if kind == "manga" && book.kind.is_comic() {
+        book.reading_direction = "rtl".into();
+    }
 }
 
 fn decorate(library: &LibraryFile, book: &mut Book) -> bool {
@@ -1552,6 +1832,13 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, failed: &mut Vec<(PathBuf, String)>,
         } else if kind.is_file()
             && let Some(format) = Kind::from_path(&path)
         {
+            // Notes and web pages among books aren't books, unless they're opened by hand. A
+            // Kindle copy beside an EPUB is the same book.
+            match convert::group(&path) {
+                Some(convert::Group::Text) => continue,
+                Some(convert::Group::Kindle) if convert::has_better(&path) => continue,
+                _ => {}
+            }
             match e.metadata() {
                 // Empty comics stay in: the scan reads them as placeholders that date others.
                 Ok(meta) if format == Kind::Pdf || format.is_comic() || meta.len() > 0 => out.push(path),
@@ -1587,12 +1874,12 @@ mod tests {
             progress_updated_at: at,
             device_name: String::new(),
         };
-        store.set_progress("local", p(10)).unwrap();
-        store.set_status("local", Some("reading"), true, 10).unwrap();
+        store.set_progress("local", p(10), false).unwrap();
+        store.set_status("local", Some("reading"), true, 10, false).unwrap();
         store.put_highlight("local", "h1", 10, serde_json::json!({"note": "here"})).unwrap();
         let bookmark = store.add_bookmark("local", serde_json::json!({"href": "chapter.xhtml"})).unwrap();
         store.set_collection("local", "Shelf", false, 10).unwrap();
-        store.set_progress("server", p(20)).unwrap();
+        store.set_progress("server", p(20), false).unwrap();
         store.put_highlight("server", "h1", 5, serde_json::json!({"note": "older"})).unwrap();
         store.link_server_id("local", "server").unwrap();
         let st = store.state("server");
@@ -1604,13 +1891,5 @@ mod tests {
         assert!(store.bookmarks("local").is_empty());
         assert!(store.collections()["Shelf"].contains_key("server"));
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn series_from_name() {
-        assert_eq!(guess_series("Akira 01"), Some(("Akira".into(), "01".into())));
-        assert_eq!(guess_series("Saga #12"), Some(("Saga".into(), "12".into())));
-        assert_eq!(guess_series("1984"), None);
-        assert_eq!(guess_series("Watchmen"), None);
     }
 }

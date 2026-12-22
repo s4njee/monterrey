@@ -12,7 +12,9 @@ import '../data/session.dart';
 import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
+import 'comic_bookmarks_page.dart';
 import 'reader_page.dart';
+import 'words_page.dart';
 
 /// Highlights and notes from every book on one page, with search, a filter by
 /// book, and an export of all of them as Markdown files in a zip (PR-12).
@@ -150,6 +152,27 @@ class _AllNotesPageState extends State<AllNotesPage> {
                             child: Text(
                               'Notes',
                               style: Theme.of(context).textTheme.displayLarge,
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.style_outlined),
+                            tooltip: 'Words you looked up',
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => WordsPage(session: session),
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            icon: const Icon(
+                              Icons.collections_bookmark_outlined,
+                            ),
+                            tooltip: 'Comic bookmarks',
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    ComicBookmarksPage(session: session),
+                              ),
                             ),
                           ),
                           if (notes != null && notes.isNotEmpty)

@@ -3,7 +3,7 @@
 use std::io::{self, Write};
 use std::path::Path;
 
-use monterrey_core::Response;
+use monterrey_core::{Core, Response};
 use serde::Deserialize;
 use serde_json::json;
 use tauri::{AppHandle, Manager, Url};
@@ -17,18 +17,100 @@ struct Lookup {
 
 impl Lookup {
     fn url(&self) -> Option<Url> {
-        if !(2..=3).contains(&self.edition.len())
-            || !self.edition.bytes().all(|b| b.is_ascii_lowercase())
-            || self.term.encode_utf16().count() > 60
-            || self.term.split_whitespace().count() > 4
-            || !self.term.chars().any(char::is_alphabetic)
-            || self.term.chars().any(char::is_control)
-        {
+        if !self.valid_term() || !language(&self.edition) {
             return None;
         }
         let mut url = Url::parse(&format!("https://{}.wiktionary.org/w/index.php", self.edition)).ok()?;
         url.query_pairs_mut().append_pair("search", &self.term);
         Some(url)
+    }
+
+    /// The word in macOS's Dictionary app.
+    #[cfg(any(target_os = "macos", test))]
+    fn dictionary_app(&self) -> Option<Url> {
+        self.valid_term().then(|| Url::parse(&format!("dict://{}", encode(&self.term))).ok())?
+    }
+
+    fn valid_term(&self) -> bool {
+        !(self.term.encode_utf16().count() > 60
+            || self.term.split_whitespace().count() > 4
+            || !self.term.chars().any(char::is_alphabetic)
+            || self.term.chars().any(char::is_control))
+    }
+}
+
+/// A two or three letter language, as the web readers send it.
+fn language(tag: &str) -> bool {
+    (2..=3).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_lowercase())
+}
+
+/// As JavaScript's encodeURIComponent.
+fn encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' => char::from(b).to_string(),
+            b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => char::from(b).to_string(),
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
+struct Translate {
+    service: String,
+    text: String,
+    to: String,
+}
+
+impl Translate {
+    /// A translation service's page for the text (B4.6). The services are the
+    /// ones in design/lookup.json; the page only names one.
+    fn url(&self) -> Option<Url> {
+        let to = &self.to;
+        if !language(to) || self.text.trim().is_empty() || self.text.encode_utf16().count() > 1500 {
+            return None;
+        }
+        let text = encode(&self.text);
+        let address = match self.service.as_str() {
+            "google" => format!("https://translate.google.com/?sl=auto&tl={to}&op=translate&text={text}"),
+            "deepl" => format!("https://www.deepl.com/translator#auto/{to}/{text}"),
+            "bing" => format!("https://www.bing.com/translator?from=auto&to={to}&text={text}"),
+            _ => return None,
+        };
+        Url::parse(&address).ok()
+    }
+}
+
+/// Opens a translation service with the selected text. The page asked the
+/// reader before the first time.
+pub(crate) fn translate(body: &[u8]) -> Response {
+    let Some(url) = serde_json::from_slice::<Translate>(body).ok().and_then(|translate| translate.url()) else {
+        return Response::error(400, "Choose a passage to translate.");
+    };
+    if open_browser(&url) {
+        Response::no_content()
+    } else {
+        Response::error(500, "Monterrey could not open your default browser.")
+    }
+}
+
+/// Adds a StarDict dictionary the reader picks (B4.6).
+pub(crate) fn pick_dictionary(app: &AppHandle, label: &str, core: &Core) -> Response {
+    let Some(window) = app.get_webview_window(label) else {
+        return Response::error(400, "Open a Monterrey window to add a dictionary.");
+    };
+    let picked = app
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("Add a StarDict dictionary")
+        .add_filter("StarDict dictionaries", &["zip", "gz", "tgz", "bz2", "tbz2", "xz", "txz", "tar", "ifo"])
+        .blocking_pick_file();
+    let Some(picked) = picked else { return Response::json(&serde_json::Value::Null) };
+    let Ok(path) = picked.into_path() else { return Response::error(400, "Choose a local dictionary file.") };
+    match core.dictionaries.add(&path) {
+        Ok(info) => Response::json(&json!(info)),
+        Err(error) => Response::error(400, &error),
     }
 }
 
@@ -52,8 +134,33 @@ pub(crate) fn open_manga(body: &[u8]) -> Response {
     }
 }
 
+/// Opens the licence or the source of a shelf of free comics, from the built-in list.
+pub(crate) fn open_comics(body: &[u8]) -> Response {
+    #[derive(Deserialize)]
+    struct Open {
+        id: String,
+        licence: bool,
+    }
+    let link = serde_json::from_slice::<Open>(body)
+        .ok()
+        .and_then(|open| monterrey_core::free_comics::link(&open.id, open.licence));
+    let Some(url) = link.and_then(|link| Url::parse(link).ok()) else {
+        return Response::error(404, "Those comics aren't on the Manga page.");
+    };
+    if open_browser(&url) {
+        Response::no_content()
+    } else {
+        Response::error(500, "Monterrey could not open your default browser.")
+    }
+}
+
 pub(crate) fn lookup(body: &[u8]) -> Response {
-    let Some(url) = serde_json::from_slice::<Lookup>(body).ok().and_then(|lookup| lookup.url()) else {
+    let lookup = serde_json::from_slice::<Lookup>(body).ok();
+    #[cfg(target_os = "macos")]
+    if lookup.as_ref().and_then(Lookup::dictionary_app).is_some_and(|url| open_browser(&url)) {
+        return Response::no_content();
+    }
+    let Some(url) = lookup.and_then(|lookup| lookup.url()) else {
         return Response::error(400, "Choose a word or short phrase to look up.");
     };
     if open_browser(&url) {
@@ -104,25 +211,64 @@ pub(crate) fn export(app: &AppHandle, label: &str, body: &[u8]) -> Response {
     let Ok(notes) = serde_json::from_slice::<Notes>(body) else {
         return Response::error(400, "Markdown export needs a title and notes.");
     };
+    save(app, label, "Save notes as Markdown", &export_name(&notes.title), ("Markdown", "md"), &notes.markdown)
+}
+
+/// Saves the kept words for Anki (B4.7).
+pub(crate) fn export_words(app: &AppHandle, label: &str, body: &[u8]) -> Response {
+    #[derive(Deserialize)]
+    struct Words {
+        csv: String,
+    }
+    let Ok(words) = serde_json::from_slice::<Words>(body) else {
+        return Response::error(400, "There are no words to export.");
+    };
+    save(app, label, "Save words for Anki", "Cafe words.csv", ("CSV", "csv"), &words.csv)
+}
+
+/// Saves the reader's own statistics as CSV (B10.9).
+pub(crate) fn export_stats(app: &AppHandle, label: &str, core: &Core, body: &[u8]) -> Response {
+    #[derive(Deserialize)]
+    struct Export {
+        of: String,
+        /// The page writes the reading history itself (B11.8).
+        #[serde(default)]
+        csv: String,
+    }
+    let Ok(export) = serde_json::from_slice::<Export>(body) else {
+        return Response::error(400, "Choose what to export.");
+    };
+    if export.of == "history" {
+        return save(app, label, "Save your reading history", "Cafe reading history.csv", ("CSV", "csv"), &export.csv);
+    }
+    let csv = match core.export_stats(&export.of) {
+        Ok(csv) => String::from_utf8_lossy(&csv).into_owned(),
+        Err(error) => return Response::error(400, &error),
+    };
+    let name = if export.of == "finished" { "Cafe books finished.csv" } else { "Cafe reading.csv" };
+    save(app, label, "Save your reading", name, ("CSV", "csv"), &csv)
+}
+
+fn save(app: &AppHandle, label: &str, title: &str, name: &str, kind: (&str, &str), text: &str) -> Response {
     let Some(window) = app.get_webview_window(label) else {
-        return Response::error(400, "Open a reader window to save your notes.");
+        return Response::error(400, "Open a Monterrey window to save this file.");
     };
     let file = app
         .dialog()
         .file()
         .set_parent(&window)
-        .set_title("Save notes as Markdown")
-        .set_file_name(export_name(&notes.title))
-        .add_filter("Markdown", &["md"])
+        .set_title(title)
+        .set_file_name(name)
+        .add_filter(kind.0, &[kind.1])
         .blocking_save_file();
     let Some(file) = file else {
         return Response::json(&json!({ "saved": false }));
     };
     let Ok(path) = file.into_path() else {
-        return Response::error(400, "Choose a local file to save your notes.");
+        return Response::error(400, "Choose a local file to save to.");
     };
-    if write_export(&path, notes.markdown.as_bytes()).is_err() {
-        return Response::error(500, "Monterrey could not save your notes. Try another location.");
+    if write_export(&path, text.as_bytes()).is_err() {
+        return Response::error(500, "Monterrey could not save that file. Try another location.");
     }
     Response::json(&json!({ "saved": true }))
 }
@@ -170,6 +316,30 @@ mod tests {
         for term in ["123", "", "one two three four five", "hi\nthere", &"a".repeat(61)] {
             assert!(Lookup { edition: action.edition.clone(), term: term.into() }.url().is_none());
         }
+    }
+
+    #[test]
+    fn translation_and_dictionary_addresses_are_made_here() {
+        let spec: serde_json::Value = serde_json::from_str(include_str!("../../../design/lookup.json")).unwrap();
+        let mut checked = 0;
+        for case in spec["translateUrl"].as_array().unwrap() {
+            let to = case["to"].as_str().unwrap_or_default();
+            if !language(to) {
+                continue; // The page sends a plain language.
+            }
+            let field = |name: &str| case[name].as_str().unwrap_or_default().to_owned();
+            let action = Translate { service: field("service"), text: field("text"), to: to.into() };
+            assert_eq!(action.url().map(String::from).as_deref(), case["url"].as_str(), "{}", case["name"]);
+            checked += 1;
+        }
+        assert!(checked > 1);
+        for (text, to) in [(" ".to_owned(), "en"), ("a".repeat(1501), "en"), ("a".into(), "en&x=1"), ("a".into(), "EN")]
+        {
+            assert!(Translate { service: "google".into(), text, to: to.into() }.url().is_none());
+        }
+        let word = |term: &str| Lookup { edition: "en".into(), term: term.into() };
+        assert_eq!(word("fox’s den/?#").dictionary_app().unwrap().as_str(), "dict://fox%E2%80%99s%20den%2F%3F%23");
+        assert!(word("one\ntwo").dictionary_app().is_none());
     }
 
     #[test]

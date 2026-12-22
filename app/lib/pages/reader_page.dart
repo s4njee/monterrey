@@ -1,20 +1,24 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_readium/flutter_readium.dart'
-    show Locator, TextSearchResult;
+    show Locator, ReadiumReaderWidget, TextSearchResult;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../data/api.dart';
+import '../data/dictionaries.dart';
 import '../data/models.dart';
 import '../data/reading_marks.dart';
+import '../data/reading_session.dart';
 import '../data/reading_settings.dart';
 import '../data/reading_sync.dart';
 import '../data/sync_journal.dart';
 import '../data/session.dart';
 import '../reader/comic_engine.dart';
+import '../reader/page_grid.dart';
 import '../reader/epub_check.dart';
 import '../reader/epub_engine.dart';
 import '../reader/footnotes.dart';
@@ -22,21 +26,26 @@ import '../reader/go_to_page.dart';
 import '../reader/image_viewer.dart';
 import '../reader/jump_back.dart';
 import '../reader/lookup.dart';
+import '../reader/pdf_crop.dart';
 import '../reader/pdf_engine.dart';
 import '../reader/reader_brightness.dart';
 import '../reader/reader_clock.dart';
 import '../reader/reader_engine.dart';
+import '../reader/reader_keys.dart';
 import '../reader/rotation_lock.dart';
 import '../reader/screen_awake.dart';
 import '../reader/spreads.dart';
+import '../reader/page_mouse.dart';
 import '../reader/tap_zones.dart';
 import '../theme/paper_theme.dart';
 import 'common.dart';
 import 'book_search_sheet.dart';
 import 'highlight_editor.dart';
+import 'pdf_text_page.dart';
 import 'reader_side_panel.dart';
 import 'reading_marks_sheet.dart';
 import 'reading_settings_sheet.dart';
+import 'word_panel.dart';
 import '../build_info.dart';
 
 class ReaderPage extends StatefulWidget {
@@ -46,6 +55,7 @@ class ReaderPage extends StatefulWidget {
     required this.book,
     this.chapter,
     this.startAt,
+    this.order = '',
     this.restart = false,
     this.streamComic = false,
   });
@@ -56,6 +66,10 @@ class ReaderPage extends StatefulWidget {
 
   /// Opens at this Locator (e.g. a note's passage) instead of the saved position.
   final Json? startAt;
+
+  /// What the book was opened from, for the one after it (B10.2): a decade's or
+  /// a reading list's query, or '' for its series.
+  final String order;
   final bool restart;
   final bool streamComic;
 
@@ -111,16 +125,32 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// The system text scale (Dynamic Type, Android font size): the text size
   /// until the reader picks one (backlog R2.1).
   double get _textScale => MediaQuery.textScalerOf(context).scale(1);
-  PaperColors get _readerColors => session.reading.palette(
+  PaperColors get _readerColors => session.readingNow.palette(
     night: _appNight,
     highContrast: _highContrast,
     accent: session.accent,
   );
   ReadingSettings? _appliedReading;
+  bool? _appliedBold;
+
+  /// Whether books are drawn bolder: the system's Bold Text, unless the reader
+  /// turned following it off (B3.2).
+  bool get _boldText =>
+      MediaQuery.boldTextOf(context) && session.followBoldText;
 
   /// The panel beside the page on a wide screen, if one is open (R1.1,
   /// TAB-9). One at a time.
   _Panel? _panel;
+
+  /// The reader's keys (B5.1): the page takes them unless something in it, the
+  /// panel or a text field, has the keyboard.
+  final _keys = FocusScopeNode(debugLabel: 'reader');
+  final _panelKeys = FocusScopeNode(debugLabel: 'reader panel');
+  final _systemShortcuts = SystemShortcuts();
+  DateTime _repeatedAt = DateTime(0);
+
+  /// The tab Contents, Bookmarks or Notes opens on.
+  ReadingMarksTab? _marksTab;
 
   /// The last search, so the search panel opens on it again, and how many
   /// times a search for selected text has started it afresh.
@@ -154,6 +184,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Set<String> _bookmarkAnchors = {};
   int _marksRequest = 0;
 
+  /// The book after this one, looked for as the end nears, and whether it was.
+  Book? _next;
+  bool _nextAsked = false;
+
+  /// Time spent reading, for the reader's statistics (B10.9), saved as it grows.
+  final _clock = SessionClock(newReadingMarkId);
+  DateTime _clockSaved = DateTime.now();
+
   // Reading-speed sampling: the page and time of the last forward page turn.
   int? _samplePosition;
   DateTime? _sampleAt;
@@ -166,6 +204,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     session.syncUpdates.addListener(_refreshHighlights);
     session.readingMarksUpdates.addListener(_refreshBookmarks);
     session.addListener(_sessionChanged);
+    FocusManager.instance.addListener(_listShortcuts);
     unawaited(_refreshBookmarks());
     unawaited(
       (_lockWorks ??= rotationLockWorks()).then((works) {
@@ -177,7 +216,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   // Settings can change from the sheet or arrive from another device.
   void _sessionChanged() {
     if (!mounted || _closing) return;
-    if (session.reading == _appliedReading) {
+    if (session.readingNow == _appliedReading && _boldText == _appliedBold) {
       if ((session.readerClock, _brightnessValue) != _deviceLooks) {
         setState(() {});
       }
@@ -189,7 +228,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   /// The brightness set for the page theme in use, or null for the system's.
   double? get _brightnessValue =>
-      session.readerBrightness[session.reading.shownTheme(night: _appNight)];
+      session.readerBrightness[session.readingNow.shownTheme(night: _appNight)];
 
   /// Locks or unlocks the rotation for this book, in the orientation the
   /// tablet is in now (TAB-6).
@@ -232,6 +271,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       _started = true;
       unawaited(_open());
     } else {
+      _updateSystemBars(); // the window may have been split, or made whole
       _applyPreferences();
     }
   }
@@ -268,6 +308,46 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           _account,
           '$prefix.direction',
         );
+        final background = await session.local.setting(
+          _account,
+          '$prefix.background',
+        );
+        final trim = await session.local.setting(_account, '$prefix.trim');
+        final fit = await session.local.setting(_account, '$prefix.fit');
+        final shifts = await session.local.setting(_account, '$prefix.shifts');
+        final wide = await session.local.setting(_account, '$prefix.wide');
+        final strip = await session.local.setting(_account, '$prefix.strip');
+        final look = await session.local.setting(_account, '$prefix.look');
+        final panelMode = await session.local.setting(
+          _account,
+          '$prefix.panels',
+        );
+        // A direction chosen for one volume covers its series (B8.5).
+        final seriesKey = comicSeriesKey(ready);
+        final seriesDirection = seriesKey == null
+            ? null
+            : await session.local.setting(_account, seriesKey);
+        var chosen = comicDirection(direction, seriesDirection);
+        // So do its layout and fit, for a volume not yet given its own (B8.1).
+        final seriesPages = seriesKey == null || pages != null
+            ? null
+            : await session.local.setting(_account, '$seriesKey.pages');
+        final seriesFit = seriesKey == null || fit != null
+            ? null
+            : await session.local.setting(_account, '$seriesKey.fit');
+        final opensWith = comicOpening(
+          pages: pages,
+          legacy: legacy,
+          fit: fit,
+          seriesPages: seriesPages,
+          seriesFit: seriesFit,
+        );
+        Future<void> rememberForSeries(String key, String value) async {
+          if (seriesKey != null) {
+            await session.local.setSetting(_account, '$seriesKey.$key', value);
+          }
+        }
+
         if (!mounted || _closing) return;
         final engine = ComicEngine(
           book: ready,
@@ -275,6 +355,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           changed: _changed,
           streaming: streaming,
           pageTurn: () => session.pageTurn,
+          tapZones: () => session.tapZones,
           preferencesChanged: (layout, direction) async {
             try {
               await session.local.setSetting(
@@ -282,10 +363,53 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 '$prefix.pages',
                 layout.name,
               );
+              await rememberForSeries('pages', layout.name);
               await session.local.setSetting(
                 _account,
                 '$prefix.direction',
                 direction.name,
+              );
+              if (seriesKey != null && direction != chosen) {
+                chosen = direction;
+                await session.local.setSetting(
+                  _account,
+                  seriesKey,
+                  direction == ComicDirection.publication ? '' : direction.name,
+                );
+              }
+            } catch (_) {
+              if (mounted) {
+                setState(() => _notice = 'Could not save the comic settings.');
+              }
+            }
+          },
+          layout: opensWith.$1,
+          direction: chosen,
+          fit: opensWith.$2,
+          shifts: {
+            for (final page in (shifts ?? '').split(',')) ?int.tryParse(page),
+          },
+          wide: WidePages.saved(wide),
+          strip: stripWidths.contains(int.tryParse(strip ?? ''))
+              ? int.parse(strip!)
+              : null,
+          look: PageLook.parse(look),
+          panelMode: panelMode == 'true',
+          panelModeChanged: (on) async {
+            try {
+              await session.local.setSetting(_account, '$prefix.panels', '$on');
+            } catch (_) {
+              if (mounted) {
+                setState(() => _notice = 'Could not save the comic settings.');
+              }
+            }
+          },
+          lookChanged: (look) async {
+            try {
+              await session.local.setSetting(
+                _account,
+                '$prefix.look',
+                look.saved(),
               );
             } catch (_) {
               if (mounted) {
@@ -293,11 +417,63 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               }
             }
           },
-          layout: ComicLayout.saved(pages, legacy),
-          direction: ComicDirection.values.firstWhere(
-            (value) => value.name == direction,
-            orElse: () => ComicDirection.publication,
-          ),
+          stripChanged: (strip) async {
+            try {
+              await session.local.setSetting(
+                _account,
+                '$prefix.strip',
+                '$strip',
+              );
+            } catch (_) {
+              if (mounted) {
+                setState(() => _notice = 'Could not save the comic settings.');
+              }
+            }
+          },
+          spreadsChanged: (shifts, wide) async {
+            try {
+              await session.local.setSetting(
+                _account,
+                '$prefix.shifts',
+                (shifts.toList()..sort()).join(','),
+              );
+              await session.local.setSetting(
+                _account,
+                '$prefix.wide',
+                wide.name,
+              );
+            } catch (_) {
+              if (mounted) {
+                setState(() => _notice = 'Could not save the comic settings.');
+              }
+            }
+          },
+          fitChanged: (fit) async {
+            try {
+              await session.local.setSetting(_account, '$prefix.fit', fit.name);
+              await rememberForSeries('fit', fit.name);
+            } catch (_) {
+              if (mounted) {
+                setState(() => _notice = 'Could not save the comic settings.');
+              }
+            }
+          },
+          background: ComicBackground.saved(background),
+          trim: trim == 'true',
+          framingChanged: (background, trim) async {
+            try {
+              await session.local.setSetting(
+                _account,
+                '$prefix.background',
+                background.name,
+              );
+              await session.local.setSetting(_account, '$prefix.trim', '$trim');
+            } catch (_) {
+              if (mounted) {
+                setState(() => _notice = 'Could not save the comic settings.');
+              }
+            }
+          },
         );
         opening = engine;
         await engine.open(
@@ -308,6 +484,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       } else if (ready.pdf) {
         final key = 'pdf.${ready.id}.layout';
         final layout = await session.local.setting(_account, key);
+        final fitKey = 'pdf.${ready.id}.fit';
+        final fit = await session.local.setting(_account, fitKey);
+        final cropKey = 'pdf.${ready.id}.crop';
+        final crop = await session.local.setting(_account, cropKey);
         if (!mounted || _closing) return;
         final engine = PdfEngine(
           book: ready,
@@ -319,6 +499,36 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             orElse: () => PdfPageLayout.paginated,
           ),
           pageTurn: () => session.pageTurn,
+          tapZones: () => session.tapZones,
+          fit: PdfPageFit.values.asNameMap()[fit] ?? PdfPageFit.page,
+          selected: _selection,
+          highlightTapped: _highlightTapped,
+          ownLookUp:
+              Platform.isIOS &&
+              (Dictionaries.instance.kept.isNotEmpty || session.keepWords),
+          crop: _savedCrop(crop),
+          cropChanged: (crop) async {
+            try {
+              await session.local.setSetting(
+                _account,
+                cropKey,
+                jsonEncode(crop.toJson()),
+              );
+            } catch (_) {
+              if (mounted) {
+                setState(() => _notice = 'Could not save the PDF settings.');
+              }
+            }
+          },
+          fitChanged: (fit) async {
+            try {
+              await session.local.setSetting(_account, fitKey, fit.name);
+            } catch (_) {
+              if (mounted) {
+                setState(() => _notice = 'Could not save the PDF settings.');
+              }
+            }
+          },
           layoutChanged: (layout) async {
             try {
               await session.local.setSetting(_account, key, layout.name);
@@ -330,7 +540,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           },
         );
         opening = engine;
+        await engine.preferences(_readerColors, session.readingNow, _textScale);
         await engine.open(file!, widget.chapter, widget.restart);
+        await engine.setHighlights(session.highlights(ready.id));
       } else {
         if (file != null && await epubProtected(file.path)) {
           throw const AppError(protectedMessage);
@@ -348,6 +560,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           highlightTapped: _highlightTapped,
           linked: _linked,
           imageTapped: _imageTapped,
+          tapZones: () => session.tapZones,
           pages: PageChoice.values.asNameMap()[pages] ?? PageChoice.auto,
           pagesChanged: (pages) async {
             try {
@@ -360,10 +573,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           },
         );
         opening = engine;
+        engine.boldText = _appliedBold = _boldText;
+        engine.ownLookUp =
+            Platform.isIOS &&
+            (Dictionaries.instance.kept.isNotEmpty || session.keepWords);
         await engine.open(
           file!,
           _readerColors,
-          session.reading,
+          session.readingNow,
           _textScale,
           MediaQuery.sizeOf(context),
           widget.chapter,
@@ -386,8 +603,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             : ready.locator;
         _engine = opening;
       });
-      if (opening is ComicEngine) opening.report();
+      if (opening is ComicEngine) {
+        opening.report();
+        // Bookmarks that came before the comic opened get their pictures.
+        unawaited(_refreshBookmarks());
+      }
       _awake.activity();
+      _listShortcuts();
       unawaited(_brightness.open());
       unawaited(_showTapHint(opening));
       final openedBook = ready;
@@ -408,6 +630,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// pages turn on a tap.
   Future<void> _showTapHint(ReaderEngine engine) async {
     if (!engine.tapTurns ||
+        session.tapZones == TapZones.off ||
         MediaQuery.sizeOf(context).shortestSide <
             PaperLayout.compactBreakpoint) {
       return;
@@ -437,19 +660,28 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
   }
 
+  SystemUiMode? _bars;
+
   void _updateSystemBars() {
-    final mode = _controls.value
+    // A split window can't hide the system's bars (B5.6). Asked to, Android
+    // keeps the page out from under them and leaves white bands.
+    final split = Platform.isAndroid && !fillsScreen(context);
+    final mode = _controls.value || split
         ? SystemUiMode.edgeToEdge
         : SystemUiMode.immersiveSticky;
+    if (mode == _bars) return;
+    _bars = mode;
     unawaited(SystemChrome.setEnabledSystemUIMode(mode));
   }
 
   void _applyPreferences() {
     _refreshHighlights();
-    _appliedReading = session.reading;
+    _appliedReading = session.readingNow;
+    _appliedBold = _boldText;
+    if (_engine case final EpubEngine engine) engine.boldText = _appliedBold!;
     unawaited(
       _engine
-          ?.preferences(_readerColors, session.reading, _textScale)
+          ?.preferences(_readerColors, session.readingNow, _textScale)
           .catchError((Object _) {
             if (mounted) {
               setState(() => _notice = 'Could not apply the reading settings.');
@@ -458,12 +690,24 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     );
   }
 
+  static PdfCrop? _savedCrop(String? saved) {
+    if (saved == null) return null;
+    try {
+      return PdfCrop.parse(jsonDecode(saved));
+    } on FormatException {
+      return null;
+    }
+  }
+
   void _refreshHighlights() {
     final engine = _engine;
-    if (mounted && !_closing && engine is EpubEngine) {
+    if (!mounted || _closing) return;
+    if (engine is EpubEngine) {
       unawaited(
         engine.setHighlights(session.highlights(_book.id), _readerColors),
       );
+    } else if (engine is PdfEngine) {
+      unawaited(engine.setHighlights(session.highlights(_book.id)));
     }
   }
 
@@ -472,11 +716,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     final quote = highlightQuote(locator);
     final selected = quote.isEmpty ? text ?? '' : quote;
     if (selected.trim().isEmpty) return;
+    // What was selected is known now: it shouldn't stay marked under whatever
+    // opens over the page (B4.6). iOS lets go of it by itself.
+    if (Platform.isAndroid) unawaited(clearSelectionOnAndroid());
     if (action == 'copy') {
       await Clipboard.setData(ClipboardData(text: selected));
       return;
     }
-    if (_engine case final EpubEngine engine when action == 'search') {
+    if (_engine case final engine?
+        when action == 'search' && _searchFor(engine) != null) {
       final query = selected.replaceAll(RegExp(r'\s+'), ' ').trim();
       await _search(
         engine,
@@ -485,7 +733,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       return;
     }
     if (action == 'lookup') {
-      await _lookUp(selected);
+      await _lookUp(selected, locator);
+      return;
+    }
+    if (action == 'translate') {
+      await _translate(selected);
       return;
     }
     if (action != 'quote' && action != 'note') return;
@@ -563,6 +815,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   void _changed(Json locator) {
     if (!mounted || _closing || _failure != null) return;
     _sampleReadingSpeed(locatorPosition(locator));
+    _timeReading(locatorPosition(locator));
+    _lookAhead(locator);
     final before = _locator;
     final moved =
         !sameReadingPage(before, locator) ||
@@ -593,6 +847,81 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _pending = locator;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 275), _flush);
+  }
+
+  static double _seconds(DateTime time) => time.millisecondsSinceEpoch / 1000;
+
+  void _timeReading(int? position) {
+    final now = DateTime.now();
+    if (position == _samplePage) return;
+    _samplePage = position;
+    _clock.turn(localDay(now), _seconds(now), position);
+    if (now.difference(_clockSaved) >= const Duration(minutes: 1)) _saveTime();
+  }
+
+  int? _samplePage;
+
+  /// The time away from the book, or after it's closed, doesn't count.
+  void _stopTiming() {
+    final now = DateTime.now();
+    _clock.pause(localDay(now), _seconds(now));
+    _samplePage = null;
+    _saveTime();
+  }
+
+  void _saveTime() {
+    _clockSaved = DateTime.now();
+    final sittings = [..._clock.sittings];
+    // A day that's over won't grow any more.
+    if (sittings.length > 1) {
+      _clock.sittings.removeRange(0, sittings.length - 1);
+    }
+    for (final sitting in sittings) {
+      unawaited(
+        session
+            .saveSitting(_account, _book.id, sitting)
+            .catchError((Object _) {}),
+      );
+    }
+  }
+
+  /// Three quarters of the way through, finds the next book and has it come
+  /// down on Wi-Fi (B10.2).
+  void _lookAhead(Json locator) {
+    final count = _engine?.pageCount ?? _book.pageCount;
+    final at = locatorPosition(locator);
+    if (_nextAsked || at == null || count <= 0 || at / count < 0.75) return;
+    _nextAsked = true;
+    unawaited(() async {
+      try {
+        final next = await session.nextBook(_book, widget.order);
+        if (!mounted || _closing) return;
+        setState(() => _next = next);
+        await session.prepareNext(_book, widget.order);
+      } catch (_) {
+        // Nothing is offered, or it's downloaded when it's opened.
+      }
+    }());
+  }
+
+  /// Marks this book as finished and opens the next, without going back to the
+  /// library.
+  Future<void> _readNext(Book next) async {
+    await _markFinished();
+    if (!mounted || _finishPrompt) return; // it said why
+    unawaited(
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => ReaderPage(
+            session: session,
+            book: next,
+            order: widget.order,
+            restart: next.status == 'finished',
+            streamComic: next.comic && !session.downloaded(next),
+          ),
+        ),
+      ),
+    );
   }
 
   /// A forward turn of one to three pages after a few seconds is reading; the
@@ -716,6 +1045,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
+      _stopTiming();
       _flushAndSync();
     }
     // In the background the screen may sleep at once; back in front, the
@@ -725,6 +1055,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       _awake.release();
     } else if (state == AppLifecycleState.resumed && _engine != null) {
       _awake.activity();
+      _timeReading(locatorPosition(_locator));
     }
   }
 
@@ -734,12 +1065,17 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _awake.close();
     _brightness.close();
     if (_heldApplied != null) unawaited(holdOrientation(null));
+    _stopTiming();
     _flushAndSync();
     session.syncUpdates.removeListener(_refreshHighlights);
     session.readingMarksUpdates.removeListener(_refreshBookmarks);
     session.removeListener(_sessionChanged);
     WidgetsBinding.instance.removeObserver(this);
     _backTimer?.cancel();
+    FocusManager.instance.removeListener(_listShortcuts);
+    unawaited(_systemShortcuts.clear());
+    _keys.dispose();
+    _panelKeys.dispose();
     _controls.removeListener(_updateSystemBars);
     _controls.dispose();
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
@@ -880,8 +1216,30 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           for (final mark in bookmarks) bookmarkAnchor(book, mark.locator),
         },
       );
+      unawaited(_keepBookmarkPictures(book, bookmarks.toList()));
     } catch (_) {
       // The marks sheet shows loading errors and offers a retry.
+    }
+  }
+
+  /// A comic's bookmarks keep a small picture of their page (B8.9), made
+  /// from the page as read here, so a downloaded comic has them offline.
+  Future<void> _keepBookmarkPictures(
+    Book book,
+    List<ReadingMark> bookmarks,
+  ) async {
+    final engine = _engine;
+    if (engine is! ComicEngine || !book.comic) return;
+    for (final mark in bookmarks) {
+      final page = locatorPosition(mark.locator);
+      if (page == null || page < 1 || page > engine.pageCount) continue;
+      try {
+        if (await session.hasBookmarkPicture(book, page)) continue;
+        final bytes = await engine.thumbnailBytes(page - 1);
+        await session.keepBookmarkPicture(book, page, bytes);
+      } catch (_) {
+        // The lists fetch it from the server instead.
+      }
     }
   }
 
@@ -912,12 +1270,237 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   /// Opens [panel] beside the page, or closes it if it's open.
   void _togglePanel(_Panel panel) =>
-      setState(() => _panel = _panel == panel ? null : panel);
+      _panel == panel ? _closePanel() : setState(() => _panel = panel);
 
-  void _readingMarks() {
+  void _closePanel() {
+    setState(() => _panel = null);
+    // The page has the keys again.
+    if (_panelKeys.hasFocus) _keys.requestScopeFocus();
+  }
+
+  /// What has the keyboard now (B5.1).
+  KeyFocus get _keyFocus {
+    final node = FocusManager.instance.primaryFocus;
+    final at = node?.context;
+    if (node == null || node == _keys || at == null) return KeyFocus.page;
+    if (at.widget is EditableText ||
+        at.findAncestorWidgetOfExactType<EditableText>() != null) {
+      return KeyFocus.typing;
+    }
+    if (_panelKeys.hasFocus) return KeyFocus.panel;
+    // The book's own view takes the keyboard when it's touched.
+    if (at.findAncestorWidgetOfExactType<ReadiumReaderWidget>() != null) {
+      return KeyFocus.page;
+    }
+    return KeyFocus.control;
+  }
+
+  /// Whether a sheet or a dialog is over the reader.
+  bool get _covered {
+    // Asked from the focus node's place in the tree: asked from the page's
+    // own, every sheet that opens would rebuild the reader.
+    final at = _keys.context;
+    return at != null && ModalRoute.of(at)?.isCurrent == false;
+  }
+
+  /// Tells the system which keys work now: only Esc under a sheet, and none of
+  /// the plain ones while typing. An iPad's page can keep the keyboard under a
+  /// sheet, so Esc wouldn't reach the sheet by itself.
+  void _listShortcuts() {
+    if (!mounted || _closing) return;
+    final engine = _engine;
+    final focus = _keyFocus;
+    final reading = engine != null && _failure == null && _keys.hasFocus;
+    unawaited(
+      _systemShortcuts.show([
+        if (reading)
+          for (final shortcut in readerShortcuts(rtl: engine.rtl))
+            if (readerCommand(
+                  shortcut.key,
+                  rtl: engine.rtl,
+                  focus: focus,
+                  shift: shortcut.shift,
+                  primary: shortcut.primary,
+                ) !=
+                null)
+              shortcut,
+        if (engine != null && !reading && _covered)
+          ...readerShortcuts(rtl: engine.rtl)
+              .where((shortcut) => shortcut.command == ReaderCommand.close),
+      ], _command),
+    );
+  }
+
+  /// A key pressed while the reader is in front, and not taken by what has the
+  /// focus.
+  KeyEventResult _key(FocusNode _, KeyEvent event) {
+    final engine = _engine;
+    if (engine == null || _failure != null) return KeyEventResult.ignored;
+    final focus = _keyFocus;
+    final key = event.logicalKey;
+    final volume = Platform.isAndroid && session.volumeTurns
+        ? volumeTurn(key)
+        : null;
+    final keyboard = HardwareKeyboard.instance;
+    final command = volume != null && focus != KeyFocus.typing
+        ? (volume ? ReaderCommand.forward : ReaderCommand.back)
+        : readerCommand(
+            key,
+            rtl: engine.rtl,
+            focus: focus,
+            shift: keyboard.isShiftPressed,
+            primary: keyboard.isControlPressed || keyboard.isMetaPressed,
+            alt: keyboard.isAltPressed,
+          );
+    if (command == null) {
+      // Moving to the controls with Tab: they have to be there.
+      if (event is KeyDownEvent && key == LogicalKeyboardKey.tab) {
+        _controls.value = true;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (command == ReaderCommand.close && !_canClose) {
+      return KeyEventResult.ignored;
+    }
+    if (event is KeyRepeatEvent) {
+      // Held down: page after page, no faster than they can be drawn.
+      final now = DateTime.now();
+      if (!command.turns ||
+          now.difference(_repeatedAt) < const Duration(milliseconds: 250)) {
+        return KeyEventResult.handled;
+      }
+      _repeatedAt = now;
+    }
+    if (event is! KeyUpEvent) _command(command);
+    return KeyEventResult.handled;
+  }
+
+  bool get _canClose =>
+      _tapHint ||
+      _notice != null ||
+      _finishPrompt ||
+      (_wide(_ctx) && _panel != null);
+
+  void _command(ReaderCommand command) {
+    final engine = _engine;
+    if (engine == null || !mounted || _closing) return;
+    _awake.activity();
+    if (_covered) {
+      if (command == ReaderCommand.close) {
+        unawaited(Navigator.of(context).maybePop());
+      }
+      return;
+    }
+    if (_tapHint) setState(() => _tapHint = false);
+    switch (command) {
+      case ReaderCommand.forward || ReaderCommand.back:
+        // As a turn on a tap does.
+        _controls.value = false;
+        unawaited(
+          engine
+              .turn(command == ReaderCommand.forward)
+              .catchError((Object _) {}),
+        );
+      case ReaderCommand.chapterStart || ReaderCommand.chapterEnd:
+        final end = command == ReaderCommand.chapterEnd;
+        unawaited(_jumpFrom(() => engine.toChapterEdge(_position, end: end)));
+      case ReaderCommand.goToPage:
+        unawaited(_goToPage(engine));
+      case ReaderCommand.search:
+        unawaited(_search(engine));
+        _focusPanel();
+      case ReaderCommand.contents:
+        _readingMarks(
+          _book.contents.isEmpty
+              ? ReadingMarksTab.bookmarks
+              : ReadingMarksTab.contents,
+        );
+        _focusPanel();
+      case ReaderCommand.bookmarks:
+        _readingMarks(ReadingMarksTab.bookmarks);
+        _focusPanel();
+      case ReaderCommand.notes:
+        _readingMarks(ReadingMarksTab.notes);
+        _focusPanel();
+      case ReaderCommand.bookmark:
+        final current = _locator;
+        if (current != null && hasReadingAnchor(current)) {
+          // The bookmark's button shows what happened.
+          _controls.value = true;
+          unawaited(_toggleBookmark(current));
+        }
+      case ReaderCommand.settings:
+        _settings();
+        _focusPanel();
+      case ReaderCommand.theme:
+        _nextTheme();
+      case ReaderCommand.controls:
+        _controls.value = !_controls.value;
+      case ReaderCommand.close:
+        if (_wide(_ctx) && _panel != null) {
+          _closePanel();
+        } else if (_notice != null) {
+          _dismissNotice();
+        } else if (_finishPrompt) {
+          setState(() => _finishPrompt = false);
+        }
+      case ReaderCommand.shortcuts:
+        unawaited(_showShortcuts(engine));
+    }
+  }
+
+  /// Moves the keyboard into a panel a key has opened.
+  void _focusPanel() {
+    if (!_wide(_ctx) || _panel == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _panel != null) _panelKeys.requestFocus();
+    });
+  }
+
+  /// Paper, Sepia, Dusk, Night and round again, from the one on the page.
+  void _nextTheme() {
+    if (session.reading.themeSchedule != null) {
+      ScaffoldMessenger.of(_ctx).showSnackBar(
+        const SnackBar(
+          content: Text('Your schedule sets the page colour by time of day.'),
+        ),
+      );
+      return;
+    }
+    const themes = [
+      PageTheme.paper,
+      PageTheme.sepia,
+      PageTheme.dusk,
+      PageTheme.night,
+    ];
+    final now = themes.indexOf(session.readingNow.shownTheme(night: _appNight));
+    unawaited(
+      session.setReading(
+        session.reading.copyWith(pageTheme: themes[(now + 1) % themes.length]),
+      ),
+    );
+  }
+
+  Future<void> _showShortcuts(ReaderEngine engine) => showDialog<void>(
+    context: _ctx,
+    builder: (context) => ShortcutList(
+      shortcuts: readerShortcuts(rtl: engine.rtl),
+      primary: Platform.isIOS ? '⌘' : 'Ctrl',
+    ),
+  );
+
+  void _readingMarks([ReadingMarksTab? tab]) {
     final engine = _engine;
     if (engine == null) return;
-    if (_wide(_ctx)) return _togglePanel(_Panel.marks);
+    if (_wide(_ctx)) {
+      // Another tab of the open panel, not the panel closed.
+      if (_panel == _Panel.marks && tab != null && tab != _marksTab) {
+        setState(() => _marksTab = tab);
+        return;
+      }
+      _marksTab = tab;
+      return _togglePanel(_Panel.marks);
+    }
     showModalBottomSheet<void>(
       context: _ctx,
       showDragHandle: true,
@@ -926,9 +1509,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         session: session,
         book: _book,
         current: hasReadingAnchor(_locator) ? _locator : null,
-        initialTab: _book.contents.isEmpty
-            ? ReadingMarksTab.bookmarks
-            : ReadingMarksTab.contents,
+        initialTab:
+            tab ??
+            (_book.contents.isEmpty
+                ? ReadingMarksTab.bookmarks
+                : ReadingMarksTab.contents),
         onOpen: (locator) {
           Navigator.pop(context);
           unawaited(_jumpFrom(() => engine.goTo(locator)));
@@ -937,26 +1522,95 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           Navigator.pop(context);
           unawaited(_jumpFrom(() => engine.jump(chapter)));
         },
+        printedPage: _printedAt(_locator),
+        onGoToPage: () {
+          Navigator.pop(context);
+          unawaited(_goToPage(engine));
+        },
       ),
     );
   }
 
-  /// Look up (backlog F6.2): Android's apps for selected text, or Wiktionary.
-  Future<void> _lookUp(String selected) async {
+  /// Look up (backlog F6.2, B4.6): in the dictionaries kept on this device;
+  /// without any, in the system's on iOS, and on Android in its apps for
+  /// selected text, or Wiktionary.
+  Future<void> _lookUp(String selected, Json locator) async {
     final term = lookupTerm(selected);
     if (term == null) {
       setState(() => _notice = 'Select a word or a short phrase to look up.');
       return;
     }
     final engine = _engine;
-    try {
-      await lookUpOnAndroid(
-        term,
-        engine is EpubEngine ? engine.language : null,
+    final language = engine is EpubEngine ? engine.language : null;
+    final text = locator['text'] as Json?;
+    final sentence = sentenceAround(
+      text?['before'] as String? ?? '',
+      selected.trim(),
+      text?['after'] as String? ?? '',
+    );
+    if (Dictionaries.instance.kept.isNotEmpty) {
+      final next = await showWordPanel(
+        _ctx,
+        session: session,
+        bookId: _book.id,
+        term: term,
+        elsewhere: Platform.isIOS ? 'System dictionary' : 'Other apps and web',
+        translate: !Platform.isIOS,
+        sentence: sentence,
+        language: language ?? '',
       );
+      if (!mounted || next == null) return;
+      if (next == WordPanelAction.translate) return _translate(term);
+    } else if (session.keepWords) {
+      unawaited(
+        session
+            .keepWord(
+              _book.id,
+              term,
+              sentence: sentence,
+              language: language ?? '',
+            )
+            .catchError((Object _) {
+              if (mounted) {
+                setState(() => _notice = 'That word could not be kept.');
+              }
+            }),
+      );
+    }
+    try {
+      if (Platform.isIOS) {
+        await lookUpOnIOS(term);
+      } else {
+        await lookUpOnAndroid(term, language);
+      }
     } catch (_) {
       if (mounted) {
         setState(() => _notice = 'Nothing on this device can look that up.');
+      }
+    }
+  }
+
+  /// Translates a selection with the system's translator or, where there is
+  /// none, a service the reader chose, asked for once (B4.6).
+  Future<void> _translate(String selected) async {
+    if (await translateOnAndroid(translateText(selected))) return;
+    if (!mounted) return;
+    var service = session.translateService;
+    if (service == null) {
+      service = await askTranslateService(_ctx, selected);
+      if (service == null || !mounted) return;
+      await session.setTranslateService(service);
+    }
+    try {
+      await openInBrowser(
+        service.page(
+          selected,
+          WidgetsBinding.instance.platformDispatcher.locale.languageCode,
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        setState(() => _notice = 'Could not open ${service!.label}.');
       }
     }
   }
@@ -970,6 +1624,44 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     PdfEngine() => _pdfSearch,
     _ => null,
   };
+
+  /// The PDF as flowing text (B6.7). The file's own text is read here; a scan's
+  /// is the server's to know, and so is any on an Android that can't read it.
+  Future<PdfWords?> _pdfWords(PdfEngine engine, int page) async {
+    final own = await engine.pageText(page);
+    if (own != null && own.trim().isNotEmpty) {
+      return (text: own, recognised: false);
+    }
+    final known = own == null ? null : (text: own, recognised: false);
+    final api = session.api;
+    if (api == null) return known;
+    try {
+      final served = await api.pageText(_book.id, page);
+      return (
+        text: served['text'] as String? ?? '',
+        recognised: served['source'] == 'recognised',
+      );
+    } catch (_) {
+      // Offline, or an older server.
+      return known;
+    }
+  }
+
+  Future<void> _pageText(PdfEngine engine) => Navigator.of(_ctx).push(
+    MaterialPageRoute<void>(
+      builder: (context) => PdfTextPage(
+        book: _book,
+        page: engine.page,
+        pageCount: engine.pageCount,
+        read: (page) => _pdfWords(engine, page),
+        turned: (page) =>
+            unawaited(engine.seek(page).catchError((Object _) {})),
+        colors: _readerColors,
+        settings: session.readingNow,
+        textScale: _textScale,
+      ),
+    ),
+  );
 
   static const _pdfSearchNeedsServer = AppError(
     'Search in a PDF needs the server. Connect, then try again.',
@@ -1082,6 +1774,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     final search = '$_searchStarts/$_searchQuery';
     if (_panel != _Panel.search || _searchJumped != search) _left(_locator);
     _searchJumped = _panel == _Panel.search ? search : null;
+    // The match is on the page: so are the keys.
+    if (_panelKeys.hasFocus) _keys.requestScopeFocus();
     try {
       if (engine is EpubEngine) {
         await engine.showSearchResult(target, _readerColors);
@@ -1105,11 +1799,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Widget _withSidebar(BuildContext context, Widget page) {
     final engine = _engine;
     final panel = _wide(context) && engine != null ? _panel : null;
-    void close() => setState(() => _panel = null);
     return PopScope(
       canPop: panel == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) close();
+        if (!didPop) _closePanel();
       },
       child: Row(
         // Full height: the sidebar's surface runs under the status bar too.
@@ -1119,46 +1812,53 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           if (panel != null)
             SizedBox(
               width: readerPanelWidth,
-              child: switch (panel) {
-                _Panel.settings => ReadingSettingsSheet(
-                  session: session,
-                  appNight: _appNight,
-                  comic: engine is ComicEngine ? engine : null,
-                  pdf: engine is PdfEngine ? engine : null,
-                  epub: engine is EpubEngine ? engine : null,
-                  onClose: close,
-                ),
-                // Choosing a chapter or a mark moves the page and leaves the
-                // panel open.
-                _Panel.marks => ReadingMarksSheet(
-                  key: ValueKey(_book.id),
-                  session: session,
-                  book: _book,
-                  current: hasReadingAnchor(_locator) ? _locator : null,
-                  initialTab: _book.contents.isEmpty
-                      ? ReadingMarksTab.bookmarks
-                      : ReadingMarksTab.contents,
-                  onOpen: (locator) =>
-                      unawaited(_jumpFrom(() => engine!.goTo(locator))),
-                  onChapter: (chapter) =>
-                      unawaited(_jumpFrom(() => engine!.jump(chapter))),
-                  onClose: close,
-                ),
-                _Panel.search => switch (_searchFor(engine)) {
-                  final search? => BookSearchSheet(
-                    // Typing doesn't restart it; a new selected-text
-                    // search does.
-                    key: ValueKey(_searchStarts),
-                    search: search,
-                    pageName: _pageName,
-                    initial: _searchQuery,
-                    onQuery: (query) => _searchQuery = query,
-                    onOpen: (match) => unawaited(_showMatch(engine!, match)),
-                    onClose: close,
+              child: FocusScope(
+                node: _panelKeys,
+                child: switch (panel) {
+                  _Panel.settings => ReadingSettingsSheet(
+                    session: session,
+                    appNight: _appNight,
+                    comic: engine is ComicEngine ? engine : null,
+                    pdf: engine is PdfEngine ? engine : null,
+                    epub: engine is EpubEngine ? engine : null,
+                    onClose: _closePanel,
                   ),
-                  null => const SizedBox.shrink(),
+                  // Choosing a chapter or a mark moves the page and leaves the
+                  // panel open.
+                  _Panel.marks => ReadingMarksSheet(
+                    key: ValueKey((_book.id, _marksTab)),
+                    session: session,
+                    book: _book,
+                    current: hasReadingAnchor(_locator) ? _locator : null,
+                    initialTab:
+                        _marksTab ??
+                        (_book.contents.isEmpty
+                            ? ReadingMarksTab.bookmarks
+                            : ReadingMarksTab.contents),
+                    onOpen: (locator) =>
+                        unawaited(_jumpFrom(() => engine!.goTo(locator))),
+                    onChapter: (chapter) =>
+                        unawaited(_jumpFrom(() => engine!.jump(chapter))),
+                    printedPage: _printedAt(_locator),
+                    onGoToPage: () => unawaited(_goToPage(engine!)),
+                    onClose: _closePanel,
+                  ),
+                  _Panel.search => switch (_searchFor(engine)) {
+                    final search? => BookSearchSheet(
+                      // Typing doesn't restart it; a new selected-text
+                      // search does.
+                      key: ValueKey(_searchStarts),
+                      search: search,
+                      pageName: _pageName,
+                      initial: _searchQuery,
+                      onQuery: (query) => _searchQuery = query,
+                      onOpen: (match) => unawaited(_showMatch(engine!, match)),
+                      onClose: _closePanel,
+                    ),
+                    null => const SizedBox.shrink(),
+                  },
                 },
-              },
+              ),
             ),
         ],
       ),
@@ -1189,12 +1889,17 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return Theme(
-      data: session.reading.theme(
+      data: session.readingNow.theme(
         night: _appNight,
         highContrast: _highContrast,
         accent: session.accent,
       ),
-      child: Builder(builder: _page),
+      child: FocusScope(
+        node: _keys,
+        autofocus: true,
+        onKeyEvent: _key,
+        child: Builder(builder: _page),
+      ),
     );
   }
 
@@ -1244,7 +1949,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 child: Listener(
                   behavior: HitTestBehavior.translucent,
                   onPointerDown: (_) => _awake.activity(),
-                  child: engine.view(),
+                  child: PageMouse(
+                    rtl: engine.rtl,
+                    turns: () => engine.wheelTurns,
+                    turn: (forward) => _command(
+                      forward ? ReaderCommand.forward : ReaderCommand.back,
+                    ),
+                    child: engine.view(),
+                  ),
                 ),
               )
             else
@@ -1293,7 +2005,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 ),
               ),
             // Warmth: an amber wash over the page (pointer events pass through).
-            if (session.reading.warmthTint case final Color tint)
+            if (session.readingNow.warmthTint case final Color tint)
               Positioned.fill(
                 child: IgnorePointer(child: ColoredBox(color: tint)),
               ),
@@ -1301,6 +2013,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               Positioned.fill(
                 child: TapZonesHint(
                   rtl: engine.rtl,
+                  zones: session.tapZones,
                   closed: () => setState(() => _tapHint = false),
                 ),
               ),
@@ -1376,6 +2089,18 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                                 ? null
                                 : () => _toggleBookmark(current),
                           ),
+                        if (engine is PdfEngine)
+                          IconButton(
+                            icon: const Icon(Icons.article_outlined),
+                            tooltip: 'Page text',
+                            onPressed: () => _pageText(engine),
+                          ),
+                        if (engine is ComicEngine || engine is PdfEngine)
+                          IconButton(
+                            icon: const Icon(Icons.grid_view),
+                            tooltip: 'Pages',
+                            onPressed: () => _pageGrid(engine!),
+                          ),
                         if (engine != null)
                           _marked(
                             shown == _Panel.marks,
@@ -1420,17 +2145,28 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 right: 0,
                 bottom: 0,
                 child: _chrome(
-                  ColoredBox(
-                    color: _book.paged ? c.bg.withValues(alpha: 0.94) : c.bg,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        gutter,
-                        0,
-                        gutter,
-                        inset.bottom + 12,
+                  Stack(
+                    children: [
+                      // The slider's touch area reaches 16 px over the text.
+                      // Nothing is drawn there, so the last line shows.
+                      Positioned.fill(
+                        top: _book.paged ? 0 : 16,
+                        child: ColoredBox(
+                          color: _book.paged
+                              ? c.bg.withValues(alpha: 0.94)
+                              : c.bg,
+                        ),
                       ),
-                      child: _footer(engine),
-                    ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          gutter,
+                          0,
+                          gutter,
+                          inset.bottom + 12,
+                        ),
+                        child: _footer(engine),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1490,13 +2226,24 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 left: gutter,
                 right: gutter,
                 bottom: inset.bottom + 86,
-                child: _readerPrompt(
-                  'You reached the last page.',
-                  primary: 'Mark as finished',
-                  secondary: 'Later',
-                  onPrimary: _markFinished,
-                  onSecondary: () => setState(() => _finishPrompt = false),
-                ),
+                child: switch (_next) {
+                  final next? => _readerPrompt(
+                    'You reached the last page.',
+                    primary: 'Read next: ${next.title}',
+                    secondary: 'Later',
+                    third: 'Mark as finished',
+                    onPrimary: () => _readNext(next),
+                    onSecondary: () => setState(() => _finishPrompt = false),
+                    onThird: _markFinished,
+                  ),
+                  null => _readerPrompt(
+                    'You reached the last page.',
+                    primary: 'Mark as finished',
+                    secondary: 'Later',
+                    onPrimary: _markFinished,
+                    onSecondary: () => setState(() => _finishPrompt = false),
+                  ),
+                },
               )
             else if (_notice != null)
               Positioned(
@@ -1541,6 +2288,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     required String secondary,
     required VoidCallback? onPrimary,
     required VoidCallback? onSecondary,
+    String? third,
+    VoidCallback? onThird,
   }) => Material(
     color: _ctx.colors.surface,
     borderRadius: BorderRadius.circular(12),
@@ -1554,6 +2303,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           Wrap(
             children: [
               TextButton(onPressed: onPrimary, child: Text(primary)),
+              if (third != null)
+                TextButton(onPressed: onThird, child: Text(third)),
               TextButton(onPressed: onSecondary, child: Text(secondary)),
             ],
           ),
@@ -1572,7 +2323,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Widget _backPill(Json target) {
     final c = _ctx.colors;
     final page = locatorPosition(target);
-    final label = page == null ? 'Back' : 'Back to page ${_pageNumber(page)}';
+    final label = page == null
+        ? 'Back'
+        : 'Back to page ${_printedAt(target) ?? _pageNumber(page)}';
     return ValueListenableBuilder(
       valueListenable: _controls,
       builder: (context, controls, _) {
@@ -1646,6 +2399,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     ),
   );
 
+  /// The printed page or pages of an EPUB at [locator] (B4.3).
+  String? _printedAt(Json? locator) {
+    final engine = _engine;
+    if (engine is! EpubEngine || engine.printPages.isEmpty) return null;
+    final page = (locator?['locations'] as Json?)?['physicalPage'];
+    return page is String && page.isNotEmpty ? page : null;
+  }
+
   PrintedPages _printedPages(ReaderEngine engine) => switch (engine) {
     PdfEngine() when _book.pageLabels.length == engine.pageCount =>
       PrintedPages(labels: _book.pageLabels, pages: engine.pageCount),
@@ -1655,6 +2416,50 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     ),
     _ => PrintedPages.plain(engine.pageCount),
   };
+
+  /// Small pictures of a PDF's pages, drawn by the server (B8.3); null when
+  /// there's no server to ask.
+  final _pdfThumbs = <int, Future<ImageProvider>>{};
+  Future<ImageProvider>? _pdfThumbnail(int index) {
+    final api = session.api;
+    if (api == null) return null;
+    return _pdfThumbs.putIfAbsent(index, () async {
+      try {
+        return MemoryImage(
+          await api.bytes('${api.bookPath(_book.id)}/pages/$index?w=160'),
+        );
+      } catch (_) {
+        _pdfThumbs.remove(index);
+        rethrow;
+      }
+    });
+  }
+
+  /// Every page at a glance (B8.3).
+  Future<void> _pageGrid(ReaderEngine engine) async {
+    final count = engine.pageCount;
+    if (count <= 0) return;
+    final printed = _printedPages(engine);
+    final chosen = await showPageGrid(
+      _ctx,
+      count: count,
+      current: (_position - 1).clamp(0, count - 1),
+      bookmarked: {
+        for (final anchor in _bookmarkAnchors)
+          if (anchor.startsWith('page:'))
+            if (int.tryParse(anchor.substring(5)) case final page?) page - 1,
+      },
+      label: (index) => printed.labelOf(index + 1) ?? '${index + 1}',
+      thumbnail: (index) => PageThumbnail(
+        number: index + 1,
+        image: engine is ComicEngine
+            ? engine.thumbnail(index)
+            : _pdfThumbnail(index),
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await _jumpFrom(() => engine.seek(chosen + 1));
+  }
 
   Future<void> _goToPage(ReaderEngine engine) async {
     final target = await showGoToPage(_ctx, _printedPages(engine));
@@ -1735,7 +2540,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Text(
-                        switch (_printedPages(engine).labelOf(page)) {
+                        switch (_dragging == null
+                            ? _printedAt(_locator) ??
+                                  _printedPages(engine).labelOf(page)
+                            : _printedPages(engine).labelOf(page)) {
                           final printed? => 'Page $printed · $page of $total',
                           null => 'Page $page of $total',
                         },
@@ -1769,6 +2577,70 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Every shortcut, for the ? key (B5.1).
+class ShortcutList extends StatelessWidget {
+  const ShortcutList({
+    super.key,
+    required this.shortcuts,
+    required this.primary,
+  });
+
+  final List<ReaderShortcut> shortcuts;
+
+  /// What Ctrl is called here.
+  final String primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return AlertDialog(
+      title: const Text('Keyboard shortcuts'),
+      constraints: const BoxConstraints(maxWidth: 440),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final shortcut in shortcuts.where((s) => s.listed))
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 132,
+                      child: Text(
+                        [
+                          if (shortcut.primary) primary,
+                          if (shortcut.shift) 'Shift',
+                          shortcut.name,
+                        ].join(' + '),
+                        style: PaperText.body.copyWith(
+                          color: c.ink,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Text(
+                        shortcut.command.label,
+                        style: PaperText.body.copyWith(color: c.ink),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
         ),
       ],
     );

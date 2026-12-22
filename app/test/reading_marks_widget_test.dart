@@ -121,6 +121,8 @@ Future<_Session> _mount(
   List<Json> opened, {
   ReadingMarksTab tab = ReadingMarksTab.bookmarks,
   VoidCallback? onClose,
+  Book? book,
+  VoidCallback? onGoToPage,
 }) async {
   tester.view.physicalSize = const Size(420, 800);
   tester.view.devicePixelRatio = 1;
@@ -140,10 +142,12 @@ Future<_Session> _mount(
       home: Scaffold(
         body: ReadingMarksSheet(
           session: session,
-          book: _book,
+          book: book ?? _book,
           current: _loc(2),
           initialTab: tab,
           onOpen: opened.add,
+          onChapter: onGoToPage == null ? null : (_) {},
+          onGoToPage: onGoToPage,
           onClose: onClose,
         ),
       ),
@@ -154,6 +158,25 @@ Future<_Session> _mount(
 }
 
 void main() {
+  testWidgets('Contents has Go to page (B4.3)', (tester) async {
+    var asked = 0;
+    await _mount(
+      tester,
+      [],
+      tab: ReadingMarksTab.contents,
+      book: Book({
+        ..._book.json,
+        'contents': [
+          {'title': 'Cells', 'href': 'a.xhtml', 'startPosition': 1, 'pages': 9},
+        ],
+      }),
+      onGoToPage: () => asked++,
+    );
+    await tester.tap(find.text('Go to page'));
+    expect(asked, 1);
+    expect(find.text('Page 2 · now'), findsOneWidget);
+  });
+
   testWidgets('beside the page, a mark opens and the panel stays (TAB-9)', (
     tester,
   ) async {

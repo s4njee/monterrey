@@ -1,0 +1,846 @@
+{
+  "about": "Starter list for the Manga page's publisher shelves (backlog-desktop.md MNG-2): popular series and where they are likely free to read legally. Written from memory on 2026-12-07 and NOT checked: confirm each service still has the series and free chapters, fill in url (the series page on that service), set keep to true or false, and set checked to the date. tools/manga-covers.py fills in anilistId, anilistUrl, anilistTitle and cover; set anilistPin or anilistSearch to correct a match. Cards link out to the service; nothing here is downloaded or read inside Monterrey. Each service has home (its front page), search (a search page with {title} in place of the series title, or null when it has none that works) and regions (ISO 3166 country codes where its free chapters are offered, or null for worldwide or not yet known). A card opens url when it's set, else search, else home. Checked 2026-12-07: the home pages load, and the VIZ, WEBTOON and Tapas search pages find a known series. VIZ's regions are from its FAQ as reported by secondary sources (US, Canada, UK, Ireland, Australia, New Zealand, South Africa, the Philippines, Singapore, India); Shonen Sunday's are assumed to match.",
+  "services": {
+    "MANGA Plus": {
+      "about": "Shueisha's official reader. Free chapters worldwide, mostly the first and latest few.",
+      "home": "https://mangaplus.shueisha.co.jp/updates",
+      "search": null,
+      "regions": null
+    },
+    "VIZ Shonen Jump": {
+      "about": "VIZ's Shonen Jump. Latest three chapters free in 10 countries; older chapters for members.",
+      "home": "https://www.viz.com/shonenjump",
+      "search": "https://www.viz.com/search?search={title}",
+      "regions": [
+        "US",
+        "CA",
+        "GB",
+        "IE",
+        "AU",
+        "NZ",
+        "ZA",
+        "PH",
+        "SG",
+        "IN"
+      ]
+    },
+    "K MANGA": {
+      "about": "Kodansha's K MANGA. Some chapters free; check its regions.",
+      "home": "https://kmanga.kodansha.com/",
+      "search": null,
+      "regions": null
+    },
+    "VIZ Shonen Sunday": {
+      "about": "VIZ's Shonen Sunday chapters. Check which are free.",
+      "home": "https://www.viz.com/shonen-sunday",
+      "search": "https://www.viz.com/search?search={title}",
+      "regions": [
+        "US",
+        "CA",
+        "GB",
+        "IE",
+        "AU",
+        "NZ",
+        "ZA",
+        "PH",
+        "SG",
+        "IN"
+      ]
+    },
+    "WEBTOON": {
+      "about": "WEBTOON. Free episodes; newer ones may cost coins.",
+      "home": "https://www.webtoons.com/en/",
+      "search": "https://www.webtoons.com/en/search?keyword={title}",
+      "regions": null
+    },
+    "Tapas": {
+      "about": "Tapas. Free episodes; newer ones may cost ink.",
+      "home": "https://tapas.io/",
+      "search": "https://tapas.io/search?q={title}",
+      "regions": null
+    }
+  },
+  "series": [
+    {
+      "title": "One Piece",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 30013,
+      "anilistUrl": "https://anilist.co/manga/30013",
+      "anilistTitle": "One Piece",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx30013-BeslEMqiPhlk.jpg"
+    },
+    {
+      "title": "Jujutsu Kaisen",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "ended 2024",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 101517,
+      "anilistUrl": "https://anilist.co/manga/101517",
+      "anilistTitle": "Jujutsu Kaisen",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx101517-H3TdM3g5ZUe9.jpg"
+    },
+    {
+      "title": "My Hero Academia",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "ended 2024",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 85486,
+      "anilistUrl": "https://anilist.co/manga/85486",
+      "anilistTitle": "My Hero Academia",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx85486-INqnYx8gL3eX.jpg"
+    },
+    {
+      "title": "Chainsaw Man",
+      "publisher": "Shueisha · Shonen Jump+",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 105778,
+      "anilistUrl": "https://anilist.co/manga/105778",
+      "anilistTitle": "Chainsaw Man",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx105778-euxXZEIfDY2u.png"
+    },
+    {
+      "title": "Spy x Family",
+      "publisher": "Shueisha · Shonen Jump+",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 108556,
+      "anilistUrl": "https://anilist.co/manga/108556",
+      "anilistTitle": "SPY x FAMILY",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx108556-NHjkz0BNJhLx.jpg"
+    },
+    {
+      "title": "Kagurabachi",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 169355,
+      "anilistUrl": "https://anilist.co/manga/169355",
+      "anilistTitle": "Kagurabachi",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx169355-5pqzh1Wb4NOQ.png"
+    },
+    {
+      "title": "Sakamoto Days",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 125828,
+      "anilistUrl": "https://anilist.co/manga/125828",
+      "anilistTitle": "Sakamoto Days",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx125828-p78Z8SflkfmO.jpg"
+    },
+    {
+      "title": "Dandadan",
+      "publisher": "Shueisha · Shonen Jump+",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 132029,
+      "anilistUrl": "https://anilist.co/manga/132029",
+      "anilistTitle": "Dandadan",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx132029-prGF4gePdSKv.jpg"
+    },
+    {
+      "title": "Blue Box",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 132182,
+      "anilistUrl": "https://anilist.co/manga/132182",
+      "anilistTitle": "Blue Box",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx132182-maXh2QzYPrqR.jpg"
+    },
+    {
+      "title": "Undead Unluck",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 114791,
+      "anilistUrl": "https://anilist.co/manga/114791",
+      "anilistTitle": "Undead Unluck",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx114791-Rj07uWUnsgLY.jpg"
+    },
+    {
+      "title": "Kaiju No. 8",
+      "publisher": "Shueisha · Shonen Jump+",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 120760,
+      "anilistUrl": "https://anilist.co/manga/120760",
+      "anilistTitle": "Kaiju No.8",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx120760-MtXvMgujLBpe.jpg"
+    },
+    {
+      "title": "Black Clover",
+      "publisher": "Shueisha · Jump GIGA",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 86123,
+      "anilistUrl": "https://anilist.co/manga/86123",
+      "anilistTitle": "Black Clover",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx86123-Ill8uBdtvWrR.png"
+    },
+    {
+      "title": "Boruto: Two Blue Vortex",
+      "publisher": "Shueisha · V Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 168468,
+      "anilistUrl": "https://anilist.co/manga/168468",
+      "anilistTitle": "Boruto: Two Blue Vortex",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx168468-FEo5x1ZZyWj4.png"
+    },
+    {
+      "title": "Dragon Ball Super",
+      "publisher": "Shueisha · V Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 86508,
+      "anilistUrl": "https://anilist.co/manga/86508",
+      "anilistTitle": "Dragon Ball Super",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx86508-QSahE7mTFEXl.png"
+    },
+    {
+      "title": "Oshi no Ko",
+      "publisher": "Shueisha · Weekly Young Jump",
+      "services": [
+        "MANGA Plus"
+      ],
+      "status": "ended 2024",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 117195,
+      "anilistUrl": "https://anilist.co/manga/117195",
+      "anilistTitle": "[Oshi no Ko]",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx117195-r3kf8eF0xkDJ.png"
+    },
+    {
+      "title": "Akane-banashi",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 144866,
+      "anilistUrl": "https://anilist.co/manga/144866",
+      "anilistTitle": "Akane-banashi",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx144866-ummLIg6x419I.jpg"
+    },
+    {
+      "title": "Ichi the Witch",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 180752,
+      "anilistUrl": "https://anilist.co/manga/180752",
+      "anilistTitle": "Ichi the Witch",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx180752-13CVO310XiEs.jpg"
+    },
+    {
+      "title": "Mission: Yozakura Family",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 111149,
+      "anilistUrl": "https://anilist.co/manga/111149",
+      "anilistTitle": "Mission: Yozakura Family",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx111149-cHYBsPbWIb3L.jpg"
+    },
+    {
+      "title": "Witch Watch",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 128896,
+      "anilistUrl": "https://anilist.co/manga/128896",
+      "anilistTitle": "WITCH WATCH",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx128896-VJfCBLFkm4Lb.jpg"
+    },
+    {
+      "title": "The Elusive Samurai",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 128666,
+      "anilistUrl": "https://anilist.co/manga/128666",
+      "anilistTitle": "The Elusive Samurai",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx128666-Yueia5QuuSOB.jpg"
+    },
+    {
+      "title": "Hell's Paradise: Jigokuraku",
+      "publisher": "Shueisha · Shonen Jump+",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "ended 2021",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 100994,
+      "anilistUrl": "https://anilist.co/manga/100994",
+      "anilistTitle": "Hell’s Paradise: Jigokuraku",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx100994-f6CMjiQQNVeS.png"
+    },
+    {
+      "title": "Demon Slayer: Kimetsu no Yaiba",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "ended 2020",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 87216,
+      "anilistUrl": "https://anilist.co/manga/87216",
+      "anilistTitle": "Demon Slayer: Kimetsu no Yaiba",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx87216-c9bSNVD10UuD.png"
+    },
+    {
+      "title": "Naruto",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "ended 2014",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 30011,
+      "anilistUrl": "https://anilist.co/manga/30011",
+      "anilistTitle": "Naruto",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/nx30011-9yUF1dXWgDOx.jpg"
+    },
+    {
+      "title": "Bleach",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "ended 2016",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 30012,
+      "anilistUrl": "https://anilist.co/manga/30012",
+      "anilistTitle": "Bleach",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx30012-1epmVfTSv2rr.png"
+    },
+    {
+      "title": "Dr. Stone",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "ended 2022",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 98416,
+      "anilistUrl": "https://anilist.co/manga/98416",
+      "anilistTitle": "Dr. STONE",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/b98416-L44f4idEGMAX.jpg"
+    },
+    {
+      "title": "The Promised Neverland",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "ended 2020",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 87423,
+      "anilistUrl": "https://anilist.co/manga/87423",
+      "anilistTitle": "The Promised Neverland",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx87423-gPNtu8QbGped.jpg"
+    },
+    {
+      "title": "Haikyu!!",
+      "publisher": "Shueisha · Weekly Shonen Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "ended 2020",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 65243,
+      "anilistUrl": "https://anilist.co/manga/65243",
+      "anilistTitle": "Haikyu!!",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx65243-mR4MnJFmfaOF.png"
+    },
+    {
+      "title": "One-Punch Man",
+      "publisher": "Shueisha · Tonari no Young Jump",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 74347,
+      "anilistUrl": "https://anilist.co/manga/74347",
+      "anilistTitle": "One-Punch Man",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx74347-sZpmNJ5xLwRK.jpg"
+    },
+    {
+      "title": "Kaguya-sama: Love Is War",
+      "publisher": "Shueisha · Weekly Young Jump",
+      "services": [
+        "MANGA Plus"
+      ],
+      "status": "ended 2022",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 86635,
+      "anilistUrl": "https://anilist.co/manga/86635",
+      "anilistTitle": "Kaguya-sama: Love is War",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx86635-EdaLQmsn86Fy.png"
+    },
+    {
+      "title": "Blue Exorcist",
+      "publisher": "Shueisha · Jump SQ",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 43492,
+      "anilistUrl": "https://anilist.co/manga/43492",
+      "anilistTitle": "Blue Exorcist",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/nx43492-2mvXJnP6Feqq.png"
+    },
+    {
+      "title": "Rurouni Kenshin: Hokkaido Arc",
+      "publisher": "Shueisha · Jump SQ",
+      "services": [
+        "MANGA Plus",
+        "VIZ Shonen Jump"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 101938,
+      "anilistUrl": "https://anilist.co/manga/101938",
+      "anilistTitle": "Rurouni Kenshin: Meiji Kenkaku Romantan - Hokkaido-hen",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx101938-X3B3SG90WlJP.jpg"
+    },
+    {
+      "title": "Tokyo Ghoul",
+      "publisher": "Shueisha · Weekly Young Jump",
+      "services": [
+        "MANGA Plus"
+      ],
+      "status": "ended 2018",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 63327,
+      "anilistUrl": "https://anilist.co/manga/63327",
+      "anilistTitle": "Tokyo Ghoul",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx63327-glC9cDxYBja9.png"
+    },
+    {
+      "title": "Attack on Titan",
+      "publisher": "Kodansha · Bessatsu Shonen Magazine",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "ended 2021",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 53390,
+      "anilistUrl": "https://anilist.co/manga/53390",
+      "anilistTitle": "Attack on Titan",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx53390-1RsuABC34P9D.jpg"
+    },
+    {
+      "title": "Blue Lock",
+      "publisher": "Kodansha · Weekly Shonen Magazine",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 106130,
+      "anilistUrl": "https://anilist.co/manga/106130",
+      "anilistTitle": "Blue Lock",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx106130-yPNeuSu75ey1.jpg"
+    },
+    {
+      "title": "Tokyo Revengers",
+      "publisher": "Kodansha · Weekly Shonen Magazine",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "ended 2022",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 102988,
+      "anilistUrl": "https://anilist.co/manga/102988",
+      "anilistTitle": "Tokyo Revengers",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx102988-OoVJxQCH6fbR.jpg"
+    },
+    {
+      "title": "Fire Force",
+      "publisher": "Kodansha · Weekly Shonen Magazine",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "ended 2022",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 86310,
+      "anilistUrl": "https://anilist.co/manga/86310",
+      "anilistTitle": "Fire Force",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/nx86310-OraykJ8bRNTr.jpg"
+    },
+    {
+      "title": "The Seven Deadly Sins",
+      "publisher": "Kodansha · Weekly Shonen Magazine",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "ended 2020",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 74485,
+      "anilistUrl": "https://anilist.co/manga/74485",
+      "anilistTitle": "The Seven Deadly Sins",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/nx74485-mFbj0sQEcBur.jpg"
+    },
+    {
+      "title": "Fairy Tail",
+      "publisher": "Kodansha · Weekly Shonen Magazine",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "ended 2017",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 30598,
+      "anilistUrl": "https://anilist.co/manga/30598",
+      "anilistTitle": "Fairy Tail",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx30598-UOCymo2vPcWe.png"
+    },
+    {
+      "title": "Gachiakuta",
+      "publisher": "Kodansha · Weekly Shonen Magazine",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 144946,
+      "anilistUrl": "https://anilist.co/manga/144946",
+      "anilistTitle": "Gachiakuta",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx144946-cscic3n2SwdY.jpg"
+    },
+    {
+      "title": "Wind Breaker",
+      "publisher": "Kodansha · Magazine Pocket",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 135083,
+      "anilistUrl": "https://anilist.co/manga/135083",
+      "anilistTitle": "WIND BREAKER",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx135083-TQbNFWKGJJHW.jpg",
+      "anilistPin": 135083
+    },
+    {
+      "title": "Shangri-La Frontier",
+      "publisher": "Kodansha · Weekly Shonen Magazine",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 122063,
+      "anilistUrl": "https://anilist.co/manga/122063",
+      "anilistTitle": "Shangri-La Frontier",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx122063-j2wIvwb6yzPM.jpg"
+    },
+    {
+      "title": "Vinland Saga",
+      "publisher": "Kodansha · Monthly Afternoon",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "ended 2025",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 30642,
+      "anilistUrl": "https://anilist.co/manga/30642",
+      "anilistTitle": "Vinland Saga",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx30642-0mjRDkf4THpo.jpg"
+    },
+    {
+      "title": "Akira",
+      "publisher": "Kodansha · Young Magazine",
+      "services": [
+        "K MANGA"
+      ],
+      "status": "ended 1990",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 30664,
+      "anilistUrl": "https://anilist.co/manga/30664",
+      "anilistTitle": "Akira",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx30664-JJq9tosQvlpW.jpg"
+    },
+    {
+      "title": "Frieren: Beyond Journey's End",
+      "publisher": "Shogakukan · Weekly Shonen Sunday",
+      "services": [
+        "VIZ Shonen Sunday"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 118586,
+      "anilistUrl": "https://anilist.co/manga/118586",
+      "anilistTitle": "Frieren: Beyond Journey’s End",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx118586-CXKgWikBFQgS.jpg"
+    },
+    {
+      "title": "Komi Can't Communicate",
+      "publisher": "Shogakukan · Weekly Shonen Sunday",
+      "services": [
+        "VIZ Shonen Sunday"
+      ],
+      "status": "ended 2025",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 97852,
+      "anilistUrl": "https://anilist.co/manga/97852",
+      "anilistTitle": "Komi Can't Communicate",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx97852-M7vlc2OGR2gp.jpg"
+    },
+    {
+      "title": "Case Closed (Detective Conan)",
+      "publisher": "Shogakukan · Weekly Shonen Sunday",
+      "services": [
+        "VIZ Shonen Sunday"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 31061,
+      "anilistSearch": "Detective Conan",
+      "anilistUrl": "https://anilist.co/manga/31061",
+      "anilistTitle": "Detective Conan",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx31061-SJQb7931MG7m.jpg"
+    },
+    {
+      "title": "Solo Leveling",
+      "publisher": "D&C Media (Korean webtoon)",
+      "services": [
+        "Tapas"
+      ],
+      "status": "ended 2021",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 105398,
+      "anilistUrl": "https://anilist.co/manga/105398",
+      "anilistTitle": "Solo Leveling",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx105398-b673Vt5ZSuz3.jpg"
+    },
+    {
+      "title": "Tower of God",
+      "publisher": "Naver (Korean webtoon)",
+      "services": [
+        "WEBTOON"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 85143,
+      "anilistUrl": "https://anilist.co/manga/85143",
+      "anilistTitle": "Tower of God",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx85143-23oup3ETbFJk.jpg"
+    },
+    {
+      "title": "Omniscient Reader",
+      "publisher": "Naver (Korean webtoon)",
+      "services": [
+        "WEBTOON"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 119257,
+      "anilistUrl": "https://anilist.co/manga/119257",
+      "anilistTitle": "Omniscient Reader",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx119257-Pi21aq3ey9GG.jpg"
+    },
+    {
+      "title": "Lookism",
+      "publisher": "Naver (Korean webtoon)",
+      "services": [
+        "WEBTOON"
+      ],
+      "status": "",
+      "url": "",
+      "keep": null,
+      "checked": "",
+      "anilistId": 86848,
+      "anilistUrl": "https://anilist.co/manga/86848",
+      "anilistTitle": "Lookism",
+      "cover": "https://s4.anilist.co/file/anilistcdn/media/manga/cover/large/bx86848-4CSItSclJUvi.jpg"
+    }
+  ]
+}

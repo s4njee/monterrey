@@ -8,6 +8,7 @@ the PDF and does not save the password. DRM removal and encrypted comic archives
 for why it's Tauri.
 
 **Size budget: 20 MB** for the binary and every installer bundle (`make desktop-size`).
+The universal macOS binary holds two copies, one per chip, and each is measured on its own.
 The tested Linux release candidate was 12.9 MB before packaging, with installers of 8.1–8.9 MB.
 
 ## Layout
@@ -90,7 +91,13 @@ the start of the name, a year in brackets, or the date of another issue in the s
 archive holding several dated issue folders, such as `198602 X-Factor v1 001/`, is listed as one
 book per issue. Empty comic files, like the placeholders the Marvel chronology keeps, aren't
 listed, but the dates in their names and folders date the comics they stand for. A library with
-dated comics shows a row of decades above the shelf.
+dated comics shows a row of decades above the shelf. When folders hold two copies of one issue, the
+library lists one: the copy you've opened, else the one with more pages, then the larger file.
+
+Local books have series pages, a home page, filters, reading lists (with CBL import), a diary and
+statistics, answered by the same API as a server's (`desktop/core/src/browse.rs` and
+`personal_api.rs`). A folder's kind decides whether it shows series: comics and manga do, books
+don't. Lists of local books stay on this computer.
 
 Choose **Back up library…** on the Library screen to export or restore a ZIP. It contains the
 catalog, reading records, edits, saved searches, and covers. It refers to original files by path
@@ -173,34 +180,45 @@ this device. **Use reading default** clears the override. For comics, PDFs, and
 fixed-layout EPUBs, colour and warmth affect the surround without tinting the
 original artwork. PDF **Page text** uses the chosen page colours.
 
-### Manga
+### Manga and comics
 
-Choose **Manga** from your library or the **Go** menu. It shows popular series that can be read
-free and legally, grouped by the service that offers them. **Read free on …** opens the series on
-that service, in your browser. Monterrey doesn't download or show any chapter itself.
+Choose **Manga and comics** from your library, or **Manga** in the **Go** menu. The page is the same
+on the web and in the app, where the server supplies it.
 
-The list is built in, from [`design/manga-free.json`](../design/manga-free.json). Covers come from
+**Comics to keep** come first: public-domain and openly licensed comics, each shelf with its licence
+and source. **Download** adds one to your library, in the profile's `free-comics/` folder. The list
+is built in, from [`design/free-comics.json`](../design/free-comics.json), and every comic on it was
+opened and checked by hand. Downloads from the Internet Archive must match the size and checksum
+recorded then. **Follow** on a series still being published marks its new issues. A downloaded CBZ
+carries its author, source and licence in its ComicInfo. A PDF is kept as it came.
+
+**Manga and webtoons** follow, grouped by the service that offers them free and legally. **Read free
+on …** opens the series on that service, in your browser. Monterrey doesn't download or show any of
+their chapters.
+
+That list is built in too, from [`design/manga-free.json`](../design/manga-free.json). Covers come from
 [AniList](https://anilist.co), load as they come into view, and share the image cache with the
 Gutenberg gallery. Missing covers and covers not yet cached when offline show the title instead.
 Pick your country on the page to hide services that don't offer free chapters there. Monterrey
-never looks it up from your address. **Follow** pins a series to the top. Nothing is checked for
+never looks it up from your address. **Follow** pins a series to the top. These aren't checked for
 new chapters, since that would mean scraping the publisher's site.
 
-**Sources and their terms (checked 7 December 2026).** A source is offered in one of three ways:
-**Read here** (public domain or openly licensed, with an API that allows it), **Link** (opens on
+**Sources and their terms (checked 7 and 21 December 2026).** A source is offered in one of three
+ways: **Download** (public domain or openly licensed, from a site that allows it), **Link** (opens on
 the publisher's site), or **Not offered**.
 
 | Source | Official | Free reading | Regions | API for other apps | Mode |
 | --- | --- | --- | --- | --- | --- |
-| [MANGA Plus](https://mangaplus.shueisha.co.jp/terms/eng/) (Shueisha) | Yes | First and latest few chapters | Most countries; check the service for yours | Undocumented; the terms neither allow nor forbid other apps | Link |
-| [VIZ Shonen Jump](https://www.viz.com/shonenjump) | Yes | Latest three chapters of current series | 10 countries: US, CA, GB, IE, AU, NZ, ZA, PH, SG, IN | None | Link |
+| [MANGA Plus](https://mangaplus.shueisha.co.jp/terms/eng/) (Shueisha) | Yes | First and latest few chapters | Most countries; check the service for yours | Undocumented; the terms neither allow nor forbid other apps. They expect that other sites link to it without asking | Link |
+| [VIZ Shonen Jump](https://www.viz.com/shonenjump) | Yes | Latest three chapters of current series | 10 countries: US, CA, GB, IE, AU, NZ, ZA, PH, SG, IN | None. The [terms](https://www.viz.com/terms) welcome links that imply no endorsement and use no VIZ logos, characters or frames, and forbid automated retrieval | Link |
 | [K MANGA](https://kmanga.kodansha.com/) (Kodansha) | Yes | First chapters, plus a daily free ticket per series | US, Japan and others since 2024–2025; no current official list | None | Link |
 | [WEBTOON](https://www.webtoons.com/en/terms) | Yes | Most episodes; the newest cost coins | Worldwide (English site) | None; the terms license content for personal use on your own devices | Link |
 | [Tapas](https://tapas.io/) | Yes | Free episodes; the newest may cost ink | Worldwide | None | Link |
-| Comikey | Yes | Some free chapters | Not checked | Not checked | Not offered yet |
+| [Comikey](https://comikey.com/tos/) | Yes | Some free chapters | Not checked | None. The terms forbid crawling its comics and say nothing about links | Not offered yet: a link is possible once its regions are checked |
 | [MangaDex](https://api.mangadex.org/docs/2-limitations) | No: mostly fan translations | Everything | Worldwide | Documented, non-profit only | Not offered: official chapters there are links to the services above |
-| [Internet Archive](https://archive.org/developers/) | Uploads by anyone | Varies | Worldwide | Documented | Not offered yet: only collections checked by hand (MNG-3), since uploaders set the rights metadata |
-| Digital Comic Museum, Comic Book Plus | Public domain archives | Golden and Silver Age comics, after a free sign-up | Worldwide | None | Not offered yet: mostly Western comics, and downloads need an account |
+| [Internet Archive](https://archive.org/developers/) | Uploads by anyone | Varies | Worldwide | Documented | Download, for single books checked by hand, all printed before 1931. Uploaders set the rights metadata, so its collections aren't listed |
+| [Pepper&Carrot](https://www.peppercarrot.com/en/about/index.html#credits) (David Revoy) | Yes | Every episode | Worldwide | [Documented](https://www.peppercarrot.com/0_sources/); CC BY 4.0 | Download and follow |
+| Digital Comic Museum, Comic Book Plus | Public domain archives | Golden and Silver Age comics, after a free sign-up | Worldwide | None | Not offered: downloads need an account, and the rights can't be checked by hand |
 | Manga Library Z | — | — | — | — | Not offered: closed November 2024 |
 
 VIZ's regions come from its FAQ as reported elsewhere; VIZ's own page wasn't reachable. Shonen
@@ -254,10 +272,18 @@ Choose **Add bookmark** to save the current place. Move to another place and add
 bookmark for the same book. Click a bookmark to return to it, or remove it from the list.
 Bookmarks stay on this computer in `state.json` and are included in library backups.
 
-Right-click a word in an EPUB or a PDF with selectable text and choose **Look up** to open
-Wiktionary in your default browser. You can also double-click a word and choose **Open browser**.
-In an EPUB, **Look up** is still available after selecting a word or short phrase. Monterrey
+Right-click or double-click a word in an EPUB or a PDF with selectable text to look it up. In an
+EPUB, **Look up** is still available after selecting a word or short phrase. If you have added
+dictionaries, their meanings show in a panel over the page, offline. Otherwise macOS opens its
+Dictionary app, and Linux and Windows open Wiktionary in your default browser. Monterrey
 does not send text just because you opened the context menu or double-clicked a word.
+
+Add dictionaries in **Settings**: StarDict archives (`.zip`, `.tar`,
+`.tar.gz`, `.tar.bz2`, `.tar.xz`) or the `.ifo` file beside its others. **Translate** opens a
+selection in Google Translate, DeepL or Bing in your browser, and asks the first time.
+Turn on **Keep words I look up** to review them as flash cards on the **Words** page, or export
+them to a CSV file for Anki. Words stay on this computer and are included in library backups.
+
 Use **Sidebar** to switch between **Pages**, **Quotes**, **Notes**, and **Bookmarks**. Select text
 and right-click **Quote** to save a highlight. Clicking a saved quote returns to
 its passage. Quotes stay on this device and are included in library backups.
@@ -288,8 +314,8 @@ Switch **AI Upscale** off in Aa to return to the original and stop background wo
 
 In a PDF, press T or open **Contents** for the nested outline or a numbered page list. Press
 Ctrl+F (⌘F on macOS) to find text and jump to a highlighted match. You can select and copy
-text from a text PDF. Press S or choose **Page text** for a plain-text view you can read with a
-screen reader or copy with the keyboard. Image-only scans have no searchable text unless they already contain an
+text from a text PDF. Press S or choose **Page text** to read it as flowing text in your
+reading font, page by page, with a screen reader or by eye. Image-only scans have no searchable text unless they already contain an
 OCR layer. Unlocked PDFs get a small first-page cover in the library. Password-protected PDFs
 do not get a cached cover.
 
@@ -491,8 +517,8 @@ to `desktop/backlog-prod.md`. `--max-budget-usd` sets the SDK's approximate stop
 
 On a Mac with Xcode, Rust installed through rustup, and Node, build the universal disk image with
 `bash desktop/tools/macos-package.sh`. The script installs both macOS Rust targets, builds the
-WKWebView frontend, and checks the executable and disk image against the 20 MB limits. The image
-is under `desktop/target/universal-apple-darwin/release/bundle/dmg/`.
+WKWebView frontend, and checks the disk image and each chip's copy of the executable against the 20 MB limit. The
+image is under `desktop/target/universal-apple-darwin/release/bundle/dmg/`.
 
 The bundle declares macOS 15.0 as its minimum and includes Apple Silicon and Intel slices. It
 keeps a single frontend under `Contents/Resources/web`, with the compatibility build of PDF.js

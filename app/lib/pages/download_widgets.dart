@@ -16,7 +16,8 @@ String downloadStatus(DownloadItem item) {
       : '';
   final size = item.size > 0 ? ' of ${sizeLabel(item.size)}' : '';
   return switch (item.state) {
-    DownloadState.queued => 'Waiting to download',
+    DownloadState.queued =>
+      item.wifiOnly ? 'Waiting for Wi-Fi to download' : 'Waiting to download',
     DownloadState.downloading => 'Downloading$percent$size',
     DownloadState.paused => 'Paused$percent',
     DownloadState.failed => item.error ?? 'The download stopped.',

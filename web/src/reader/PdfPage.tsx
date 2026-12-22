@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { RenderingCancelledException, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
 import { pageAspect, type ComicPage } from './comicPages'
+import { cropStyle } from './comicEdges'
+import { PdfHighlightLayer } from './PdfHighlightLayer'
 import { PdfTextLayer } from './PdfTextLayer'
 import type { PdfHit } from './pdfText'
 import styles from './reader.module.css'
@@ -21,6 +23,9 @@ export default function PdfPage({ doc, page, width, lazy, density, match }: {
   const [failure, setFailure] = useState('')
   const [retry, setRetry] = useState(0)
   const number = page.index + 1
+  // With its margins cropped (B6.4) a page is drawn whole, and its box shows the part that's kept.
+  const crop = page.crop
+  const drawn = crop ? width / (crop.right - crop.left) : width
 
   useEffect(() => {
     const target = box.current
@@ -30,13 +35,13 @@ export default function PdfPage({ doc, page, width, lazy, density, match }: {
       target.replaceChildren()
       return
     }
-    if (width < 1) return
+    if (drawn < 1) return
     let task: RenderTask | undefined
     let cancelled = false
     doc.getPage(number).then((pdfPage) => {
       if (cancelled) return
       const natural = pdfPage.getViewport({ scale: 1 })
-      let scale = width * (density ?? window.devicePixelRatio ?? 1) / natural.width
+      let scale = drawn * (density ?? window.devicePixelRatio ?? 1) / natural.width
       const pixels = natural.width * natural.height * scale * scale
       if (pixels > MAX_PIXELS) scale *= Math.sqrt(MAX_PIXELS / pixels)
       const viewport = pdfPage.getViewport({ scale })
@@ -54,13 +59,16 @@ export default function PdfPage({ doc, page, width, lazy, density, match }: {
       cancelled = true
       task?.cancel()
     }
-  }, [doc, number, width, lazy, density, retry])
+  }, [doc, number, drawn, lazy, density, retry])
 
   return <div className={`${styles.comicPage} ${styles.pdfPage}`} data-comic-page={number}
     role={!lazy && density === undefined ? 'group' : undefined} aria-label={!lazy && density === undefined ? `PDF page ${number}` : undefined}
     style={{ width, aspectRatio: pageAspect(page) }}>
-    <div ref={box} className={styles.pdfCanvas} data-pdf-canvas="" aria-hidden="true" />
-    {!lazy && !failure && density === undefined && <PdfTextLayer doc={doc} page={number} width={width} match={match} />}
+    <div className={styles.pdfSheet} style={cropStyle(crop)}>
+      <div ref={box} className={styles.pdfCanvas} data-pdf-canvas="" aria-hidden="true" />
+      {!lazy && !failure && density === undefined && <PdfHighlightLayer page={number} />}
+      {!lazy && !failure && density === undefined && <PdfTextLayer doc={doc} page={number} width={drawn} match={match} />}
+    </div>
     {failure && <div className={styles.comicPageError}>
       <p role="alert">Could not display PDF page {number}.</p>
       <button className={styles.control} type="button" onClick={() => {
