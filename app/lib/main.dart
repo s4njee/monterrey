@@ -4,11 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'data/device_library.dart';
+import 'data/incoming_files.dart';
 import 'data/local_library.dart';
 import 'data/session.dart';
 import 'pages/common.dart';
 import 'pages/connect_page.dart';
 import 'pages/library_page.dart';
+import 'pages/open_books.dart';
 import 'theme/accent.dart';
 import 'theme/paper_theme.dart';
 
@@ -68,7 +71,15 @@ class _MonterreyApp extends StatefulWidget {
 class _MonterreyAppState extends State<_MonterreyApp>
     with WidgetsBindingObserver {
   late final _session = Session(widget.library);
+  late final _device = DeviceLibrary(widget.library);
+  final _files = const IncomingFiles();
+  final _navigator = GlobalKey<NavigatorState>();
+
+  /// Lots of files from other apps, taken in turn (B11.2, B11.3).
+  Future<void> _incoming = Future.value();
+
   late final _router = GoRouter(
+    navigatorKey: _navigator,
     refreshListenable: _session,
     redirect: (context, state) {
       final String path;
@@ -84,15 +95,16 @@ class _MonterreyAppState extends State<_MonterreyApp>
     routes: [
       GoRoute(
         path: '/',
-        builder: (_, _) => LibraryPage(session: _session),
+        builder: (_, _) => LibraryPage(session: _session, device: _device),
       ),
       GoRoute(
         path: '/connect',
-        builder: (_, _) => ConnectPage(session: _session),
+        builder: (_, _) => ConnectPage(session: _session, device: _device),
       ),
       GoRoute(
         path: '/sign-in',
-        builder: (_, _) => ConnectPage(session: _session, signIn: true),
+        builder: (_, _) =>
+            ConnectPage(session: _session, device: _device, signIn: true),
       ),
       GoRoute(
         path: '/loading',
@@ -114,7 +126,29 @@ class _MonterreyAppState extends State<_MonterreyApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _session.initialize();
+    unawaited(_start());
+  }
+
+  Future<void> _start() async {
+    await _session.initialize();
+    if (!mounted) return;
+    await _files.listen((files) {
+      _incoming = _incoming.then((_) => _take(files)).catchError((Object _) {});
+    });
+  }
+
+  Future<void> _take(List<IncomingFile> files) async {
+    // Someone who shares two books in a row gets both.
+    await uploadsShown;
+    // The page to start from, once its route is there.
+    await WidgetsBinding.instance.endOfFrame;
+    final navigator = _navigator.currentState;
+    if (!mounted || navigator == null) return;
+    // Only one book is open at a time: the one being read keeps its place.
+    navigator.popUntil((route) => route.isFirst);
+    await WidgetsBinding.instance.endOfFrame;
+    if (!navigator.mounted) return;
+    await takeIncoming(navigator.context, _device, _session, files);
   }
 
   @override
@@ -130,7 +164,9 @@ class _MonterreyAppState extends State<_MonterreyApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _files.stop();
     _router.dispose();
+    _device.dispose();
     _session.dispose();
     super.dispose();
   }

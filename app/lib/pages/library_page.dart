@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
 import '../data/decades.dart';
+import '../data/device_library.dart';
 import '../data/filters.dart';
 import '../data/models.dart';
 import '../data/personal.dart';
@@ -20,6 +21,7 @@ import 'book_actions.dart';
 import 'browse_page.dart';
 import 'choose_books.dart';
 import 'common.dart';
+import 'device_shelf.dart';
 import 'filter_sheet.dart';
 import 'home_shelves.dart';
 import 'lists_page.dart';
@@ -41,8 +43,16 @@ double bookDetailPaneWidth(double width) => (width * 0.42).clamp(420, 560);
 /// The library: its home page and shelves, or with [choice] one listing opened
 /// over it, such as everything by an author or a saved filter.
 class LibraryPage extends StatefulWidget {
-  const LibraryPage({super.key, required this.session, this.choice});
+  const LibraryPage({
+    super.key,
+    required this.session,
+    this.choice,
+    this.device,
+  });
   final Session session;
+
+  /// The books opened on this device without a server (B11.3).
+  final DeviceLibrary? device;
   final ShelfChoice? choice;
 
   @override
@@ -1307,6 +1317,11 @@ class _LibraryPageState extends State<LibraryPage> {
         ('Your reading', () => StatsPage(session: session)),
         if (!tablet)
           ('Notes from every book', () => AllNotesPage(session: session)),
+        if (widget.device case final device?)
+          (
+            'On this device',
+            () => DeviceShelfPage(device: device, session: session),
+          ),
       ])
         PopupMenuItem(value: page, child: Text(label)),
     ],
@@ -1558,6 +1573,8 @@ class _LibraryPageState extends State<LibraryPage> {
                     ),
                   if (!_unfiltered && !_atHome) _chips(),
                   if (!_atHome) const SizedBox(height: 12),
+                  if (widget.device case final device? when _atHome && !_opened)
+                    DeviceBooksOffer(device: device, session: session),
                   if (_loading) const LinearProgressIndicator(),
                   if (_error != null)
                     InlineError(

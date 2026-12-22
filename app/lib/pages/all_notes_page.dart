@@ -12,6 +12,7 @@ import '../data/session.dart';
 import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
+import '../ui/quote_drag.dart';
 import 'comic_bookmarks_page.dart';
 import 'reader_page.dart';
 import 'words_page.dart';
@@ -282,29 +283,33 @@ class _AllNotesPageState extends State<AllNotesPage> {
           children: [
             for (final (_, entries) in groups)
               for (final entry in entries)
-                ListTile(
-                  leading: CircleAvatar(
-                    backgroundColor: highlightTint(c, entry.color),
-                    foregroundColor: c.ink,
-                    child: const Icon(Icons.format_quote),
+                QuoteDrag(
+                  quote: entry.quote,
+                  book: book,
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: highlightTint(c, entry.color),
+                      foregroundColor: c.ink,
+                      child: const Icon(Icons.format_quote),
+                    ),
+                    title: Text(
+                      '“${entry.quote}”',
+                      maxLines: 5,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (entry.note.isNotEmpty)
+                          Text(
+                            entry.note,
+                            style: PaperText.body.copyWith(color: c.ink),
+                          ),
+                        Text(markLocationLabel(book!, entry.locator)),
+                      ],
+                    ),
+                    onTap: () => unawaited(_open(book, entry.locator)),
                   ),
-                  title: Text(
-                    '“${entry.quote}”',
-                    maxLines: 5,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (entry.note.isNotEmpty)
-                        Text(
-                          entry.note,
-                          style: PaperText.body.copyWith(color: c.ink),
-                        ),
-                      Text(markLocationLabel(book!, entry.locator)),
-                    ],
-                  ),
-                  onTap: () => unawaited(_open(book, entry.locator)),
                 ),
             for (final note in pageNotes)
               ListTile(

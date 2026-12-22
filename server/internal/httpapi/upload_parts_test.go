@@ -127,6 +127,15 @@ func TestUploadInParts(t *testing.T) {
 	if book.ID == "" || book != twice {
 		t.Fatalf("finished as %q, then %q", book.ID, twice.ID)
 	}
+	// The same file under another name is that book, and the answer says which: the app
+	// carries notes made before signing in to it (B11.3).
+	same := start(admin, "Renamed.epub", len(epub), 200)
+	admin.part(same.ID, 0, epub, 200)
+	var known struct{ Error, Book string }
+	admin.json("POST", "/api/admin/uploads/"+same.ID+"/finish", nil, 409, &known)
+	if known.Book != book.ID || known.Error == "" {
+		t.Fatalf("the same file again: %+v, want %s", known, book.ID)
+	}
 	saved, err := os.ReadFile(filepath.Join(dir, "Book.epub"))
 	if err != nil || !bytes.Equal(saved, epub) {
 		t.Fatalf("the published file differs (%v)", err)

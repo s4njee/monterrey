@@ -3,11 +3,14 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/device_library.dart';
 import '../data/server_discovery.dart';
 import '../data/session.dart';
 import '../theme/paper_theme.dart';
 import '../ui/paper_widgets.dart';
 import 'common.dart';
+import 'device_shelf.dart';
+import 'open_books.dart';
 
 class ConnectPage extends StatefulWidget {
   const ConnectPage({
@@ -15,12 +18,16 @@ class ConnectPage extends StatefulWidget {
     required this.session,
     this.signIn = false,
     this.discovery,
+    this.device,
   });
   final Session session;
   final bool signIn;
 
   /// Finds servers on the local network; defaults to the platform's mDNS.
   final ServerDiscovery? discovery;
+
+  /// Books can be opened here without a server (B11.3).
+  final DeviceLibrary? device;
 
   @override
   State<ConnectPage> createState() => _ConnectPageState();
@@ -223,6 +230,8 @@ class _ConnectPageState extends State<ConnectPage> {
                         ),
                     ],
                   ),
+                  if (widget.device case final device?)
+                    _WithoutServer(device: device, session: widget.session),
                 ],
               ),
             ),
@@ -231,6 +240,61 @@ class _ConnectPageState extends State<ConnectPage> {
       ),
     );
   }
+}
+
+/// Reading a file without a server, beside connecting to one (B11.3).
+class _WithoutServer extends StatefulWidget {
+  const _WithoutServer({required this.device, required this.session});
+  final DeviceLibrary device;
+  final Session session;
+
+  @override
+  State<_WithoutServer> createState() => _WithoutServerState();
+}
+
+class _WithoutServerState extends State<_WithoutServer> {
+  @override
+  void initState() {
+    super.initState();
+    // The button still works if the shelf can't be read, and says why.
+    unawaited(widget.device.open().catchError((Object _) {}));
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.device,
+    builder: (context, _) {
+      final count = widget.device.books.length;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 32),
+          const Eyebrow('Without a server'),
+          const SizedBox(height: 8),
+          const Text('Read an EPUB, PDF, CBZ or CBR from this device.'),
+          const SizedBox(height: 14),
+          PillButton.secondary(
+            label: 'Open a book',
+            onPressed: () =>
+                chooseAndOpen(context, widget.device, widget.session),
+          ),
+          if (count > 0)
+            PaperListRow(
+              title: 'On this device',
+              trailing: count == 1 ? '1 book' : '$count books',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => DeviceShelfPage(
+                    device: widget.device,
+                    session: widget.session,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
+  );
 }
 
 /// The "On this network" list on the connect screen.

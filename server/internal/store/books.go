@@ -271,13 +271,15 @@ func (s *Store) Fingerprints(ctx context.Context) (map[string]bool, error) {
 	return out, rows.Err()
 }
 
-// HasPresentFingerprint checks across libraries, including those restricted to other readers.
-func (s *Store) HasPresentFingerprint(ctx context.Context, fingerprint string) (bool, error) {
-	var found bool
-	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS (
-		SELECT 1 FROM books WHERE fingerprint = ? AND missing_since IS NULL
-	)`, fingerprint).Scan(&found)
-	return found, err
+// PresentWithFingerprint is the book a file already is, or "". It looks across libraries,
+// including those restricted to other readers.
+func (s *Store) PresentWithFingerprint(ctx context.Context, fingerprint string) (id string, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT id FROM books WHERE fingerprint = ? AND missing_since IS NULL
+		ORDER BY added_at, part, id LIMIT 1`, fingerprint).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
 }
 
 // SaveBook inserts or updates a book identified by (library, rel_path, part). If the

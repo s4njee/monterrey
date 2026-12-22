@@ -349,6 +349,36 @@ class LocalLibrary extends GeneratedDatabase {
         variables: [Variable(account), Variable(key)],
       ).getSingleOrNull())?.read<String>('value');
 
+  /// The settings of one book: its page layout, fit, rotation and so on.
+  Future<Map<String, String>> bookSettings(String account, String id) async => {
+    for (final row in await customSelect(
+      "SELECT key, value FROM settings WHERE account = ? AND instr(key, '.' || ? || '.') > 0",
+      variables: [Variable(account), Variable(id)],
+    ).get())
+      row.read<String>('key'): row.read<String>('value'),
+  };
+
+  /// Forgets all that's kept of a book that was only here (B11.3).
+  Future<void> forgetBook(String account, String id) => transaction(() async {
+    for (final (table, column) in const [
+      ('reading_state', 'id'),
+      ('reading_marks', 'book_id'),
+      ('sync_outbox', 'book_id'),
+      ('downloads', 'id'),
+    ]) {
+      await customStatement(
+        'DELETE FROM $table WHERE account = ? AND $column = ?',
+        [account, id],
+      );
+    }
+    for (final key in (await bookSettings(account, id)).keys) {
+      await customStatement(
+        'DELETE FROM settings WHERE account = ? AND key = ?',
+        [account, key],
+      );
+    }
+  });
+
   Future<void> setSetting(String account, String key, String value) =>
       customStatement('INSERT OR REPLACE INTO settings VALUES (?, ?, ?)', [
         account,

@@ -1557,7 +1557,15 @@ paths:
               schema: { type: object, required: [id], properties: { id: { type: string } } }
         "202": { description: Still being added; ask again }
         "404": { $ref: "#/components/responses/Error" }
-        "409": { $ref: "#/components/responses/Error" }
+        "409":
+          description: The file is a book here already, or its name is taken
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { type: string }
+                  book: { type: string, description: The book the file already is }
         "422": { $ref: "#/components/responses/Error" }
   /api/admin/scan:
     post:

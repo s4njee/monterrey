@@ -255,6 +255,7 @@ func (a *api) adminEditSeries(w http.ResponseWriter, r *http.Request) {
 func (a *api) uploadErrors(w http.ResponseWriter, r *http.Request, err error) bool {
 	var tooLarge *http.MaxBytesError
 	var unreadable *library.UploadError
+	var duplicate *library.DuplicateError
 	switch {
 	case err == nil:
 		return false
@@ -270,6 +271,8 @@ func (a *api) uploadErrors(w http.ResponseWriter, r *http.Request, err error) bo
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.As(err, &tooLarge):
 		writeError(w, http.StatusRequestEntityTooLarge, "files must be 512 MiB or smaller")
+	case errors.As(err, &duplicate):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "book": duplicate.Book})
 	case errors.Is(err, library.ErrUploadDuplicate), errors.Is(err, library.ErrUploadConflict),
 		errors.Is(err, library.ErrNotUploaded), errors.Is(err, library.ErrSharedFile):
 		writeError(w, http.StatusConflict, err.Error())

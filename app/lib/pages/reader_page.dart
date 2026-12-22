@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../data/api.dart';
+import '../data/device_library.dart';
 import '../data/dictionaries.dart';
 import '../data/models.dart';
 import '../data/reading_marks.dart';
@@ -1670,7 +1671,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Future<List<TextSearchResult>> _pdfSearch(String query) async {
     if (query.trim().length < 2) return const [];
     final api = session.api;
-    if (api == null) throw _pdfSearchNeedsServer;
+    if (api == null) {
+      throw session is DeviceLibrary
+          ? const AppError(
+              'Search in a PDF needs a server. Add this book to your library '
+              'to search it.',
+            )
+          : _pdfSearchNeedsServer;
+    }
     final Json response;
     try {
       response = await api.searchBook(_book.id, query.trim());

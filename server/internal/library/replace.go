@@ -74,10 +74,10 @@ func (s *Scanner) replace(ctx context.Context, b *store.Book, name, source strin
 	lock.Lock()
 	defer lock.Unlock()
 	if fp != b.Fingerprint {
-		if duplicate, err := s.Store.HasPresentFingerprint(ctx, fp); err != nil {
+		if there, err := s.Store.PresentWithFingerprint(ctx, fp); err != nil {
 			return err
-		} else if duplicate {
-			return ErrUploadDuplicate
+		} else if there != "" {
+			return &DuplicateError{Book: there}
 		}
 	}
 	books, err := s.extract(ctx, j, fp)

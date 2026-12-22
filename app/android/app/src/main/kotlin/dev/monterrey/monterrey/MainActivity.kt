@@ -1,6 +1,7 @@
 package dev.monterrey.monterrey
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.LabeledIntent
 import android.content.res.AssetFileDescriptor
@@ -9,10 +10,13 @@ import android.content.res.loader.ResourcesLoader
 import android.content.res.loader.ResourcesProvider
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.graphics.Rect
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.provider.Settings
+import android.view.DragEvent
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.KeyboardShortcutGroup
@@ -22,16 +26,36 @@ import android.view.MotionEvent
 import android.view.PointerIcon
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.MimeTypeMap
 import android.webkit.WebView
+import android.widget.TextView
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        files = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.monterrey/files").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "ready" -> {
+                        filesReady = true
+                        result.success(waiting.toList())
+                        waiting.clear()
+                    }
+                    "drag" -> {
+                        (call.arguments as? String)?.let(::dragText)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.monterrey/lookup")
             .setMethodCallHandler { call, result ->
                 val text = call.argument<String>("text").orEmpty()
@@ -135,6 +159,126 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Not the same files again when Android brings the app back.
+        val again = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (savedInstanceState == null && !again) takeFiles(intent)
+        findViewById<View>(android.R.id.content).setOnDragListener(::filesDragged)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeFiles(intent)
+    }
+
+    override fun onDestroy() {
+        copying.shutdown()
+        super.onDestroy()
+    }
+
+    /** Books from other apps (B11.2, B11.3): lib/data/incoming_files.dart takes them. */
+    private var files: MethodChannel? = null
+    private var filesReady = false
+    private val waiting = mutableListOf<Map<String, Any>>()
+    private val copying = Executors.newSingleThreadExecutor()
+
+    private fun takeFiles(intent: Intent) {
+        @Suppress("DEPRECATION") // the typed one is broken on Android 13
+        val uris: List<Uri?> = when (intent.action) {
+            Intent.ACTION_VIEW -> listOf(intent.data)
+            Intent.ACTION_SEND -> listOf(intent.getParcelableExtra(Intent.EXTRA_STREAM))
+            Intent.ACTION_SEND_MULTIPLE -> intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            else -> return
+        }
+        copyFiles(uris.filterNotNull(), shared = intent.action != Intent.ACTION_VIEW)
+    }
+
+    /**
+     * Copies what [uris] lead to into the cache, since permission to read them ends,
+     * and tells the app. Only another app's content: a file:// address, or a provider
+     * of our own, could be a trick to have the app hand over its own files.
+     */
+    private fun copyFiles(uris: List<Uri>, shared: Boolean, done: () -> Unit = {}) {
+        copying.execute {
+            val copied = uris
+                .filter { it.scheme == "content" && it.authority?.startsWith(packageName) == false }
+                .mapNotNull { uri ->
+                    val folder = File(cacheDir, "incoming/${UUID.randomUUID()}")
+                    try {
+                        folder.mkdirs()
+                        val name = nameOf(uri)
+                        val file = File(folder, name)
+                        val input = contentResolver.openInputStream(uri) ?: return@mapNotNull null
+                        input.use { from -> file.outputStream().use { from.copyTo(it) } }
+                        mapOf("path" to file.path, "name" to name, "shared" to shared)
+                    } catch (_: Exception) { // whatever the other app's provider throws
+                        folder.deleteRecursively()
+                        null
+                    }
+                }
+            runOnUiThread {
+                done()
+                if (filesReady) files?.invokeMethod("opened", copied) else waiting += copied
+            }
+        }
+    }
+
+    private fun nameOf(uri: Uri): String {
+        val shown = try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        } catch (_: Exception) {
+            null
+        }
+        val name = (shown ?: uri.lastPathSegment.orEmpty())
+            .substringAfterLast('/').replace(Regex("[\\p{Cntrl}\\\\:]"), "_").trim('.', ' ').takeLast(120)
+        if (name.contains('.')) return name
+        val type = contentResolver.getType(uri)
+        val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(type)
+        return name.ifEmpty { "Book" } + if (extension == null) "" else ".$extension"
+    }
+
+    /** Files dropped on the app from another window. */
+    private fun filesDragged(view: View, event: DragEvent): Boolean = when (event.action) {
+        DragEvent.ACTION_DRAG_STARTED -> event.localState == null && event.clipDescription.let {
+            it != null && (0 until it.mimeTypeCount).any { i -> !it.getMimeType(i).startsWith("text/") }
+        }
+        DragEvent.ACTION_DROP -> {
+            val clip = event.clipData
+            val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
+            val permission = requestDragAndDropPermissions(event)
+            if (uris.isNotEmpty()) copyFiles(uris, shared = true) { permission?.release() }
+            uris.isNotEmpty()
+        }
+        else -> true
+    }
+
+    /** A quote held in the app goes with the finger, to be dropped in another one. */
+    private fun dragText(text: String) {
+        val root = window.decorView
+        val density = resources.displayMetrics.density
+        val shown = TextView(this).apply {
+            this.text = text
+            maxLines = 4
+            setTextColor(0xFF221C15.toInt())
+            setBackgroundColor(0xF2F7F1E3.toInt())
+            val pad = (12 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            measure(
+                View.MeasureSpec.makeMeasureSpec((260 * density).toInt(), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            layout(0, 0, measuredWidth, measuredHeight)
+        }
+        root.startDragAndDrop(
+            ClipData.newPlainText("Quote", text),
+            View.DragShadowBuilder(shown),
+            root, // so a quote dropped back here isn't taken for a file
+            View.DRAG_FLAG_GLOBAL,
+        )
     }
 
     /** The reader's keys while a book is open (B5.1), for the system's list. */

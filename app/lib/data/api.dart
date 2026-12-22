@@ -247,6 +247,48 @@ class MonterreyApi {
     await _request<Object?>('/api/auth/logout', method: 'POST');
   }
 
+  /// Whether the signed-in user is an administrator, who may add books.
+  Future<bool> isAdmin() async =>
+      ((await _request<Json>('/api/me'))['user'] as Json?)?['isAdmin'] == true;
+
+  /// Asks for [path] and gives back whatever is answered, a refusal too, for a
+  /// caller that has use for its details (B11.3). Not being answered throws.
+  Future<({int status, Json data})> answer(
+    String path, {
+    String method = 'POST',
+    Object? data,
+    Map<String, String> headers = const {},
+    void Function(int)? sent,
+    CancelToken? cancel,
+    Duration wait = const Duration(seconds: 45),
+  }) async {
+    try {
+      final response = await _http.requestUri<Object?>(
+        endpoint(path),
+        data: data,
+        cancelToken: cancel,
+        onSendProgress: sent == null ? null : (count, _) => sent(count),
+        options: Options(
+          method: method,
+          headers: {...this.headers, ...headers},
+          validateStatus: (_) => true,
+          sendTimeout: data == null ? null : const Duration(minutes: 5),
+          receiveTimeout: wait,
+        ),
+      );
+      if (response.statusCode == 401) onUnauthorized?.call();
+      final body = response.data;
+      return (
+        status: response.statusCode ?? 0,
+        data: body is Json ? body : const <String, dynamic>{},
+      );
+    } on DioException catch (error) {
+      if (error.type == DioExceptionType.cancel) rethrow;
+      onUnreachable?.call();
+      throw AppError(unreachableMessage(error), unreachable: true);
+    }
+  }
+
   Future<Json> home() => _request<Json>('/api/home');
 
   /// The libraries the signed-in user can see, with their book counts.

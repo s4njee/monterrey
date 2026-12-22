@@ -29,6 +29,13 @@ type UploadError struct {
 func (e *UploadError) Error() string   { return e.Reason }
 func (e *UploadError) Unwrap() []error { return []error{ErrUploadFormat, e.Err} }
 
+// DuplicateError is ErrUploadDuplicate with the book the file already is, so a client can
+// go to it, or carry notes made elsewhere over to it (backlog B11.3).
+type DuplicateError struct{ Book string }
+
+func (e *DuplicateError) Error() string { return ErrUploadDuplicate.Error() }
+func (e *DuplicateError) Unwrap() error { return ErrUploadDuplicate }
+
 func hasControl(name string) bool { return strings.IndexFunc(name, unicode.IsControl) >= 0 }
 
 // stage writes a complete file into a folder scans don't see, ready to be read. The
@@ -88,12 +95,12 @@ func (s *Scanner) publish(ctx context.Context, root Root, name, source string, j
 	lock := s.locks[root.ID]
 	lock.Lock()
 	defer lock.Unlock()
-	duplicate, err := s.Store.HasPresentFingerprint(ctx, fp)
+	there, err := s.Store.PresentWithFingerprint(ctx, fp)
 	if err != nil {
 		return "", err
 	}
-	if duplicate {
-		return "", ErrUploadDuplicate
+	if there != "" {
+		return "", &DuplicateError{Book: there}
 	}
 	books, err := s.extract(ctx, j, fp)
 	if err != nil {

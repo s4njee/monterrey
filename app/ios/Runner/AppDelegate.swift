@@ -43,6 +43,10 @@ import WebKit
           }
         }
     }
+    // Books from other apps (B11.2, B11.3).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MonterreyFiles") {
+      IncomingFiles.shared.attach(registrar.messenger())
+    }
     // Look up (B4.6): the system's dictionary, one tap from the app's own.
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MonterreyLookup") {
       FlutterMethodChannel(name: "dev.monterrey/lookup", binaryMessenger: registrar.messenger())
@@ -760,6 +764,11 @@ class ReaderKeys {
 /// Manager, Split View) the system decides, and the app doesn't ask.
 class MonterreyViewController: FlutterViewController {
   private var orientationHeld = false
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    IncomingFiles.shared.watch(view)
+  }
 
   override var prefersInterfaceOrientationLocked: Bool { orientationHeld }
 
