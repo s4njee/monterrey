@@ -18,7 +18,7 @@ It follows the conventions of the main [plan.md](../plan.md):
 
 1. **Small.** A hard budget of **20 MB** for the binary and every installer bundle on each
    platform (`desktop/tools/size-check.sh`, `make desktop-size`), a quick cold start, and low
-   memory at rest. This is the main goal and decided the toolkit. The tested Linux candidate
+   memory at rest. The universal macOS binary is measured one chip's copy at a time. This is the main goal and decided the toolkit. The tested Linux candidate
    was 12.9 MB before packaging, with installers of 8.1–8.9 MB.
 2. **Local first.** Opening `book.epub` or `comic.cbr` (by double-click, drag and drop, or
    `monterrey path/to/file`) just works, with no server and no sign-in. A folder can be added as a

@@ -8,6 +8,7 @@ the PDF and does not save the password. DRM removal and encrypted comic archives
 for why it's Tauri.
 
 **Size budget: 20 MB** for the binary and every installer bundle (`make desktop-size`).
+The universal macOS binary holds two copies, one per chip, and each is measured on its own.
 The tested Linux release candidate was 12.9 MB before packaging, with installers of 8.1–8.9 MB.
 
 ## Layout
@@ -521,8 +522,8 @@ to `desktop/backlog-prod.md`. `--max-budget-usd` sets the SDK's approximate stop
 
 On a Mac with Xcode, Rust installed through rustup, and Node, build the universal disk image with
 `bash desktop/tools/macos-package.sh`. The script installs both macOS Rust targets, builds the
-WKWebView frontend, and checks the executable and disk image against the 20 MB limits. The image
-is under `desktop/target/universal-apple-darwin/release/bundle/dmg/`.
+WKWebView frontend, and checks the disk image and each chip's copy of the executable against the 20 MB limit. The
+image is under `desktop/target/universal-apple-darwin/release/bundle/dmg/`.
 
 The bundle declares macOS 15.0 as its minimum and includes Apple Silicon and Intel slices. It
 keeps a single frontend under `Contents/Resources/web`, with the compatibility build of PDF.js
