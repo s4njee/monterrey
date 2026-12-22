@@ -157,6 +157,44 @@ fn date_from_series(comics: &mut [&mut Book]) {
     }
 }
 
+static VOLUME_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bv\d+\b").expect("pattern"));
+
+/// Lists each issue once when local folders hold it more than once, as the server
+/// does (backlog-comics C2.3): the same title, apart from its volume, and the same
+/// cover date. A copy that has been opened is kept, so its place stays in reach, then
+/// the one with the most pages, then the larger file. `taking_part` leaves out books
+/// that aren't in a local folder.
+pub(crate) fn hide_copies(books: &mut Vec<Book>, taking_part: impl Fn(&Book) -> bool, opened: impl Fn(&Book) -> bool) {
+    let mut issues: HashMap<(i64, i64, String), Vec<usize>> = HashMap::new();
+    for (i, book) in books.iter().enumerate() {
+        let Some(year) = book.year.filter(|_| book.kind.is_comic() && book.date_source != "series") else { continue };
+        if !taking_part(book) {
+            continue;
+        }
+        let title = VOLUME_WORD
+            .replace_all(&book.title.to_lowercase(), "")
+            .chars()
+            .filter(|c| c.is_alphabetic() || c.is_numeric() || *c == '#')
+            .collect();
+        issues.entry((year, book.month.unwrap_or(0), title)).or_default().push(i);
+    }
+    let mut hidden = std::collections::HashSet::new();
+    for copies in issues.into_values().filter(|copies| copies.len() > 1) {
+        // An issue inside an archive has the archive's size, which says nothing of its own.
+        let rank = |&i: &usize| {
+            let b = &books[i];
+            (opened(b), b.page_count, if b.part.is_empty() { b.size } else { 0 }, std::cmp::Reverse(b.id.clone()))
+        };
+        let keep = copies.iter().copied().max_by_key(rank);
+        hidden.extend(copies.into_iter().filter(|&i| Some(i) != keep));
+    }
+    let mut i = 0;
+    books.retain(|_| {
+        i += 1;
+        !hidden.contains(&(i - 1))
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

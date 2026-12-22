@@ -6,6 +6,7 @@ use crate::model::Kind;
 use crate::notes::NoteBackup;
 use crate::profile::{BLOCKED, ProfileFile};
 use crate::quotes::{QuoteBackupRow, Quotes};
+use crate::words::WordBackup;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
@@ -62,6 +63,10 @@ impl Store {
         if !notes.is_empty() {
             add("notes.json", &encode(&notes)?)?;
         }
+        let words = self.quotes.words_snapshot()?;
+        if !words.is_empty() {
+            add("words.json", &encode(&words)?)?;
+        }
         for id in cover_ids(&library) {
             let path = self.cover_path(&id, "md");
             if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
@@ -96,6 +101,12 @@ impl Store {
             .transpose()?
             .unwrap_or_default();
         Quotes::validate_notes_backup(&notes)?;
+        let words: Vec<WordBackup> = zip
+            .read("words.json", MAX_ENTRY)?
+            .map(|data| serde_json::from_slice(&data).map_err(|error| format!("Could not read words.json. {error}")))
+            .transpose()?
+            .unwrap_or_default();
+        Quotes::validate_words_backup(&words)?;
         validate(&mut incoming)?;
         let mut available = BTreeSet::new();
         for id in cover_ids(&incoming) {
@@ -150,6 +161,9 @@ impl Store {
         if !notes.is_empty() {
             self.quotes.restore_notes(notes)?;
         }
+        if !words.is_empty() {
+            self.quotes.restore_words(words)?;
+        }
         Ok(summary)
     }
 }
@@ -184,7 +198,10 @@ fn validate(library: &mut LibraryFile) -> Result<(), String> {
         !component(id)
             || *id != book.id
             || !book.path.is_absolute()
-            || (book.kind != Kind::ImageFolder && Kind::from_path(&book.path) != Some(book.kind))
+            // A comic's kind is the archive it is, whatever its name says (Kind::inside).
+            || (book.kind != Kind::ImageFolder
+                && !Kind::from_path(&book.path)
+                    .is_some_and(|named| named == book.kind || named.is_comic() && book.kind.is_comic()))
             || book.fingerprint.len() < 20
             || !book.fingerprint.bytes().all(|b| b.is_ascii_hexdigit())
             || book.folder.as_ref().is_some_and(|path| !path.is_absolute())
@@ -198,6 +215,7 @@ fn validate(library: &mut LibraryFile) -> Result<(), String> {
         .iter_mut()
         .any(|(key, record)| !component(key) || !record.value.as_mut().is_none_or(|o| o.normalize()))
         || library.hidden.keys().any(|id| !component(id))
+        || library.folder_kinds.values().any(|kind| !matches!(kind.as_str(), "books" | "comics" | "manga"))
         || library
             .saved_searches
             .iter()
@@ -241,6 +259,9 @@ fn merge_library(current: &mut LibraryFile, incoming: LibraryFile) {
     }
     for (path, mount) in incoming.folder_mounts {
         current.folder_mounts.entry(path).or_insert(mount);
+    }
+    for (path, kind) in incoming.folder_kinds {
+        current.folder_kinds.entry(path).or_insert(kind);
     }
     merge_versioned(&mut current.overlays, incoming.overlays);
     merge_versioned(&mut current.hidden, incoming.hidden);
@@ -313,6 +334,7 @@ fn merge_state(current: &mut StateFile, incoming: StateFile) {
                 st.highlights.insert(id, highlight);
             }
         }
+        super::personal::merge_diary(st, book.diary, None);
         merge_local_marks(st, book.bookmarks, book.bookmark_deletions, book.comic_view, book.comic_view_updated_at);
     }
     if let Some(settings) = incoming.settings
@@ -320,6 +342,7 @@ fn merge_state(current: &mut StateFile, incoming: StateFile) {
     {
         current.settings = Some(settings);
     }
+    super::personal::merge(current, incoming.items, incoming.lists, incoming.sessions, incoming.series_seen);
     if current.speed_samples.is_empty() {
         current.speed_samples = incoming.speed_samples.into_iter().take(200).collect();
     }

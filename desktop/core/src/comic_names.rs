@@ -20,6 +20,8 @@ pub struct Name {
     pub number: String,
     /// E.g. "Amazing Spider-Man v1 #50 (Sony Pictures Edition)".
     pub title: String,
+    /// Without its date and tags, e.g. "Amazing Spider-Man v1 050".
+    pub stem: String,
 }
 
 impl Name {
@@ -36,12 +38,12 @@ fn re(pattern: &str) -> Regex {
 static COMIC_EXT: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\.(cbz|cbr|cb7|cbt|zip|rar)$"));
 static DATE_PREFIX: LazyLock<Regex> = LazyLock::new(|| re(r"^((?:19|20)\d\d)(\d\d)\s+(?:\*\s*)?"));
 /// A tag in brackets: (…) or […], including a mismatched "[TPB}".
-static TAG: LazyLock<Regex> = LazyLock::new(|| re(r"\s*([(\[])([^()\[\]{}]*)[)\]}]"));
+pub(crate) static TAG: LazyLock<Regex> = LazyLock::new(|| re(r"\s*([(\[])([^()\[\]{}]*)[)\]}]"));
 static NOTES: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(fc only|cover only|not yet scanned)\b"));
 static COVER_SET: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\s+\d+ of \d+ covers?$"));
 static VOLUME: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\s+vol(?:ume)?\.?\s*(\d+)\b"));
 static ISSUE: LazyLock<Regex> = LazyLock::new(|| re(r"^(.*?)\s+#?(-?\d+(?:\.\d+)?[a-z]?)$"));
-static YEAR_LIKE: LazyLock<Regex> = LazyLock::new(|| re(r"^(19|20)\d\d$"));
+pub(crate) static YEAR_LIKE: LazyLock<Regex> = LazyLock::new(|| re(r"^(19|20)\d\d$"));
 static TAG_NUMBER: LazyLock<Regex> = LazyLock::new(|| re(r"^#?(\d{1,4})$"));
 /// An inline date: "2019-11-27", or a strip's "19781101-19781130".
 static INLINE_DATE: LazyLock<Regex> =
@@ -106,6 +108,7 @@ pub fn parse(name: &str) -> Name {
         s.truncate(m.start());
         editions.push("Covers".into());
     }
+    n.stem.clone_from(&s);
     s = VOLUME.replace_all(&s, " v${1}").into_owned();
 
     if let Some(m) = ISSUE.captures(&s)
@@ -198,8 +201,9 @@ mod tests {
                 series: c.series.clone(),
                 number: c.number.clone(),
                 title: c.title.clone(),
+                stem: String::new(),
             };
-            assert_eq!(parse(&c.input), want, "{}: {:?}", c.name, c.input);
+            assert_eq!(Name { stem: String::new(), ..parse(&c.input) }, want, "{}: {:?}", c.name, c.input);
         }
         for c in &spec.folders {
             assert_eq!(folder_date(&c.input), (c.year, c.month), "{}: {:?}", c.name, c.input);

@@ -189,6 +189,9 @@ fn scan_members<R: Read>(
 }
 
 pub(crate) fn image_folder(path: &Path) -> bool {
+    if path.join("metadata.opf").is_file() {
+        return false; // a book's folder in a Calibre library, whose picture is its cover
+    }
     let Ok(entries) = fs::read_dir(path) else { return false };
     let mut images = false;
     for entry in entries.flatten() {
@@ -196,7 +199,9 @@ pub(crate) fn image_folder(path: &Path) -> bool {
         if !kind.is_file() {
             continue;
         }
-        if crate::model::Kind::from_path(&entry.path()).is_some() {
+        if crate::model::Kind::from_path(&entry.path()).is_some()
+            && crate::convert::group(&entry.path()) != Some(crate::convert::Group::Text)
+        {
             return false;
         }
         images |= entry.file_name().to_str().is_some_and(is_image);

@@ -66,6 +66,27 @@ fn archives_and_folders_navigate_in_natural_order_and_preserve_comic_view() {
     let view = json!({"layout":"spread","direction":"rtl","fit":"height","zoom":1.25});
     assert_eq!(request(&core, "PUT", &path, view.clone()).status, 204);
     assert_eq!(request(&core, "PUT", &path, json!({"layout":"all","zoom":99})).status, 400);
+    // Backgrounds and trimming (B8.7) are kept with the rest; an unknown background is refused.
+    let framed = json!({"layout":"single","direction":"ltr","fit":"page","zoom":1.0,"background":"edge","trim":true,
+        "shifts":[3,9],"wide":"split","strip":75,
+        "look":{"brightness":10,"contrast":-20,"sharpness":2,"greyscale":true},"panels":true});
+    assert_eq!(request(&core, "PUT", &path, framed.clone()).status, 204);
+    assert_eq!(get(&core, &path), framed);
+    let mut wrong = framed.clone();
+    wrong["background"] = json!("plaid");
+    assert_eq!(request(&core, "PUT", &path, wrong).status, 400);
+    // Shifts are kept in order, once each (B8.8).
+    let mut unordered = framed.clone();
+    unordered["shifts"] = json!([9, 3]);
+    assert_eq!(request(&core, "PUT", &path, unordered).status, 400);
+    let mut narrow = framed.clone();
+    narrow["strip"] = json!(10);
+    assert_eq!(request(&core, "PUT", &path, narrow).status, 400);
+    // Picture adjustments stay in range (B8.10).
+    let mut glaring = framed.clone();
+    glaring["look"]["brightness"] = json!(90);
+    assert_eq!(request(&core, "PUT", &path, glaring).status, 400);
+    assert_eq!(request(&core, "PUT", &path, view.clone()).status, 204);
     // Wait for extraction to finish so a reopened profile can reuse the sidecar.
     let deadline = Instant::now() + Duration::from_secs(5);
     let geometry = format!("/api/local/comics/{id}/geometry");
@@ -98,6 +119,8 @@ fn archive_and_raster_limits_and_format_errors_are_observable() {
     assert_eq!(imagesize::blob_size(&bmp.body).unwrap().width, 320);
     let tiff = read_page(&core, &id, 2, 320);
     assert_eq!(tiff.status, 422);
-    assert!(String::from_utf8_lossy(&tiff.body).contains("TIFF images are not supported"));
+    assert!(
+        String::from_utf8_lossy(&tiff.body).contains("This page is TIFF, a format the comic reader can't show yet.")
+    );
     assert_eq!(read_page(&core, &id, 3, 320).status, 200);
 }

@@ -1,5 +1,5 @@
 // Inject in a scratch desktop probe profile. Pass typography.epub or
-// field-guide.pdf on launch. Capture the browser handoff without opening a browser.
+// field-guide.pdf on launch, on Linux or Windows with no dictionaries added (macOS opens Dictionary). Capture the browser handoff without opening a browser.
 ;(async () => {
   const log = (body) => fetch('/api/local/dev-log', { method: 'POST', body })
   const requests = []

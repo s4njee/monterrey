@@ -29,6 +29,7 @@ use crate::discovery::Discovery;
 use crate::model::{Book, Kind};
 use crate::profile::{BLOCKED, Profile, ProfileFile};
 use crate::remote::{Client, Error, address_label, device_name, platform, server_address};
+use crate::store::{List, UserItem};
 use crate::util::{fingerprint, now_ms, sort_title};
 
 /// Where the device token is kept: the OS keychain in the app, memory in tests.
@@ -96,10 +97,10 @@ pub struct RemoteBook {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Change {
-    /// progress, status, opened, highlight or collection.
+    /// progress, status, opened, highlight, collection, review, reading or session.
     pub kind: String,
     pub book_id: String,
-    /// The highlight id or collection name; empty for the others.
+    /// The highlight, reading or session id, or collection name; empty for the others.
     #[serde(default)]
     pub id: String,
     pub updated_at: i64,
@@ -126,12 +127,30 @@ struct ServerFile {
     account: Option<Account>,
     #[serde(default)]
     cursor: i64,
+    /// The run of the server's feed that the cursor is from. It changes when the server
+    /// is restored from a backup.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    history: String,
     #[serde(default)]
     synced_at: i64,
     #[serde(default)]
     library_at: i64,
+    /// When the time spent reading and the reading lists were last asked for.
+    #[serde(default)]
+    personal_at: i64,
     #[serde(default)]
     books: BTreeMap<String, RemoteBook>,
+    /// The server's libraries and series, as it lists them (B10.1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    libraries: Vec<Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    series: BTreeMap<String, Value>,
+    /// The account's time spent reading, by day and book (B10.9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sessions: Vec<Value>,
+    /// The reading lists kept there, to show offline (B10.6).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lists: Vec<List>,
     #[serde(default)]
     outbox: Vec<Change>,
     /// Books waiting to download, in order (PAR-3).
@@ -190,6 +209,8 @@ struct Live {
     wake: bool,
     flush: bool,
     keychain_error: String,
+    /// Saved filters and shelves the server refused, not to be sent again as they are.
+    refused: HashSet<(String, i64)>,
     /// Why the download queue is waiting (offline, signed out).
     download_error: String,
     download_wake: bool,
@@ -258,6 +279,14 @@ fn first_healthy(addresses: &[String]) -> Option<String> {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// An answer an older server doesn't have is as good as an empty one.
+fn optional(answer: Result<Value, Error>) -> Result<Value, Error> {
+    match answer {
+        Err(Error::Status(400 | 404 | 405, _)) => Ok(Value::Null),
+        answer => answer,
+    }
 }
 
 fn local_write(error: String) -> Error {
@@ -389,18 +418,63 @@ impl Server {
         lock(&self.file).books.contains_key(id)
     }
 
+    /// Runs `f` on the server's books and libraries, as they were last listed.
+    pub(crate) fn with_catalog<R>(&self, f: impl FnOnce(&BTreeMap<String, RemoteBook>, &[Value]) -> R) -> R {
+        let file = lock(&self.file);
+        f(&file.books, &file.libraries)
+    }
+
+    pub(crate) fn libraries(&self) -> Vec<Value> {
+        lock(&self.file).libraries.clone()
+    }
+
+    /// What the server says of a series, or null.
+    pub(crate) fn series_record(&self, id: &str) -> Value {
+        lock(&self.file).series.get(id).cloned().unwrap_or_default()
+    }
+
+    pub(crate) fn sessions(&self) -> Vec<Value> {
+        lock(&self.file).sessions.clone()
+    }
+
+    pub(crate) fn lists(&self) -> Vec<List> {
+        lock(&self.file).lists.clone()
+    }
+
+    /// Keeps a list as the server answered it. Returns its id.
+    pub(crate) fn keep_list(&self, answer: &Value) -> Result<String, String> {
+        let list = list_of(answer).ok_or("The server didn't answer with a reading list.")?;
+        let id = list.id.clone();
+        self.update(|f| {
+            f.lists.retain(|l| l.id != list.id);
+            f.lists.push(list);
+        })?;
+        Ok(id)
+    }
+
+    pub(crate) fn forget_list(&self, id: &str) -> Result<(), String> {
+        self.update(|f| f.lists.retain(|l| l.id != id))
+    }
+
     /// Queues a change for a book the server has (others stay on this computer).
     pub fn enqueue(&self, change: Change) -> Result<(), String> {
+        self.enqueue_all(vec![change])
+    }
+
+    pub(crate) fn enqueue_all(&self, mut changes: Vec<Change>) -> Result<(), String> {
         let mut file = lock(&self.file);
-        if file.account.is_none()
-            || !file.books.contains_key(&change.book_id)
-            || file.outbox.iter().any(|old| old.same_key(&change) && old.updated_at >= change.updated_at)
-        {
+        changes.retain(|change| {
+            file.books.contains_key(&change.book_id)
+                && !file.outbox.iter().any(|old| old.same_key(change) && old.updated_at >= change.updated_at)
+        });
+        if file.account.is_none() || changes.is_empty() {
             return Ok(());
         }
         let mut next = file.clone();
-        next.outbox.retain(|old| !old.same_key(&change));
-        next.outbox.push(change);
+        for change in changes {
+            next.outbox.retain(|old| !old.same_key(&change));
+            next.outbox.push(change);
+        }
         self.profile.save(ProfileFile::Server, &next)?;
         *file = next;
         drop(file);
@@ -535,6 +609,13 @@ impl Server {
     }
 }
 
+/// A reading list from the server's description of it.
+fn list_of(answer: &Value) -> Option<List> {
+    let mut list = answer.clone();
+    list["entries"] = answer["items"].clone();
+    serde_json::from_value(list).ok().filter(|l: &List| !l.id.is_empty())
+}
+
 /// A server book as a library [`Book`], for listing beside local ones.
 pub fn remote_as_book(id: &str, rb: &RemoteBook) -> Book {
     let s = &rb.summary;
@@ -575,6 +656,11 @@ pub fn remote_as_book(id: &str, rb: &RemoteBook) -> Book {
             .unwrap_or_default(),
         series: text("series"),
         series_index: s["seriesIndex"].as_f64(),
+        volume: s["volume"].as_f64(),
+        chapter: s["chapter"].as_f64(),
+        special: s["special"] == true,
+        tagged: Default::default(),
+        credits: Default::default(),
         year: s["year"].as_i64(),
         month: s["month"].as_i64().filter(|m| (1..=12).contains(m)),
         date_source: String::new(),
@@ -597,6 +683,10 @@ pub fn remote_as_book(id: &str, rb: &RemoteBook) -> Book {
         remote: true,
         server_id: Some(id.to_string()),
         local_id: id.to_string(),
+        series_id: text("seriesId"),
+        library_kind: String::new(),
+        library_id: s["libraryId"].as_i64().unwrap_or(0),
+        remote_terms: serde_json::from_value(s["terms"].clone()).unwrap_or_default(),
     }
 }
 
@@ -623,6 +713,16 @@ fn request_for(c: &Change, device_id: i64) -> (&'static str, String, Value) {
                 "name": c.id, "deleted": c.value["deleted"].as_bool().unwrap_or(false), "updatedAt": c.updated_at,
             }),
         ),
+        "review" => (
+            "PUT",
+            format!("{book}/review"),
+            json!({
+                "rating": c.value["rating"].as_i64().unwrap_or(0), "text": c.value["text"].as_str().unwrap_or(""),
+                "updatedAt": c.updated_at,
+            }),
+        ),
+        "reading" => ("PUT", format!("{book}/readings/{}", c.id), body),
+        "session" => ("PUT", format!("{book}/sessions/{}", c.id), c.value.clone()),
         // status and opened
         _ => ("PUT", format!("{book}/state"), body),
     }
@@ -682,6 +782,10 @@ impl Core {
         self.push(c, flush)?;
         changed |= self.pull(c)?;
         changed |= self.sync_settings(c)?;
+        changed |= self.sync_items(c)?;
+        if now_ms() - lock(&self.server.file).personal_at > LIBRARY_MAX_AGE {
+            changed |= self.refresh_personal(c)?;
+        }
         let speed: Vec<Value> = std::mem::take(&mut lock(&self.server.live).speed);
         for samples in speed {
             let _ = c.json("POST", "/api/me/reading-speed", Some(&samples));
@@ -698,13 +802,28 @@ impl Core {
         let mut items: Vec<Value> = Vec::new();
         let mut cursor = String::new();
         loop {
-            let mut path = "/api/books?sort=added&limit=500".to_string();
+            let mut path = "/api/books?sort=added&limit=500&terms=1".to_string();
             if !cursor.is_empty() {
                 path.push_str(&format!("&cursor={}", crate::util::encode_query(&cursor)));
             }
             let page = c.json("GET", &path, None)?;
             items.extend(page["items"].as_array().cloned().unwrap_or_default());
             let next = page["nextCursor"].as_str().unwrap_or("").to_string();
+            if next.is_empty() || next == cursor {
+                break;
+            }
+            cursor = next;
+        }
+        let libraries = optional(c.json("GET", "/api/libraries", None))?.as_array().cloned().unwrap_or_default();
+        let mut series = BTreeMap::new();
+        let mut cursor = String::new();
+        loop {
+            let page = optional(c.json("GET", &format!("/api/series?sort=title&limit=500&cursor={cursor}"), None))?;
+            for record in page["items"].as_array().into_iter().flatten() {
+                let known = json!({"name": record["name"], "readingDirection": record["readingDirection"]});
+                series.insert(record["id"].as_str().unwrap_or("").to_string(), known);
+            }
+            let next = crate::util::encode_query(page["nextCursor"].as_str().unwrap_or(""));
             if next.is_empty() || next == cursor {
                 break;
             }
@@ -718,6 +837,9 @@ impl Core {
             .server
             .update(|f| {
                 let changed = items.len() != f.books.len()
+                    || f.libraries != libraries
+                    || f.series.len() != series.len()
+                    || series.iter().any(|(id, s)| f.series.get(id).is_none_or(|o| o["name"] != s["name"]))
                     || items.iter().any(|item| {
                         let id = item["id"].as_str().unwrap_or("");
                         f.books.get(id).is_none_or(|o| {
@@ -736,11 +858,20 @@ impl Core {
                     }
                     let old = f.books.remove(&id);
                     // Newest first: keep the server's order for books seen together.
-                    let added_at = old.as_ref().map_or(now - i as i64, |o| o.added_at);
+                    let added_at = match item["addedAt"].as_i64() {
+                        Some(at) => at * 1000,
+                        None => old.as_ref().map_or(now - i as i64, |o| o.added_at),
+                    };
                     let detail = old.as_ref().filter(|o| o.summary == item).and_then(|o| o.detail.clone());
                     books.insert(id, RemoteBook { summary: item, added_at, detail });
                 }
                 f.books = books;
+                for (id, record) in &mut series {
+                    // Its description comes when the series is opened.
+                    record["description"] = f.series.get(id).map(|o| o["description"].clone()).unwrap_or_default();
+                }
+                f.series = series;
+                f.libraries = libraries;
                 f.library_at = now;
                 changed
             })
@@ -783,7 +914,9 @@ impl Core {
     fn push(&self, c: &Client, flush: bool) -> Result<(), Error> {
         let device_id = self.server.account().map_or(0, |a| a.device_id);
         let mut pending = lock(&self.server.file).outbox.clone();
-        pending.sort_by_key(|c| c.updated_at);
+        // A time a book was read goes before the place and shelf it comes from, which would
+        // otherwise start another one there.
+        pending.sort_by_key(|c| (c.kind != "reading", c.updated_at));
         for change in pending {
             let now = now_ms();
             if change.retry_at > now {
@@ -802,6 +935,14 @@ impl Core {
                 Ok(_) | Err(Error::Status(404, _)) => {
                     if change.kind == "progress" {
                         lock(&self.server.live).progress_sent.insert(change.book_id.clone(), now_ms());
+                    }
+                    if change.kind == "session" {
+                        let sent = |key: &str| change.value[key].as_i64().unwrap_or(0);
+                        let (seconds, pages) =
+                            self.store.session_sent(&change.id, sent("seconds"), sent("pages")).map_err(local_write)?;
+                        // Counted with the account's from now on, until they're asked for again.
+                        let row = json!({"bookId": change.book_id, "day": change.value["day"], "seconds": seconds, "pages": pages});
+                        self.server.update(|f| f.sessions.push(row)).map_err(local_write)?;
                     }
                     self.server
                         .update(|f| f.outbox.retain(|q| !(q.same_key(&change) && q.updated_at == change.updated_at)))
@@ -828,18 +969,56 @@ impl Core {
 
     /// Applies the server's change feed. Returns whether anything changed here.
     fn pull(&self, c: &Client) -> Result<bool, Error> {
-        let mut cursor = lock(&self.server.file).cursor;
+        let (kept, known) = {
+            let file = lock(&self.server.file);
+            (file.cursor, file.history.clone())
+        };
+        let mut cursor = kept;
         let mut changed = false;
+        let (mut again, mut restored) = (false, false);
         loop {
-            let page = c.json("GET", &format!("/api/sync?since={cursor}"), None)?;
+            let page = c.json("GET", &format!("/api/sync?since={cursor}&diary=1"), None)?;
+            let history = page["history"].as_str().unwrap_or("");
+            let behind = page["nextCursor"].as_i64().is_some_and(|next| next < cursor);
+            if kept > 0 && !again && (behind || !history.is_empty() && history != known) {
+                // The cursor is from before the server was restored, or from a version that
+                // couldn't tell. Read everything, and keep the old cursor until that's done.
+                again = true;
+                restored = behind || !known.is_empty();
+                if restored {
+                    changed |= self.refresh_library(c)?;
+                    // What the backup brought back stays back. Deletions still waiting to be
+                    // sent are in the outbox.
+                    let books = self.server.remote_books();
+                    self.store.forget_deletions(&|id| books.contains_key(id)).map_err(local_write)?;
+                }
+                cursor = 0;
+                continue;
+            }
             for item in page["changes"].as_array().map(Vec::as_slice).unwrap_or_default() {
                 changed |= self.apply_change(item).map_err(local_write)?;
             }
             let next = page["nextCursor"].as_i64().unwrap_or(cursor);
-            if next > cursor {
+            if next > cursor && !again {
                 self.server.update(|f| f.cursor = next).map_err(local_write)?;
             }
             if page["hasMore"] != true || next <= cursor {
+                if restored {
+                    // Send what this computer has that the backup didn't; the newest wins.
+                    self.reconcile().map_err(local_write)?;
+                }
+                if again || !history.is_empty() && history != known {
+                    let history = history.to_string();
+                    self.server
+                        .update(|f| {
+                            f.cursor = next;
+                            f.history = history;
+                            if restored {
+                                f.personal_at = 0;
+                            }
+                        })
+                        .map_err(local_write)?;
+                }
                 break;
             }
             cursor = next;
@@ -867,6 +1046,14 @@ impl Core {
                 self.store.set_collection(book, id, deleted, at)?;
                 Ok(true)
             }
+            "review" | "reading" => {
+                let had = self.store.state(book).diary.get(&format!("{kind}/{id}")).map(|i| i.updated_at);
+                if had.is_some_and(|had| had >= at) {
+                    return Ok(false);
+                }
+                self.store.put_diary(book, kind, id, at, value.clone())?;
+                Ok(true)
+            }
             _ => Ok(false),
         }
     }
@@ -889,6 +1076,58 @@ impl Core {
             }
         }
         Ok(false)
+    }
+
+    /// Saved filters, shelves, the order of collections and goals: the newer edit wins. A
+    /// filter by one of this computer's folders stays here.
+    fn sync_items(&self, c: &Client) -> Result<bool, Error> {
+        let theirs = optional(c.json("GET", "/api/me/items?deleted=1", None))?;
+        let Ok(theirs) = serde_json::from_value::<Vec<UserItem>>(theirs) else { return Ok(false) };
+        let known: HashMap<(String, String), i64> =
+            theirs.iter().map(|i| ((i.kind.clone(), i.id.clone()), i.updated_at)).collect();
+        let changed = self.store.put_items(theirs).map_err(local_write)?;
+        for item in self.store.items() {
+            let mine = item.value["query"].as_str().map(crate::util::query_pairs).unwrap_or_default();
+            let key = (format!("{}/{}", item.kind, item.id), item.updated_at);
+            if known.get(&(item.kind.clone(), item.id.clone())).is_some_and(|at| *at >= item.updated_at)
+                || mine.contains_key("folder")
+                || mine.contains_key("source")
+                || lock(&self.server.live).refused.contains(&key)
+            {
+                continue;
+            }
+            let body = json!({"value": item.value, "deleted": item.deleted(), "updatedAt": item.updated_at});
+            match c.json("PUT", &format!("/api/me/items/{}/{}", item.kind, item.id), Some(&body)) {
+                Ok(_) => {}
+                Err(Error::Status(400 | 404 | 405, _)) => {
+                    lock(&self.server.live).refused.insert(key);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(changed)
+    }
+
+    /// The account's time spent reading, and the reading lists kept on the server.
+    fn refresh_personal(&self, c: &Client) -> Result<bool, Error> {
+        let sessions = optional(c.json("GET", "/api/me/sessions", None))?.as_array().cloned().unwrap_or_default();
+        let mut lists = Vec::new();
+        for list in optional(c.json("GET", "/api/lists", None))?.as_array().into_iter().flatten() {
+            let id = list["id"].as_str().unwrap_or("");
+            lists.extend(list_of(&optional(c.json("GET", &format!("/api/lists/{id}"), None))?));
+        }
+        let changed = self
+            .server
+            .update(|f| {
+                let changed = f.sessions != sessions || json!(f.lists) != json!(lists);
+                f.sessions = sessions;
+                f.lists = lists;
+                f.personal_at = now_ms();
+                changed
+            })
+            .map_err(local_write)?;
+        self.store.drop_sent_sessions().map_err(local_write)?;
+        Ok(changed)
     }
 
     /// After signing in: queue this computer's reading of books the server also
@@ -922,6 +1161,15 @@ impl Core {
             }
             for h in st.highlights.values() {
                 self.server.enqueue(Change::new("highlight", &id, &h.id, h.updated_at, h.value.clone()))?;
+            }
+            for item in st.diary.values() {
+                self.server.enqueue(Change::new(&item.kind, &id, &item.id, item.updated_at, item.value.clone()))?;
+            }
+        }
+        for (id, x) in self.store.sessions() {
+            if x.seconds > x.sent_seconds || x.pages > x.sent_pages {
+                let value = json!({"day": x.day, "seconds": x.seconds, "pages": x.pages});
+                self.server.enqueue(Change::new("session", &x.book_id, &id, now_ms(), value))?;
             }
         }
         for (name, members) in self.store.collections() {
@@ -1180,7 +1428,10 @@ impl Core {
         if self.server.client().is_none() {
             return Response::error(409, "Sign in to a server first.");
         }
-        lock(&self.server.file).library_at = 0;
+        {
+            let mut file = lock(&self.server.file);
+            (file.library_at, file.personal_at) = (0, 0);
+        }
         let _ = self.sync_now(true);
         self.server_status()
     }
@@ -1208,6 +1459,15 @@ impl Core {
     /// kept with the account, so it carries on after a restart; [`Core::run_downloads`]
     /// works through it.
     pub(crate) fn download(&self, body: Value) -> Response {
+        // Several at once, from a series, a list or a selection: what's here already or
+        // can't be downloaded is left out.
+        if let Ok(ids) = serde_json::from_value::<Vec<String>>(body["ids"].clone()) {
+            let ids: Vec<String> = ids.into_iter().filter(|id| self.downloadable(id).is_ok()).collect();
+            return match self.queue_downloads(&ids) {
+                Ok(queued) => Response::json(&json!({"queued": queued})).no_store(),
+                Err(r) => r,
+            };
+        }
         let Some(id) = body["id"].as_str().filter(|id| crate::cache::component(id)) else {
             return Response::error(400, "id is required");
         };

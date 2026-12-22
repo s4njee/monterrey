@@ -55,7 +55,12 @@ use crate::open_events::OpenEvents;
 use crate::windows::Windows;
 
 /// Tells the web app it's running in the desktop shell (see web/src/platform.ts).
-const INIT_SCRIPT: &str = "window.__MONTERREY_DESKTOP__ = { version: 1 };";
+/// macOS has a dictionary app, which Look up opens there (B4.6).
+const INIT_SCRIPT: &str = if cfg!(target_os = "macos") {
+    "window.__MONTERREY_DESKTOP__ = { version: 1, dictionary: 'Dictionary' };"
+} else {
+    "window.__MONTERREY_DESKTOP__ = { version: 1 };"
+};
 
 const SKIPPED_AFTER_CRASH: &str =
     "Not opened because the previous session stopped unexpectedly. Open it again from the library.";
@@ -544,6 +549,12 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
             {
                 Response::error(403, "Manage catalogs from the Catalogs page.")
             }
+            ("POST", "/api/local/comics/follow" | "/api/local/comics/download" | "/api/local/comics/open")
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") =>
+            {
+                Response::error(403, "Download comics from the Manga page.")
+            }
+            ("POST", "/api/local/comics/open") => note_actions::open_comics(request.body()),
             ("POST", "/api/local/manga/open") => {
                 if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
                     Response::error(403, "Open a series from the Manga page.")
@@ -551,11 +562,31 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                     note_actions::open_manga(request.body())
                 }
             }
-            ("POST", "/api/local/wiktionary" | "/api/local/notes/export") => {
+            ("POST", "/api/local/dictionaries") => {
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
+                    Response::error(403, "Add dictionaries from Monterrey Settings.")
+                } else {
+                    note_actions::pick_dictionary(app, label, &core)
+                }
+            }
+            (
+                "POST",
+                "/api/local/wiktionary"
+                | "/api/local/translate"
+                | "/api/local/notes/export"
+                | "/api/local/words/export"
+                | "/api/local/stats/export",
+            ) => {
                 if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
                     Response::error(403, "This action must start in the reader.")
                 } else if path == "/api/local/wiktionary" {
                     note_actions::lookup(request.body())
+                } else if path == "/api/local/translate" {
+                    note_actions::translate(request.body())
+                } else if path == "/api/local/stats/export" {
+                    note_actions::export_stats(app, label, &core, request.body())
+                } else if path == "/api/local/words/export" {
+                    note_actions::export_words(app, label, request.body())
                 } else {
                     note_actions::export(app, label, request.body())
                 }
@@ -778,7 +809,13 @@ pub(crate) fn open_dialog(app: &AppHandle, label: Option<&str>, mode: OpenMode) 
         }
         OpenMode::Files => dialog
             .set_title("Open books")
-            .add_filter("Books, PDFs and comics", &["epub", "pdf", "cbz", "cbr", "cb7", "cbt"])
+            .add_filter(
+                "Books, PDFs, comics and text",
+                &[
+                    "epub", "pdf", "cbz", "cbr", "cb7", "cbt", "mobi", "azw", "azw3", "prc", "fb2", "fbz", "txt",
+                    "text", "md", "markdown", "html", "htm", "xhtml",
+                ],
+            )
             .blocking_pick_files(),
     };
     let Some(selected) = selected else { return };

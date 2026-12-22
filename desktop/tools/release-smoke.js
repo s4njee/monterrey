@@ -352,8 +352,8 @@ async function checkPdfFeatures() {
   }
   getSelection().removeAllRanges()
   button('Page text').click()
-  const transcript = await until(() => dialog('Page text')?.querySelector('textarea'), 'accessible PDF page text')
-  if (!transcript.value.includes('Ada Fixture')) throw new Error('Page text did not expose the PDF body')
+  const transcript = await until(() => dialog('Page text')?.querySelector('[data-page-text] [dir] p')?.closest('[data-page-text]'), 'accessible PDF page text')
+  if (!transcript.textContent.includes('Ada Fixture')) throw new Error('Page text did not expose the PDF body')
   dialog('Page text').querySelector('button[aria-label="Close dialog"]').click()
   await until(() => !dialog('Page text') && document.activeElement === button('Page text'), 'page text focus return')
   const contents = await openPdfContents()

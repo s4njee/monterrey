@@ -373,6 +373,44 @@ fn reads_nested_cbz_and_both_rar_layouts_in_natural_order() {
 }
 
 #[test]
+fn a_comic_with_the_wrong_ending_opens_as_what_it_is() {
+    let profile = Profile::new();
+    let core = profile.open();
+    for (name, bytes, kind) in [("Zip.cbr", CBZ, Kind::Cbz), ("Rar.cbz", CBR, Kind::Cbr)] {
+        let file = profile.write(name, bytes);
+        let id = core.store.add_file(&file, None).unwrap();
+        let book = core.store.book(&id).unwrap();
+        assert_eq!(book.kind, kind, "{name}");
+        assert!(book.has_cover && book.page_count > 0, "{name}");
+        // Unchanged, it's left alone; the record survives a restart.
+        assert_eq!(core.store.add_file(&file, None).unwrap(), id);
+        assert_eq!(profile.open().store.book(&id).unwrap().kind, kind, "{name}");
+    }
+}
+
+#[test]
+fn an_oversized_picture_fails_alone_and_the_comic_is_still_listed() {
+    // A PNG header that says 9,000 × 9,000, then a page within the limits.
+    let mut huge = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    huge.extend([9000u32.to_be_bytes(), 9000u32.to_be_bytes()].concat());
+    huge.extend([8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    let mut page = Vec::new();
+    image::RgbImage::new(64, 96).write_to(&mut Cursor::new(&mut page), image::ImageFormat::Png).unwrap();
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in [("1.png", &huge), ("2.png", &page)] {
+        writer.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(bytes).unwrap();
+    }
+    let profile = Profile::new();
+    let core = profile.open();
+    let file = profile.write("Posters.cbz", &writer.finish().unwrap().into_inner());
+    let id = core.store.add_file(&file, None).unwrap();
+    assert_eq!(core.store.book(&id).unwrap().page_count, 2);
+    assert_ne!(get(&core, &format!("/api/books/{id}/pages/0")).status, 200);
+    assert_eq!(get(&core, &format!("/api/books/{id}/pages/1")).status, 200);
+}
+
+#[test]
 fn a_cbr_of_issue_folders_reads_each_issue_on_its_own() {
     let profile = Profile::new();
     let core = profile.open();

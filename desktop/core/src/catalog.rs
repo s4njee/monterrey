@@ -53,6 +53,10 @@ impl Overlay {
         book.title.clone_from(&self.title);
         book.sort_title = sort_title(&book.title);
         book.authors.clone_from(&self.authors);
+        if self.series != book.series || self.series_index != book.series_index {
+            // The number given is the issue's; what the file's name said no longer holds.
+            (book.volume, book.chapter, book.special) = (None, None, false);
+        }
         book.series.clone_from(&self.series);
         book.series_index = self.series_index;
         book.has_cover |= self.cover.is_some();

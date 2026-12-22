@@ -20,7 +20,7 @@ use crate::archive::{MAX_ENTRY, MAX_MARKUP, Zip};
 use crate::cache::{Cache, RarWrite};
 use crate::comic_sources::{self, TarMember};
 use crate::images::{dimensions, require_dimensions};
-use crate::model::{Kind, PageInfo};
+use crate::model::{Credits, Kind, PageInfo};
 use crate::rar::Rar;
 use crate::util::{attrs, entity, natural_key, plain_text};
 
@@ -41,8 +41,19 @@ pub fn is_image(name: &str) -> bool {
 
 pub(crate) fn unsupported_image(name: &str) -> Option<String> {
     let extension = name.rsplit('.').next()?.to_ascii_uppercase();
-    (!matches!(extension.as_str(), "JPG" | "JPEG" | "PNG" | "WEBP" | "GIF" | "AVIF" | "BMP"))
-        .then(|| format!("{extension} images are not supported in the comic reader."))
+    if matches!(extension.as_str(), "JPG" | "JPEG" | "PNG" | "WEBP" | "GIF" | "AVIF" | "BMP") {
+        return None;
+    }
+    // The page keeps its place and names its format (B8.14).
+    let format = match extension.as_str() {
+        "JXL" => "JPEG XL",
+        "HEIC" | "HEIF" => "HEIC",
+        "TIF" | "TIFF" => "TIFF",
+        "JP2" | "J2K" => "JPEG 2000",
+        "PSD" => "Photoshop",
+        other => other,
+    };
+    Some(format!("This page is {format}, a format the comic reader can't show yet."))
 }
 
 fn page_dimensions(name: &str, body: &[u8]) -> Result<(u32, u32), String> {
@@ -63,9 +74,11 @@ pub struct ComicInfo {
     pub title: String,
     pub series: String,
     pub number: String,
+    pub volume: String,
+    /// Annual, One-Shot, TPB...
+    pub format: String,
     pub summary: String,
-    pub writer: String,
-    pub penciller: String,
+    pub credits: Credits,
     pub year: Option<i64>,
     pub month: Option<i64>,
     pub language: String,
@@ -98,8 +111,30 @@ impl ComicInfo {
                         Some("Series") => info.series = value,
                         Some("Number") => info.number = value,
                         Some("Summary") => info.summary = plain_text(&value),
-                        Some("Writer") => info.writer = value,
-                        Some("Penciller") => info.penciller = value,
+                        Some("Volume") => info.volume = value,
+                        Some("Format") => info.format = value,
+                        Some("Writer") => info.credits.writers = names(&value),
+                        Some("Penciller") => info.credits.pencillers = names(&value),
+                        Some("Inker") => info.credits.inkers = names(&value),
+                        Some("Colorist") => info.credits.colorists = names(&value),
+                        Some("Letterer") => info.credits.letterers = names(&value),
+                        Some("CoverArtist") => info.credits.cover_artists = names(&value),
+                        Some("Editor") => info.credits.editors = names(&value),
+                        Some("Translator") => info.credits.translators = names(&value),
+                        Some("Characters") => info.credits.characters = names(&value),
+                        Some("Teams") => info.credits.teams = names(&value),
+                        Some("Locations") => info.credits.locations = names(&value),
+                        Some("StoryArc") => info.credits.story_arcs = names(&value),
+                        Some("Genre") => info.credits.genres = names(&value),
+                        Some("Tags") => info.credits.tags = names(&value),
+                        Some("Imprint") => info.credits.imprint = value,
+                        Some("AgeRating") if !value.eq_ignore_ascii_case("Unknown") => info.credits.age_rating = value,
+                        Some("Web") => {
+                            let link = value.split_whitespace().next().unwrap_or_default();
+                            if link.starts_with("https://") || link.starts_with("http://") {
+                                info.credits.web = link.to_string();
+                            }
+                        }
                         Some("Year") => info.year = value.parse().ok().filter(|y| *y > 0),
                         Some("Month") => info.month = value.parse().ok().filter(|m| (1..=12).contains(m)),
                         Some("LanguageISO") => info.language = value,
@@ -119,6 +154,17 @@ impl ComicInfo {
     pub fn right_to_left(&self) -> bool {
         self.manga.eq_ignore_ascii_case("YesAndRightToLeft")
     }
+}
+
+/// The names in a list separated by commas, each once.
+fn names(list: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for name in list.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+        if !out.iter().any(|had| had.to_lowercase() == name.to_lowercase()) {
+            out.push(name.to_string());
+        }
+    }
+    out
 }
 
 fn page_element(e: &quick_xml::events::BytesStart, info: &mut ComicInfo) {
@@ -164,9 +210,6 @@ pub fn scan(path: &Path, kind: Kind) -> Result<Scanned, String> {
             }
             let cover_at = info.as_ref().and_then(|i| i.front_cover).filter(|i| *i < names.len()).unwrap_or(0);
             let cover = zip.read(&names[cover_at], MAX_ENTRY)?;
-            if let Some(data) = &cover {
-                dimensions(data)?;
-            }
             Ok(Scanned { pages, info, cover })
         }
         Kind::Cbr => {
@@ -207,7 +250,7 @@ pub fn scan(path: &Path, kind: Kind) -> Result<Scanned, String> {
             let mut pages: Vec<PageInfo> =
                 names.into_iter().map(|name| PageInfo { name, width: 0, height: 0 }).collect();
             if let Some(data) = &cover
-                && let Some((width, height)) = dimensions(data)?
+                && let Ok(Some((width, height))) = dimensions(data)
             {
                 pages[0].width = width;
                 pages[0].height = height;
@@ -308,7 +351,8 @@ pub(crate) fn is_comic_info(name: &str) -> bool {
 pub(crate) fn header_size(f: impl Read) -> Result<Option<(u32, u32)>, String> {
     let mut head = Vec::with_capacity(64 << 10);
     f.take(64 << 10).read_to_end(&mut head).map_err(|e| e.to_string())?;
-    dimensions(&head)
+    // A picture over the size limit fails when it's opened, not the whole comic.
+    Ok(dimensions(&head).unwrap_or(None))
 }
 
 /// An open comic, for reading pages.

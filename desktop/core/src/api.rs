@@ -12,7 +12,10 @@ use base64::Engine;
 use serde_json::{Value, json};
 
 use crate::comic::{Comic, ExtractionAction, PageState};
+use crate::comic_dates;
+use crate::dictionary::Dictionaries;
 use crate::epub::Epub;
+use crate::free_comics::FreeComics;
 use crate::gutenberg::Gutenberg;
 use crate::gutenberg_cover;
 use crate::images::{PAGE_WIDTH_STEP, resize_jpeg};
@@ -23,9 +26,10 @@ use crate::open::folder_id;
 use crate::pdf::{self, Queue};
 use crate::profile::{BLOCKED, ProfileFile};
 use crate::server::{Change, MemorySecrets, Secrets, Server, remote_as_book};
-use crate::store::{BookState, ComicView, Progress, Store, author_sort};
+use crate::store::{BookState, ComicView, Progress, Store};
 use crate::upscale::Upscale;
 use crate::util::{mime_for, now_ms, percent_decode, query_pairs, strip_markup};
+use crate::words::Word;
 
 /// The one local user the web app signs in as.
 const USER_ID: i64 = 1;
@@ -77,8 +81,10 @@ pub struct Core {
     pub store: Store,
     pub server: Server,
     pub upscale: Upscale,
+    pub dictionaries: Dictionaries,
     gutenberg: Gutenberg,
     manga: Manga,
+    free_comics: FreeComics,
     pub(crate) opds: Opds,
     epubs: Mutex<HashMap<String, Arc<Epub>>>,
     comics: Mutex<HashMap<String, Arc<Comic>>>,
@@ -99,10 +105,12 @@ impl Core {
             store.cache.keep_remote(server.remote_ids());
         }
         Self {
+            dictionaries: Dictionaries::new(store.data_dir()),
             store,
             server,
             gutenberg: Gutenberg::default(),
             manga: Manga::default(),
+            free_comics: FreeComics::default(),
             opds: Opds::new(secrets),
             epubs: Mutex::default(),
             comics: Mutex::default(),
@@ -122,7 +130,16 @@ impl Core {
     /// the signed-in server.
     pub fn book(&self, id: &str) -> Option<Book> {
         match self.store.book(id) {
-            Some(book) => self.store.display_book(book).map(Book::presented),
+            Some(book) => self.store.display_book(book).map(Book::presented).map(|mut book| {
+                // The server says which way its series read.
+                self.server.with_catalog(|remote, _| {
+                    let summary = remote.get(&book.id).map(|rb| &rb.summary);
+                    if let Some(direction) = summary.and_then(|s| s["readingDirection"].as_str()) {
+                        book.reading_direction = direction.into();
+                    }
+                });
+                book
+            }),
             None => self.server.remote_book(id).map(|rb| remote_as_book(id, &rb)),
         }
     }
@@ -137,6 +154,7 @@ impl Core {
                 books.push(remote_as_book(&id, &rb));
             }
         }
+        self.join_series(&mut books);
         books
     }
 
@@ -145,7 +163,7 @@ impl Core {
         if let Some(e) = open.get(&book.id) {
             return Ok(e.clone());
         }
-        let epub = Arc::new(Epub::open(&book.path)?);
+        let epub = Arc::new(Epub::open(&self.store.readable(book)?)?);
         if open.len() > 8 {
             open.clear();
         }
@@ -196,11 +214,42 @@ impl Core {
             ("GET", ["api", "me", "settings"]) => self.get_settings(),
             ("PUT", ["api", "me", "settings"]) => self.put_settings(body()),
             ("POST", ["api", "me", "reading-speed"]) => self.reading_speed(body()),
-            ("GET", ["api", "collections"]) => self.collections(&q),
+            ("GET", ["api", "me", "items"]) => self.user_items(q.get("kind").map_or("", String::as_str)),
+            ("PUT", ["api", "me", "items", kind, id]) => self.put_user_item(kind, id, &body()),
+            ("GET", ["api", "me", "history"]) => self.history(q.get("of").is_some_and(|of| of == "all")),
+            ("GET", ["api", "me", "stats"]) => self.stats(q.get("year").map_or("", String::as_str)),
+            ("GET", ["api", "collections"]) => self.collections(q.get("folder").map_or("", String::as_str)),
+            ("PATCH", ["api", "collections", name]) => match body()["name"].as_str() {
+                Some(to) => self.change_collection(name, Some(to)),
+                None => Response::error(400, "a collection needs a name"),
+            },
+            ("DELETE", ["api", "collections", name]) => self.change_collection(name, None),
             ("GET", ["api", "home"]) => self.home(&q),
-            ("GET", ["api", "books"]) => self.list_books(&q),
-            ("GET", ["api", "books", "decades"]) => self.decades(&q),
+            ("GET", ["api", "home", "shelves"]) => self.home_shelves(),
+            ("GET", ["api", "browse", role]) => self.browse(role, req.query),
+            ("GET", ["api", "series"]) => self.list_series(req.query),
+            ("GET", ["api", "series", id]) => self.series_detail(id),
+            ("PUT", ["api", "series", id, "state"]) => self.set_series_state(id, &body()),
+            ("GET", ["api", "lists"]) => self.reading_lists(),
+            ("POST", ["api", "lists"]) => self.create_list(&body()),
+            ("POST", ["api", "lists", "import"]) => {
+                self.import_list(q.get("filename").map_or("", String::as_str), req.body)
+            }
+            ("GET", ["api", "lists", id]) => self.show_list(id),
+            ("PATCH", ["api", "lists", id]) => self.update_list(id, &body()),
+            ("DELETE", ["api", "lists", id]) => self.delete_list(id),
+            ("GET", ["api", "books"]) => self.list_books(req.query),
+            ("GET", ["api", "books", "decades"]) => self.decades(req.query),
             ("GET", ["api", "books", id]) => self.with_book(id, |b| self.detail(b)),
+            ("GET", ["api", "books", id, "next"]) => self.next_book(id, req.query),
+            ("GET", ["api", "books", id, "diary"]) => self.with_book(id, |b| self.diary(b)),
+            ("PUT", ["api", "books", id, "review"]) => self.with_book(id, |b| self.put_review(b, &body())),
+            ("PUT", ["api", "books", id, "readings", reading]) => {
+                self.with_book(id, |b| self.put_reading(b, reading, &body()))
+            }
+            ("PUT", ["api", "books", id, "sessions", session]) => {
+                self.with_book(id, |b| self.put_session(b, session, &body()))
+            }
             ("PUT", ["api", "books", id, "state"]) => self.with_book(id, |b| self.set_state(b, body())),
             ("GET", ["api", "books", id, "progress"]) => self.with_book(id, |b| self.get_progress(b)),
             ("PUT", ["api", "books", id, "progress"]) => self.with_book(id, |b| self.set_progress(b, body())),
@@ -338,6 +387,35 @@ impl Core {
             ("GET", ["api", "books", id, "pub", rest @ ..]) => {
                 self.with_book(id, |b| self.publication(b, &rest.join("/")))
             }
+            ("GET", ["api", "dictionaries"]) => {
+                Response::json(&json!({"dictionaries": self.dictionaries.list()})).no_store()
+            }
+            ("GET", ["api", "dictionaries", "lookup"]) => match q.get("term").map(|term| term.trim()) {
+                Some(term) if !term.is_empty() && term.chars().count() <= 60 => {
+                    Response::json(&json!({"results": self.dictionaries.lookup(term)})).no_store()
+                }
+                _ => Response::error(400, "Choose a word or short phrase to look up."),
+            },
+            ("DELETE", ["api", "local", "dictionaries", id]) => match self.dictionaries.remove(id) {
+                Ok(true) => Response::no_content(),
+                Ok(false) => Response::error(404, "That dictionary is gone already."),
+                Err(_) => Response::error(507, "Could not remove that dictionary."),
+            },
+            ("GET", ["api", "words"]) => match self.store.quotes.list_words(&self.all_books()) {
+                Ok(words) => Response::json(&json!({"words": words})).no_store(),
+                Err(error) => Response::error(507, &error).no_store(),
+            },
+            ("PUT", ["api", "books", id, "words", word]) => self.with_book(id, |b| {
+                let Some((value, updated_at)) = Word::from_request(word, &body()) else {
+                    return Response::error(400, "A kept word needs its text, of at most 60 characters.");
+                };
+                match self.store.quotes.save_word(b, word, &value, updated_at) {
+                    Ok(()) => {
+                        Response::json(&json!({"bookId": b.id, "id": word, "updatedAt": updated_at, "value": value}))
+                    }
+                    Err(error) => Response::error(507, &error),
+                }
+            }),
             ("GET", ["api", "local"]) => self.local_info(),
             ("GET", ["api", "local", "gutenberg"]) => self.gutenberg.listing(
                 &self.store,
@@ -375,6 +453,10 @@ impl Core {
             },
             ("POST", ["api", "local", "manga", "country"]) => self.manga.set_country(&self.store, body()),
             ("POST", ["api", "local", "manga", "follow"]) => self.manga.follow(&self.store, body()),
+            ("GET", ["api", "local", "comics"]) => self.free_comics.listing(&self.store),
+            ("GET", ["api", "local", "comics", "cover", id]) => self.free_comics.cover(&self.store, id),
+            ("POST", ["api", "local", "comics", "follow"]) => self.free_comics.follow(&self.store, &body()),
+            ("POST", ["api", "local", "comics", "download"]) => self.free_comics.download(&self.store, &body()),
             ("POST", ["api", "local", "files"]) => self.add_files(body()),
             ("POST", ["api", "local", "pdf", "claim"]) => self.claim_pdf(body()),
             ("POST", ["api", "local", "pdf", action @ ("complete" | "renew" | "release")]) => {
@@ -394,6 +476,7 @@ impl Core {
                 self.with_book(id, |b| self.comic_view(b, Some(req.body)))
             }
             ("POST", ["api", "local", "folders"]) => self.add_folder(body()),
+            ("PUT", ["api", "local", "folders", "kind"]) => self.set_folder_kind(&body()),
             ("DELETE", ["api", "local", "folders"]) => self.delete_folder(&q),
             ("GET", ["api", "local", "server"]) => self.server_status(),
             ("GET", ["api", "local", "server", "discover"]) => self.discover(),
@@ -501,7 +584,7 @@ impl Core {
         let v = radix36(b.updated_at);
         let mut out = json!({
             "id": b.id, "format": b.kind.format(), "title": b.title, "authors": b.authors,
-            "pageCount": b.page_count, "readingDirection": b.reading_direction, "libraryId": 0,
+            "pageCount": b.page_count, "readingDirection": b.reading_direction, "libraryId": b.library_id,
             "cover": if b.has_cover { json!({
                 "small": format!("/api/books/{}/cover?size=sm&v={v}", b.id),
                 "medium": format!("/api/books/{}/cover?size=md&v={v}", b.id),
@@ -522,6 +605,17 @@ impl Core {
         }
         if let Some(i) = b.series_index {
             out["seriesIndex"] = json!(i);
+        }
+        if !b.series_id.is_empty() {
+            out["seriesId"] = json!(b.series_id);
+        }
+        for (key, number) in [("volume", b.volume), ("chapter", b.chapter)] {
+            if let Some(number) = number {
+                out[key] = json!(number);
+            }
+        }
+        if b.special {
+            out["special"] = json!(true);
         }
         if let Some(y) = b.year {
             out["year"] = json!(y);
@@ -547,211 +641,51 @@ impl Core {
         out
     }
 
-    fn list_books(&self, q: &HashMap<String, String>) -> Response {
-        let sort = q.get("sort").map(String::as_str).unwrap_or("");
-        if !["", "recent", "added", "title", "author", "progress", "published", "grouped"].contains(&sort) {
-            return Response::error(400, "sort must be recent, added, title, author, progress, published or grouped");
+    /// The library folder with this id, or none for "".
+    pub(crate) fn folder_scope(&self, id: &str) -> Result<Option<PathBuf>, Response> {
+        if id.is_empty() {
+            return Ok(None);
         }
-        let limit = q.get("limit").and_then(|l| l.parse::<usize>().ok()).unwrap_or(50).clamp(1, 500);
-        let offset = q.get("cursor").and_then(|c| c.parse::<usize>().ok()).unwrap_or(0);
-        // Comics from one decade or year, or undated ones (backlog-comics C3.1).
-        let decade = match q.get("decade").map(String::as_str).unwrap_or("") {
-            "" => None,
-            "undated" => Some(None),
-            value => match value.parse::<i64>() {
-                Ok(d) if (1000..=2990).contains(&d) && d % 10 == 0 => Some(Some(d)),
-                _ => return Response::error(400, "decade must be a year ending in 0, such as 1960, or undated"),
-            },
-        };
-        let year = match q.get("year").filter(|y| !y.is_empty()) {
-            None => None,
-            Some(value) => match value.parse::<i64>() {
-                Ok(y) if (1000..=2999).contains(&y) => Some(y),
-                _ => return Response::error(400, "year must be a year, such as 1964"),
-            },
-        };
-        let mut rows = match self.listing(q) {
-            Ok(rows) => rows,
-            Err(error) => return error,
-        };
-        if let Some(decade) = decade {
-            rows.retain(|(b, _)| {
-                b.kind.is_comic()
-                    && match decade {
-                        None => b.year.is_none(),
-                        Some(d) => b.year.is_some_and(|y| (d..d + 10).contains(&y)),
-                    }
-            });
-        }
-        if let Some(year) = year {
-            rows.retain(|(b, _)| b.kind.is_comic() && b.year == Some(year));
-        }
-        let title_key =
-            |b: &Book| if b.sort_title.is_empty() { b.title.to_lowercase() } else { b.sort_title.to_lowercase() };
-        let index = |b: &Book| b.series_index.unwrap_or(f64::INFINITY);
-        match sort {
-            "published" => rows.sort_by(|(a, _), (b, _)| {
-                (a.year.is_none(), a.year, a.month.unwrap_or(0))
-                    .cmp(&(b.year.is_none(), b.year, b.month.unwrap_or(0)))
-                    .then_with(|| a.series.to_lowercase().cmp(&b.series.to_lowercase()))
-                    .then_with(|| index(a).total_cmp(&index(b)))
-                    .then_with(|| title_key(a).cmp(&title_key(b)))
-            }),
-            "grouped" => rows.sort_by(|(a, _), (b, _)| {
-                (a.series.is_empty(), a.series.to_lowercase())
-                    .cmp(&(b.series.is_empty(), b.series.to_lowercase()))
-                    .then_with(|| index(a).total_cmp(&index(b)))
-                    .then_with(|| (a.year, a.month).cmp(&(b.year, b.month)))
-                    .then_with(|| title_key(a).cmp(&title_key(b)))
-            }),
-            "added" => {
-                rows.sort_by(|(a, _), (b, _)| b.added_at.cmp(&a.added_at).then_with(|| title_key(a).cmp(&title_key(b))))
-            }
-            "title" => rows.sort_by_key(|(b, _)| title_key(b)),
-            "author" => rows.sort_by(|(a, _), (b, _)| {
-                author_sort(a)
-                    .to_lowercase()
-                    .cmp(&author_sort(b).to_lowercase())
-                    .then_with(|| a.series.to_lowercase().cmp(&b.series.to_lowercase()))
-                    .then_with(|| a.series_index.unwrap_or(0.0).total_cmp(&b.series_index.unwrap_or(0.0)))
-                    .then_with(|| title_key(a).cmp(&title_key(b)))
-            }),
-            "progress" => rows.sort_by(|(a, sa), (b, sb)| {
-                let p = |s: &BookState| s.progress.as_ref().map_or(0.0, |p| p.total_progression);
-                p(sb).total_cmp(&p(sa)).then_with(|| title_key(a).cmp(&title_key(b)))
-            }),
-            _ => rows.sort_by(|(a, sa), (b, sb)| {
-                sb.last_opened_at
-                    .unwrap_or(0)
-                    .cmp(&sa.last_opened_at.unwrap_or(0))
-                    .then_with(|| b.added_at.cmp(&a.added_at))
-                    .then_with(|| title_key(a).cmp(&title_key(b)))
-            }),
-        }
-        let total = rows.len();
-        let items: Vec<Value> = rows.iter().skip(offset).take(limit).map(|(b, st)| self.summarize(b, st)).collect();
-        let next = if offset + limit < total { (offset + limit).to_string() } else { String::new() };
-        Response::json(&json!({"items": items, "total": total, "nextCursor": next})).cached("no-store")
-    }
-
-    /// How many comics a listing holds in each decade, and how many are undated (C3.1).
-    fn decades(&self, q: &HashMap<String, String>) -> Response {
-        let rows = match self.listing(q) {
-            Ok(rows) => rows,
-            Err(error) => return error,
-        };
-        let mut decades: std::collections::BTreeMap<i64, usize> = std::collections::BTreeMap::new();
-        let mut undated = 0;
-        for (book, _) in rows.iter().filter(|(b, _)| b.kind.is_comic()) {
-            match book.year {
-                Some(year) => *decades.entry(year.div_euclid(10) * 10).or_default() += 1,
-                None => undated += 1,
-            }
-        }
-        let decades: Vec<Value> =
-            decades.into_iter().map(|(decade, count)| json!({"decade": decade, "count": count})).collect();
-        Response::json(&json!({"decades": decades, "undated": undated})).cached("no-store")
-    }
-
-    /// The books a listing's filters keep: shelf, collection, search, folder, source,
-    /// format, series and tag, each with its reading state.
-    fn listing(&self, q: &HashMap<String, String>) -> Result<Vec<(Book, BookState)>, Response> {
-        let status = q.get("status").map(String::as_str).unwrap_or("");
-        if !["", "reading", "want", "finished"].contains(&status) {
-            return Err(Response::error(400, "status must be reading, want or finished"));
-        }
-        let collection = q.get("collection").filter(|c| !c.is_empty());
-        let in_collection = collection.and_then(|c| self.store.collections().get(c.as_str()).cloned());
-        let words: Vec<String> =
-            q.get("q").map(|t| t.to_lowercase().split_whitespace().map(String::from).collect()).unwrap_or_default();
-        // Desktop: "computer" (files here, downloads included) or "server".
-        let source = q.get("source").map(String::as_str).unwrap_or("");
-        if !["", "computer", "server"].contains(&source) {
-            return Err(Response::error(400, "source must be computer or server"));
-        }
-        let format = q.get("format").map(String::as_str).unwrap_or("");
-        if !["", "epub", "pdf", "cbz", "cbr", "cb7", "cbt", "images", "comics"].contains(&format) {
-            return Err(Response::error(400, "Choose a supported book format."));
-        }
-        let series = q.get("series").map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
-        let tag = q.get("tag").map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
-        let overlays = tag.as_ref().map(|_| self.store.overlays());
-
-        let books = self.books_in_view(self.folder_scope(q)?.as_deref());
-        let rows: Vec<(Book, BookState)> = books
-            .into_iter()
-            .filter(|b| match source {
-                "computer" => !b.remote,
-                "server" => b.remote || self.server.on_server(&b.id),
-                _ => true,
-            })
-            .filter(|b| match format {
-                "" => true,
-                "comics" => b.kind.is_comic(),
-                "cbz" => b.kind == Kind::Cbz,
-                "cbr" => b.kind == Kind::Cbr,
-                "cb7" => b.kind == Kind::Cb7,
-                "cbt" => b.kind == Kind::Cbt,
-                "images" => b.kind == Kind::ImageFolder,
-                _ => b.kind.format() == format,
-            })
-            .filter(|b| series.as_ref().is_none_or(|s| b.series.to_lowercase() == *s))
-            .filter(|b| {
-                tag.as_ref().is_none_or(|tag| {
-                    overlays
-                        .as_ref()
-                        .and_then(|map| map.get(&b.local_id))
-                        .and_then(|o| o.value.as_ref())
-                        .is_some_and(|o| o.tags.iter().any(|name| name.to_lowercase() == *tag))
-                })
-            })
-            .map(|b| {
-                let st = self.store.state(&b.id);
-                (b, st)
-            })
-            .filter(|(_, st)| status.is_empty() || st.status == status)
-            .filter(|(b, _)| collection.is_none() || in_collection.as_ref().is_some_and(|c| c.contains_key(&b.id)))
-            .filter(|(b, _)| {
-                if words.is_empty() {
-                    return true;
-                }
-                let hay = format!("{} {} {} {}", b.title, b.subtitle, b.authors.join(" "), b.series).to_lowercase();
-                words.iter().all(|w| hay.contains(w.as_str()))
-            })
-            .collect();
-        Ok(rows)
-    }
-
-    fn folder_scope(&self, q: &HashMap<String, String>) -> Result<Option<PathBuf>, Response> {
-        let Some(id) = q.get("folder").filter(|id| !id.is_empty()) else { return Ok(None) };
         self.store
             .folders()
             .into_iter()
-            .find(|path| folder_id(path) == *id)
+            .find(|path| folder_id(path) == id)
             .map(Some)
             .ok_or_else(|| Response::error(404, "This folder is no longer in the library.").no_store())
     }
 
+    /// The books a view of the library lists: another copy of an issue isn't one (B9.4).
+    pub(crate) fn books_listed(&self, folder: Option<&Path>) -> Vec<Book> {
+        let mut books = self.books_in_view(folder);
+        let downloads = self.server.downloads_canonical();
+        comic_dates::hide_copies(
+            &mut books,
+            |b| !b.remote && b.folder.is_some() && !self.server.is_download(b, &downloads),
+            |b| {
+                let state = self.store.state(&b.id);
+                state.last_opened_at.is_some() || state.progress.is_some()
+            },
+        );
+        books
+    }
+
     fn books_in_view(&self, folder: Option<&Path>) -> Vec<Book> {
         match folder {
-            Some(path) => self
-                .store
-                .display_books()
-                .into_iter()
-                .filter(|book| book.path.starts_with(path))
-                .map(Book::presented)
-                .collect(),
+            Some(path) => {
+                self.all_books().into_iter().filter(|book| !book.remote && book.path.starts_with(path)).collect()
+            }
             None => self.all_books(),
         }
     }
 
     fn home(&self, q: &HashMap<String, String>) -> Response {
-        let folder = match self.folder_scope(q) {
+        let folder_id = q.get("folder").map_or("", String::as_str);
+        let folder = match self.folder_scope(folder_id) {
             Ok(folder) => folder,
             Err(error) => return error,
         };
-        let books = self.books_in_view(folder.as_deref());
-        let mut counts = json!({"reading": 0, "want": 0, "finished": 0});
+        let books = self.books_listed(folder.as_deref());
+        let mut counts = json!({"reading": 0, "want": 0, "finished": 0, "stopped": 0});
         let mut current: Option<(&Book, BookState, i64)> = None;
         for b in &books {
             let st = self.store.state(&b.id);
@@ -765,7 +699,7 @@ impl Core {
                 opened
             };
             if at > 0
-                && st.status != "finished"
+                && !matches!(st.status.as_str(), "finished" | "stopped")
                 && b.reading_unavailable().is_none()
                 && current.as_ref().is_none_or(|(_, _, old)| at > *old)
                 && (folder.is_none()
@@ -774,11 +708,8 @@ impl Core {
                 current = Some((b, st, at));
             }
         }
-        let mut shelf_query = HashMap::from([("sort".into(), "recent".into()), ("limit".into(), "24".into())]);
-        if let Some(id) = q.get("folder") {
-            shelf_query.insert("folder".into(), id.clone());
-        }
-        let shelf = self.list_books(&shelf_query);
+        let folder_id = crate::util::encode_query(folder_id);
+        let shelf = self.list_books(&format!("sort=recent&limit=24&folder={folder_id}"));
         let shelf: Value = serde_json::from_slice(&shelf.body).unwrap_or_default();
         let continue_reading = match current {
             Some((b, st, _)) => {
@@ -793,8 +724,9 @@ impl Core {
         .cached("no-store")
     }
 
-    fn collections(&self, q: &HashMap<String, String>) -> Response {
-        let folder = match self.folder_scope(q) {
+    /// The collections with books in a folder, or in the whole library for "".
+    pub(crate) fn collections(&self, folder: &str) -> Response {
+        let folder = match self.folder_scope(folder) {
             Ok(folder) => folder,
             Err(error) => return error,
         };
@@ -856,7 +788,13 @@ impl Core {
                 p.total_progression = total;
             }
         }
-        let mut d = self.summarize(b, &st);
+        let mut placed = b.clone();
+        if let Some(listed) = self.listed(&b.id) {
+            (placed.series_id, placed.library_id) = (listed.series_id, listed.library_id);
+            (placed.series, placed.series_index) = (listed.series, listed.series_index);
+            (placed.volume, placed.chapter, placed.special) = (listed.volume, listed.chapter, listed.special);
+        }
+        let mut d = self.summarize(&placed, &st);
         let highlights = st.highlights.values().filter(|h| !h.value["deleted"].as_bool().unwrap_or(false)).count();
         let server = self.server.account().map(|a| a.name).unwrap_or_default();
         let on_server = self.server.on_server(&b.id);
@@ -872,13 +810,15 @@ impl Core {
         };
         let extra = json!({
             "description": b.description, "language": b.language, "publisher": b.publisher,
-            "identifiers": b.identifiers, "wordCount": b.word_count,
+            "identifiers": b.identifiers, "wordCount": b.word_count, "credits": b.credits,
             "contents": contents(b, &st),
             "minutesLeft": minutes_left(b, &st, self.store.reading_speed()),
             "highlights": highlights,
             "file": {
                 "name": b.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                 "size": b.size, "library": library, "path": b.path,
+                "source": (!b.remote && crate::convert::group(&b.path).is_some())
+                    .then(|| b.path.file_name().map(|n| n.to_string_lossy().into_owned())),
             },
             "links": match b.kind {
                 Kind::Epub => json!({"manifest": format!("/api/books/{}/pub/manifest.json", b.id)}),
@@ -900,15 +840,17 @@ impl Core {
         Response::json(&d).cached("no-store")
     }
 
-    fn set_state(&self, b: &Book, body: Value) -> Response {
+    pub(crate) fn set_state(&self, b: &Book, body: Value) -> Response {
         let status = match body.get("status") {
             None | Some(Value::Null) => None,
-            Some(Value::String(s)) if ["", "reading", "want", "finished"].contains(&s.as_str()) => Some(s.as_str()),
-            _ => return Response::error(400, "status must be reading, want, finished or empty"),
+            Some(Value::String(s)) if ["", "reading", "want", "finished", "stopped"].contains(&s.as_str()) => {
+                Some(s.as_str())
+            }
+            _ => return Response::error(400, "status must be reading, want, finished, stopped or empty"),
         };
         let opened = body["opened"].as_bool().unwrap_or(false);
         let at = body["updatedAt"].as_i64().filter(|t| *t > 0).unwrap_or_else(now_ms);
-        let st = match self.store.set_status(&b.id, status, opened, at) {
+        let st = match self.store.set_status(&b.id, status, opened, at, !self.server.on_server(&b.id)) {
             Ok(st) => st,
             Err(error) => return Response::error(507, &error),
         };
@@ -951,6 +893,8 @@ impl Core {
                 progress_updated_at: at,
                 device_name: String::new(),
             },
+            // The server dates its own books' readings, and they come with its changes.
+            !self.server.on_server(&b.id),
         ) {
             Ok(saved) => saved,
             Err(error) => return Response::error(507, &error),
@@ -993,8 +937,8 @@ impl Core {
     fn put_highlight(&self, b: &Book, id: &str, body: Value) -> Response {
         let valid_id =
             !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-        if b.kind != Kind::Epub || !valid_id {
-            return Response::error(400, "a valid EPUB highlight id is required");
+        if !matches!(b.kind, Kind::Epub | Kind::Pdf) || !valid_id {
+            return Response::error(400, "a valid highlight id in an EPUB or PDF is required");
         }
         let deleted = body["deleted"].as_bool().unwrap_or(false);
         let mut value = json!({"deleted": deleted});
@@ -1507,7 +1451,7 @@ impl Core {
                 let path = &folder.path;
                 let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
                 json!({
-                    "id": folder_id(path), "path": path, "name": name, "books": folder.books,
+                    "id": folder_id(path), "path": path, "name": name, "kind": folder.kind, "books": folder.books,
                     "available": folder.unavailable.is_none(), "unavailableReason": folder.unavailable,
                 })
             })
@@ -1515,8 +1459,24 @@ impl Core {
         Response::json(&json!({"folders": folders, "openedFiles": opened, "books": books})).no_store()
     }
 
+    /// What a folder holds, which decides how its files group into series (B10.1).
+    fn set_folder_kind(&self, body: &Value) -> Response {
+        let kind = body["kind"].as_str().unwrap_or("");
+        if !matches!(kind, "" | "books" | "comics" | "manga") {
+            return Response::error(400, "kind must be books, comics or manga");
+        }
+        match self.folder_scope(body["id"].as_str().unwrap_or("")) {
+            Ok(Some(folder)) => match self.store.set_folder_kind(&folder, kind) {
+                Ok(()) => self.local_info(),
+                Err(error) => Response::error(507, &error),
+            },
+            Ok(None) => Response::error(400, "A library folder is required."),
+            Err(error) => error,
+        }
+    }
+
     fn delete_folder(&self, q: &HashMap<String, String>) -> Response {
-        let folder = match self.folder_scope(q) {
+        let folder = match self.folder_scope(q.get("folder").map_or("", String::as_str)) {
             Ok(Some(folder)) => folder,
             Err(error) => return error,
             Ok(None) => {
@@ -1535,7 +1495,7 @@ impl Core {
     }
 
     fn rescan_folders(&self, q: &HashMap<String, String>) -> Response {
-        let folders = match self.folder_scope(q) {
+        let folders = match self.folder_scope(q.get("folder").map_or("", String::as_str)) {
             Ok(Some(folder)) => vec![folder],
             Ok(None) => self.store.folders(),
             Err(error) => return error,

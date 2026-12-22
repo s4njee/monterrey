@@ -138,6 +138,15 @@ fn open(path: &Path) -> Result<Connection, String> {
             PRIMARY KEY (book_key, id)
          );
          CREATE INDEX IF NOT EXISTS notes_order ON notes(book_key, deleted, updated_at DESC, id);
+         -- Kept words (words.rs). The version stays 2: the others are unchanged,
+         -- and an older app can go on using them.
+         CREATE TABLE IF NOT EXISTS words (
+            book_key TEXT NOT NULL REFERENCES books(key),
+            id TEXT NOT NULL,
+            value TEXT NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (book_key, id)
+         );
          PRAGMA user_version = 2;
          COMMIT;",
     )

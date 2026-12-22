@@ -1,5 +1,6 @@
 //! The broken set from tools/sample-library/make_fixtures.py (backlog-v1.md
-//! L7.2): opening any of them names the problem, and none is added as a book.
+//! L7.2): opening any of them names the problem, and none is added as a book. A comic
+//! with one oversized page is listed, as on the server, and that page names the problem.
 //! PDFs are checked in the webview after this (open-smoke.js covers them), so
 //! here they only wait for that check.
 use std::path::Path;
@@ -24,7 +25,6 @@ fn broken_files_each_say_what_is_wrong() {
             Some("This book is protected by DRM, and Monterrey doesn't open protected books."),
         ),
         ("Comics/Broken/no-images.cbz", Some("This archive has no page images.")),
-        ("Comics/Broken/wide-page.cbz", Some("An image exceeds the 16384-pixel side")),
         ("Books/Fixtures/Broken/cut-short.pdf", None),
         ("Books/Fixtures/Broken/password.pdf", None),
     ];
@@ -43,4 +43,15 @@ fn broken_files_each_say_what_is_wrong() {
         books["books"].as_array().is_none_or(|b| b.iter().all(|b| b["kind"] != "book" || b["format"] == "pdf")),
         "{books}"
     );
+
+    let wide = core.store.add_file(&samples.join("Comics/Broken/wide-page.cbz"), None).unwrap();
+    let page = |n: usize| {
+        let path = format!("/api/books/{wide}/pages/{n}");
+        core.handle(&monterrey_core::Request { method: "GET", path: &path, query: "", body: b"" })
+    };
+    assert_eq!([page(0).status, page(2).status], [200, 200]);
+    let refused = page(1);
+    assert_ne!(refused.status, 200);
+    let why = String::from_utf8_lossy(&refused.body).into_owned();
+    assert!(why.contains("exceeds the 16384-pixel side"), "{why}");
 }

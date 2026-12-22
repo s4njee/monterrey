@@ -9,6 +9,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use quick_xml::events::{BytesRef, BytesStart};
 use sha2::{Digest, Sha256};
 
+/// 16 random bytes in hex.
+pub fn random_id() -> String {
+    // A new hasher's keys come from the system's own randomness.
+    use std::hash::{BuildHasher, RandomState};
+    (0..2).map(|n| format!("{:016x}", RandomState::new().hash_one((n, now_ms())))).collect()
+}
+
 /// Milliseconds since the Unix epoch (the API's timestamp unit).
 pub fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
