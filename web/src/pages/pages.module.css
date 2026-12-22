@@ -1164,3 +1164,26 @@ a.primaryButton {
   .shelfHeader h2 { flex-basis: 100%; }
   .shelfTools { justify-content: flex-start; gap: var(--space-s10); }
 }
+
+/* Moving from Kavita, and invite links (B11.7) */
+.invite,
+.moveTo,
+.moveActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.invite { margin-top: 6px; }
+.invite input { flex: 1 1 18rem; min-width: 0; }
+.moveTo input { width: 10rem; }
+.invite input,
+.moveTo input,
+.moveTo select {
+  padding: 6px 8px;
+  border: 1px solid var(--color-hairline);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+}

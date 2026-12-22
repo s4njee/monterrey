@@ -10,6 +10,7 @@ import { ListPage, ListsPage } from './pages/ListsPage'
 import { StatsPage, statsPage } from './pages/StatsPage'
 import { AdminPage } from './pages/AdminPage'
 import { AuthPage } from './pages/AuthPage'
+import { JoinPage, joinPage } from './pages/JoinPage'
 import { DesktopActions, DesktopBookActions, DesktopChrome, DesktopWelcome, ServerLink } from './components/DesktopActions'
 import { DesktopSettings } from './components/DesktopSettings'
 import { DesktopProfile, DesktopStartupNotice, type StartupNotice } from './components/DesktopProfile'
@@ -239,6 +240,9 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     }
   }
 
+  // An invite is for someone new, even in a browser where another reader is signed in.
+  if (!desktop && path === joinPage) return <JoinPage onDone={(user) => { navigate('/'); setPhase({ kind: 'ready', user }) }}
+    signIn={() => navigate('/')} />
   if (phase.kind === 'loading') return <main className={styles.authPage}><p role="status">Connecting…</p></main>
   if (phase.kind === 'offline') return <main className={styles.authPage}>
     <div className={styles.card}>

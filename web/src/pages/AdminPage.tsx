@@ -13,6 +13,8 @@ import { DictionariesSection } from './DictionariesSection'
 import { FontsSection } from './FontsSection'
 import { BookUploads } from './BookUploads'
 import { DevicesTable } from './DevicesTable'
+import { KavitaSection } from './KavitaSection'
+import { InviteLink } from '../components/InviteLink'
 import { LibrariesSection } from './LibrariesSection'
 import { LibraryCare } from './LibraryCare'
 import { PasswordForm } from './PasswordForm'
@@ -124,6 +126,7 @@ export function AdminPage({ me }: { me: User }) {
   const [status, setStatus] = useState<ServerStatus>()
   const [message, setMessage] = useState('')
   const [editing, setEditing] = useState<number>()
+  const [invite, setInvite] = useState<{ user: number; link: string }>()
 
   const [version, setVersion] = useState(0)
   const reload = () => setVersion((v) => v + 1)
@@ -235,7 +238,7 @@ export function AdminPage({ me }: { me: User }) {
                 <tr>
                   <td>{u.username}</td>
                   <td>{u.isAdmin ? 'Admin' : 'Reader'}</td>
-                  <td>{u.disabled ? 'Disabled' : 'Active'}</td>
+                  <td>{u.disabled ? 'Disabled' : u.invited ? 'Invited' : 'Active'}</td>
                   <td>
                     {libraryNames(u.libraryIds, libs)}{' '}
                     <button
@@ -255,6 +258,16 @@ export function AdminPage({ me }: { me: User }) {
                           onClick={() => act(() => api('PATCH', `/api/admin/users/${u.id}`, { disabled: !u.disabled }))}
                         >
                           {u.disabled ? 'Enable' : 'Disable'}
+                        </button>
+                        <button
+                          className={styles.linkButton}
+                          aria-label={`Make an invite link for ${u.username}`}
+                          onClick={() => act(async () => {
+                            const made = await api<{ invite: string }>('POST', `/api/admin/users/${u.id}/invite`)
+                            setInvite({ user: u.id, link: made.invite })
+                          })}
+                        >
+                          Invite link
                         </button>
                         <button
                           className={styles.linkButton}
@@ -278,6 +291,15 @@ export function AdminPage({ me }: { me: User }) {
                     )}
                   </td>
                 </tr>
+                {invite?.user === u.id && (
+                  <tr>
+                    <td colSpan={5}>
+                      <p>Send {u.username} this link to choose a password. It works once, for 14 days, and isn’t shown again.</p>
+                      <InviteLink name={u.username} invite={invite.link} />{' '}
+                      <button type="button" className={styles.linkButton} onClick={() => setInvite(undefined)}>Close</button>
+                    </td>
+                  </tr>
+                )}
                 {editing === u.id && (
                   <tr>
                     <td colSpan={5}>
@@ -303,6 +325,8 @@ export function AdminPage({ me }: { me: User }) {
           <NewUserForm libs={libs} onCreate={(body) => act(() => api('POST', '/api/admin/users', body), `Created ${body.username}.`)} />
         </section>
       )}
+
+      {me.isAdmin && <KavitaSection users={users} onMoved={reload} />}
 
       <section>
         <h2 className="t-section-title">Password</h2>
