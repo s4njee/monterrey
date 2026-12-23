@@ -191,6 +191,7 @@ export default function ComicReader(props: BookReaderView) {
   const [siblings, setSiblings] = useState<{ previous?: string; next?: string }>()
   const [changingComic, setChangingComic] = useState(false)
   const [keeping, setKeeping] = useState(false)
+  const [placing, setPlacing] = useState<'sending' | 'sent'>()
   const [thumbnails, setThumbnails] = useState(false)
   const thumbnailsButton = useRef<HTMLButtonElement>(null)
   const settingsWriter = useMemo(() => comicViewWriter(book.id, setComicError), [book.id])
@@ -629,6 +630,22 @@ export default function ComicReader(props: BookReaderView) {
     }
   }
 
+  /** Kavita isn't told where you are unless you ask (B13.8). */
+  async function sendPlace() {
+    if (placing === 'sending') return
+    setPlacing('sending')
+    setComicError('')
+    try {
+      await progress.sent()
+      await api('POST', `/api/local/kavita-place/${encodeURIComponent(book.id)}`)
+      setPlacing('sent')
+      setTimeout(() => setPlacing(undefined), 3000)
+    } catch (error) {
+      setComicError((error as Error).message)
+      setPlacing(undefined)
+    }
+  }
+
   async function markFinished() {
     try {
       await api('PUT', `${bookPath(book.id)}/state`, { status: 'finished' })
@@ -733,6 +750,8 @@ export default function ComicReader(props: BookReaderView) {
         onClick={() => setThumbnails(true)}>Thumbnails</button>
       {book.stream?.canKeep && <button className={styles.control} type="button" aria-disabled={keeping}
         onClick={() => { void keep() }}>{keeping ? 'Downloading…' : 'Download to keep'}</button>}
+      {book.stream?.kavita && <button className={styles.control} type="button" aria-disabled={placing === 'sending'}
+        onClick={() => { void sendPlace() }}>{placing === 'sending' ? 'Sending…' : placing === 'sent' ? 'Place sent' : 'Send place to Kavita'}</button>}
       {(['previous', 'next'] as const).map((side) => siblings?.[side] && <button key={side} type="button"
         className={styles.control} disabled={changingComic} title={siblings[side]}
         onClick={() => { void openSibling(side) }}>{side === 'previous' ? 'Previous comic' : 'Next comic'}</button>)}

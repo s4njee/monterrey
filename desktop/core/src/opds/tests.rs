@@ -278,6 +278,7 @@ struct TestServer {
     url: String,
     seen: Seen,
     down: Arc<AtomicBool>,
+    bodies: Arc<Mutex<Vec<String>>>,
 }
 
 fn serve(route: Route) -> TestServer {
@@ -285,7 +286,8 @@ fn serve(route: Route) -> TestServer {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let down = Arc::new(AtomicBool::new(false));
-    let (log, off) = (seen.clone(), down.clone());
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let (log, off, sent) = (seen.clone(), down.clone(), bodies.clone());
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
@@ -311,7 +313,11 @@ fn serve(route: Route) -> TestServer {
                 }
             }
             // Closing with some of the request unread makes Windows drop the answer.
-            io::copy(&mut reader.by_ref().take(length), &mut io::sink()).unwrap();
+            let mut body = String::new();
+            reader.by_ref().take(length).read_to_string(&mut body).unwrap();
+            if !body.is_empty() {
+                sent.lock().unwrap().push(body);
+            }
             log.lock().unwrap().push((path.clone(), auth.clone()));
             let (status, headers, body) = route(&format!("{path}|{}", auth.unwrap_or_default()));
             let mut head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
@@ -323,7 +329,7 @@ fn serve(route: Route) -> TestServer {
             let _ = stream.write_all(&body);
         }
     });
-    TestServer { url, seen, down }
+    TestServer { url, seen, down, bodies }
 }
 
 fn call(core: &Core, method: &str, path: &str, query: &str, body: Value) -> (u16, Value) {
@@ -920,4 +926,82 @@ fn a_comic_streams_a_page_at_a_time_and_keeps_its_place_when_downloaded() {
 
     assert_eq!(call(&core, "DELETE", &format!("/api/local/catalogs/{catalog}"), "", Value::Null).0, 200);
     assert_eq!(call(&core, "GET", &book, "", Value::Null).0, 404);
+}
+
+#[test]
+fn a_place_goes_to_kavita_and_comes_back_when_asked() {
+    let book = include_bytes!("../../tests/fixtures/epub3.epub").to_vec();
+    let read = Arc::new(Mutex::new(2));
+    let theirs = read.clone();
+    let json =
+        |value: Value| (200, vec![("Content-Type", "application/json".to_string())], value.to_string().into_bytes());
+    let kavita = serve(Box::new(move |request| {
+        let (path, auth) = request.split_once('|').unwrap();
+        if path.contains("/download/") {
+            return (200, vec![("Content-Type", "application/epub+zip".into())], book.clone());
+        }
+        if path.starts_with("/kavita/api/Plugin/authenticate?apiKey=k3yk3yk3yk3yk3y9&") {
+            return json(json!({ "token": "t0ken" }));
+        }
+        if path.starts_with("/kavita/api/Reader") && auth != "Bearer t0ken" {
+            return (401, Vec::new(), Vec::new());
+        }
+        match path {
+            "/kavita/api/Reader/chapter-info?chapterId=7" => {
+                json(json!({ "pages": 3, "libraryId": 1, "seriesId": 5, "volumeId": 6 }))
+            }
+            "/kavita/api/Reader/get-progress?chapterId=7" => {
+                json(json!({ "pageNum": *theirs.lock().unwrap(), "lastModifiedUtc": "2026-12-23T20:27:50.8119456" }))
+            }
+            "/kavita/api/Reader/progress" => json(json!(true)),
+            _ => shelf(),
+        }
+    }));
+    let (_dir, core) = fresh_core();
+    let address = format!("{}/kavita/api/opds/k3yk3yk3yk3yk3y9", kavita.url);
+    let (_, added) = call(&core, "POST", "/api/local/catalogs", "", json!({ "url": address, "name": "Kavita" }));
+    let catalog = added["id"].as_str().unwrap();
+    let href = format!("{}/kavita/api/opds/__key0__/series/5/volume/6/chapter/7/download/a.epub", kavita.url);
+    let get = json!({ "href": href, "kind": "epub", "title": "A" });
+    let (status, got) = call(&core, "POST", &format!("/api/local/catalogs/{catalog}/read"), "", get);
+    assert_eq!(status, 200, "{got}");
+    let id = got["id"].as_str().unwrap();
+    assert_eq!(call(&core, "GET", &format!("/api/books/{id}"), "", Value::Null).1["kavita"], "Kavita");
+    assert!(
+        !serde_json::to_string(&core.store.origin(id)).unwrap().contains("k3yk3y"),
+        "the key stays in the keychain"
+    );
+
+    // Theirs is shown, as a place that can be taken here. Nothing here moved.
+    let place = format!("/api/local/kavita-place/{id}");
+    let (status, places) = call(&core, "GET", &place, "", Value::Null);
+    assert_eq!(status, 200, "{places}");
+    let spine = core.store.book(id).unwrap().spine;
+    let count = spine.len() as u64;
+    let at = 2 * count / 3;
+    assert_eq!((&places["here"], &places["unit"]), (&Value::Null, &json!("part")));
+    assert_eq!((&places["theirs"]["part"], &places["theirs"]["at"]), (&json!(at + 1), &json!("2026-12-23T20:27:50Z")));
+    assert_eq!(places["theirs"]["locator"]["href"], spine[at as usize].href);
+    assert_eq!(call(&core, "POST", &place, "", Value::Null).0, 502, "nothing to send yet");
+    assert!(kavita.bodies.lock().unwrap().is_empty());
+
+    // Ours goes there: the part it's in, then all of it once finished.
+    let locator = json!({ "href": spine[0].href, "locations": { "position": 1, "progression": 0.4 } });
+    let progress = json!({ "locator": locator, "totalProgression": 0.1 });
+    assert_eq!(call(&core, "PUT", &format!("/api/books/{id}/progress"), "", progress).0, 200);
+    assert_eq!(call(&core, "POST", &place, "", Value::Null).0, 200);
+    call(&core, "PUT", &format!("/api/books/{id}/state"), "", json!({ "status": "finished" }));
+    assert_eq!(call(&core, "POST", &place, "", Value::Null).0, 200);
+    let sent: Vec<Value> = kavita.bodies.lock().unwrap().iter().map(|b| serde_json::from_str(b).unwrap()).collect();
+    let body = |read: u64| json!({ "libraryId": 1, "seriesId": 5, "volumeId": 6, "chapterId": 7, "pageNum": read });
+    assert_eq!(sent, [body(0), body(3)]);
+
+    // A finished book there is finished here.
+    *read.lock().unwrap() = 3;
+    assert_eq!(call(&core, "GET", &place, "", Value::Null).1["theirs"]["finished"], true);
+
+    // Without its catalog it is only a book.
+    call(&core, "DELETE", &format!("/api/local/catalogs/{catalog}"), "", Value::Null);
+    assert_eq!(call(&core, "GET", &format!("/api/books/{id}"), "", Value::Null).1["kavita"], Value::Null);
+    assert_eq!(call(&core, "GET", &place, "", Value::Null).0, 404);
 }

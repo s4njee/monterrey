@@ -20,6 +20,7 @@ import { DesktopFolders } from './components/DesktopFolders'
 import { LibraryBackup, LocalBookActions } from './components/DesktopCatalog'
 import { OpenedPanel, OpenFailureAnnouncement } from './components/OpenedPanel'
 import { BookDetailPage } from './pages/BookDetailPage'
+import { KavitaPlace } from './components/KavitaPlace'
 import { CatalogsPage } from './pages/CatalogsPage'
 import { GutenbergPage } from './pages/GutenbergPage'
 import { MangaPage } from './pages/MangaPage'
@@ -152,6 +153,7 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
             : !desktop && mayDo(user).edit ? <AdminBookActions book={book} gone={() => navigate(back)}
               changed={(message) => { setNotice(message); setRevision((n) => n + 1) }} /> : undefined}
           notice={notice}
+          kavita={book.kavita && <KavitaPlace book={book} name={book.kavita} onTaken={() => setRevision((n) => n + 1)} />}
           actions={desktop
           ? <DesktopBookActions book={book} onChange={() => setRevision((n) => n + 1)} />
           : undefined} />

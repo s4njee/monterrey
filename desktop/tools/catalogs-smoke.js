@@ -4,9 +4,10 @@
 // `user` and `password` sign in; `secret` is what must never reach the page.
 // `server: { address, username, password }` signs in to that Monterrey server first, and adds the
 // catalog the page suggests for it.
+// `place: true` sends the place to Kavita from the reader and the book's page. Use a throwaway one.
 // See desktop/README.md.
 ;(async () => {
-  const { server, url, user, password, book, path = [], secret = url.split('/').pop() } = globalThis.catalog
+  const { server, place: sends, url, user, password, book, path = [], secret = url.split('/').pop() } = globalThis.catalog
   const log = body => fetch('/api/local/dev-log', { method: 'POST', body })
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
   const assert = (condition, message) => { if (!condition) throw new Error(message) }
@@ -84,12 +85,26 @@
       const streamed = location.pathname
       const place = counter()
       assert(place > 1, `Still at page ${place}`)
+      if (sends) {
+        control('Send place to Kavita').click()
+        await until(() => control('Place sent'), 'the place to be sent')
+        await log(`CATALOGS_PLACE ${place}`)
+      }
       control('Download to keep').click()
       await until(() => location.pathname.startsWith('/read/') && location.pathname !== streamed, 'the kept copy')
       await until(() => counter() === place, `page ${place} of the kept copy`)
       assert(!control('Download to keep'), 'A kept comic still offers to download')
       const library = await fetch('/api/books').then(r => r.json())
       assert(library.items.some(item => location.pathname.endsWith(item.id)), 'The kept comic isn’t in the library')
+      if (sends) {
+        history.pushState(null, '', location.pathname.replace('/read/', '/books/'))
+        dispatchEvent(new PopStateEvent('popstate'))
+        ;(await until(() => control('Your place in Smoke…'), 'the book’s page')).click()
+        const both = await until(() => [...document.querySelectorAll('p')].find(p => p.textContent.startsWith('In Smoke:')), 'both places')
+        assert(both.textContent.includes(`Here: page ${place} of`), both.textContent)
+        await log(`CATALOGS_PLACES ${both.textContent}`)
+        await wait(1500)
+      }
     }
     await log('CATALOGS_PASS')
   } catch (error) {

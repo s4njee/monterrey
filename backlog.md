@@ -1261,7 +1261,7 @@ The app needs a server before it can show a book. The desktop doesn't.
 - [x] Import readers, progress, Want to Read, collections, lists, ratings and notes, matched by
   file path, from Kavita's API or a copy of its database.
   *22 December 2026:* from a copy of its database, in Admin (`TestMoveFromKavita`). The test's database
-  is made up from Kavita's schema; no real Kavita's was tried.
+  is made up from Kavita's schema. *23 December 2026:* a small real Kavita's was read too.
 - [x] A dry run shows what matches before anything is written. Running it twice changes nothing
   more. Readers get invite links, because passwords can't move.
   *22 December 2026:* in Chromium, from the dry run to a reader joining by link. A used link is refused.
@@ -1386,8 +1386,13 @@ restoring its own daily backup, were tried here. The report is in **Admin → Mo
 copy of Kavita's database. Not checked: a Raspberry Pi, a proxy with https, and a real library.
 
 **B13.8 — Your place in Kavita (P2, L)** · was OPDS-8 · after B13.5
-- [ ] Send or take your place by hand first. Automatic sync waits until a month of real use shows it
-  right.
+- [x] Send or take your place by hand first.
+- [ ] Automatic sync waits until a month of real use shows it right.
+
+*23 December 2026:* by hand, on the desktop, from a book's page, and from the reader for a comic read
+without downloading it. Tried in the Linux app with a real Kavita: a comic sent, an EPUB taken. It
+isn't on the web or in the app: their catalogs use the admin's key, so everyone's places would land
+in one Kavita account.
 
 **B13.9 — Outside catalogs through the server (P2, M)** · was OPDS-9
 - [x] An admin adds a catalog once. Readers browse it on the web and in the app and never see its

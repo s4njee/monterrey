@@ -206,9 +206,13 @@ library:
   key when part of it isn't an ordinary catalog word (`desktop/core/src/opds/keys.rs`).
 - **Comics without downloading:** **Read** opens a comic whose catalog streams pages (Kavita, and
   Komga's `/opds/v1.2/catalog`), from the page you'd reached there. Pages come as you turn, with
-  spreads, direction and zoom as for any comic. Your place is kept on this computer; it isn't sent
-  back, and Kavita is asked not to move its own. **Download to keep** adds the file to your library
+  spreads, direction and zoom as for any comic. Your place is kept on this computer,
+  and Kavita is asked not to move its own unless you choose **Send place to Kavita**. **Download to keep** adds the file to your library
   and carries your place and view over. Bookmarks, notes and statistics need the downloaded copy.
+- **Your place in Kavita:** the page of a book downloaded from Kavita has **Your place in Kavita…**.
+  It shows both places, then sends yours or takes Kavita's. Nothing moves on its own. In a comic or
+  PDF that's the page; in an EPUB it's the file of the book you're in, because that's all Kavita
+  keeps. A book downloaded before this came needs opening from its catalog once more.
 - **Filters and shelves:** a catalog's filters show as buttons above its books, and grouped shelves
   such as Komga's **Keep Reading** each get a heading. Shelves you've opened three times or more
   come first on the catalog's front page, remembered on this computer.

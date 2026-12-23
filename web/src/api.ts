@@ -223,7 +223,9 @@ export type BookDetail = BookSummary & {
   desktop?: { local: boolean; server: boolean; downloaded: boolean; serverName: string }
   /** A comic read from another server's catalog, not a book of the library (B13.4). `back`
    * is the catalog's page it was opened from. */
-  stream?: { name: string; back: string; canKeep: boolean }
+  stream?: { name: string; back: string; canKeep: boolean; kavita?: boolean }
+  /** The Kavita catalog it was downloaded from, by name (B13.8). */
+  kavita?: string
 }
 
 export type BookList = { items: BookSummary[]; total: number; nextCursor: string }

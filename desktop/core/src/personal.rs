@@ -194,6 +194,9 @@ pub(super) fn merge_items(
 
 /// Files what's kept about a book under its server's id.
 pub(super) fn relabel(state: &mut StateFile, from: &str, to: &str) {
+    if let Some(origin) = state.origins.remove(from) {
+        state.origins.entry(to.into()).or_insert(origin);
+    }
     for session in state.sessions.values_mut().filter(|s| s.book_id == from) {
         session.book_id = to.into();
     }

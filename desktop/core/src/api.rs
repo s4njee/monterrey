@@ -258,6 +258,15 @@ impl Core {
             ("GET", ["api", "books"]) => self.list_books(req.query),
             ("GET", ["api", "books", "decades"]) => self.decades(req.query),
             ("GET", ["api", "books", id]) => self.with_book(id, |b| self.detail(b)),
+            ("GET", ["api", "local", "kavita-place", id]) => {
+                self.with_book(id, |b| self.opds.kavita_place(&self.store, b))
+            }
+            ("POST", ["api", "local", "kavita-place", id]) if is_stream(id) => {
+                self.opds.send_kavita_place(&self.store, id, None)
+            }
+            ("POST", ["api", "local", "kavita-place", id]) => {
+                self.with_book(id, |b| self.opds.send_kavita_place(&self.store, &b.id, Some(b)))
+            }
             ("GET", ["api", "books", id, "next"]) => self.next_book(id, req.query),
             ("GET", ["api", "books", id, "diary"]) => self.with_book(id, |b| self.diary(b)),
             ("PUT", ["api", "books", id, "review"]) => self.with_book(id, |b| self.put_review(b, &body())),
@@ -848,6 +857,7 @@ impl Core {
                 _ => json!({"pages": format!("/api/books/{}/pages", b.id)}),
             },
             "desktop": {"local": true, "server": on_server, "downloaded": downloaded, "serverName": server},
+            "kavita": self.opds.kavita_of(&self.store, &b.id),
         });
         if let (Some(d), Some(extra)) = (d.as_object_mut(), extra.as_object()) {
             for (k, v) in extra {
@@ -1634,7 +1644,7 @@ fn head(s: &str, n: usize) -> &str {
 
 // --- contents, as server/internal/httpapi/books.go ------------------------------------
 
-fn strip_fragment(href: &str) -> String {
+pub(crate) fn strip_fragment(href: &str) -> String {
     percent_decode(href.split('#').next().unwrap_or("").trim_start_matches('/'))
 }
 

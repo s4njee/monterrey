@@ -78,7 +78,7 @@ impl Stream {
     }
 
     /// The page being read, from 0.
-    fn place(&self) -> Option<usize> {
+    pub(super) fn place(&self) -> Option<usize> {
         let position = self.progress()?.locator["locations"]["position"].as_u64()?;
         Some(position.clamp(1, self.pages.count) as usize - 1)
     }
@@ -343,6 +343,7 @@ fn detail(stream: &Stream, catalog: &SavedCatalog) -> Value {
         "minutesLeft": 0, "wordCount": 0, "highlights": 0, "contents": null,
         "file": { "name": "", "size": 0, "library": catalog.name },
         "desktop": { "local": false, "server": false, "downloaded": false, "serverName": "" },
-        "stream": { "name": catalog.name, "back": stream.back, "canKeep": stream.format.is_some() },
+        "stream": { "name": catalog.name, "back": stream.back, "canKeep": stream.format.is_some(),
+            "kavita": super::kavita::is_kavita(&stream.pages.href) },
     })
 }

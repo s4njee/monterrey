@@ -38,11 +38,13 @@ use crate::store::Store;
 use crate::util::{attrs, entity, now_ms, plain_text};
 
 mod auth;
+mod kavita;
 mod keys;
 mod stream;
 
 pub(crate) use auth::Ask;
 use auth::{Auth, Challenge, Credentials, Grant, Scheme};
+pub(crate) use kavita::Origin;
 use keys::Keys;
 pub(crate) use stream::{Stream, is_stream};
 
@@ -638,6 +640,7 @@ impl Opds {
             return Response::error(500, &error).no_store();
         }
         let _ = store.update_streams(|list| list.retain(|s| s.catalog != id));
+        let _ = store.forget_origins(id);
         self.forget(&catalog.id);
         let _ = fs::remove_dir_all(pages_dir(store).join(&catalog.id));
         self.listing(store, server)
@@ -857,7 +860,11 @@ impl Opds {
                 .no_store();
         }
         match self.acquire(store, &mut source, &url, &kind, &title) {
-            Ok(book) => Response::json(&json!({ "id": book })).no_store(),
+            Ok(book) => {
+                // A book without one still opens; it only can't tell Kavita where you are.
+                let _ = store.set_origin(&book, Origin { catalog: id.into(), href });
+                Response::json(&json!({ "id": book })).no_store()
+            }
             Err(response) => response.no_store(),
         }
     }
