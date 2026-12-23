@@ -124,6 +124,9 @@ func resize(img image.Image, width int) image.Image {
 		return img
 	}
 	h := max(1, b.Dy()*width/b.Dx())
+	if out := shrink(img, width, h); out != nil {
+		return out
+	}
 	dst := image.NewRGBA(image.Rect(0, 0, width, h))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), img, b, draw.Over, nil)
 	return dst

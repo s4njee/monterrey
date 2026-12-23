@@ -218,7 +218,12 @@ mkdir -p data && docker compose up -d
 ```
 
 The image is for 64-bit Intel and ARM: a NAS, a Raspberry Pi 4 or 5, or a rented server. The same
-file, with notes, is [docker/compose.yaml](docker/compose.yaml).
+file, with notes, is [docker/compose.yaml](docker/compose.yaml), and there are templates for
+[Unraid, TrueNAS and Synology](deploy.md#nas-boxes).
+
+It needs little: a machine with 2 GB of memory, such as a Raspberry Pi 4, and about 3 GB of disk for
+the data of a library of 10,000 comics. [What a small machine needs](deploy.md#what-a-small-machine-needs)
+has the measurements.
 
 > [!NOTE]
 > The image is published when the first release is tagged. Until then, build it from this
@@ -348,7 +353,7 @@ cafe/
 ├── app/         Flutter app for iOS and Android, phone and tablet
 ├── desktop/     Rust + Tauri desktop reader, its packages and release checks
 ├── design/      tokens.json and the shared reading rules: the source of truth for every client
-├── docker/      Dockerfile and the published compose.yaml
+├── docker/      Dockerfile, the published compose.yaml and NAS templates
 ├── tools/       go wrapper, token generator, fonts, sample library, deploy scripts
 ├── docs/        ADRs, brand, screenshots, spikes and the archived backlogs
 ├── backlog.md   all open work

@@ -506,6 +506,51 @@ tools/deploy-pi.sh tunnel-logs   # cloudflared log
   of media. A few readers of a personal library is light use, but read the current terms if
   the audience grows.
 
+## NAS boxes
+
+Each template runs the published image with its data in one folder and the books read-only. Change
+the paths, start it, then open `http://<NAS>:8080` to create the admin account and add libraries
+from the folders under `/books`. Keep the data folder on an SSD if there is one. The image is
+published with the first release; before that, build it and put its name in the template.
+
+| NAS | Template | Runs as |
+|---|---|---|
+| Unraid 6.12 or later | [docker/unraid/cafe.xml](docker/unraid/cafe.xml) | `99:100` (`nobody:users`) |
+| TrueNAS 24.10 or later | [docker/truenas.yaml](docker/truenas.yaml) | `568:568` (`apps`) |
+| Synology DSM 7.2 or later | [docker/synology.yaml](docker/synology.yaml) | your user, `1026:100` for the first one made |
+
+- **Unraid:** copy the file to `/boot/config/plugins/dockerMan/templates-user/my-cafe.xml` on the
+  server. Then choose **Docker → Add Container** and pick **cafe** under **Template**.
+- **TrueNAS:** make a dataset for the data and give the `apps` user Modify on it, and Read on the
+  books. In **Apps → Discover Apps**, open the three-dot menu, choose **Install via YAML**, name it
+  `cafe` and paste the file.
+- **Synology:** make the data folder in File Station. In **Container Manager → Project → Create**,
+  choose a folder, then **Create docker-compose.yml**, and paste the file.
+
+The user in the template must be able to write the data folder and read the books. If the container
+keeps restarting, that's the first thing to check; its log names the folder. For anything else that
+runs Docker Compose, use [docker/compose.yaml](docker/compose.yaml).
+
+### What a small machine needs
+
+A 64-bit Intel or ARM processor and 1 GB of free memory run the server; a 2 GB Raspberry Pi 4 is the
+smallest machine it's meant for. Building the image on the Pi needs the full 2 GB. With 10,000
+comics, these are the limits it should stay within, and what it took in a container held to 2 GB of
+memory and 1.3 cores of a 2.1 GHz server processor, chosen to stand in for a Pi 4:
+
+| | Limit | Measured, 23 December 2026 |
+|---|---|---|
+| Memory while idle | 150 MB | 54 MB |
+| Memory during the first scan | 400 MB | 162 MB |
+| First scan of 10,000 comics | 30 minutes | 12 minutes |
+| Home, opened in a browser | 1.5 s | 0.6 s |
+| A comic opened in a browser, to its first pages | 2 s | 1.0 to 1.3 s |
+
+The database, covers and one backup took 0.7 GB. Resized pages take up to another 2 GB
+(`MONTERREY_PAGE_CACHE`). The comics were small made-up ones on a fast disk: big files on a slow
+drive or a network share make the first scan longer. AVIF pages, and PDFs and scanned text, need
+more processor time and memory than JPEG pages.
+
 ## iPad / iPhone
 
 ### One-time Mac setup

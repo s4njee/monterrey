@@ -1394,7 +1394,12 @@ against the vulnerability database, which cloud threads can't reach. npm's audit
 **B14.6 — Small machines and NAS boxes (P1, M)** · was SRV-4
 - [ ] Memory and first-page time on a 2 GB Raspberry Pi 4 and a NAS with 10,000 comics, with a
   written budget and the needs stated in the README.
+  - 2026-12-23: the budget is in `deploy.md` and the needs are in the README. They come from a
+    container held to 2 GB and 1.3 cores, with 10,000 made-up comics. Resizing pages and covers
+    became about five times faster. Still to do: the same on a real Raspberry Pi 4 and a NAS.
 - [ ] Tested templates for Unraid, TrueNAS and Synology.
+  - 2026-12-23: the templates are in `docker/`. Each was started with its own user, folders and
+    options on a Linux machine. Still to do: trying them on the real systems.
 
 **B14.7 — Books in a bucket (P2, L)** · was F7.1, R10.1
 - [ ] Follow [ADR 0006](docs/adr/0006-s3-storage.md). Parked unless the VPS becomes the main server.

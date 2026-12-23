@@ -1,0 +1,19 @@
+# Cafe on a Synology NAS (DSM 7.2 or later): Container Manager, Project, Create, then
+# "Create docker-compose.yml" and paste this file. Make the data folder in File Station first.
+services:
+  cafe:
+    image: ghcr.io/s4njee/cafe:latest
+    restart: unless-stopped
+    # The user who owns the data folder and can read the books. The first account made on a
+    # Synology is 1026, and 100 is its "users" group; `id <name>` over SSH shows yours.
+    user: "1026:100"
+    ports:
+      - "8080:8080" # change the first number if something else uses 8080
+    environment:
+      # Apps find the server on your network when it uses the host's network (replace
+      # `ports:` with `network_mode: host`); without it, add the server by its address.
+      MONTERREY_DISCOVERY: "false"
+      # MONTERREY_PUBLIC_URL: https://books.example.com
+    volumes:
+      - /volume1/books:/books:ro # your books, comics and manga, read only
+      - /volume1/docker/cafe:/data # database, covers and backups
