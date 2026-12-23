@@ -18,10 +18,10 @@ assert.equal(signedIn.status(), 200)
 const { items } = await (await context.request.get(`${base}/api/books?limit=200`)).json()
 const books = Object.fromEntries(items.map((book) => [book.title, book.id]))
 const highlights = async (title) => (await (await context.request.get(`${base}/api/books/${books[title]}/highlights`)).json()).filter(({ value }) => !value.deleted)
-// A new id each run, so an earlier run's deletions don't hide these.
-const start = 1 + Date.now() % 8
+// Other words each run: what an earlier run imported and deleted isn't offered again.
+const now = Date.now(), start = 2 + now % 7, short = Math.floor(now / 7) % 6
 const words = 'The tide table hung by the door, and nobody had corrected it since the harbour silted up.'.split(' ')
-const quote = words.slice(start).join(' '), noted = words.slice(0, start + 3).join(' ')
+const quote = words.slice(start, words.length - short).join(' '), noted = words.slice(short % 2, start + 3 + short % 4).join(' ')
 for (const title of ['Notes and Links', 'A Small Field Guide']) for (const { id } of await highlights(title)) {
   await context.request.put(`${base}/api/books/${books[title]}/highlights/${id}`, { headers: csrf, data: { deleted: true, updatedAt: Date.now() } })
 }
