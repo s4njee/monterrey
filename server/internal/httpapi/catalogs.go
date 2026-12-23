@@ -78,6 +78,9 @@ func (a *api) listCatalogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	admin := currentUser(r).IsAdmin
+	if !seesCatalogs(r) {
+		all = nil
+	}
 	infos, suggestions := []catalogInfo{}, []catalogSuggestion{}
 	for _, c := range all {
 		info := catalogInfo{ID: c.ID, Name: c.Name}
@@ -100,17 +103,24 @@ func (a *api) listCatalogs(w http.ResponseWriter, r *http.Request) {
 
 // canKeep is whether the reader may add a catalog's books to this server.
 func (a *api) canKeep(r *http.Request) bool {
-	if a.Scanner == nil || !currentUser(r).IsAdmin {
+	if a.Scanner == nil || !currentUser(r).CanUpload {
 		return false
 	}
 	_, ok := a.Scanner.UploadRoot()
-	return ok
+	return ok && a.uploadsVisible(r)
+}
+
+// seesCatalogs is whether outside catalogs are for this reader. Their books come without
+// an age rating, so an age limit that hides unrated books hides catalogs too (B14.2).
+func seesCatalogs(r *http.Request) bool {
+	u := currentUser(r)
+	return u.MaxAge == nil || !u.HideUnrated
 }
 
 // catalog finds the one a request names, if the reader may see it.
 func (a *api) catalog(w http.ResponseWriter, r *http.Request) (*store.Catalog, bool) {
 	c, err := a.Store.Catalog(r.Context(), r.PathValue("id"))
-	if err == nil && !c.Shared && !currentUser(r).IsAdmin {
+	if err == nil && (!c.Shared && !currentUser(r).IsAdmin || !seesCatalogs(r)) {
 		err = store.ErrNotFound
 	}
 	if errors.Is(err, store.ErrNotFound) {
@@ -151,6 +161,8 @@ type catalogPage struct {
 	Catalog catalogInfo `json:"catalog"`
 	Home    bool        `json:"home"`
 	CanKeep bool        `json:"canKeep"`
+	// CanDownload is whether the reader may have its files on their own device.
+	CanDownload bool `json:"canDownload"`
 }
 
 func (a *api) catalogPage(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +175,7 @@ func (a *api) catalogPage(w http.ResponseWriter, r *http.Request) {
 		a.catalogFailed(w, r, c, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, catalogPage{feed, catalogInfo{ID: c.ID, Name: c.Name}, home, a.canKeep(r)})
+	writeJSON(w, http.StatusOK, catalogPage{feed, catalogInfo{ID: c.ID, Name: c.Name}, home, a.canKeep(r), currentUser(r).CanDownload})
 }
 
 func (a *api) searchCatalog(w http.ResponseWriter, r *http.Request) {
@@ -181,7 +193,7 @@ func (a *api) searchCatalog(w http.ResponseWriter, r *http.Request) {
 		a.catalogFailed(w, r, c, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, catalogPage{feed, catalogInfo{ID: c.ID, Name: c.Name}, false, a.canKeep(r)})
+	writeJSON(w, http.StatusOK, catalogPage{feed, catalogInfo{ID: c.ID, Name: c.Name}, false, a.canKeep(r), currentUser(r).CanDownload})
 }
 
 // catalogCover fetches a cover through the server and keeps a small copy.
@@ -294,6 +306,9 @@ func digest(parts ...string) string {
 
 // catalogFile passes a book on to the reader without keeping it here.
 func (a *api) catalogFile(w http.ResponseWriter, r *http.Request) {
+	if !a.mayDownload(w, r) {
+		return
+	}
 	c, ok := a.catalog(w, r)
 	if !ok {
 		return
@@ -440,12 +455,16 @@ func (a *api) keepCatalogBook(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, library.ErrUploadsDisabled.Error())
 		return
 	}
+	if !a.seesUploads(w, r) {
+		return
+	}
 	for _, dir := range []string{a.DataDir, root.Path} {
 		if free, low := a.lowOnSpace(dir, 0); low {
 			writeError(w, http.StatusInsufficientStorage, "the server is short of disk space ("+humanBytes(int64(free))+" free)")
 			return
 		}
 	}
+	reader := currentUser(r).ID
 	id := digest(c.ID, req.Href, req.Kind)
 	now, ok := a.catalogBooks.start(id, func() (string, string) {
 		book, err := a.fetchCatalogBook(a.Background, c, req.Href, req.Title, req.Kind, root)
@@ -456,7 +475,11 @@ func (a *api) keepCatalogBook(w http.ResponseWriter, r *http.Request) {
 		case err == nil:
 			return book, ""
 		case errors.As(err, &there):
-			return there.Book, "" // it's here already
+			// It's here already, perhaps in a library that isn't the reader's.
+			if _, err := a.Store.BookForUser(a.Background, reader, there.Book); err != nil {
+				return "", "this book is on the server already, but your account can't see it; ask an admin"
+			}
+			return there.Book, ""
 		case errors.As(err, &failed):
 			a.log.Warn("catalog book not downloaded", "catalog", c.Name, "err", failed.Reason, "cause", errors.Unwrap(failed))
 			return "", failed.Reason

@@ -19,12 +19,18 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
-  Future<_FakeApi> open(WidgetTester tester, {bool admin = true}) async {
+  Future<_FakeApi> open(
+    WidgetTester tester, {
+    bool admin = true,
+    bool download = true,
+  }) async {
     tester.view.physicalSize = const Size(900, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final session = _FakeSession();
-    final api = session.api! as _FakeApi..admin = admin;
+    final api = session.api! as _FakeApi
+      ..admin = admin
+      ..download = download;
     await tester.pumpWidget(
       MaterialApp(
         theme: buildPaperTheme(PaperTheme.day),
@@ -62,6 +68,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.asked.last, '/api/catalogs/k/search?q=jane+%26+co&link=find');
     expect(find.text('Search: jane & co'), findsOneWidget);
+  });
+
+  testWidgets('a reader who may not download reads online only', (
+    tester,
+  ) async {
+    await open(tester, admin: false, download: false);
+    await tester.tap(find.text('Kavita'));
+    await tester.pumpAndSettle();
+    expect(find.text('Read'), findsOneWidget);
+    expect(find.text('Download'), findsNothing);
+    expect(find.text('Read on this device'), findsNothing);
   });
 
   testWidgets('an admin adds a catalog that wants a sign-in', (tester) async {
@@ -117,6 +134,7 @@ void main() {
 class _FakeApi extends MonterreyApi {
   _FakeApi() : super(Uri.parse('http://127.0.0.1:9'));
   bool admin = true;
+  bool download = true;
   bool locked = false;
   final asked = <String>[];
   Object? sent;
@@ -184,13 +202,14 @@ class _FakeApi extends MonterreyApi {
       this.sent = data;
       return (status: 201, data: <String, dynamic>{'id': 'n', 'name': 'NAS'});
     }
-    return (status: 200, data: _page(admin));
+    return (status: 200, data: _page(admin, download));
   }
 }
 
-Json _page(bool admin) => {
+Json _page(bool admin, bool download) => {
   'title': 'Kavita',
   'canKeep': admin,
+  'canDownload': download,
   'search': 'find',
   'navigation': [
     <String, dynamic>{'title': 'Libraries', 'href': 'libraries', 'count': 3},

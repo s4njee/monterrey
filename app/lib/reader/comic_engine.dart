@@ -305,7 +305,7 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   }) async {
     if (streamed != null) {
       pages = streamed.pages;
-      _read = streamed.read(_memoryLimit);
+      _read = streamed.read(_streamed);
       _thumbBytes = streamed.read(160);
     } else if (file != null) {
       final archive = _archive = await ComicArchive.open(file);

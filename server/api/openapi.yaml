@@ -644,7 +644,7 @@ paths:
       summary: "Other servers' OPDS catalogs that readers browse through this one (B13.9)"
       responses:
         "200":
-          description: The catalogs the user sees. Their addresses, users and suggestions are for admins only.
+          description: The catalogs the user sees, none with an age limit that hides unrated books. Their addresses, users and suggestions are for admins only.
           content: { application/json: { schema: { $ref: "#/components/schemas/Catalogs" } } }
         "401": { $ref: "#/components/responses/Error" }
     post:
@@ -794,7 +794,7 @@ paths:
     parameters: [{ $ref: "#/components/parameters/CatalogID" }]
     post:
       operationId: keepCatalogBook
-      summary: "Admins: start downloading a book into Uploads. Ask for the download to see it finish."
+      summary: "Readers who may add books: start downloading a book into Uploads. Ask for the download to see it finish."
       requestBody:
         content:
           application/json:
@@ -812,7 +812,7 @@ paths:
   /api/catalog-downloads/{id}:
     get:
       operationId: catalogDownload
-      summary: "Admins: how a book's download into Uploads stands"
+      summary: "Readers who may add books: how a book's download into Uploads stands"
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       responses:
         "200": { description: The download, content: { application/json: { schema: { $ref: "#/components/schemas/CatalogDownload" } } } }
@@ -2901,6 +2901,7 @@ components:
       type: object
       description: The same shape for OPDS 1.x and 2.0. The desktop's own catalogs answer with it too.
       properties:
+        canDownload: { type: boolean, description: "From a server: whether this user may download its books to a device" }
         title: { type: string }
         url: { type: string }
         navigation: { type: array, items: { $ref: "#/components/schemas/CatalogLinkTo" } }

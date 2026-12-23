@@ -3,6 +3,7 @@ package httpapi
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"image/jpeg"
 	"io"
 	"net/http"
@@ -35,6 +36,7 @@ type catalogList struct {
 	Catalogs         []catalogInfo
 	Suggestions      []catalogSuggestion
 	CanAdd, CanKeep  bool
+	CanDownload      bool
 	Error            string
 	Title            string
 	Home             bool
@@ -77,7 +79,12 @@ func TestOutsideCatalogs(t *testing.T) {
 
 	app := newAppWithUploadDir(t, false, nil, t.TempDir())
 	admin := app.setupAdmin()
-	admin.json("POST", "/api/admin/users", map[string]string{"username": "reader", "password": pw}, 201, nil)
+	var account accessUser
+	admin.json("POST", "/api/admin/users", map[string]string{"username": "reader", "password": pw}, 201, &account)
+	may := func(change map[string]any) {
+		t.Helper()
+		admin.json("PATCH", fmt.Sprintf("/api/admin/users/%d", account.ID), change, 200, nil)
+	}
 	reader := app.device("reader", pw)
 
 	address := outside.URL + "/opds/" + key
@@ -166,6 +173,32 @@ func TestOutsideCatalogs(t *testing.T) {
 	if d := keep(pdf); d.State != "failed" || !strings.Contains(d.Error, "readable PDF") {
 		t.Errorf("not a book: %+v", d)
 	}
+
+	// What the reader is allowed counts here too (B14.2).
+	book := map[string]string{"href": cbz.Href, "kind": cbz.Kind, "title": entry.Title}
+	file := at + "/file?" + url.Values{"url": {cbz.Href}, "kind": {"cbz"}}.Encode()
+	may(map[string]any{"canUpload": true, "canDownload": false})
+	var now catalogList
+	reader.json("GET", at+"/page", nil, 200, &now)
+	if !now.CanKeep || now.CanDownload {
+		t.Errorf("a reader who adds books but doesn't download: %+v", now)
+	}
+	reader.json("GET", file, nil, 403, nil)
+	reader.json("GET", page("3"), nil, 200, nil) // reading goes on
+	reader.json("POST", at+"/read", book, 202, nil)
+	may(map[string]any{"libraryIds": []int64{app.root("Books").ID}})
+	reader.json("POST", at+"/read", book, 403, nil) // they wouldn't see it
+	may(map[string]any{"libraryIds": []int64{}})
+	may(map[string]any{"maxAge": 13}) // a catalog's books have no age rating
+	reader.json("GET", at+"/page", nil, 404, nil)
+	reader.json("GET", page("3"), nil, 404, nil)
+	now = catalogList{}
+	if reader.json("GET", "/api/catalogs", nil, 200, &now); len(now.Catalogs) != 0 {
+		t.Errorf("catalogs with an age limit: %+v", now.Catalogs)
+	}
+	may(map[string]any{"hideUnrated": false})
+	reader.json("GET", at+"/page", nil, 200, nil)
+	may(map[string]any{"maxAge": nil, "canUpload": false, "canDownload": true})
 
 	// The password changed: the reader is told who can fix it, the admin gets the form.
 	password = "newer"

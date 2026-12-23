@@ -832,13 +832,12 @@ class _CatalogViewState extends State<CatalogView> {
   }
 
   /// Opens a comic without downloading it: its pages come as they're read (B13.4).
-  Future<void> _stream(CatalogEntry entry) =>
+  Future<void> _stream(CatalogEntry entry, DeviceLibrary? device) =>
       _fetch(entry, 'Opening…', (api) async {
         final streams = _streams ??= StreamedComics(widget.session);
         await streams.adoptLook(widget.session);
         if (!mounted) return;
         final pages = entry.pages!;
-        final device = widget.device;
         final format = entry.formats
             .where((format) => format.kind != 'epub')
             .firstOrNull;
@@ -1020,7 +1019,7 @@ class _CatalogViewState extends State<CatalogView> {
   Widget _entry(CatalogPageData page, CatalogEntry entry) {
     final c = context.colors;
     final meta = PaperText.meta.copyWith(color: c.textSecondary);
-    final device = widget.device;
+    final device = page.canDownload ? widget.device : null;
     final busy = _fetching != null;
     final cover = entry.cover;
     void Function()? unlessBusy(void Function() act) => busy ? null : act;
@@ -1090,7 +1089,7 @@ class _CatalogViewState extends State<CatalogView> {
                     children: [
                       if (entry.pages != null)
                         OutlinedButton(
-                          onPressed: unlessBusy(() => _stream(entry)),
+                          onPressed: unlessBusy(() => _stream(entry, device)),
                           child: Text(
                             'Read',
                             semanticsLabel: 'Read ${entry.title}',

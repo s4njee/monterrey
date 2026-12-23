@@ -182,7 +182,8 @@ your password or a catalog token you can revoke.
 Cafe also reads other servers' catalogs, checked with
 [Kavita, Komga and Calibre](desktop/README.md#catalogs-from-other-servers). An admin adds one on the
 **Catalogs** page, and the web and the app browse it through your server, so its address, key and
-password never reach a reader. The desktop app adds its own, with no server.
+password never reach a reader. Each reader's [permissions](deploy.md#readers-and-invites) count there
+too. The desktop app adds its own, with no server.
 
 ### The desktop app
 

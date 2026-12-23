@@ -158,7 +158,8 @@ class CatalogPageData {
       next = json['next'] as String?,
       previous = json['previous'] as String?,
       search = json['search'] as String?,
-      canKeep = json['canKeep'] == true;
+      canKeep = json['canKeep'] == true,
+      canDownload = json['canDownload'] == true;
 
   final String title;
   final CatalogShelf main;
@@ -170,6 +171,9 @@ class CatalogPageData {
 
   /// Whether this reader may add its books to the server's library.
   final bool canKeep;
+
+  /// Whether this reader may have its books on their own device.
+  final bool canDownload;
 }
 
 /// How a book's download into the server's library stands.

@@ -215,6 +215,10 @@ For each reader, in the invite or later with **Change**, choose:
   rating**, which takes names such as "Teen" and "MA15+", or an age, such as "12+". You also choose
   whether books without a rating are hidden, which they are at first, or shown.
 
+Outside **Catalogs** follow these too: downloading, adding a book to **Uploads**, and the age limit.
+Their books have no age rating, so an age limit hides catalogs unless books without a rating are
+shown.
+
 An admin may do and see everything, except libraries you leave out. Copies a reader has downloaded
 stay on their device when you change any of this. Accounts from before these settings keep what they
 had: they may download, and don't upload or edit.

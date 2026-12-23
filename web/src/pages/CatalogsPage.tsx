@@ -36,6 +36,7 @@ type Page = {
   catalog: { id: string; name: string; user?: string }; home: boolean
   /** On the server: whether this reader may add its books to the library. */
   canKeep?: boolean
+  canDownload?: boolean
   offline?: boolean; savedAt?: number
 }
 
@@ -194,7 +195,7 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
     {loadError && <p className={shared.error} role="alert">{loadError}</p>}
     {!listing && !loadError && <p role="status">Loading your catalogs…</p>}
 
-    {listing && !listing.catalogs.length && !canAdd && <p>An admin of this server hasn’t added a catalog yet.</p>}
+    {listing && !listing.catalogs.length && !canAdd && <p>There are no catalogs for your account yet. An admin of this server can add one.</p>}
 
     {listing && listing.catalogs.length > 0 && <section aria-labelledby="catalogs-yours">
       <h2 id="catalogs-yours" className="t-section-title">{desktop ? 'Your catalogs' : 'On this server'}</h2>
@@ -404,6 +405,7 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
   const detail = shown.length <= 2
   // Keeping a book needs a place for it: the desktop always has one.
   const canKeep = desktop || Boolean(page?.canKeep)
+  const canDownload = !desktop && Boolean(page?.canDownload)
   const places = page ? [...page.navigation, ...(page.groups ?? []).flatMap((g) => [...g.navigation, ...(g.href ? [{ title: g.title, href: g.href }] : [])])] : []
   const often = home && page ? oftenOpened(catalog, places.map((place) => place.href)) : []
 
@@ -447,12 +449,12 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
           aria-label={`${desktop && entry.pages ? 'Download' : 'Read'} ${entry.title}`} onClick={() => { void read(entry, entry.formats[0]!) }}>
           {reading?.entry === entry ? 'Downloading…' : desktop && entry.pages ? 'Download' : 'Read'}
         </button>}
-        {entry.formats[0] && !desktop && <a className={shared.secondaryButton} download
+        {entry.formats[0] && canDownload && <a className={shared.secondaryButton} download
           href={fileHref(entry, entry.formats[0])} aria-label={`Download ${entry.title} to this device`}>Download</a>}
         {entry.open && <button type="button" className={shared.secondaryButton}
           aria-label={`Open ${entry.title}`} onClick={() => go(entry.open!)}>{entry.formats.length ? 'Details' : 'Open'}</button>}
       </div>
-      {entry.formats.length > 1 && <details className={styles.formats}>
+      {entry.formats.length > 1 && (canKeep || canDownload) && <details className={styles.formats}>
         <summary>Other formats</summary>
         <ul>
           {entry.formats.slice(1).map((format) => <li key={format.href}>
