@@ -3,6 +3,7 @@
 // for the copy it keeps; this holds what the pages show about it.
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { api } from './api'
+import { markPrivate } from './offline/kept'
 
 export type PrivateState = {
   on: boolean
@@ -10,6 +11,8 @@ export type PrivateState = {
   /** Only while unlocked. */
   books?: string[]
   libraries?: number[]
+  /** Which of the books asked about are private. */
+  private?: string[]
 }
 
 export type PrivateShelves = PrivateState & {
@@ -34,6 +37,7 @@ export function usePrivateShelves(account: string | undefined): PrivateShelves {
   const state = account !== undefined && held.account === account ? held.state : off
   const [version, setVersion] = useState(0)
   const show = useCallback((next: PrivateState) => {
+    void markPrivate().catch(() => {}) // Tried again when the window is next used.
     setHeld((old) => {
       if (old.state.on !== next.on || old.state.unlocked !== next.unlocked) setVersion((v) => v + 1)
       return { account, state: next }

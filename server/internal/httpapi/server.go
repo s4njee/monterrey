@@ -473,9 +473,13 @@ func spaHandler(web fs.FS) http.Handler {
 				r.URL.Path = "/"
 			}
 		}
-		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+		switch r.URL.Path {
+		case "/manifest.webmanifest":
+			w.Header().Set("Content-Type", "application/manifest+json")
+			fallthrough
+		case "/", "/index.html", "/sw.js": // the same name for every version
 			w.Header().Set("Cache-Control", "no-cache")
-		} else {
+		default:
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		files.ServeHTTP(w, r)

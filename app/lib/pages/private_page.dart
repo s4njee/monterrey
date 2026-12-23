@@ -359,7 +359,7 @@ class _PrivatePageState extends State<PrivatePage> {
               title: const Text('Lock Cafe'),
               subtitle: Text(
                 _passcode || lock.on
-                    ? 'Ask for Face ID, a fingerprint or this device’s passcode '
+                    ? 'Ask for your face, a fingerprint or this device’s passcode '
                           'to open the app, and after a minute away from it.'
                     : 'Set a passcode in this device’s own settings first.',
               ),
@@ -410,7 +410,7 @@ class _PrivatePageState extends State<PrivatePage> {
                 if (_biometric || shelves.biometric)
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Unlock with Face ID or fingerprint'),
+                    title: const Text('Unlock with your face or fingerprint'),
                     subtitle: const Text(
                       'Anyone whose face or finger this device knows can then '
                       'unlock them.',

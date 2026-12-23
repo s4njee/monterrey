@@ -30,6 +30,9 @@ address and sign in, or choose **I have an invite link** and paste the link you 
   resume or cancel them in Book Detail or Settings. Book Detail also offers **Download next
   3 in series**; Settings has a storage limit (only finished books are removed, oldest first)
   and **Remove finished books**.
+- **Keep the next few ready** on a series, reading list, collection or opened shelf keeps its
+  next three unread books on the device. They wait for Wi-Fi and stop at the storage limit. A
+  book you remove yourself doesn't come back. Settings lists what's kept ready.
 - Tap the middle of a page to show the reader controls. Use the scrubber or Contents
   to jump, and **Aa** for appearance and text size. The comic settings also include
   page layout and reading direction.
@@ -43,6 +46,12 @@ address and sign in, or choose **I have an invite link** and paste the link you 
   EPUB quotes and selected-text notes use the existing highlight sync and can also
   be saved offline. Reading progress, shelf status, and collection membership sync
   across signed-in devices. Settings shows the last sync and any pending changes.
+- **E-ink screen** in Settings makes everything black on white with nothing moving, and redraws
+  the whole screen every few page turns to clear what's left of the last ones.
+- The **Continue reading** widget shows the book you're reading and how far you are; a tap opens
+  it there. Add it from the home screen, like any widget. On iOS it's an extension that shares the
+  app group `group.dev.monterrey.monterrey` with the app. `tools/deploy.sh ios` changes both to your
+  `IOS_BUNDLE`; signing it another way under another identifier, change them yourself as it does.
 - When another device is more than a page ahead or behind, choose **Jump** to use its
   position or **Stay** to keep reading from your current page.
 

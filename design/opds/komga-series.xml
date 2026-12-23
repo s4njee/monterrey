@@ -1,0 +1,34 @@
+<feed xmlns="http://www.w3.org/2005/Atom">
+<id>0SMB9YCW3M2RE</id>
+<title>Sample Series</title>
+<updated>2026-12-23T17:59:17Z</updated>
+<author>
+<name>Komga</name>
+<uri>https://github.com/gotson/komga</uri>
+</author>
+<link type="application/atom+xml;profile=opds-catalog;kind=navigation" rel="self" href="http://komga.local:25600/opds/v1.2/series/0SMB9YCW3M2RE"/>
+<link type="application/atom+xml;profile=opds-catalog;kind=navigation" rel="start" href="http://komga.local:25600/opds/v1.2/catalog"/>
+<entry>
+<title>The First One</title>
+<updated>2026-12-23T17:59:22.958Z</updated>
+<id>0SMB9YCW3M2RF</id>
+<content>cbz - 197.2 KiB&lt;br/>&lt;br/>A generated comic used to test the CBZ pipeline.</content>
+<author>
+<name>Ada Fixture</name>
+</author>
+<link type="image/jpeg" rel="http://opds-spec.org/image/thumbnail" href="http://komga.local:25600/opds/v1.2/books/0SMB9YCW3M2RF/thumbnail/small"/>
+<link type="image/jpeg" rel="http://opds-spec.org/image" href="http://komga.local:25600/opds/v1.2/books/0SMB9YCW3M2RF/thumbnail"/>
+<link type="application/zip" rel="http://opds-spec.org/acquisition" href="http://komga.local:25600/opds/v1.2/books/0SMB9YCW3M2RF/file/Sample%20Series%20001.cbz"/>
+<link href="http://komga.local:25600/opds/v1.2/books/0SMB9YCW3M2RF/pages/{pageNumber}?convert=jpeg" xmlns:pse="http://vaemendis.net/opds-pse/ns" pse:count="8" pse:lastRead="3" pse:lastReadDate="2026-12-23T20:28:23Z" type="image/jpeg" rel="http://vaemendis.net/opds-pse/stream"/>
+</entry>
+<entry>
+<title>Sample Series 002</title>
+<updated>2026-12-23T17:59:22.964Z</updated>
+<id>0SMB9YCW7M4NJ</id>
+<content>cbz - 247.7 KiB</content>
+<link type="image/jpeg" rel="http://opds-spec.org/image/thumbnail" href="http://komga.local:25600/opds/v1.2/books/0SMB9YCW7M4NJ/thumbnail/small"/>
+<link type="image/jpeg" rel="http://opds-spec.org/image" href="http://komga.local:25600/opds/v1.2/books/0SMB9YCW7M4NJ/thumbnail"/>
+<link type="application/zip" rel="http://opds-spec.org/acquisition" href="http://komga.local:25600/opds/v1.2/books/0SMB9YCW7M4NJ/file/Sample%20Series%20002.cbz"/>
+<link href="http://komga.local:25600/opds/v1.2/books/0SMB9YCW7M4NJ/pages/{pageNumber}" xmlns:pse="http://vaemendis.net/opds-pse/ns" pse:count="5" type="image/jpeg" rel="http://vaemendis.net/opds-pse/stream"/>
+</entry>
+</feed>

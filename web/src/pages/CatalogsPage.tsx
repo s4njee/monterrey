@@ -5,18 +5,22 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { api, ApiError, readerHref } from '../api'
 import { GalleryCover } from '../components/GalleryCover'
 import { catalogsPage, onCommand } from '../platform'
+import { CatalogSignIn, LoginFields, loginBody, noLogin, signInAsk, type Ask } from './CatalogSignIn'
 import styles from './catalogs.module.css'
 import gallery from './gutenberg.module.css'
 import shared from './pages.module.css'
 
-type Catalog = { id: string; name: string; url: string; user?: string; address: string; passwordUntilQuit?: boolean }
+type Catalog = {
+  id: string; name: string; user?: string; token?: boolean; address: string
+  passwordUntilQuit?: boolean; addressUntilQuit?: boolean
+}
 type Suggestion = { name: string; url: string; about: string; user: string }
 type Listing = { catalogs: Catalog[]; suggestions: Suggestion[] }
 type Link = { title: string; href: string; about?: string; count?: number }
 type Format = { kind: string; href: string; label: string; size?: number }
 type Entry = {
   id: string; title: string; authors: string[]; summary?: string; cover?: string; open?: string
-  formats: Format[]; otherFormats?: string[]; related?: Link[]
+  formats: Format[]; otherFormats?: string[]; related?: Link[]; progress?: number; resume?: boolean
 }
 type Page = {
   title: string; url: string; navigation: Link[]; entries: Entry[]
@@ -66,10 +70,12 @@ function Header({ eyebrow, title, actions }: { eyebrow: string; title: string; a
 function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: (path: string) => void }) {
   const [listing, setListing] = useState<Listing>()
   const [loadError, setLoadError] = useState('')
-  const [form, setForm] = useState({ url: '', name: '', user: '', password: '' })
+  const [form, setForm] = useState({ url: '', name: '', login: noLogin })
+  const [ask, setAsk] = useState<Ask>()
   const [userHint, setUserHint] = useState('')
   const [adding, setAdding] = useState(false)
   const [addError, setAddError] = useState('')
+  const [moving, setMoving] = useState<string>()
   const [removing, setRemoving] = useState<string>()
   const [notice, setNotice] = useState('')
   const userField = useRef<HTMLInputElement>(null)
@@ -89,17 +95,20 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
     setAddError('')
     try {
       const added = await api<{ id: string; warning?: string }>('POST', endpoint, {
-        url: values.url, name: values.name, user: values.user,
-        ...(values.user ? { password: values.password } : {}),
+        url: values.url, name: values.name, ...loginBody(values.login),
       })
       if (added.warning) setNotice(added.warning)
       onNavigate(catalogHref(added.id))
     } catch (error) {
       setForm(values)
-      if (error instanceof ApiError && error.status === 403) {
-        setAddError(values.user
-          ? 'The catalog didn’t accept that user name and password. Check them and try again.'
-          : 'This catalog needs a user name and password. Enter them and add it again.')
+      const wanted = signInAsk(error)
+      if (wanted) {
+        const method = wanted.password ? values.login.method : 'token'
+        setAsk(wanted)
+        setForm({ ...values, login: { ...values.login, method } })
+        setAddError('user' in loginBody(values.login) || 'token' in loginBody(values.login)
+          ? `The catalog didn’t accept that ${method === 'token' ? 'token' : 'user name and password'}. Check it and try again.`
+          : `This catalog needs ${method === 'token' ? 'a token' : 'a user name and password'}. Enter it below and add the catalog again.`)
         userField.current?.focus()
       } else {
         setAddError((error as Error).message)
@@ -116,10 +125,11 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
 
   function suggest(suggestion: Suggestion) {
     if (!suggestion.user) {
-      void add({ url: suggestion.url, name: suggestion.name, user: '', password: '' })
+      void add({ url: suggestion.url, name: suggestion.name, login: noLogin })
       return
     }
-    setForm({ url: suggestion.url, name: suggestion.name, user: '', password: '' })
+    setForm({ url: suggestion.url, name: suggestion.name, login: noLogin })
+    setAsk(undefined)
     setUserHint(suggestion.user)
     setAddError('')
     userField.current?.focus()
@@ -151,18 +161,27 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
       <h2 id="catalogs-yours" className="t-section-title">Your catalogs</h2>
       <ul className={styles.list}>
         {listing.catalogs.map((catalog) => <li key={catalog.id} className={styles.row}>
-          <div>
+          <div className={styles.rowEdit}>
             <a className={styles.rowTitle} href={catalogHref(catalog.id)} dir="auto" onClick={(event) => {
               if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
               event.preventDefault()
               onNavigate(catalogHref(catalog.id))
             }}>{catalog.name}</a>
-            <p className={styles.meta}>{catalog.address}{catalog.user ? ` · signed in as ${catalog.user}` : ''}</p>
+            <p className={styles.meta}>{catalog.address}{catalog.user ? ` · signed in as ${catalog.user}` : catalog.token ? ' · signed in with a token' : ''}</p>
+            {moving === catalog.id && <ChangeAddress catalog={catalog.id} onDone={(warning) => {
+              setMoving(undefined)
+              if (warning) setNotice(warning)
+              onNavigate(catalogHref(catalog.id))
+            }} onCancel={() => setMoving(undefined)} />}
           </div>
+          {moving !== catalog.id && <div className={styles.rowActions}>
+          <button type="button" className={shared.secondaryButton} aria-label={`Change the address of ${catalog.name}`}
+            onClick={() => setMoving(catalog.id)}>Change address</button>
           <button type="button" className={shared.secondaryButton} aria-disabled={removing === catalog.id}
             aria-label={`Remove ${catalog.name}`} onClick={() => { void remove(catalog) }}>
             {removing === catalog.id ? 'Removing…' : 'Remove'}
           </button>
+          </div>}
         </li>)}
       </ul>
     </section>}
@@ -174,24 +193,18 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
           <span>Address</span>
           <input ref={addressField} type="text" inputMode="url" required autoComplete="off" spellCheck={false}
             placeholder="https://example.org/opds" value={form.url}
-            onChange={(event) => setForm({ ...form, url: event.target.value })} />
+            onChange={(event) => { setForm({ ...form, url: event.target.value }); setAsk(undefined) }} />
         </label>
         <label className={shared.field}>
           <span>Name <small>(optional)</small></span>
           <input type="text" maxLength={120} autoComplete="off" value={form.name}
             onChange={(event) => setForm({ ...form, name: event.target.value })} />
         </label>
-        <label className={shared.field}>
-          <span>User name <small>(if the catalog needs one)</small></span>
-          <input ref={userField} type="text" autoComplete="off" spellCheck={false} placeholder={userHint}
-            value={form.user} onChange={(event) => setForm({ ...form, user: event.target.value })} />
-        </label>
-        <label className={shared.field}>
-          <span>Password</span>
-          <input type="password" autoComplete="off" value={form.password} disabled={!form.user}
-            onChange={(event) => setForm({ ...form, password: event.target.value })} />
-        </label>
-        <p className={styles.meta}>The password is kept in your computer’s keychain and sent only to this catalog.</p>
+        {ask?.title && <p className={styles.rowTitle} dir="auto">{ask.title}</p>}
+        {ask?.description && <p className={styles.meta} dir="auto">{ask.description}</p>}
+        <LoginFields value={form.login} ask={ask} userHint={userHint} userField={userField}
+          onChange={(login) => setForm({ ...form, login })} />
+        <p className={styles.meta}>A password, token or key in the address is kept in your computer’s keychain and sent only to this catalog.</p>
         {addError && <p className={shared.error} role="alert">{addError}</p>}
         <div>
           <button type="submit" className={shared.primaryButton} aria-disabled={adding}>
@@ -221,7 +234,8 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
       <dl className={styles.servers}>
         <dt>Kavita</dt>
         <dd>Copy the OPDS URL from your user settings, under 3rd Party Clients. It looks like{' '}
-          <code>http://192.168.1.20:5000/api/opds/your-api-key</code>. It needs no password.</dd>
+          <code>http://192.168.1.20:5000/api/opds/your-api-key</code>. It needs no password.
+          If you make a new key, use Change address above: your downloads stay.</dd>
         <dt>Komga</dt>
         <dd><code>http://192.168.1.20:25600/opds/v1.2/catalog</code>, with your Komga email and password.</dd>
         <dt>Calibre</dt>
@@ -244,11 +258,12 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
 }) {
   const [page, setPage] = useState<Page>()
   const [saved, setSaved] = useState<Catalog>()
-  const [error, setError] = useState<{ message: string; signIn: boolean }>()
+  const [error, setError] = useState<{ message: string; ask?: Ask; address?: boolean }>()
   const [retry, setRetry] = useState(0)
   const [input, setInput] = useState(q)
   const [reading, setReading] = useState<{ entry: Entry; format: Format }>()
-  const [readError, setReadError] = useState<{ entry: Entry; message: string }>()
+  const [readError, setReadError] = useState<{ entry: Entry; format: Format; message: string; ask?: Ask }>()
+  const [notice, setNotice] = useState('')
   const search = useRef<HTMLInputElement>(null)
   const request = useRef<AbortController>(null)
   const base = `${endpoint}/${encodeURIComponent(catalog)}`
@@ -264,7 +279,10 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
       window.scrollTo({ top: 0 })
     }).catch((failure: Error) => {
       if (controller.signal.aborted) return
-      setError({ message: failure.message, signIn: failure instanceof ApiError && failure.status === 403 })
+      setError({
+        message: failure.message, ask: signInAsk(failure),
+        address: failure instanceof ApiError && Boolean((failure.data as { address?: boolean } | undefined)?.address),
+      })
     })
     return () => controller.abort()
   }, [base, url, q, link, retry])
@@ -302,7 +320,10 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
       if (!controller.signal.aborted) onRead(readerHref(id))
     } catch (failure) {
       if (!controller.signal.aborted) {
-        setReadError({ entry, message: `${entry.title} couldn’t be downloaded. ${(failure as Error).message}` })
+        setReadError({
+          entry, format, ask: signInAsk(failure),
+          message: `${entry.title} couldn’t be downloaded. ${(failure as Error).message}`,
+        })
       }
     } finally {
       if (!controller.signal.aborted) {
@@ -352,22 +373,30 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
       {reading && <p>Downloading <strong>{reading.entry.title}</strong>…</p>}
     </div>
 
-    {saved?.passwordUntilQuit && <p className={gallery.notice} role="status">
-      Your computer’s keychain isn’t available, so Monterrey will ask for this catalog’s password again after you quit.
+    {notice && <p className={gallery.notice} role="status">{notice}</p>}
+    {(saved?.passwordUntilQuit || saved?.addressUntilQuit) && <p className={gallery.notice} role="status">
+      Your computer’s keychain isn’t available, so Monterrey will ask for this catalog’s{' '}
+      {saved.addressUntilQuit ? 'address' : 'password'} again after you quit.
     </p>}
 
-    {error && (error.signIn
-      ? <SignIn key={saved?.user} catalog={catalog} user={saved?.user ?? ''} message={error.message} onDone={reload} />
+    {error && (error.ask
+      ? <CatalogSignIn key={saved?.user} endpoint={base} url={url || undefined} user={saved?.user ?? ''} message={error.message}
+        ask={error.ask} onDone={(warning) => { setNotice(warning ?? ''); reload() }} />
       : <div>
         <p className={shared.error} role="alert">{error.message}</p>
-        <button type="button" className={shared.secondaryButton} onClick={reload}>Try again</button>
+        {error.address
+          ? <ChangeAddress catalog={catalog} onDone={(warning) => { setNotice(warning ?? ''); reload() }} />
+          : <button type="button" className={shared.secondaryButton} onClick={reload}>Try again</button>}
       </div>)}
+
+    {readError?.ask && <CatalogSignIn endpoint={base} user={saved?.user ?? ''} message={readError.message} ask={readError.ask}
+      onDone={(warning) => { setNotice(warning ?? ''); void read(readError.entry, readError.format) }} />}
 
     {page?.offline && <p className={gallery.notice} role="status">
       You’re offline, or {name} can’t be reached. This is the copy from {page.savedAt ? new Date(page.savedAt).toLocaleString() : 'earlier'}.
     </p>}
 
-    {readError && !page?.entries.includes(readError.entry) && <p className={shared.error} role="alert">{readError.message}</p>}
+    {readError && !readError.ask && !page?.entries.includes(readError.entry) && <p className={shared.error} role="alert">{readError.message}</p>}
 
     {page && page.navigation.length > 0 && <ul className={styles.places}>
       {page.navigation.map((place) => <li key={place.href}>
@@ -388,8 +417,13 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
         <GalleryCover title={entry.title} author={entry.authors[0]}
           lazySrc={entry.cover ? `${base}/cover?${new URLSearchParams({ url: entry.cover })}` : undefined} />
         <div className={gallery.details}>
+          {entry.resume && <p className="t-eyebrow">Continue</p>}
           <h3 className="t-card-title" dir="auto">{entry.title}</h3>
           {entry.authors.length > 0 && <p dir="auto">{entry.authors.join(', ')}</p>}
+          {entry.progress ? <p className={styles.progress}>
+            <progress max={100} value={entry.progress} aria-hidden="true" />
+            {entry.progress === 100 ? 'Finished' : `${entry.progress}% read`}
+          </p> : null}
           {entry.summary && !detail && <p className={styles.summary} dir="auto">{entry.summary}</p>}
           {entry.formats.length === 0 && entry.otherFormats?.length
             ? <p>Not in a format Monterrey reads ({entry.otherFormats.join(', ')}).</p> : null}
@@ -419,7 +453,7 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
             <button type="button" className={shared.linkButton} onClick={() => go(related.href)}>{related.title || 'More'}</button>
           </li>)}
         </ul>}
-        {readError?.entry === entry && <p className={shared.error} role="alert">{readError.message}</p>}
+        {readError?.entry === entry && !readError.ask && <p className={shared.error} role="alert">{readError.message}</p>}
       </li>)}
     </ul>}
 
@@ -432,11 +466,11 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
   </>
 }
 
-function SignIn({ catalog, user: savedUser, message, onDone }: {
-  catalog: string; user: string; message: string; onDone: () => void
+/** A new address for a catalog, such as one with a new key. */
+function ChangeAddress({ catalog, onDone, onCancel }: {
+  catalog: string; onDone: (warning?: string) => void; onCancel?: () => void
 }) {
-  const [user, setUser] = useState(savedUser)
-  const [password, setPassword] = useState('')
+  const [url, setUrl] = useState('')
   const [saving, setSaving] = useState(false)
   const [failure, setFailure] = useState('')
 
@@ -446,8 +480,8 @@ function SignIn({ catalog, user: savedUser, message, onDone }: {
     setSaving(true)
     setFailure('')
     try {
-      await api('POST', `${endpoint}/${encodeURIComponent(catalog)}/sign-in`, { user: user.trim(), password })
-      onDone()
+      const { warning } = await api<{ warning?: string }>('POST', `${endpoint}/${encodeURIComponent(catalog)}/address`, { url })
+      onDone(warning)
     } catch (error) {
       setFailure((error as Error).message)
       setSaving(false)
@@ -455,16 +489,16 @@ function SignIn({ catalog, user: savedUser, message, onDone }: {
   }
 
   return <form className={styles.form} onSubmit={(event) => { void submit(event) }}>
-    <p role="alert">{message}</p>
     <label className={shared.field}>
-      <span>User name</span>
-      <input type="text" required autoComplete="off" spellCheck={false} value={user} onChange={(e) => setUser(e.target.value)} />
+      <span>New address</span>
+      <input type="text" inputMode="url" required autoFocus autoComplete="off" spellCheck={false} value={url}
+        onChange={(event) => setUrl(event.target.value)} />
     </label>
-    <label className={shared.field}>
-      <span>Password</span>
-      <input type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
-    </label>
+    <p className={styles.meta}>The catalog’s name and the books you downloaded from it stay.</p>
     {failure && <p className={shared.error} role="alert">{failure}</p>}
-    <div><button type="submit" className={shared.primaryButton} aria-disabled={saving}>{saving ? 'Signing in…' : 'Sign in'}</button></div>
+    <div className={styles.actions}>
+      <button type="submit" className={shared.primaryButton} aria-disabled={saving}>{saving ? 'Checking…' : 'Save address'}</button>
+      {onCancel && <button type="button" className={shared.secondaryButton} onClick={onCancel}>Cancel</button>}
+    </div>
   </form>
 }

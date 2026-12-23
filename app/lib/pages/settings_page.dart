@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../data/keep_ready.dart';
 import '../data/frame_log.dart';
 import '../data/models.dart';
 import '../data/session.dart';
@@ -10,9 +11,11 @@ import '../theme/accent.dart';
 import 'change_password_page.dart';
 import 'choose_books.dart';
 import 'common.dart';
+import 'devices_page.dart';
 import 'download_widgets.dart';
 import 'manga_page.dart';
 import 'private_page.dart';
+import 'servers_page.dart';
 import 'words_page.dart';
 import '../build_info.dart';
 
@@ -92,7 +95,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final session = widget.session;
     final input = await showDialog<String>(
       context: context,
-      builder: (context) => _DeviceNameDialog(initial: session.deviceName),
+      builder: (context) => DeviceNameDialog(initial: session.deviceName),
     );
     if (input == null || !mounted) return;
     try {
@@ -309,6 +312,22 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.dns_outlined),
+              title: const Text('Servers'),
+              subtitle: Text(
+                session.others.isEmpty
+                    ? 'Add another server beside this one'
+                    : 'Also ${session.others.map((o) => o.label).join(', ')}',
+              ),
+              enabled: !_busy,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ServersPage(session: session),
+                ),
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.travel_explore_outlined),
               title: const Text('Away address'),
               subtitle: Text(
@@ -327,6 +346,18 @@ class _SettingsPageState extends State<SettingsPage> {
               trailing: const Icon(Icons.edit_outlined),
               enabled: !_busy,
               onTap: _renameDevice,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.devices_outlined),
+              title: const Text('Your devices'),
+              subtitle: const Text('Everything signed in to your account'),
+              enabled: !_busy,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => DevicesPage(session: session),
+                ),
+              ),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -398,6 +429,40 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('E-ink screen'),
+              subtitle: const Text(
+                'Black on white, and nothing moves. On this device only.',
+              ),
+              value: session.eInk,
+              onChanged: (on) => unawaited(session.setEInk(on)),
+            ),
+            if (session.eInk)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Redraw the whole screen'),
+                subtitle: const Text(
+                  'Clears what earlier pages leave behind while reading.',
+                ),
+                trailing: DropdownButton<int>(
+                  value: session.eInkRefresh,
+                  onChanged: (turns) {
+                    if (turns != null) unawaited(session.setEInkRefresh(turns));
+                  },
+                  items: [
+                    for (final turns in Session.eInkRefreshes)
+                      DropdownMenuItem(
+                        value: turns,
+                        child: Text(switch (turns) {
+                          0 => 'Never',
+                          1 => 'Every turn',
+                          _ => 'Every $turns turns',
+                        }),
+                      ),
+                  ],
+                ),
+              ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.style_outlined),
@@ -491,6 +556,26 @@ class _SettingsPageState extends State<SettingsPage> {
                         onChanged: (value) =>
                             unawaited(session.setDownloadsNext(value)),
                       ),
+                      if (session.readySources.isNotEmpty)
+                        const ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('Kept ready'),
+                          subtitle: Text(
+                            'Their next $readyCount unread books come down on '
+                            'Wi-Fi as you finish others.',
+                          ),
+                        ),
+                      for (final source in session.readySources)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(source.name),
+                          trailing: IconButton(
+                            tooltip: 'Stop keeping ${source.name} ready',
+                            icon: const Icon(Icons.close),
+                            onPressed: () =>
+                                unawaited(session.setKeepsReady(source, false)),
+                          ),
+                        ),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Storage limit'),
@@ -618,62 +703,6 @@ class _AwayDialogState extends State<_AwayDialog> {
       TextButton(
         onPressed: () => Navigator.pop(context, _address.text),
         child: const Text('Save'),
-      ),
-    ],
-  );
-}
-
-class _DeviceNameDialog extends StatefulWidget {
-  const _DeviceNameDialog({this.initial});
-
-  final String? initial;
-
-  @override
-  State<_DeviceNameDialog> createState() => _DeviceNameDialogState();
-}
-
-class _DeviceNameDialogState extends State<_DeviceNameDialog> {
-  late final _name = TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    if (_name.text.trim().isNotEmpty) Navigator.pop(context, _name.text);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Device name'),
-    content: SizedBox(
-      width: 400,
-      child: TextField(
-        controller: _name,
-        autofocus: true,
-        maxLength: 64,
-        textCapitalization: TextCapitalization.words,
-        decoration: const InputDecoration(
-          labelText: 'Name',
-          helperText: 'Shown when you continue reading on another device.',
-          helperMaxLines: 2,
-        ),
-        onSubmitted: (_) => _save(),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      ListenableBuilder(
-        listenable: _name,
-        builder: (context, _) => TextButton(
-          onPressed: _name.text.trim().isEmpty ? null : _save,
-          child: const Text('Save'),
-        ),
       ),
     ],
   );

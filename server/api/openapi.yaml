@@ -380,6 +380,13 @@ paths:
         and the desktop program are told what is private even while locked, and get everything from a
         request with the header `X-Monterrey-Private: include`, for the copy they keep for offline use.
         Tokens for scripts can't use these routes (403) and never list private books.
+      parameters:
+        - name: of
+          in: query
+          schema: { type: string }
+          description: |
+            Ids of books, separated by commas. The answer's `private` has those that are private, so that a
+            browser can hide the copies it keeps for offline use.
       responses:
         "200":
           description: The state of the reader's private shelves
@@ -2761,6 +2768,10 @@ components:
           type: array
           items: { type: integer }
           description: Ids of private libraries. Left out for a browser while locked.
+        private:
+          type: array
+          items: { type: string }
+          description: Which of the books asked about with `of` are private, by themselves or by their library
     Upload:
       type: object
       required: [id, filename, size, received]

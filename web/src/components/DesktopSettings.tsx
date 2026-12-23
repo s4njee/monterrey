@@ -14,6 +14,7 @@ import { presentationCapabilities, resolveTypography, type PresentationKind } fr
 import { changePresentation, resetPresentation, usePresentation } from '../reader/usePresentation'
 import type { AppAppearance } from '../useAppAppearance'
 import { AppearanceSettings } from './AppearanceSettings'
+import { EInkSettings } from './EInkSettings'
 import { LibraryBackupControls } from './DesktopCatalog'
 import { LocalDictionaries } from './LocalDictionaries'
 import { LocalReadingFonts } from './LocalReadingFonts'
@@ -301,7 +302,10 @@ export function DesktopSettings({ appearance, coverWidth, setCoverWidth, openSer
               </li>)}
             </ul>}
           </> : <>
-            {category === 'appearance' && <AppearanceSettings appearance={appearance} />}
+            {category === 'appearance' && <>
+              <AppearanceSettings appearance={appearance} />
+              <EInkSettings field={styles.field} />
+            </>}
             {category === 'reading' && <ReadingControls key={readingKind} appDark={appearance.dark} kind={readingKind} />}
             {category === 'library' && <>
               <label className={styles.field}>Cover size

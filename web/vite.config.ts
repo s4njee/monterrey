@@ -1,7 +1,8 @@
-import { cpSync, createReadStream, existsSync, statSync } from 'node:fs'
-import { join, normalize, resolve, sep } from 'node:path'
+import { createHash } from 'node:crypto'
+import { cpSync, createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, normalize, relative, resolve, sep } from 'node:path'
 import react from '@vitejs/plugin-react'
-import { defineConfig, type Plugin } from 'vite'
+import { build, defineConfig, type Plugin } from 'vite'
 
 // pdf.js loads these at run time from /pdfjs/: decoders for JPEG 2000 and JBIG2
 // scans (wasm), character maps for CJK text (cmaps), the 14 standard fonts and
@@ -33,9 +34,46 @@ function pdfjsFiles(): Plugin {
   }
 }
 
+// The service worker that opens Cafe without the server (src/offline/sw.ts), built last because
+// it lists every file of the build. A new build gives it a new name, so browsers fetch it again.
+function serviceWorker(): Plugin {
+  let outDir = 'dist'
+  return {
+    name: 'service-worker',
+    apply: 'build',
+    configResolved(config) { outDir = resolve(config.root, config.build.outDir) },
+    closeBundle: {
+      order: 'post',
+      sequential: true,
+      async handler() {
+        const files = readdirSync(outDir, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile() && !entry.name.startsWith('.') && !/^(sw\.js|index\.html|pdf-spike\.html)$|OFL\.txt$/.test(entry.name))
+          .map((entry) => relative(outDir, join(entry.parentPath, entry.name)).split(sep).join('/'))
+          .filter((path) => !path.includes('licenses/') && !path.startsWith('.'))
+          .sort()
+        const sum = createHash('sha256')
+        for (const file of ['index.html', ...files]) sum.update(file).update(readFileSync(join(outDir, file)))
+        await build({
+          configFile: false,
+          publicDir: false,
+          logLevel: 'warn',
+          define: {
+            appFiles: JSON.stringify(['/', ...files.map((file) => `/${file}`)]),
+            appVersion: JSON.stringify(sum.digest('hex').slice(0, 12)),
+          },
+          build: {
+            outDir, emptyOutDir: false,
+            lib: { entry: join(import.meta.dirname, 'src/offline/sw.ts'), formats: ['iife'], name: 'cafe', fileName: () => 'sw.js' },
+          },
+        })
+      },
+    },
+  }
+}
+
 // In development the Go server runs on :8080 (make server-dev); proxy API calls to it.
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), pdfjsFiles()],
+  plugins: [react(), pdfjsFiles(), serviceWorker()],
   build: {
     ...(mode === 'pdf-spike' ? { rollupOptions: { input: ['index.html', 'pdf-spike.html'] } } : {}),
     ...(process.env.MONTERREY_LICENSE_AUDIT === '1' ? { license: { fileName: '.vite/third-party.json' } } : {}),

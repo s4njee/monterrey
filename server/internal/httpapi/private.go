@@ -1,8 +1,11 @@
 package httpapi
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -79,6 +82,8 @@ type privateState struct {
 	// Left out for a browser while locked.
 	Books     []string `json:"books,omitempty"`
 	Libraries []int64  `json:"libraries,omitempty"`
+	// Those of the books asked about that are private.
+	Private []string `json:"private,omitempty"`
 }
 
 func (a *api) writePrivate(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +102,15 @@ func (a *api) writePrivate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out.Books, out.Libraries = items.Books, items.Libraries
+	}
+	// A browser asks about the books it keeps for offline, whose ids it has anyway.
+	if of := r.URL.Query().Get("of"); of != "" && out.On {
+		private, err := a.Store.LockedAway(store.Locked(r.Context(), u.ID), strings.Split(of, ","))
+		if err != nil {
+			a.internal(w, r, err)
+			return
+		}
+		out.Private = slices.Sorted(maps.Keys(private))
 	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, out)

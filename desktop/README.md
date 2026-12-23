@@ -58,12 +58,13 @@ Desktop-only endpoints are under `/api/local/`.
 | `POST /api/local/library/backup`, `/restore`, `/reveal` | Opens the native save or open dialog, or shows the book in the file manager |
 | `GET /api/local/server` | Server account, connection state, last sync, changes waiting |
 | `GET /api/local/server/discover` | Servers found on the network (mDNS) |
-| `POST /api/local/server/sign-in` `{address, away?, name?, username, password}` | Signs in with the device flow, trying home then away; the token goes to the keychain |
+| `POST /api/local/server/sign-in` `{address, away?, name?, username, password}` | Signs in with the device flow, trying home then away; the token goes to the keychain. Another server already signed in to is kept for later |
 | `PUT /api/local/server/addresses` `{away}` | Sets or clears the away address (Tailscale, a tunnel), then picks whichever answers `/healthz` first |
-| `POST /api/local/server/sign-out` | Revokes the token and forgets the server's books (downloads stay) |
+| `POST /api/local/server/switch` `{key}` | Uses another of the accounts signed in to (`others` in the status). Each keeps its books, shelves, downloads and unsent changes |
+| `POST /api/local/server/sign-out` | Revokes the token and forgets the server's books (downloads stay), then goes on with the server used before, if any |
 | `POST /api/local/server/sync` | Syncs now |
 | `POST /api/local/server/password` `{current, new}` | Changes the account's password, then signs this computer back in (the server signs out every device) |
-| `GET /api/local/server/devices`, `DELETE .../devices/{id}` | The account's devices and browsers; signs another one out |
+| `GET /api/local/server/devices`, `PATCH` and `DELETE .../devices/{id}` | The account's devices and browsers; renames one, or signs another one out |
 | `POST /api/local/server/downloads` `{id}` | Queues a server book (202); the download thread fetches it and links it to the server's id |
 | `GET /api/local/server/downloads` | The queue, the bytes downloads take, the storage limit, and why the queue is waiting |
 | `GET /api/local/server/downloads/{id}/progress`, `POST .../{id}/cancel`, `/pause`, `/resume` | A book's place in the queue (`downloading`, `queued`, `paused`, `failed`, `none`), or changes it |
@@ -74,7 +75,8 @@ Desktop-only endpoints are under `/api/local/`.
 
 Data lives in the app data folder (`~/.local/share/dev.monterrey.desktop/` on Linux):
 `library.json`, `state.json`, `covers/`, and for a server `server.json` (account without the
-token, the server's book list, the sync queue) and `downloads/`. The token is in the system
+token, the server's book list, the sync queue), `servers.json` (the same for the other servers
+signed in to) and `downloads/`. The token is in the system
 keychain (Secret Service on Linux, so GNOME Keyring or KWallet). Extracted CBR pages and scaled comic pages are in the
 cache folder (`~/.cache/dev.monterrey.desktop/`).
 
@@ -182,6 +184,33 @@ explicit page palette. In **Aa**, picking a page colour saves it for that book o
 this device. **Use reading default** clears the override. For comics, PDFs, and
 fixed-layout EPUBs, colour and warmth affect the surround without tinting the
 original artwork. PDF **Page text** uses the chosen page colours.
+
+### Catalogs from other servers
+
+Choose **Catalogs** from the **Go** menu to browse, search and download from any server with an
+OPDS address. What was checked, on 23 December 2026 in the Linux app with the generated sample
+library:
+
+| Server | Address to add | Sign-in | Browse, search, covers | Download and read | Progress |
+|---|---|---|---|---|---|
+| Kavita 0.9.2 | The OPDS URL in your user settings | The key in the address | ✅ | ✅ EPUB and CBZ | ✅ |
+| Komga | `/opds/v1.2/catalog` | Email and password | ✅ search finds series | ✅ EPUB, PDF and CBZ | ✅ comics and PDFs |
+| Komga | `/opds/v2/catalog` | Email and password | ✅ | ✅ EPUB, PDF and CBZ | — not in its feed |
+| Calibre 7.6 | `/opds` | Digest, its default | ✅ | ✅ EPUB, PDF and CBZ | — not in its feed |
+
+- **Signing in:** a name and password (Digest where the catalog offers it, else Basic), a token,
+  or a password swapped for a token, as OPDS Authentication 1.0 describes. A password is sent only
+  after the catalog asks for one, and only to the catalog's own address. Signing in on the
+  catalog's web page isn't supported.
+- **Keys in addresses:** passwords, tokens, and addresses with a key in them (Kavita's, or
+  `?token=`) are kept in the system keychain. Files, links, lists and backups have the host and a
+  stand-in for the key. Without a keychain they last until you quit. An address counts as having a
+  key when part of it isn't an ordinary catalog word (`desktop/core/src/opds/keys.rs`).
+- **A new key:** choose **Change address**. The catalog's name and downloads stay.
+- **From an earlier version:** addresses move to the keychain the first time it starts. Library
+  backups you saved before then may still have a key in them, so make a new key if you've shared one.
+
+The feeds these servers sent, with keys replaced, are test cases in [design/opds](../design/opds/).
 
 ### Manga and comics
 
@@ -598,6 +627,12 @@ in a disposable profile. After `SETTINGS_READY_FOR_SHORTCUT` appears in the
 terminal, press Ctrl+, (Cmd+, on macOS). The script checks the live Settings
 dialog, native menu dispatch, search focus, reader and library controls,
 restoring focus, and native zoom, then prints `SETTINGS_PASS`.
+
+To smoke-test catalogs, prepend a `globalThis.catalog` line to a copy of
+`desktop/tools/catalogs-smoke.js` as its first lines describe, and start the app with that script, a
+scratch profile and an unlocked keychain. It adds the catalog (trying a wrong password first when
+there is one), opens the shelves you name, checks that the key never reaches the page, and
+downloads a book before printing `CATALOGS_PASS`.
 
 To smoke-test Gutenberg, run the debug build with no arguments and the absolute path to
 `desktop/tools/gutenberg-smoke.js` as `MONTERREY_DEV_SCRIPT`. It searches the live catalog,

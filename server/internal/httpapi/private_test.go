@@ -51,6 +51,16 @@ func TestPrivateShelves(t *testing.T) {
 	if !state.On || !state.Unlocked || len(state.Books) != 2 {
 		t.Fatalf("after marking: %+v", state)
 	}
+	// A browser hides the copies it keeps by asking about them, locked or not.
+	for _, path := range []string{"unlock", "lock"} {
+		admin.json("POST", "/api/me/private/"+path, map[string]any{"pin": "2468"}, 200, nil)
+		var kept privateState
+		admin.json("GET", "/api/me/private?of="+hush+","+loud+",no-such-book", nil, 200, &kept)
+		if !slices.Equal(kept.Private, []string{hush}) || path == "lock" && kept.Books != nil {
+			t.Fatalf("asked about, after %s: %+v", path, kept)
+		}
+	}
+	admin.json("POST", "/api/me/private/unlock", map[string]any{"pin": "2468"}, 200, nil)
 
 	// The routes that list books, with what each needs.
 	query := map[string]string{"/api/me/items": "?kind=filter", "/api/dictionaries/lookup": "?word=x", "/api/me/stats/export": "?of=finished"}

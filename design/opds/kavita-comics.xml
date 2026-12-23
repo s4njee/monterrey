@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://www.w3.org/2005/Atom">
+  <updated>2026-12-23T20:34:32</updated>
+  <id>series-2</id>
+  <title>Sample Series - Storyline</title>
+  <icon>/api/opds/example-key/favicon</icon>
+  <author>
+    <name>Kavita</name>
+    <uri>https://www.kavitareader.com</uri>
+  </author>
+  <link rel="self" type="application/atom+xml;profile=opds-catalog;kind=acquisition" href="/api/opds/example-key/series/2" />
+  <link rel="start" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key" />
+  <link rel="search" type="application/opensearchdescription+xml" href="/api/opds/example-key/search" />
+  <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=2&amp;apiKey=example-key" />
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>2</id>
+    <title>Continue Reading from: ◑ Sample Series - Issue #1 - The First One</title>
+    <summary>File Type: x-cbz - 197.15 KB     Summary: A generated comic used to test the CBZ pipeline.</summary>
+    <extent xmlns="http://purl.org/dc/terms/">197.15 KB</extent>
+    <format xmlns="http://purl.org/dc/terms/format">Archive</format>
+    <content type="text">application/x-cbz</content>
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/chapter-cover?chapterId=2&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/chapter-cover?chapterId=2&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/acquisition/open-access" type="application/x-cbz" href="/api/opds/example-key/series/2/volume/2/chapter/2/download/Sample%20Series%20001.cbz" title="Sample%20Series%20001.cbz" p5:count="8" xmlns:p5="http://vaemendis.net/opds-pse/ns" />
+    <link rel="http://vaemendis.net/opds-pse/stream" type="image/jpeg" href="/api/opds/example-key/image?libraryId=2&amp;seriesId=2&amp;volumeId=2&amp;chapterId=2&amp;pageNumber={pageNumber}" p5:count="8" p5:lastRead="4" p5:lastReadDate="2026-12-23T20:27:50" xmlns:p5="http://vaemendis.net/opds-pse/ns" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>2</id>
+    <title>◑ Sample Series - Issue #1 - The First One</title>
+    <summary>File Type: x-cbz - 197.15 KB     Summary: A generated comic used to test the CBZ pipeline.</summary>
+    <extent xmlns="http://purl.org/dc/terms/">197.15 KB</extent>
+    <format xmlns="http://purl.org/dc/terms/format">Archive</format>
+    <content type="text">application/x-cbz</content>
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/chapter-cover?chapterId=2&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/chapter-cover?chapterId=2&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/acquisition/open-access" type="application/x-cbz" href="/api/opds/example-key/series/2/volume/2/chapter/2/download/Sample%20Series%20001.cbz" title="Sample%20Series%20001.cbz" p5:count="8" xmlns:p5="http://vaemendis.net/opds-pse/ns" />
+    <link rel="http://vaemendis.net/opds-pse/stream" type="image/jpeg" href="/api/opds/example-key/image?libraryId=2&amp;seriesId=2&amp;volumeId=2&amp;chapterId=2&amp;pageNumber={pageNumber}" p5:count="8" p5:lastRead="4" p5:lastReadDate="2026-12-23T20:27:50" xmlns:p5="http://vaemendis.net/opds-pse/ns" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>3</id>
+    <title>⭘ Sample Series - Issue #2</title>
+    <summary>File Type: x-cbz - 247.75 KB</summary>
+    <extent xmlns="http://purl.org/dc/terms/">247.75 KB</extent>
+    <format xmlns="http://purl.org/dc/terms/format">Archive</format>
+    <content type="text">application/x-cbz</content>
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/chapter-cover?chapterId=3&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/chapter-cover?chapterId=3&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/acquisition/open-access" type="application/x-cbz" href="/api/opds/example-key/series/2/volume/2/chapter/3/download/Sample%20Series%20002.cbz" title="Sample%20Series%20002.cbz" p5:count="5" xmlns:p5="http://vaemendis.net/opds-pse/ns" />
+    <link rel="http://vaemendis.net/opds-pse/stream" type="image/jpeg" href="/api/opds/example-key/image?libraryId=2&amp;seriesId=2&amp;volumeId=2&amp;chapterId=3&amp;pageNumber={pageNumber}" p5:count="5" xmlns:p5="http://vaemendis.net/opds-pse/ns" />
+  </entry>
+</feed>

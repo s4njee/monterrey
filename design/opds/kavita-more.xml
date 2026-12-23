@@ -1,0 +1,210 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://www.w3.org/2005/Atom">
+  <updated>2026-12-23T20:34:32</updated>
+  <id>recently-updated</id>
+  <title>Recently Updated</title>
+  <icon>/api/opds/example-key/favicon</icon>
+  <author>
+    <name>Kavita</name>
+    <uri>https://www.kavitareader.com</uri>
+  </author>
+  <totalResults xmlns="http://a9.com/-/spec/opensearch/1.1/">30</totalResults>
+  <itemsPerPage xmlns="http://a9.com/-/spec/opensearch/1.1/">20</itemsPerPage>
+  <startIndex xmlns="http://a9.com/-/spec/opensearch/1.1/">1</startIndex>
+  <link rel="self" type="application/atom+xml;profile=opds-catalog;kind=acquisition" href="/api/opds/example-key/recently-updated?pageNumber=1" />
+  <link rel="start" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key" />
+  <link rel="search" type="application/opensearchdescription+xml" href="/api/opds/example-key/search" />
+  <link rel="next" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/recently-updated?pageNumber=2" />
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>15</id>
+    <title>Notes and Links (1)</title>
+    <summary>Format: Epub</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/15" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=15&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=15&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>14</id>
+    <title>A Book Without a Cover (1)</title>
+    <summary>Format: Epub</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/14" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=14&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=14&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>13</id>
+    <title>Sections in One File (1)</title>
+    <summary>Format: Epub</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/13" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=13&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=13&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>12</id>
+    <title>A Fox in the Grass (1)</title>
+    <summary>Format: Epub</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/12" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=12&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=12&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>11</id>
+    <title>Fixtures (1)</title>
+    <summary>Format: Epub     Summary: An EPUB 2 book whose only table of contents is an NCX file.</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/11" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=11&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=11&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>10</id>
+    <title>Microsoft Word - draft3.docx (1)</title>
+    <summary>Format: Pdf</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/10" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=10&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=10&amp;apiKey=example-key" />
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>9</id>
+    <title>A Small Field Guide (1)</title>
+    <summary>Format: Pdf</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/9" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=9&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=9&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+    <category term="" label="A twelve-page PDF for the scanner and readers." />
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>8</id>
+    <title>A Book With a Cover (1)</title>
+    <summary>Format: Epub</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/8" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=8&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=8&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>7</id>
+    <title>Printed Pages (1)</title>
+    <summary>Format: Epub</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/7" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=7&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=7&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>6</id>
+    <title>Textbook Features (1)</title>
+    <summary>Format: Epub</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/6" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=6&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=6&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>5</id>
+    <title>Page Labels (1)</title>
+    <summary>Format: Pdf</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/5" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=5&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=5&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>4</id>
+    <title>كتاب تجريبي (1)</title>
+    <summary>Format: Epub</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/4" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=4&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=4&amp;apiKey=example-key" />
+    <author>
+      <name>مؤلف تجريبي</name>
+      <uri>http://opds-spec.org/author/2</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>3</id>
+    <title>Manga Fixture: Fixed Layout (1)</title>
+    <summary>Format: Epub</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/3" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=3&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=3&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>2</id>
+    <title>Sample Series (2)</title>
+    <summary>Format: Archive     Summary: A generated comic used to test the CBZ pipeline.</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/2" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=2&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=2&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>1</id>
+    <title>Manga Fixture (1)</title>
+    <summary>Format: Archive     Summary: A generated comic used to test the CBZ pipeline.</summary>
+    <link rel="subsection" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key/series/1" />
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=1&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/series-cover?seriesId=1&amp;apiKey=example-key" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+</feed>

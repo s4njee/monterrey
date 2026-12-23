@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/downloads.dart';
+import '../data/keep_ready.dart';
 import '../data/models.dart';
 import '../data/session.dart';
 import '../theme/paper_theme.dart';
@@ -105,4 +106,26 @@ class DownloadControls extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Turns "Keep the next few ready" on or off for a series, list, collection or
+/// shelf (B12.4).
+class KeepReadyChip extends StatelessWidget {
+  const KeepReadyChip({super.key, required this.session, required this.source});
+
+  final Session session;
+  final ReadySource source;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: session,
+    builder: (context, _) => FilterChip(
+      label: const Text('Keep the next few ready'),
+      tooltip:
+          'Downloads the next $readyCount unread books on Wi-Fi as you finish '
+          'others.',
+      selected: session.keepsReady(source),
+      onSelected: (keep) => unawaited(session.setKeepsReady(source, keep)),
+    ),
+  );
 }

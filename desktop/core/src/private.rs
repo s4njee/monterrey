@@ -46,9 +46,13 @@ impl Shelves {
 }
 
 impl Server {
-    /// What to leave out of a listing now: nothing while unlocked.
+    /// What to leave out of a listing now: while unlocked, only what's private to other accounts.
     pub(crate) fn locked_away(&self) -> Shelves {
-        if self.private_unlocked() { Shelves::default() } else { lock(&self.file).private.clone() }
+        let unlocked = self.private_unlocked();
+        let file = lock(&self.file);
+        let mut away = if unlocked { Shelves::default() } else { file.private.clone() };
+        away.books.extend(file.private_elsewhere());
+        away
     }
 
     fn private_unlocked(&self) -> bool {

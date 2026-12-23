@@ -45,16 +45,17 @@ class PrivateShelves extends ChangeNotifier {
   bool biometric = false;
 
   /// Whether [book] is to be left out of what's listed now.
-  bool hides(Book book) =>
-      on &&
-      !_unlocked &&
-      (books.contains(book.id) || libraries.contains(book.libraryId));
+  bool hides(Book book) => !_unlocked && isPrivate(book);
 
   bool hidesId(String id) => on && !_unlocked && books.contains(id);
 
   bool hidesLibrary(int id) => on && !_unlocked && libraries.contains(id);
 
   bool holds(Book book) => books.contains(book.id);
+
+  /// Whether [book] is private, itself or by its library, locked or not.
+  bool isPrivate(Book book) =>
+      on && (holds(book) || libraries.contains(book.libraryId));
 
   String get _pinKey => 'monterrey.private.${_session.account}';
 
@@ -208,9 +209,11 @@ class PrivateShelves extends ChangeNotifier {
     notifyListeners();
     try {
       await _session.api?.private('POST', '/lock');
+      _agreed = true;
     } on AppError {
       // The next refresh locks it there.
     }
+    unawaited(_session.keepReady());
   }
 
   /// Turns private shelves on, or changes the PIN given the old one.
