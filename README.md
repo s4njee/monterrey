@@ -233,7 +233,12 @@ kinds of file it lists, skip folders and files by pattern (`Extras`, `*.tmp.cbz`
 its folders, and leave it off Home or out of searches. Each library is scanned straight away, and
 **Edit** changes any of this later; books keep their reading history when folders are added or
 removed. **Admin** also lists unreadable
-files, adds readers, resets passwords and signs out devices.
+files, resets passwords and signs out devices.
+
+To let someone else in, choose **Admin → Readers → Invite someone** and send them the link. It works
+once, and they choose their own name and password in a browser, the app or the desktop. You choose
+which libraries they see, whether they may download books, add books or edit details, and the oldest
+age rating they're shown.
 
 ### 3. Read everywhere
 
@@ -265,9 +270,11 @@ Every setting is an environment variable, described in [.env.example](.env.examp
   libraries in the environment instead (`;` between a library's folders). They show in Admin as set
   by the environment; their name and folders can't change there, but their kind and settings can.
 - **Series and details:** comics and manga are grouped into series by their ComicInfo or file names.
-  Admins can edit any book's details in the browser; edits survive rescans and never touch the file.
+  Admins, and readers they allow, can edit books' details in the browser; edits survive rescans and never touch the file.
+- **Readers:** each has their own libraries, permissions to download, upload and edit details, and an
+  optional [age limit](deploy.md#readers-and-invites). Invite links expire after 1 to 90 days.
 - **Uploads:** set `MONTERREY_UPLOADS_DIR=/data/uploads` to drop EPUB, PDF and comic files into
-  Admin, up to 512 MiB each. They go in parts, and carry on after a dropped connection or a page
+  Admin, or into **Account** for readers who may add books, up to 512 MiB each. They go in parts, and carry on after a dropped connection or a page
   reload. Duplicates are refused by fingerprint.
 - **Moving in:** a Calibre library's series, tags, ratings and covers come with its folder.
   **Admin → Move from Kavita** brings readers, places, lists, ratings and notes from a copy of

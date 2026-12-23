@@ -80,7 +80,23 @@ export function uploadFile<T>(path: string, file: Blob, onProgress: (p: UploadPr
   })
 }
 
-export type User = {
+/** What a reader may do and see (B14.2). An admin may do everything. */
+export type Access = {
+  /** Libraries they can see; empty for all. */
+  libraryIds: number[]
+  canDownload: boolean
+  canUpload: boolean
+  canEdit: boolean
+  /** Books rated for older readers are hidden; null for no limit. */
+  maxAge: number | null
+  /** With maxAge, books without a rating are hidden too. */
+  hideUnrated: boolean
+}
+
+/** A link for a new reader that nobody has used yet. The link itself is only given once, as `invite`. */
+export type Invite = Access & { id: number; note: string; createdAt: number; expiresAt: number; invite?: string }
+
+export type User = Partial<Access> & {
   id: number
   username: string
   isAdmin: boolean

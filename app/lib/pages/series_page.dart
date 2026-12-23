@@ -277,7 +277,8 @@ class _SeriesPageState extends State<SeriesPage> {
                     ),
                   ),
                 ),
-              if (series.items.any((book) => !session.downloaded(book)))
+              if (session.mayDownload &&
+                  series.items.any((book) => !session.downloaded(book)))
                 PillButton.secondary(
                   label: 'Download',
                   onPressed: () =>

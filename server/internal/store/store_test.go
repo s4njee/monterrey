@@ -96,6 +96,11 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 		DROP TABLE reading_lists;
 		DROP TABLE series_seen;
 		DROP TABLE invites;
+		ALTER TABLE users DROP COLUMN can_download;
+		ALTER TABLE users DROP COLUMN can_upload;
+		ALTER TABLE users DROP COLUMN can_edit;
+		ALTER TABLE users DROP COLUMN max_age;
+		ALTER TABLE users DROP COLUMN hide_unrated;
 		DROP TABLE task_runs;
 		DROP TABLE server_settings;
 		DROP TABLE series;
@@ -211,7 +216,7 @@ func TestBooksLifecycle(t *testing.T) {
 	}
 
 	// Library restriction.
-	if err := s.UpdateUser(ctx, u.ID, true, false, []int64{comics}); err != nil {
+	if err := s.UpdateUser(ctx, u.ID, true, false, Access{LibraryIDs: []int64{comics}}); err != nil {
 		t.Fatal(err)
 	}
 	res, _ = s.ListBooks(ctx, ListOptions{UserID: u.ID})
@@ -221,7 +226,7 @@ func TestBooksLifecycle(t *testing.T) {
 	if _, err := s.BookForUser(ctx, u.ID, id1); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("restricted book should be hidden: %v", err)
 	}
-	_ = s.UpdateUser(ctx, u.ID, true, false, []int64{})
+	_ = s.UpdateUser(ctx, u.ID, true, false, Access{})
 
 	// Move: file disappears, reappears elsewhere with the same fingerprint -> same id.
 	if err := s.MarkMissing(ctx, []string{id1}); err != nil {
@@ -269,7 +274,7 @@ func TestTokens(t *testing.T) {
 		t.Fatal("revoked token still works")
 	}
 	_, _ = s.CreateToken(ctx, u.ID, "device", "hash2", "Pixel", "android", nil)
-	_ = s.UpdateUser(ctx, u.ID, false, true, nil) // disable
+	_ = s.UpdateUser(ctx, u.ID, false, true, ReaderAccess()) // disable
 	if _, _, err := s.Authenticate(ctx, "hash2"); !errors.Is(err, ErrNotFound) {
 		t.Fatal("disabled user's token still works")
 	}

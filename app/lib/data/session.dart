@@ -185,6 +185,7 @@ class Session extends ChangeNotifier {
         _token = saved['token'] as String?;
         _deviceId = saved['deviceId'] as int?;
         deviceName = saved['deviceName'] as String?;
+        mayDownload = saved['mayDownload'] != false;
         if (_token != null && _userId != null) {
           await loadAccount();
           _setApi();
@@ -214,6 +215,7 @@ class Session extends ChangeNotifier {
             if (_token != null) 'token': _token,
             if (_deviceId != null) 'deviceId': _deviceId,
             if (deviceName != null) 'deviceName': deviceName,
+            if (!mayDownload) 'mayDownload': false,
           });
     final write = _writes.then(
       (_) => data == null
@@ -373,19 +375,90 @@ class Session extends ChangeNotifier {
         }
         rethrow;
       }
-      signedOutReason = null;
-      final user = result['user'] as Json;
-      _userId = user['id'] as int;
-      username = user['username'] as String;
-      _token = result['token'] as String;
-      _deviceId = (result['device'] as Json?)?['id'] as int?;
-      deviceName = (result['device'] as Json?)?['name'] as String? ?? model;
-      await loadAccount();
-      await _persist();
-      _setApi();
-      notifyListeners();
+      await _signedIn(result, model);
     } finally {
       login.close();
+    }
+  }
+
+  Future<void> _signedIn(Json result, String model) async {
+    signedOutReason = null;
+    final user = result['user'] as Json;
+    _userId = user['id'] as int;
+    username = user['username'] as String;
+    mayDownload = user['canDownload'] != false;
+    _token = result['token'] as String;
+    _deviceId = (result['device'] as Json?)?['id'] as int?;
+    deviceName = (result['device'] as Json?)?['name'] as String? ?? model;
+    await loadAccount();
+    await _persist();
+    _setApi();
+    notifyListeners();
+  }
+
+  /// Whose invite [link] is (B14.2): a reader's name, or null when the person
+  /// chooses one.
+  Future<String?> readInvite(String link) =>
+      _withInvite(link, (server, invite) async {
+        final who = await server.join(invite);
+        return who['new'] == true ? null : who['username'] as String;
+      });
+
+  /// Accepts the invite in [link] and signs in to its server.
+  Future<void> join(String link, String name, String password) =>
+      _withInvite(link, (client, invite) async {
+        final model = await deviceModel();
+        final result = await client.join(
+          invite,
+          username: name.trim(),
+          password: password,
+          deviceName: model,
+        );
+        server = active = client.server;
+        away = null;
+        await _signedIn(result, model);
+      });
+
+  Future<T> _withInvite<T>(
+    String link,
+    Future<T> Function(MonterreyApi, String invite) act,
+  ) async {
+    final parts = inviteLink(link);
+    if (parts == null) {
+      throw const AppError(
+        'That isn’t an invite link. Copy all of it, up to the end of the '
+        'letters after the #.',
+      );
+    }
+    final client = MonterreyApi(serverAddress(parts.address));
+    try {
+      return await act(client, parts.invite);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Whether the account may keep copies of books on this device (B14.2). Asked
+  /// again each time the app starts.
+  bool mayDownload = true;
+
+  Future<void> _learnAccess(MonterreyApi client) async {
+    try {
+      final may = (await client.me())['canDownload'] != false;
+      if (api != client || may == mayDownload) return;
+      mayDownload = may;
+      await _persist();
+      notifyListeners();
+    } catch (_) {} // as last heard
+  }
+
+  void _checkMayDownload() {
+    if (!mayDownload) {
+      throw const AppError(
+        'Your account can’t download books, and the app reads this one from a '
+        'copy. Read it in a browser instead.',
+        status: 403,
+      );
     }
   }
 
@@ -417,6 +490,7 @@ class Session extends ChangeNotifier {
     unawaited(ServerFonts.instance.sync(client));
     unawaited(Dictionaries.instance.sync(client));
     unawaited(_nameDevice(client));
+    unawaited(_learnAccess(client));
   }
 
   /// Devices signed in before PR-3 are all "Monterrey on Android" or "on iOS":
@@ -850,6 +924,7 @@ class Session extends ChangeNotifier {
     if (downloads.has(key, cached ?? book)) {
       return withLocalState(cached ?? book);
     }
+    _checkMayDownload();
     final record = await _prepareDownload(book, client);
     try {
       await downloads.get(
@@ -884,6 +959,7 @@ class Session extends ChangeNotifier {
     final client = api;
     if (client == null) throw const AppError('Sign in to download this book.');
     if (downloads.has(key, book)) return;
+    _checkMayDownload();
     final record = await _prepareDownload(book, client);
     await downloads.queue(
       key,

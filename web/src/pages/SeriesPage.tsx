@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, navigate, readerHref, seriesHref, seriesPath, type BookSummary, type SeriesDetail } from '../api'
+import { useMay } from '../access'
 import { AdminSeriesActions } from '../components/AdminActions'
 import { BookCover } from '../components/BookCover'
 import { SelectionBar } from '../components/SelectionBar'
@@ -8,9 +9,10 @@ import { haveText, readCount, sectionsOf, seriesLabel, seriesYears } from '../se
 import styles from './pages.module.css'
 
 /** A series (B10.1): its books in order, what to read next, and how much is read. */
-export function SeriesPage({ id, back, actions, admin }: {
-  id: string; back: string; admin?: boolean; actions?: (series: SeriesDetail, refresh: () => void, say: (message: string) => void) => ReactNode
+export function SeriesPage({ id, back, actions }: {
+  id: string; back: string; actions?: (series: SeriesDetail, refresh: () => void, say: (message: string) => void) => ReactNode
 }) {
+  const may = useMay()
   const [series, setSeries] = useState<SeriesDetail>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -90,7 +92,7 @@ export function SeriesPage({ id, back, actions, admin }: {
           {actions?.(series, refresh, setNotice)}
           <button type="button" className={styles.secondaryButton} aria-pressed={Boolean(chosen)}
             onClick={() => setChosen(chosen ? undefined : new Map())}>Choose books…</button>
-          {admin && <AdminSeriesActions series={series} changed={(message, now) => {
+          {may.edit && <AdminSeriesActions series={series} changed={(message, now) => {
             setNotice(message)
             if (now && now !== id) navigate(seriesHref(now))
             else refresh()
@@ -110,7 +112,7 @@ export function SeriesPage({ id, back, actions, admin }: {
         <ShelfItems books={section.books} layout="titles" selection={selection} coverWidth={120} label={(b) => seriesLabel(b, series.kind)} />
       </section>
     })}
-    {chosen && <SelectionBar books={[...chosen.values()]} shown={series.items} admin={admin}
+    {chosen && <SelectionBar books={[...chosen.values()]} shown={series.items}
       choose={(books) => setChosen(new Map(books.map((b) => [b.id, b])))} close={() => setChosen(undefined)}
       changed={(message) => { setNotice(message); setChosen(undefined); refresh() }} />}
   </article>

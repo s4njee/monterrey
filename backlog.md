@@ -1186,7 +1186,7 @@ large comics.
 
 **B11.2 — Share to Cafe (P1, S)** · was F8.2, PR-20, TAB-20 · after B11.1
 - [ ] On iOS and Android, sharing or dropping an EPUB, PDF or comic uploads it and can download it
-  at once. *(Admins only, until roles exist: B14.2.)*
+  at once.
   *22 December 2026:* written, and covered by the app's tests. In an Android 16 emulator without a
   server, a shared EPUB opened. Left: adding shared and dropped books to the library as an admin, on
   an iPhone or iPad and an Android device.
@@ -1356,9 +1356,15 @@ Admin shows the version, disks, backups, warnings and unreadable files.
 Not checked: how long rebuilding covers or the search index takes in a big library.
 
 **B14.2 — Invites, roles and age ratings (P1, M)** · was V1.8, SRV-24, F4.3, PAR-2
-- [ ] An invite link expires, sets the libraries, and works in the web, app and desktop.
-- [ ] Permissions to download, upload and edit details are separate from Admin.
-- [ ] A reader can be limited to an age rating. The admin chooses what happens to unrated books.
+- [x] An invite link expires, sets the libraries, and works in the web, app and desktop.
+  *23 December 2026:* **Admin → Readers → Invite someone** makes a link for 1 to 90 days that adds
+  one reader, who chooses their name and password. The app and desktop take the pasted link.
+- [x] Permissions to download, upload and edit details are separate from Admin.
+  *23 December 2026:* PDFs are still sent to the browser without the download permission, because it
+  draws them from the file. The app reads EPUBs and PDFs from a copy, so there it opens only comics.
+- [x] A reader can be limited to an age rating. The admin chooses what happens to unrated books.
+  *23 December 2026:* ratings are read as an age, from ComicInfo or what an admin typed. Readers moved
+  from Kavita keep their limit.
 
 **B14.3 — Two-factor and single sign-on (P1, M)** · was F4.1, F4.2, SRV-25, PAR-2
 - [ ] Password accounts can add a code from an authenticator app, with recovery codes.

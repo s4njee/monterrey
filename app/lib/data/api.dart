@@ -51,6 +51,17 @@ Uri serverAddress(String input) {
   );
 }
 
+/// Splits an invite link (B14.2) into the server's address, as it was written,
+/// and the secret after the #; null when it isn't one. Shared cases:
+/// design/invite-links.json.
+({String address, String invite})? inviteLink(String link) {
+  final match = RegExp(
+    r'^((?:https?://)?[^/?#@\s]+)/join/?#([\w-]{43})$',
+    caseSensitive: false,
+  ).firstMatch(link.trim());
+  return match == null ? null : (address: match[1]!, invite: match[2]!);
+}
+
 bool _localHost(String host) {
   final address = InternetAddress.tryParse(host);
   if (address == null) return host.endsWith('.local');
@@ -247,9 +258,47 @@ class MonterreyApi {
     await _request<Object?>('/api/auth/logout', method: 'POST');
   }
 
-  /// Whether the signed-in user is an administrator, who may add books.
-  Future<bool> isAdmin() async =>
-      ((await _request<Json>('/api/me'))['user'] as Json?)?['isAdmin'] == true;
+  /// The signed-in user, with what they may do (B14.2).
+  Future<Json> me() async => (await _request<Json>('/api/me'))['user'] as Json;
+
+  /// Whether the signed-in user may add books. Older servers only let
+  /// administrators, and don't say.
+  Future<bool> mayUpload() async {
+    final user = await me();
+    return (user['canUpload'] ?? user['isAdmin']) == true;
+  }
+
+  /// Asks whose invite this is, or with a [password], accepts it and signs in
+  /// (B14.2). Refusals are in the server's words: a name that's taken, an
+  /// invite that has expired.
+  Future<Json> join(
+    String invite, {
+    String? username,
+    String? password,
+    String? deviceName,
+  }) async {
+    final reply = await answer(
+      '/api/auth/join',
+      data: {
+        'invite': invite,
+        'username': ?username,
+        'password': ?password,
+        'client': 'device',
+        'deviceName': ?deviceName,
+        'platform': Platform.operatingSystem,
+      },
+    );
+    if (reply.status == 200) return reply.data;
+    final said = reply.data['error'];
+    throw AppError(switch (reply.status) {
+      // An address that isn't a server knows nothing of invites.
+      404 when said is! String || !said.contains('invite') =>
+        'That address isn’t a Monterrey server, or it’s too old for invites.',
+      429 => 'Too many attempts. Wait a minute and try again.',
+      _ when said is String => said,
+      _ => 'The server could not complete the request. Try again.',
+    }, status: reply.status);
+  }
 
   /// Asks for [path] and gives back whatever is answered, a refusal too, for a
   /// caller that has use for its details (B11.3). Not being answered throws.

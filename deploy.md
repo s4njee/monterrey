@@ -118,8 +118,8 @@ books, when the server has Calibre: see [Kindle and FB2 books](#kindle-and-fb2-b
    ```
 
 3. Open the URL it prints (the machine's LAN address, e.g. `http://192.168.1.10:8080`) and
-   create the admin account. That account is also used to sign in from the app. You can add more
-   readers in **Admin → Readers**.
+   create the admin account. That account is also used to sign in from the app. You can
+   [invite more readers](#readers-and-invites) in **Admin → Readers**.
 
    Or skip the setup page: set `MONTERREY_ADMIN_USER` and `MONTERREY_ADMIN_PASSWORD` in `.env`, and
    the server creates that admin on startup while it has no accounts. It never changes an existing
@@ -191,6 +191,34 @@ are taken out, but file names, usernames and addresses aren't: look through it b
       static_configs: [{ targets: ["192.168.1.10:8080"] }]
   ```
 
+### Readers and invites
+
+**Admin → Readers → Invite someone** makes a link for one new reader. They choose their own username
+and password, in a browser or with **I have an invite link** in the app and Monterrey Desktop. A
+link works once, for as long as you choose (2 weeks, or up to 90 days), and is shown only when it's
+made. Open invites are listed, and can be withdrawn. Links use the address you have Admin open at,
+so open it at the address they will use.
+
+For each reader, in the invite or later with **Change**, choose:
+
+- **Libraries:** all of them, or only some.
+- **Download books:** on for new readers. Without it, reading goes on in the browser and Monterrey
+  Desktop, and comics open in the app, but no files are sent, over OPDS either. The app reads other
+  books from a copy, so it can't open them. PDFs are the exception: browsers draw one from its file,
+  so this hides the download but can't stop someone from saving it.
+- **Add books:** off for new readers. They upload under **Account**, and need to see the
+  **Uploads** library. Replacing and deleting books stay with admins.
+- **Edit details and covers:** off for new readers. Hiding books and choosing sources stay with
+  admins.
+- **Age rating:** hides books rated for older readers everywhere: lists, search, series, OPDS and
+  links to them. The rating comes from a comic's `ComicInfo.xml`, or from **Edit details → Age
+  rating**, which takes names such as "Teen" and "MA15+", or an age, such as "12+". You also choose
+  whether books without a rating are hidden, which they are at first, or shown.
+
+An admin may do and see everything, except libraries you leave out. Copies a reader has downloaded
+stay on their device when you change any of this. Accounts from before these settings keep what they
+had: they may download, and don't upload or edit.
+
 ### Free comics and manga
 
 **Manga** in the web app, and **Manga and comics** in the phone and tablet app, show comics that may
@@ -252,7 +280,7 @@ without Docker on a machine with Calibre installed. It's found in `PATH`, or set
    their file paths.
 2. Stop Kavita and copy `kavita.db` from its config folder, so that the copy is complete.
 3. In **Admin → Move from Kavita**, choose the copy. It shows what matches, and where each reader
-   goes, before anything is written.
+   goes, before anything is written. New readers keep their age limit from Kavita.
 4. Send each new reader their invite link. It works once, for 14 days; passwords can't be moved.
 
 Doing it again adds only what is new.

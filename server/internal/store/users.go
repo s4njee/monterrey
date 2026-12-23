@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 )
 
 type User struct {
@@ -14,8 +13,7 @@ type User struct {
 	IsAdmin      bool   `json:"isAdmin"`
 	Disabled     bool   `json:"disabled"`
 	CreatedAt    int64  `json:"createdAt"`
-	// Libraries the user is limited to; empty means all.
-	LibraryIDs []int64 `json:"libraryIds"`
+	Access
 	// Invited is set until they choose their first password.
 	Invited bool `json:"invited,omitempty"`
 }
@@ -30,29 +28,16 @@ func (s *Store) UserCount(ctx context.Context) (int, error) {
 }
 
 func (s *Store) CreateUser(ctx context.Context, username, passwordHash string, admin bool) (*User, error) {
-	return s.CreateUserIn(ctx, username, passwordHash, admin, nil)
+	return s.CreateUserWith(ctx, username, passwordHash, admin, ReaderAccess())
 }
 
-// CreateUserIn creates a user limited to libraryIDs (none = all libraries). The user
-// and the limit are written together, so a failure never leaves the user unlimited.
-func (s *Store) CreateUserIn(ctx context.Context, username, passwordHash string, admin bool, libraryIDs []int64) (*User, error) {
+// CreateUserWith creates a user with what they may do and see. All of it is written
+// together, so a failure never leaves the user unlimited.
+func (s *Store) CreateUserWith(ctx context.Context, username, passwordHash string, admin bool, access Access) (*User, error) {
 	var id int64
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?)`,
-			username, passwordHash, admin, s.nowUnix())
-		if err != nil {
-			if strings.Contains(err.Error(), "UNIQUE") {
-				return ErrConflict
-			}
-			return err
-		}
-		id, _ = res.LastInsertId()
-		for _, lid := range libraryIDs {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO user_libraries (user_id, library_id) VALUES (?, ?)`, id, lid); err != nil {
-				return err
-			}
-		}
-		return nil
+	err := s.tx(ctx, func(tx *sql.Tx) (err error) {
+		id, err = createUser(ctx, tx, username, passwordHash, admin, access, s.nowUnix())
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -89,18 +74,23 @@ func (s *Store) CreateFirstAdmin(ctx context.Context, username, passwordHash str
 }
 
 func (s *Store) scanUsers(ctx context.Context, where string, args ...any) ([]User, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, username, password_hash, is_admin, disabled, created_at FROM users `+where, args...)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, username, password_hash, is_admin, disabled, created_at,
+		can_download, can_upload, can_edit, max_age, hide_unrated FROM users `+where, args...)
 	if err != nil {
 		return nil, err
 	}
 	var out []User
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &u.CreatedAt,
+			&u.CanDownload, &u.CanUpload, &u.CanEdit, &u.MaxAge, &u.HideUnrated); err != nil {
 			rows.Close()
 			return nil, err
 		}
 		u.LibraryIDs, u.Invited = []int64{}, u.PasswordHash == ""
+		if u.IsAdmin {
+			u.Access = u.Everything()
+		}
 		out = append(out, u)
 	}
 	rows.Close()
@@ -152,8 +142,8 @@ func (s *Store) Users(ctx context.Context) ([]User, error) {
 	return us, err
 }
 
-// UpdateUser changes admin/disabled flags and, if non-nil, the library restriction.
-func (s *Store) UpdateUser(ctx context.Context, id int64, admin, disabled bool, libraryIDs []int64) error {
+// UpdateUser changes admin/disabled flags, and what the user may do and see.
+func (s *Store) UpdateUser(ctx context.Context, id int64, admin, disabled bool, access Access) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE users SET is_admin = ?, disabled = ? WHERE id = ?`, admin, disabled, id)
 		if err != nil {
@@ -167,18 +157,7 @@ func (s *Store) UpdateUser(ctx context.Context, id int64, admin, disabled bool, 
 				return err
 			}
 		}
-		if libraryIDs == nil {
-			return nil
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM user_libraries WHERE user_id = ?`, id); err != nil {
-			return err
-		}
-		for _, lid := range libraryIDs {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO user_libraries (user_id, library_id) VALUES (?, ?)`, id, lid); err != nil {
-				return err
-			}
-		}
-		return nil
+		return setAccess(ctx, tx, id, admin, access)
 	})
 }
 

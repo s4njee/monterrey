@@ -119,6 +119,8 @@ type api struct {
 const (
 	public = iota
 	user
+	uploader // may add books
+	editor   // may edit books' details
 	admin
 	opdsReader
 )
@@ -220,6 +222,9 @@ var routes = []route{
 	{"GET", "/api/admin/users", admin, (*api).adminUsers},
 	{"POST", "/api/admin/users", admin, (*api).adminCreateUser},
 	{"POST", "/api/admin/users/{id}/invite", admin, (*api).adminInvite},
+	{"GET", "/api/admin/invites", admin, (*api).adminInvites},
+	{"POST", "/api/admin/invites", admin, (*api).adminAddInvite},
+	{"DELETE", "/api/admin/invites/{id}", admin, (*api).adminRemoveInvite},
 	{"POST", "/api/admin/kavita", admin, (*api).adminKavita},
 	{"PATCH", "/api/admin/users/{id}", admin, (*api).adminUpdateUser},
 	{"DELETE", "/api/admin/users/{id}", admin, (*api).adminDeleteUser},
@@ -233,33 +238,33 @@ var routes = []route{
 	{"POST", "/api/admin/books/{id}/recognition", admin, (*api).adminRecognise},
 	{"POST", "/api/admin/books/{id}/recognition/stop", admin, (*api).adminStopRecognition},
 	{"DELETE", "/api/admin/books/{id}/recognition", admin, (*api).adminRemoveRecognition},
-	{"PATCH", "/api/admin/books", admin, (*api).adminEditBooks},
+	{"PATCH", "/api/admin/books", editor, (*api).adminEditBooks},
 	{"POST", "/api/admin/books/hide", admin, (*api).adminHideBooks},
 	{"GET", "/api/admin/books/hidden", admin, (*api).adminHiddenBooks},
 	{"GET", "/api/admin/books/duplicates", admin, (*api).adminDuplicates},
 	{"POST", "/api/admin/books/duplicates", admin, (*api).adminChooseCopy},
-	{"GET", "/api/admin/books/{id}", admin, (*api).adminBookDetails},
+	{"GET", "/api/admin/books/{id}", editor, (*api).adminBookDetails},
 	{"DELETE", "/api/admin/books/{id}", admin, (*api).adminDeleteBook},
 	{"PUT", "/api/admin/books/{id}/file", admin, (*api).adminReplaceFile},
-	{"PUT", "/api/admin/books/{id}/cover", admin, (*api).adminSetCover},
-	{"DELETE", "/api/admin/books/{id}/cover", admin, (*api).adminResetCover},
-	{"PATCH", "/api/admin/series/{id}", admin, (*api).adminEditSeries},
+	{"PUT", "/api/admin/books/{id}/cover", editor, (*api).adminSetCover},
+	{"DELETE", "/api/admin/books/{id}/cover", editor, (*api).adminResetCover},
+	{"PATCH", "/api/admin/series/{id}", editor, (*api).adminEditSeries},
 	{"GET", "/api/admin/stats", admin, (*api).adminStats},
-	{"GET", "/api/admin/sources", admin, (*api).adminSources},
+	{"GET", "/api/admin/sources", editor, (*api).adminSources},
 	{"PUT", "/api/admin/sources/{name}", admin, (*api).adminSetSource},
-	{"GET", "/api/admin/sources/{name}/search", admin, (*api).adminSearchSource},
-	{"GET", "/api/admin/sources/{name}/matches/{id}", admin, (*api).adminSourceMatch},
-	{"GET", "/api/admin/sources/{name}/matches/{id}/cover", admin, (*api).adminSourceCover},
+	{"GET", "/api/admin/sources/{name}/search", editor, (*api).adminSearchSource},
+	{"GET", "/api/admin/sources/{name}/matches/{id}", editor, (*api).adminSourceMatch},
+	{"GET", "/api/admin/sources/{name}/matches/{id}/cover", editor, (*api).adminSourceCover},
 	{"GET", "/api/admin/notices", admin, (*api).adminNotices},
 	{"PUT", "/api/admin/notices", admin, (*api).adminSetNotices},
 	{"POST", "/api/admin/notices/test", admin, (*api).adminTestNotices},
-	{"POST", "/api/admin/uploads", admin, (*api).adminUpload},
-	{"GET", "/api/admin/uploads", admin, (*api).adminUploads},
-	{"POST", "/api/admin/uploads/parts", admin, (*api).adminStartUpload},
-	{"GET", "/api/admin/uploads/{id}", admin, (*api).adminUploadStatus},
-	{"PATCH", "/api/admin/uploads/{id}", admin, (*api).adminUploadPart},
-	{"DELETE", "/api/admin/uploads/{id}", admin, (*api).adminCancelUpload},
-	{"POST", "/api/admin/uploads/{id}/finish", admin, (*api).adminFinishUpload},
+	{"POST", "/api/admin/uploads", uploader, (*api).adminUpload},
+	{"GET", "/api/admin/uploads", uploader, (*api).adminUploads},
+	{"POST", "/api/admin/uploads/parts", uploader, (*api).adminStartUpload},
+	{"GET", "/api/admin/uploads/{id}", uploader, (*api).adminUploadStatus},
+	{"PATCH", "/api/admin/uploads/{id}", uploader, (*api).adminUploadPart},
+	{"DELETE", "/api/admin/uploads/{id}", uploader, (*api).adminCancelUpload},
+	{"POST", "/api/admin/uploads/{id}/finish", uploader, (*api).adminFinishUpload},
 	{"POST", "/api/admin/fonts", admin, (*api).adminUploadFont},
 	{"DELETE", "/api/admin/fonts/{id}", admin, (*api).adminRemoveFont},
 	{"POST", "/api/admin/dictionaries", admin, (*api).adminAddDictionary},
@@ -339,10 +344,8 @@ func New(opts Options) http.Handler {
 		switch rt.access {
 		case public:
 			handler = a.sameSite(handler)
-		case user:
-			handler = a.requireUser(handler, false)
-		case admin:
-			handler = a.requireUser(handler, true)
+		case user, uploader, editor, admin:
+			handler = a.requireUser(handler, rt.access)
 		case opdsReader:
 			handler = a.requireOPDS(handler)
 		}

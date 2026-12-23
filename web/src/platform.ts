@@ -183,6 +183,12 @@ export const signIn = (body: { address: string; away?: string; name?: string; us
   api<ServerStatus>('POST', '/api/local/server/sign-in', body)
 export const signOut = () => api<ServerStatus>('POST', '/api/local/server/sign-out')
 export const syncNow = () => api<ServerStatus>('POST', '/api/local/server/sync')
+/** Whose invite a link is (B14.2): `new` when the person chooses a username too. */
+export const readInvite = (link: string) =>
+  api<{ username: string; new: boolean; label: string }>('POST', '/api/local/server/join', { link })
+/** Follows an invite link: chooses the password, and signs this computer in. */
+export const joinServer = (body: { link: string; username: string; password: string }) =>
+  api<ServerStatus>('POST', '/api/local/server/join', body)
 /** Changes the account's password; the desktop signs straight back in with the new one. */
 export const changeServerPassword = (current: string, next: string) =>
   api<ServerStatus>('POST', '/api/local/server/password', { current, new: next })

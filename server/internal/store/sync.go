@@ -204,8 +204,8 @@ func (s *Store) SyncChanges(ctx context.Context, userID, since int64, limit int,
 		CASE WHEN NOT ? AND i.kind = 'book' AND json_extract(i.payload, '$.status') = 'stopped' THEN json_set(i.payload, '$.status', '') ELSE i.payload END
 		FROM sync_items i JOIN books b ON b.id = i.book_id
 		WHERE i.user_id = ? AND i.seq > ? AND (? OR i.kind != 'mark') AND (? OR i.kind != 'word')
-		AND (? OR i.kind NOT IN ('review', 'reading')) AND `+accessClause+` ORDER BY i.seq LIMIT ?`,
-		diary, userID, since, marks, words, diary, userID, userID, limit)
+		AND (? OR i.kind NOT IN ('review', 'reading')) AND `+visibleTo(userID)+` ORDER BY i.seq LIMIT ?`,
+		diary, userID, since, marks, words, diary, limit)
 }
 
 func (s *Store) BookHighlights(ctx context.Context, userID int64, bookID string) ([]SyncItem, error) {
@@ -223,8 +223,8 @@ type Word struct {
 func (s *Store) Words(ctx context.Context, userID int64) ([]Word, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.seq, i.book_id, i.kind, i.item_id, i.updated_at, i.payload, b.title
 		FROM sync_items i JOIN books b ON b.id = i.book_id
-		WHERE i.user_id = ? AND i.kind = 'word' AND json_extract(i.payload, '$.deleted') IS NOT 1 AND `+accessClause+`
-		ORDER BY json_extract(i.payload, '$.createdAt') DESC, i.seq DESC`, userID, userID, userID)
+		WHERE i.user_id = ? AND i.kind = 'word' AND json_extract(i.payload, '$.deleted') IS NOT 1 AND `+visibleTo(userID)+`
+		ORDER BY json_extract(i.payload, '$.createdAt') DESC, i.seq DESC`, userID)
 	if err != nil {
 		return nil, err
 	}

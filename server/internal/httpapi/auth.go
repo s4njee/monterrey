@@ -37,7 +37,7 @@ func currentToken(r *http.Request) *store.Token {
 }
 
 // requireUser authenticates by bearer token (devices) or session cookie (web).
-func (a *api) requireUser(next http.Handler, adminOnly bool) http.Handler {
+func (a *api) requireUser(next http.Handler, access int) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		secret, viaCookie := "", false
 		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
@@ -69,8 +69,15 @@ func (a *api) requireUser(next http.Handler, adminOnly bool) http.Handler {
 			writeError(w, http.StatusForbidden, "missing "+csrfHeader+" header")
 			return
 		}
-		if adminOnly && !u.IsAdmin {
+		switch {
+		case access == admin && !u.IsAdmin:
 			writeError(w, http.StatusForbidden, "admin only")
+			return
+		case access == uploader && !u.CanUpload:
+			writeError(w, http.StatusForbidden, "your account can't add books")
+			return
+		case access == editor && !u.CanEdit:
+			writeError(w, http.StatusForbidden, "your account can't edit books' details")
 			return
 		}
 		ctx := context.WithValue(context.WithValue(r.Context(), userKey, u), tokenKey, tok)

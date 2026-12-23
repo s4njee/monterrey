@@ -694,10 +694,24 @@ func (a *api) cover(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Unix(b.UpdatedAt, 0), f)
 }
 
+// mayDownload answers 403 when the signed-in user can only read online (B14.2).
+func (a *api) mayDownload(w http.ResponseWriter, r *http.Request) bool {
+	if !currentUser(r).CanDownload {
+		writeError(w, http.StatusForbidden, "your account can't download books")
+		return false
+	}
+	return true
+}
+
 // file streams the original book with Range support, so downloads can resume.
 func (a *api) file(w http.ResponseWriter, r *http.Request) {
 	b, ok := a.loadBook(w, r)
 	if !ok {
+		return
+	}
+	// The web and desktop read a PDF from its file, so that isn't refused.
+	reads := b.Format == "pdf" && r.URL.Query().Get("as") == "" && !strings.HasPrefix(r.URL.Path, "/opds/")
+	if !reads && !a.mayDownload(w, r) {
 		return
 	}
 	if r.URL.Query().Get("as") == "original" && convert.GroupOf(b.RelPath) != "" {

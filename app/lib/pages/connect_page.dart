@@ -10,6 +10,7 @@ import '../theme/paper_theme.dart';
 import '../ui/paper_widgets.dart';
 import 'common.dart';
 import 'device_shelf.dart';
+import 'join_page.dart';
 import 'open_books.dart';
 
 class ConnectPage extends StatefulWidget {
@@ -227,6 +228,18 @@ class _ConnectPageState extends State<ConnectPage> {
                         TextButton(
                           onPressed: _busy ? null : widget.session.changeServer,
                           child: const Text('Change server'),
+                        )
+                      else
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        JoinPage(session: widget.session),
+                                  ),
+                                ),
+                          child: const Text('I have an invite link'),
                         ),
                     ],
                   ),

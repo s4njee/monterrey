@@ -481,6 +481,7 @@ impl Core {
             ("GET", ["api", "local", "server"]) => self.server_status(),
             ("GET", ["api", "local", "server", "discover"]) => self.discover(),
             ("POST", ["api", "local", "server", "sign-in"]) => self.sign_in(body()),
+            ("POST", ["api", "local", "server", "join"]) => self.join(body()),
             ("POST", ["api", "local", "server", "sign-out"]) => self.sign_out(),
             ("POST", ["api", "local", "server", "sync"]) => self.sync_request(),
             ("POST", ["api", "local", "server", "password"]) => self.change_password(body()),

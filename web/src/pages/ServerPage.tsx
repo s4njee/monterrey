@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, type Device } from '../api'
 import {
-  cancelDownload, changeServerPassword, discoverServers, libraryChanged, pauseDownload, removeFinished,
+  cancelDownload, changeServerPassword, discoverServers, joinServer, libraryChanged, pauseDownload, readInvite, removeFinished,
   resumeDownload, serverDevices, serverDownloads, serverStatus, setServerAddresses, setStorageLimit, signIn,
   signOut, signOutDevice, syncNow, type DownloadProgress, type DownloadQueue, type FoundServer, type ServerStatus,
 } from '../platform'
@@ -83,6 +83,7 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [invited, setInvited] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -111,6 +112,7 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
     }
   }
 
+  if (invited) return <Join onSignedIn={onSignedIn} close={() => setInvited(false)} />
   return <form className={styles.serverForm} onSubmit={submit}>
     <div>
       <h2 className="t-section-title">{again ? `Sign in to ${again.name} again` : 'Connect to a Monterrey server'}</h2>
@@ -157,9 +159,72 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
     </label>
     {error && <p className={styles.error} role="alert">{error}</p>}
     <button className={styles.primary} disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    {!again && <button type="button" className={styles.linkButton} onClick={() => setInvited(true)}>I have an invite link</button>}
     <p className={`t-caption ${styles.tertiary}`}>
       The sign-in is kept in your system keychain. Books on this computer stay private: only books the server also has are synced.
     </p>
+  </form>
+}
+
+/** Joining a server from an invite link (B14.2): the link, then a name if it's for someone new, and a password. */
+function Join({ onSignedIn, close }: { onSignedIn: (s: ServerStatus) => void; close: () => void }) {
+  const [link, setLink] = useState('')
+  const [who, setWho] = useState<{ username: string; new: boolean; label: string }>()
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (who && password !== confirm) return setError('The passwords don’t match.')
+    setBusy(true)
+    setError('')
+    try {
+      if (who) onSignedIn(await joinServer({ link, username, password }))
+      else {
+        const found = await readInvite(link)
+        setWho(found)
+        setUsername(found.username)
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Monterrey couldn’t reach the server.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <form className={styles.serverForm} onSubmit={(e) => { void submit(e) }}>
+    <div>
+      <h2 className="t-section-title">{who ? `Join ${who.label}` : 'Join with an invite link'}</h2>
+      <p className={`t-body ${styles.secondary}`}>{!who ? 'Paste the link the server’s admin sent you.'
+        : who.new ? 'Choose a username and a password for this server.' : `Choose a password. You’ll sign in with it and the name ${who.username}.`}</p>
+    </div>
+    {!who ? <label className={styles.field}>
+      <span className="t-label">Invite link</span>
+      <input key="link" value={link} required autoFocus autoComplete="off" spellCheck={false}
+        placeholder="https://books.example.com/join#…" onChange={(e) => setLink(e.target.value)} />
+    </label> : <>
+      {who.new && <label className={styles.field}>
+        <span className="t-label">Username</span>
+        <input value={username} required autoFocus autoComplete="username" spellCheck={false}
+          pattern="[A-Za-z0-9._\-]{2,32}" title="2–32 letters, digits, '.', '_' or '-'" onChange={(e) => setUsername(e.target.value)} />
+      </label>}
+      <label className={styles.field}>
+        <span className="t-label">Password</span>
+        <input type="password" value={password} required minLength={10} autoFocus={!who.new} autoComplete="new-password"
+          onChange={(e) => setPassword(e.target.value)} />
+        <span className={`t-caption ${styles.tertiary}`}>At least 10 characters.</span>
+      </label>
+      <label className={styles.field}>
+        <span className="t-label">Confirm password</span>
+        <input type="password" value={confirm} required autoComplete="new-password" onChange={(e) => setConfirm(e.target.value)} />
+      </label>
+    </>}
+    {error && <p className={styles.error} role="alert">{error}</p>}
+    <button className={styles.primary} disabled={busy}>{who ? (busy ? 'Joining…' : 'Join') : busy ? 'Checking…' : 'Continue'}</button>
+    <button type="button" className={styles.linkButton} onClick={close}>Sign in instead</button>
   </form>
 }
 

@@ -361,8 +361,12 @@ func (s *Store) ScanFinished(ctx context.Context, id int64, scanErr error) error
 // Libraries lists libraries with book, missing and error counts. If userID is
 // non-zero, only libraries that user can access are returned.
 func (s *Store) Libraries(ctx context.Context, userID int64) ([]Library, error) {
+	visible := ""
+	if userID != 0 {
+		visible = " AND " + visibleTo(userID)
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+libraryColumns+`, l.scan_started_at, l.scan_finished_at, COALESCE(l.scan_error, ''),
-		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NULL AND duplicate_of IS NULL),
+		(SELECT COUNT(*) FROM books b WHERE library_id = l.id AND missing_since IS NULL AND duplicate_of IS NULL`+visible+`),
 		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NOT NULL),
 		(SELECT COUNT(*) FROM scan_errors WHERE library_id = l.id),
 		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND format IN ('cbz', 'cbr', 'cb7', 'cbt', 'images') AND missing_since IS NULL AND duplicate_of IS NULL AND year IS NULL),

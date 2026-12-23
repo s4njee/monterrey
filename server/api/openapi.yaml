@@ -105,6 +105,9 @@ paths:
     post:
       operationId: join
       summary: Choose a password with an invite link, and sign in. Without a password it tells whose invite it is
+      description: >-
+        An invite for a new reader has no username: send the one they choose. When it's taken the
+        answer is 409, and the invite still works.
       security: []
       requestBody:
         required: true
@@ -115,14 +118,16 @@ paths:
               required: [invite]
               properties:
                 invite: { type: string, description: "What follows the # in the link" }
+                username: { type: string, description: "The new reader's; left out when the invite is for a reader there is" }
                 password: { type: string, minLength: 10 }
                 client: { type: string, enum: [web, device] }
                 deviceName: { type: string }
                 platform: { type: string }
       responses:
-        "200": { description: "Signed in, as from login; or {username} when no password was sent", content: { application/json: { schema: { type: object } } } }
+        "200": { description: "Signed in, as from login; or, when no password was sent, {username, new}: new is true and username empty when they choose a name", content: { application/json: { schema: { type: object } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error", description: The invite has expired or was used }
+        "409": { $ref: "#/components/responses/Error", description: The username is taken }
         "429": { $ref: "#/components/responses/Error" }
   /api/auth/register:
     post:
@@ -957,6 +962,7 @@ paths:
           content: { application/epub+zip: {}, application/vnd.comicbook+zip: {}, application/vnd.comicbook-rar: {}, application/pdf: {} }
         "206": { description: Partial content }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error", description: The account can't download books (canDownload) }
   /api/books/{id}/pages:
     get:
       operationId: listPages
@@ -1088,13 +1094,14 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [username, password]
-              properties:
-                username: { type: string }
-                password: { type: string }
-                isAdmin: { type: boolean }
-                libraryIds: { type: array, items: { type: integer }, description: Libraries the user can see; empty or missing = all }
+              allOf:
+                - type: object
+                  required: [username, password]
+                  properties:
+                    username: { type: string }
+                    password: { type: string }
+                    isAdmin: { type: boolean }
+                - $ref: "#/components/schemas/Access"
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -1102,17 +1109,18 @@ paths:
   /api/admin/users/{id}:
     patch:
       operationId: adminUpdateUser
-      summary: Update admin/disabled flags and library access (admin). Disabling revokes tokens.
+      summary: Update admin/disabled flags, and what a reader may do and see (admin). Disabling revokes tokens. What's left out stays.
       parameters: [{ $ref: "#/components/parameters/IntID" }]
       requestBody:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                isAdmin: { type: boolean }
-                disabled: { type: boolean }
-                libraryIds: { type: array, items: { type: integer }, description: Empty = all libraries }
+              allOf:
+                - type: object
+                  properties:
+                    isAdmin: { type: boolean }
+                    disabled: { type: boolean }
+                - $ref: "#/components/schemas/Access"
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
         "409": { description: Would leave no admin }
@@ -1138,12 +1146,55 @@ paths:
   /api/admin/users/{id}/invite:
     post:
       operationId: adminInvite
-      summary: Make a link where a reader chooses their password. It works once, for 14 days, and replaces the last one
+      summary: Make a link where a reader chooses their password. It works once, and replaces the last one (admin)
       parameters: [{ $ref: "#/components/parameters/IntID" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { days: { type: integer, minimum: 1, maximum: 90, default: 14 } } }
       responses:
         "201":
           description: The link's path; add the server's address
           content: { application/json: { schema: { type: object, properties: { invite: { type: string }, expiresAt: { type: integer } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/invites:
+    get:
+      operationId: adminInvites
+      summary: Invites for new readers that nobody has used and haven't expired (admin)
+      responses:
+        "200": { description: Newest first, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Invite" } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: adminAddInvite
+      summary: Make a link where someone chooses a username and password and becomes a reader (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    note: { type: string, maxLength: 200, description: Who it's for; only admins see it }
+                    days: { type: integer, minimum: 1, maximum: 90, default: 14 }
+                - $ref: "#/components/schemas/Access"
+      responses:
+        "201":
+          description: The invite, and its link's path, which isn't given again. Add the server's address
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Invite"
+                  - { type: object, properties: { invite: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/admin/invites/{id}:
+    delete:
+      operationId: adminRemoveInvite
+      summary: Withdraw an invite for a new reader (admin)
+      parameters: [{ $ref: "#/components/parameters/IntID" }]
+      responses:
+        "204": { description: Withdrawn }
         "404": { $ref: "#/components/responses/Error" }
   /api/admin/kavita:
     post:
@@ -1462,7 +1513,7 @@ paths:
   /api/admin/uploads:
     post:
       operationId: adminUploadBook
-      summary: Upload and index an EPUB, CBZ or PDF (admin)
+      summary: Upload and index an EPUB, CBZ or PDF (canUpload)
       description: Accepts files up to 512 MiB. The new book is available when the request completes.
       parameters:
         - name: filename
@@ -1495,7 +1546,7 @@ paths:
         "507": { description: The server's disk is short of space (MONTERREY_MIN_FREE), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     get:
       operationId: adminListUploads
-      summary: Your unfinished uploads in parts (admin)
+      summary: Your unfinished uploads in parts (canUpload)
       description: Uploads that nobody continues for a week are removed.
       responses:
         "200":
@@ -1512,7 +1563,7 @@ paths:
   /api/admin/uploads/parts:
     post:
       operationId: adminStartUpload
-      summary: Start sending a book in parts, or go on with one (admin)
+      summary: Start sending a book in parts, or go on with one (canUpload)
       description: >-
         Then PATCH its parts in order and POST to finish it. Naming the same key, filename and size again returns the
         unfinished upload, so it goes on where it stopped.
@@ -1527,7 +1578,7 @@ paths:
                 filename: { type: string }
                 size: { type: integer, description: At most 8 GiB }
                 key: { type: string, description: Tells the sender's files apart }
-                replaces: { type: string, description: An uploaded book whose file this takes the place of }
+                replaces: { type: string, description: An uploaded book whose file this takes the place of (admin) }
       responses:
         "200": { $ref: "#/components/responses/Upload" }
         "400": { $ref: "#/components/responses/Error" }
@@ -1540,13 +1591,13 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
     get:
       operationId: adminGetUpload
-      summary: How much of an upload has arrived (admin)
+      summary: How much of an upload has arrived (canUpload)
       responses:
         "200": { $ref: "#/components/responses/Upload" }
         "404": { $ref: "#/components/responses/Error" }
     patch:
       operationId: adminUploadPart
-      summary: Send the next part (admin)
+      summary: Send the next part (canUpload)
       description: What arrives before a connection drops is kept.
       parameters:
         - { name: Upload-Offset, in: header, required: true, schema: { type: integer }, description: Where in the file the part starts }
@@ -1567,7 +1618,7 @@ paths:
         "507": { $ref: "#/components/responses/Error" }
     delete:
       operationId: adminCancelUpload
-      summary: Cancel an upload and remove what arrived (admin)
+      summary: Cancel an upload and remove what arrived (canUpload)
       responses:
         "204": { description: Removed }
         "404": { $ref: "#/components/responses/Error" }
@@ -1576,7 +1627,7 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
     post:
       operationId: adminFinishUpload
-      summary: Check a whole file and add it to Uploads (admin)
+      summary: Check a whole file and add it to Uploads (canUpload)
       description: Can be asked again, and answers the same.
       responses:
         "201":
@@ -2034,7 +2085,7 @@ paths:
   /api/admin/books:
     patch:
       operationId: adminEditBooks
-      summary: "Edit the details of books or a whole series, and lock what was edited against scans"
+      summary: "Edit the details of books or a whole series, and lock what was edited against scans (canEdit)"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BookEdit" } } } }
       responses:
         "200": { description: "How many were changed", content: { application/json: { schema: { type: object, properties: { books: { type: integer } } } } } }
@@ -2074,7 +2125,7 @@ paths:
   /api/admin/books/{id}:
     get:
       operationId: adminBookDetails
-      summary: "What can be edited about a book, and what is locked"
+      summary: "What can be edited about a book, and what is locked (canEdit). path and uploaded are for admins"
       parameters:
         - { $ref: "#/components/parameters/BookID" }
       responses:
@@ -2107,7 +2158,7 @@ paths:
   /api/admin/books/{id}/cover:
     put:
       operationId: adminSetCover
-      summary: "Choose a cover: a comic's page, a source's cover, or the picture in the body"
+      summary: "Choose a cover: a comic's page, a source's cover, or the picture in the body (canEdit)"
       parameters:
         - { $ref: "#/components/parameters/BookID" }
         - { name: page, in: query, schema: { type: integer }, description: "A page of the comic, from 1" }
@@ -2128,7 +2179,7 @@ paths:
   /api/admin/series/{id}:
     patch:
       operationId: adminEditSeries
-      summary: "Edit a series' record; taking another series' name puts the two together"
+      summary: "Edit a series' record (canEdit); taking another series' name puts the two together"
       parameters:
         - { $ref: "#/components/parameters/BookID" }
       requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, description: { type: string }, direction: { type: string, enum: [ltr, rtl, ""] }, cover: { type: string, description: A book of the series } } } } } }
@@ -2145,7 +2196,7 @@ paths:
   /api/admin/sources:
     get:
       operationId: adminSources
-      summary: "Online sources of books' details, and what each is sent"
+      summary: "Online sources of books' details, and what each is sent (canEdit)"
       responses:
         "200": { description: "Sources", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Source" } } } } }
   /api/admin/sources/{name}:
@@ -2162,7 +2213,7 @@ paths:
   /api/admin/sources/{name}/search:
     get:
       operationId: adminSearchSource
-      summary: "Look for a book in a source"
+      summary: "Look for a book in a source (canEdit)"
       parameters:
         - { name: name, in: path, required: true, schema: { type: string } }
         - { name: q, in: query, schema: { type: string } }
@@ -2175,7 +2226,7 @@ paths:
   /api/admin/sources/{name}/matches/{id}:
     get:
       operationId: adminSourceMatch
-      summary: "All a source knows about a match"
+      summary: "All a source knows about a match (canEdit)"
       parameters:
         - { name: name, in: path, required: true, schema: { type: string } }
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2187,7 +2238,7 @@ paths:
   /api/admin/sources/{name}/matches/{id}/cover:
     get:
       operationId: adminSourceCover
-      summary: "A match's cover, fetched by the server"
+      summary: "A match's cover, fetched by the server (canEdit)"
       parameters:
         - { name: name, in: path, required: true, schema: { type: string } }
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2460,16 +2511,41 @@ components:
     Error:
       type: object
       properties: { error: { type: string } }
-    User:
+    Access:
       type: object
+      description: What a reader may do and see. An admin may do everything, and has no age limit
       properties:
-        id: { type: integer }
-        username: { type: string }
-        isAdmin: { type: boolean }
-        disabled: { type: boolean }
-        createdAt: { type: integer }
-        libraryIds: { type: array, items: { type: integer } }
-        invited: { type: boolean, description: They haven't chosen a password yet }
+        libraryIds: { type: array, items: { type: integer }, description: Libraries they can see; empty = all }
+        canDownload:
+          type: boolean
+          default: true
+          description: >-
+            Take a book's file. Without it files answer 403, except a PDF's at
+            /api/books/{id}/file, which readers draw its pages from
+        canUpload: { type: boolean, default: false, description: Add books to Uploads }
+        canEdit: { type: boolean, default: false, description: "Edit the details and covers of books and series, and look them up in sources" }
+        maxAge: { type: integer, nullable: true, minimum: 0, maximum: 21, description: Books rated for older readers than this are hidden; null = no limit }
+        hideUnrated: { type: boolean, default: true, description: "With maxAge, also hide books that have no age rating, or one that isn't understood" }
+    Invite:
+      allOf:
+        - type: object
+          properties:
+            id: { type: integer }
+            note: { type: string }
+            createdAt: { type: integer }
+            expiresAt: { type: integer }
+        - $ref: "#/components/schemas/Access"
+    User:
+      allOf:
+        - type: object
+          properties:
+            id: { type: integer }
+            username: { type: string }
+            isAdmin: { type: boolean }
+            disabled: { type: boolean }
+            createdAt: { type: integer }
+            invited: { type: boolean, description: They haven't chosen a password yet }
+        - $ref: "#/components/schemas/Access"
     KavitaReaderTo:
       type: object
       description: One of these

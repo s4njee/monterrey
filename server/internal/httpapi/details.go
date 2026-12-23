@@ -77,6 +77,18 @@ func (a *api) adminEditBooks(w http.ResponseWriter, r *http.Request) {
 		for _, b := range books {
 			req.Books = append(req.Books, b.ID)
 		}
+	} else if u := currentUser(r); !u.IsAdmin { // only books they can see
+		seen, err := a.Store.BooksForUser(r.Context(), u.ID, req.Books)
+		if err != nil {
+			a.internal(w, r, err)
+			return
+		}
+		for _, id := range req.Books {
+			if seen[id] == nil {
+				writeError(w, http.StatusNotFound, "not found")
+				return
+			}
+		}
 	}
 	unlock := []string{}
 	covers := false
@@ -127,7 +139,8 @@ func (a *api) resetCover(r *http.Request, b *store.BookWithState) error {
 	return a.Scanner.ResetCover(r.Context(), b.Book, file)
 }
 
-// adminBookDetails is everything about a book an admin can edit, and what's locked.
+// adminBookDetails is everything about a book that can be edited, and what's locked. Where
+// its file is, and whether it can be replaced or deleted, are for admins.
 func (a *api) adminBookDetails(w http.ResponseWriter, r *http.Request) {
 	b, ok := a.loadBook(w, r)
 	if !ok {
@@ -142,9 +155,12 @@ func (a *api) adminBookDetails(w http.ResponseWriter, r *http.Request) {
 	if fields == nil {
 		fields = []string{}
 	}
-	root, uploads := a.Scanner.UploadRoot()
-	writeJSON(w, http.StatusOK, map[string]any{"details": b.Details(), "locked": fields, "comic": comicFormat(b.Format),
-		"pages": len(b.Pages), "path": b.RelPath, "uploaded": uploads && b.LibraryID == root.ID && b.Part == ""})
+	out := map[string]any{"details": b.Details(), "locked": fields, "comic": comicFormat(b.Format), "pages": len(b.Pages)}
+	if currentUser(r).IsAdmin {
+		root, uploads := a.Scanner.UploadRoot()
+		out["path"], out["uploaded"] = b.RelPath, uploads && b.LibraryID == root.ID && b.Part == ""
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 const maxCoverBytes = 20 << 20
@@ -272,7 +288,11 @@ func (a *api) uploadErrors(w http.ResponseWriter, r *http.Request, err error) bo
 	case errors.As(err, &tooLarge):
 		writeError(w, http.StatusRequestEntityTooLarge, "files must be 512 MiB or smaller")
 	case errors.As(err, &duplicate):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error(), "book": duplicate.Book})
+		answer := map[string]string{"error": err.Error()}
+		if _, err := a.Store.BookForUser(r.Context(), currentUser(r).ID, duplicate.Book); err == nil || currentUser(r).IsAdmin {
+			answer["book"] = duplicate.Book
+		}
+		writeJSON(w, http.StatusConflict, answer)
 	case errors.Is(err, library.ErrUploadDuplicate), errors.Is(err, library.ErrUploadConflict),
 		errors.Is(err, library.ErrNotUploaded), errors.Is(err, library.ErrSharedFile):
 		writeError(w, http.StatusConflict, err.Error())

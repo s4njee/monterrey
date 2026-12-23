@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, bookPath, type BookSummary, type ShelfStatus } from '../api'
 import { desktop, downloadBooks } from '../platform'
 import { eachOf } from '../personal'
+import { useMay } from '../access'
 import { AddTo } from './AddTo'
 import { EditDetails } from './EditDetails'
 import extra from '../pages/library.module.css'
@@ -9,12 +10,11 @@ import extra from '../pages/library.module.css'
 const marks: [ShelfStatus | '', string][] = [['finished', 'Finished'], ['reading', 'Reading'], ['want', 'Want to read'], ['stopped', 'Stopped reading'], ['', 'Not started']]
 
 /** What can be done with the books chosen on a shelf (B10.7). */
-export function SelectionBar({ books, shown, collection, admin, choose, changed, close }: {
+export function SelectionBar({ books, shown, collection, choose, changed, close }: {
   books: BookSummary[]
   /** Every book on the shelf now, for Select all. */
   shown: BookSummary[]
   collection?: string
-  admin?: boolean
   choose: (books: BookSummary[]) => void
   changed: (message: string) => void
   close: () => void
@@ -23,6 +23,7 @@ export function SelectionBar({ books, shown, collection, admin, choose, changed,
   const [editing, setEditing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const may = useMay()
   const ids = books.map((b) => b.id)
   const none = busy || !ids.length
   const what = `${ids.length} ${ids.length === 1 ? 'book' : 'books'}`
@@ -48,12 +49,12 @@ export function SelectionBar({ books, shown, collection, admin, choose, changed,
     {collection && button('Remove from collection', () => {
       void run(() => eachOf(ids, (id) => api('PUT', `${bookPath(id)}/collection`, { name: collection, deleted: true, updatedAt: Date.now() })), `${what} removed from ${collection}.`)
     })}
-    {button('Download', () => {
+    {may.download && button('Download', () => {
       if (desktop) void run(() => downloadBooks(ids))
       else location.assign(`/api/books/zip?${new URLSearchParams(ids.map((id) => ['book', id]))}`)
     })}
-    {admin && button('Edit details…', () => setEditing(true))}
-    {admin && button('Hide', () => {
+    {may.edit && button('Edit details…', () => setEditing(true))}
+    {may.admin && button('Hide', () => {
       if (confirm(`Hide ${what} from everyone's library? The files stay, and you can show them again in Admin.`)) {
         void run(() => api('POST', '/api/admin/books/hide', { books: ids, hidden: true }), `${what} hidden.`)
       }

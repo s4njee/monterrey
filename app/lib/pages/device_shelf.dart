@@ -159,7 +159,7 @@ class _DeviceShelfPageState extends State<DeviceShelfPage> {
                           switch (_admin) {
                             _ when !signedIn => 'Your place, highlights and notes in these books stay on this device.',
                             true => 'These books aren’t in your library. Add them, and your place, highlights and notes go with them.',
-                            false => 'These books aren’t in your library. Only an administrator can add books to the server, so they stay on this device.',
+                            false => 'These books aren’t in your library. Your account can’t add books to the server, so they stay on this device.',
                             null => '',
                           },
                           key: const ValueKey('where these are'),

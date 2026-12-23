@@ -28,7 +28,7 @@ use crate::api::{Core, Response};
 use crate::discovery::Discovery;
 use crate::model::{Book, Kind};
 use crate::profile::{BLOCKED, Profile, ProfileFile};
-use crate::remote::{Client, Error, address_label, device_name, platform, server_address};
+use crate::remote::{Client, Error, address_label, device_name, invite_link, platform, server_address};
 use crate::store::{List, UserItem};
 use crate::util::{fingerprint, now_ms, sort_title};
 
@@ -1252,6 +1252,60 @@ impl Core {
             Err(Error::Status(s, m)) => return Response::error(s, &m),
             Err(e) => return Response::error(502, &e.message()),
         };
+        self.signed_in(&reply, &body, address, away, used, device)
+    }
+
+    /// Follows an invite link (B14.2). Without a password it tells whose invite it is;
+    /// with one, it sets the password, or makes the new reader, and signs this computer in.
+    pub(crate) fn join(&self, body: Value) -> Response {
+        let Some((address, invite)) = invite_link(body["link"].as_str().unwrap_or("")) else {
+            return Response::error(
+                400,
+                "That isn't an invite link. Copy all of it, up to the end of the letters after the #.",
+            );
+        };
+        let address = match server_address(address) {
+            Ok(a) => a,
+            Err(e) => return Response::error(400, &e),
+        };
+        let password = body["password"].as_str().unwrap_or("");
+        let device = device_name();
+        let mut ask = json!({"invite": invite});
+        if !password.is_empty() {
+            ask = json!({
+                "invite": invite, "username": body["username"].as_str().unwrap_or("").trim(), "password": password,
+                "client": "device", "deviceName": device, "platform": platform(),
+            });
+        }
+        let reply = match Client::new(&address, None).json("POST", "/api/auth/join", Some(&ask)) {
+            Ok(r) => r,
+            // An address that isn't a server, or one from before invites, knows nothing of them.
+            Err(Error::Status(404 | 405, m)) if !m.contains("invite") => {
+                return Response::error(422, "That address isn't a Monterrey server, or it's too old for invites.");
+            }
+            Err(Error::Status(s, m)) => return Response::error(s, &m),
+            Err(e) => return Response::error(502, &e.message()),
+        };
+        if password.is_empty() {
+            return Response::json(&json!({
+                "username": reply["username"], "new": reply["new"] == true, "label": address_label(&address),
+            }))
+            .no_store();
+        }
+        self.signed_in(&reply, &body, address.clone(), None, address, device)
+    }
+
+    /// Keeps the account a sign-in answered with, and loads its library. `used` is which of
+    /// the addresses answered.
+    fn signed_in(
+        &self,
+        reply: &Value,
+        body: &Value,
+        address: String,
+        away: Option<String>,
+        used: String,
+        device: String,
+    ) -> Response {
         let Some(token) = reply["token"].as_str().filter(|t| !t.is_empty()).map(String::from) else {
             return Response::error(502, "The server didn't return a device token. Is it up to date?");
         };
@@ -1259,7 +1313,7 @@ impl Core {
         let account = Account {
             name: name.unwrap_or_else(|| address_label(&address)),
             url: address,
-            username: reply["user"]["username"].as_str().unwrap_or(&username).to_string(),
+            username: reply["user"]["username"].as_str().or(body["username"].as_str()).unwrap_or("").to_string(),
             user_id: reply["user"]["id"].as_i64().unwrap_or(0),
             device_id: reply["device"]["id"].as_i64().unwrap_or(0),
             device_name: device,

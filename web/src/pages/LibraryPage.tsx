@@ -160,7 +160,7 @@ export type Source = { value: string; label: string }
  * `emptyLibrary` replaces the shelves when there are no books at all (Monterrey Desktop's welcome).
  * `sources` adds a filter by where books are (Monterrey Desktop signed in to a server).
  */
-export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '', localFolders, onFolderChange, coverWidth, setCoverWidth, admin }: {
+export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '', localFolders, onFolderChange, coverWidth, setCoverWidth }: {
   headerActions: ReactNode
   emptyLibrary?: ReactNode
   sources?: Source[]
@@ -169,7 +169,6 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
   onFolderChange?: (folder: string) => void
   coverWidth: number
   setCoverWidth: (width: number) => void
-  admin?: boolean
 }) {
   const [filters, setFilters] = useState(() => {
     const read = readFilters()
@@ -550,7 +549,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
         </div>}
       </>
     ) : !folder && emptyLibrary && home?.total === 0 && !isSearching ? emptyLibrary : others ?? <p className={styles.shelfStatus}>{emptyText}</p>)}
-    {chosen && !collectionIndex && data && <SelectionBar books={[...chosen.values()]} shown={data.items} collection={filters.collection} admin={admin}
+    {chosen && !collectionIndex && data && <SelectionBar books={[...chosen.values()]} shown={data.items} collection={filters.collection}
       choose={(books) => setChosen(new Map(books.map((b) => [b.id, b])))} changed={changed} close={() => setChosen(undefined)} />}
     </>}
   </>

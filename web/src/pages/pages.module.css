@@ -485,6 +485,9 @@ button.avatar {
   .table td:nth-child(2) {
     display: none;
   }
+  .table .rowActions {
+    white-space: normal;
+  }
 }
 
 /* Library and book detail */
@@ -693,7 +696,8 @@ button.avatar {
 .serverForm p {
   margin: 0;
 }
-.serverForm .primary {
+.serverForm .primary,
+.serverForm > .linkButton {
   align-self: flex-start;
 }
 .serverSection {
@@ -1181,7 +1185,7 @@ a.primaryButton {
 .moveTo input,
 .moveTo select {
   padding: 6px 8px;
-  border: 1px solid var(--color-hairline);
+  border: 1px solid var(--color-line);
   border-radius: 6px;
   background: var(--color-surface);
   color: inherit;
@@ -1228,4 +1232,41 @@ a.secondaryButton {
 }
 .logFields {
   color: var(--color-text-secondary);
+}
+
+/* What a reader may do and see (B14.2). */
+.accessForm,
+.accessFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s16);
+}
+.accessForm {
+  margin-top: var(--space-s16);
+}
+.accessForm p {
+  margin: 0;
+}
+.accessForm .inlineForm {
+  margin-top: 0;
+}
+.accessForm .inlineForm input:not([type='checkbox']) {
+  flex: 0 1 300px;
+}
+.accessForm .rowActions {
+  text-align: left;
+}
+.inviteList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 400 14px var(--font-sans);
+}
+.inviteList li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s6) var(--space-s16);
+  justify-content: space-between;
+  padding: var(--space-s10) 0;
+  border-bottom: 1px solid var(--color-line);
 }
