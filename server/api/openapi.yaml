@@ -369,6 +369,126 @@ paths:
                   device: { $ref: "#/components/schemas/Device" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/me/private:
+    get:
+      operationId: privateShelves
+      summary: Whether the reader keeps books private, and whether they're unlocked here
+      description: |
+        Private books and libraries are left out of home, lists, search, browsing, history, statistics
+        and the OPDS catalog until this session gives the PIN, and again 30 minutes after its last
+        request. A private book still opens by its id, and `/api/sync` still sends its changes. The app
+        and the desktop program are told what is private even while locked, and get everything from a
+        request with the header `X-Monterrey-Private: include`, for the copy they keep for offline use.
+        Tokens for scripts can't use these routes (403) and never list private books.
+      responses:
+        "200":
+          description: The state of the reader's private shelves
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PrivateShelves" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setPrivatePIN
+      summary: Turn private shelves on with a PIN, or change it
+      description: Changing it needs the current PIN or the account's password. They're then unlocked here.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [new]
+              properties:
+                new: { type: string, minLength: 4, maxLength: 32 }
+                pin: { type: string, description: The current PIN }
+                password: { type: string, description: "The account's password, in place of the PIN" }
+      responses:
+        "200":
+          description: The state of the reader's private shelves
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PrivateShelves" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: markPrivate
+      summary: Make books and libraries private, or show them again
+      description: Needs a PIN (409 without one). Showing them again needs them unlocked (403).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [private]
+              properties:
+                private: { type: boolean }
+                books: { type: array, items: { type: string } }
+                libraries: { type: array, items: { type: integer } }
+      responses:
+        "200":
+          description: The state of the reader's private shelves
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PrivateShelves" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/me/private/unlock:
+    post:
+      operationId: unlockPrivate
+      summary: Show what's private in this session, given the PIN or the account's password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrivatePIN"
+      responses:
+        "200":
+          description: The state of the reader's private shelves
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PrivateShelves" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/me/private/lock:
+    post:
+      operationId: lockPrivate
+      summary: Hide what's private from this session again
+      responses:
+        "200":
+          description: The state of the reader's private shelves
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PrivateShelves" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/me/private/off:
+    post:
+      operationId: turnOffPrivate
+      summary: Forget the PIN and show everything again
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrivatePIN"
+      responses:
+        "200":
+          description: The state of the reader's private shelves
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PrivateShelves" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /api/me/opds-tokens:
     post:
       operationId: createCatalogToken
@@ -2621,6 +2741,26 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
   schemas:
+    PrivatePIN:
+      type: object
+      description: The PIN, or the account's password when it's forgotten
+      properties:
+        pin: { type: string }
+        password: { type: string }
+    PrivateShelves:
+      type: object
+      required: [on, unlocked]
+      properties:
+        on: { type: boolean, description: Whether the reader has a PIN }
+        unlocked: { type: boolean }
+        books:
+          type: array
+          items: { type: string }
+          description: Ids of private books. Left out for a browser while locked.
+        libraries:
+          type: array
+          items: { type: integer }
+          description: Ids of private libraries. Left out for a browser while locked.
     Upload:
       type: object
       required: [id, filename, size, received]

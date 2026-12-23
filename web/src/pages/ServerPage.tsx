@@ -11,6 +11,7 @@ import {
   signOut, signOutDevice, stopBrowserSignIn, syncNow, type DownloadProgress, type DownloadQueue, type FoundServer, type ServerStatus,
 } from '../platform'
 import { DevicesTable } from './DevicesTable'
+import { PrivateSection } from '../components/PrivateShelves'
 import { PasswordForm } from './PasswordForm'
 import { CodeField } from './SignInSection'
 import styles from './pages.module.css'
@@ -582,6 +583,7 @@ function AccountSecurity({ username, onChange, onSignedOut }: {
           </button>
         </div>}
     </section>
+    <div className={styles.serverSection}><PrivateSection /></div>
     <section className={styles.serverSection} aria-labelledby="server-devices">
       <h3 id="server-devices" className="t-section-title">Your devices</h3>
       <p className={`t-caption ${styles.tertiary}`}>

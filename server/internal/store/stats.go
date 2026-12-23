@@ -150,7 +150,7 @@ func (s *Store) Stats(ctx context.Context, userID int64, year int, today string,
 		}
 	}
 	rows, err = s.DB.QueryContext(ctx, `SELECT b.authors, SUM(r.seconds) FROM reading_sessions r JOIN books b ON b.id = r.book_id
-		WHERE r.user_id = ? AND r.day LIKE ? GROUP BY b.id`, userID, time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC).Format("2006")+"-%")
+		WHERE r.user_id = ? AND r.day LIKE ? AND `+unlessPrivate(ctx)+` GROUP BY b.id`, userID, time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC).Format("2006")+"-%")
 	if err != nil {
 		return nil, err
 	}
@@ -195,7 +195,7 @@ func (s *Store) Stats(ctx context.Context, userID int64, year int, today string,
 // FinishedBooks lists the readings a user finished, latest first.
 func (s *Store) FinishedBooks(ctx context.Context, userID int64) ([]FinishedBook, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT b.id, b.title, b.authors, i.payload FROM sync_items i JOIN books b ON b.id = i.book_id
-		WHERE i.user_id = ? AND i.kind = 'reading' AND json_extract(i.payload, '$.deleted') IS NOT 1 AND json_extract(i.payload, '$.finishedAt') > 0
+		WHERE i.user_id = ? AND i.kind = 'reading' AND json_extract(i.payload, '$.deleted') IS NOT 1 AND json_extract(i.payload, '$.finishedAt') > 0 AND `+unlessPrivate(ctx)+`
 		ORDER BY json_extract(i.payload, '$.finishedAt') DESC, i.seq DESC`, userID)
 	if err != nil {
 		return nil, err
@@ -227,7 +227,7 @@ func (s *Store) FinishedBooks(ctx context.Context, userID int64) ([]FinishedBook
 func (s *Store) SessionRows(ctx context.Context, userID int64) ([]SessionRow, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT r.day, r.book_id, COALESCE(b.title, ''), COALESCE((SELECT group_concat(json_extract(a.value, '$.name'), '; ')
 		FROM json_each(b.authors) a), ''), SUM(r.seconds), SUM(r.pages) FROM reading_sessions r LEFT JOIN books b ON b.id = r.book_id
-		WHERE r.user_id = ? GROUP BY r.day, r.book_id ORDER BY r.day, 3`, userID)
+		WHERE r.user_id = ? AND `+unlessPrivate(ctx)+` GROUP BY r.day, r.book_id ORDER BY r.day, 3`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +289,7 @@ func (s *Store) ReadingHistory(ctx context.Context, userID int64, all bool) ([]H
 	at := map[string]int{}
 	rows, err := s.DB.QueryContext(ctx, `SELECT b.id, b.title, b.authors, b.identifiers, COALESCE(b.publisher, ''), COALESCE(b.page_count, 0), b.year, b.added_at, COALESCE(ub.status, '')
 		FROM books b LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ?
-		WHERE b.missing_since IS NULL AND `+visibleTo(userID)+` AND (? OR ub.status IS NOT NULL OR EXISTS (SELECT 1 FROM sync_items i
+		WHERE b.missing_since IS NULL AND `+listed(ctx, userID)+` AND (? OR ub.status IS NOT NULL OR EXISTS (SELECT 1 FROM sync_items i
 			WHERE i.user_id = ? AND i.book_id = b.id AND i.kind IN ('review', 'reading') AND json_extract(i.payload, '$.deleted') IS NOT 1))
 		ORDER BY b.sort_title, b.id`, userID, all, userID)
 	if err != nil {

@@ -81,6 +81,9 @@ func (a *api) requireUser(next http.Handler, access int) http.Handler {
 			return
 		}
 		ctx := context.WithValue(context.WithValue(r.Context(), userKey, u), tokenKey, tok)
+		if !a.showsPrivate(r, tok) {
+			ctx = store.Locked(ctx, u.ID)
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

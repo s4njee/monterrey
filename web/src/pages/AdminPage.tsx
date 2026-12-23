@@ -21,6 +21,7 @@ import { LibrariesSection } from './LibrariesSection'
 import { LibraryCare } from './LibraryCare'
 import { every } from './taskText'
 import { ReadersSection } from './ReadersSection'
+import { PrivateSection } from '../components/PrivateShelves'
 import { SignInSection } from './SignInSection'
 import styles from './pages.module.css'
 
@@ -279,6 +280,7 @@ export function AdminPage({ me }: { me: User }) {
         setMessage(text)
         reload()
       }} />
+      <PrivateSection />
 
       <CatalogAccess download={mayDo(me).download} onCreate={reload} />
       <ScriptTokens onCreate={reload} />

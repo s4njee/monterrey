@@ -190,11 +190,15 @@ func (s *Store) PutUserItem(ctx context.Context, userID int64, item UserItem) (U
 	return item, err
 }
 
-// BooksForUser returns the books of ids the user can see, by id.
+// BooksForUser returns the books of ids the user is shown, by id.
 func (s *Store) BooksForUser(ctx context.Context, userID int64, ids []string) (map[string]*BookWithState, error) {
 	out := map[string]*BookWithState{}
+	hidden, err := s.LockedAway(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	for _, id := range ids {
-		if out[id] != nil || id == "" {
+		if out[id] != nil || id == "" || hidden[id] {
 			continue
 		}
 		b, err := s.BookForUser(ctx, userID, id)
@@ -250,7 +254,7 @@ func (s *Store) OnDeck(ctx context.Context, userID int64, limit int) ([]BookWith
 
 // seriesStates lists a series' books in reading order with only their ids and states.
 func (s *Store) seriesStates(ctx context.Context, userID int64, seriesID string) ([]BookWithState, error) {
-	where, args := listWhere(ListOptions{UserID: userID, SeriesID: seriesID})
+	where, args := listWhere(ctx, ListOptions{UserID: userID, SeriesID: seriesID})
 	rows, err := s.DB.QueryContext(ctx, `SELECT b.id, COALESCE(ub.status, ''), ub.last_opened_at FROM books b
 		LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ? WHERE `+strings.Join(where, " AND ")+` ORDER BY `+seriesOrder, args...)
 	if err != nil {
@@ -279,7 +283,7 @@ func (s *Store) newBooks(ctx context.Context, userID int64, x *Series) error {
 	if x.LastOpenedAt == nil {
 		return nil
 	}
-	where, args := listWhere(ListOptions{UserID: userID, SeriesID: x.ID})
+	where, args := listWhere(ctx, ListOptions{UserID: userID, SeriesID: x.ID})
 	where = append(where, `b.added_at > MAX(?, COALESCE((SELECT seen_at FROM series_seen WHERE user_id = ? AND series_id = b.series_id), 0))`,
 		`ub.last_opened_at IS NULL`, `ub.status IS NULL`)
 	args = append(args, *x.LastOpenedAt, userID)

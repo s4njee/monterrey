@@ -18,7 +18,7 @@ const apiTokenPrefix = "cafe_"
 // be turned into a longer-lasting way in.
 var signInOnly = []string{
 	"/api/auth/", "/api/me/password", "/api/me/sign-in", "/api/me/two-factor", "/api/me/identities",
-	"/api/me/devices", "/api/me/opds-tokens", "/api/me/api-tokens",
+	"/api/me/devices", "/api/me/opds-tokens", "/api/me/api-tokens", "/api/me/private",
 	"/api/admin/users", "/api/admin/invites", "/api/admin/kavita",
 }
 

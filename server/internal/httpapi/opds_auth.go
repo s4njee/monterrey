@@ -144,7 +144,7 @@ func (a *api) requireOPDS(next http.Handler) http.Handler {
 			opdsUnauthorized(w)
 		}
 		if u != nil {
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), userKey, u)))
+			next.ServeHTTP(w, r.WithContext(store.Locked(context.WithValue(r.Context(), userKey, u), u.ID)))
 		}
 	})
 }
