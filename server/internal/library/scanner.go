@@ -557,7 +557,8 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress
 			}
 			return nil
 		}
-		if e, ok := knownErrs[rel]; ok && e.Size == size && e.MTime == mtime && !(calibre && e.Error == noCalibre) {
+		if e, ok := knownErrs[rel]; ok && e.Size == size && e.MTime == mtime && !(calibre && e.Error == noCalibre) &&
+			!strings.Contains(e.Error, oldEncoding) {
 			stats.Unchanged++ // still broken; don't retry until it changes
 			return nil
 		}

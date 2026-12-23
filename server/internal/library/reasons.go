@@ -18,6 +18,9 @@ const (
 	protected = "The book is protected by DRM, and Cafe doesn't open protected books. Add a copy without DRM."
 	// noCalibre is told apart from other reasons, since installing Calibre is worth a retry.
 	noCalibre = "Kindle and FB2 books need Calibre on the server, which turns them into EPUBs. Install it, or add an EPUB instead (deploy.md, “Kindle and FB2 books”)."
+	// oldEncoding was in the reason for EPUBs whose details aren't in UTF-8, before Cafe
+	// read them. Files refused for it get another try.
+	oldEncoding = "CharsetReader is nil"
 )
 
 // scanReason says why a file can't be listed, in words for the person running
