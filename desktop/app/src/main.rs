@@ -185,7 +185,11 @@ fn main() {
                 Box::new(secrets)
             };
             let core = Arc::new(Core::with_secrets(Store::open(data, cache), secrets));
-            app.manage(Windows::load(core.store.profile().clone()));
+            let windows = Windows::load(core.store.profile().clone());
+            if core.addresses_moved {
+                windows.forget_catalog_pages();
+            }
+            app.manage(windows);
             app.manage(core.clone());
             #[cfg(feature = "pdf-spike")]
             if let Some(probe) = pdf_spike::Probe::from_env()? {

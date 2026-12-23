@@ -175,3 +175,25 @@ a.rowTitle:hover {
 .related {
   margin-block-start: 4px;
 }
+
+.logo {
+  max-inline-size: 180px;
+  max-block-size: 72px;
+  object-fit: contain;
+  justify-self: start;
+}
+
+.rowActions {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.row > .rowEdit {
+  flex: 1;
+}
+
+.rowEdit .form {
+  margin-block: 12px 0;
+}

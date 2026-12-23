@@ -410,7 +410,7 @@ fn signed_in_catalogs_browse_download_and_work_offline() {
     let (status, list) = call(&core, "DELETE", &format!("/api/local/catalogs/{id}"), "", Value::Null);
     assert_eq!(status, 200);
     assert!(list["catalogs"].as_array().unwrap().is_empty());
-    assert!(core.opds.password(&id).is_none());
+    assert!(core.opds.secret(&Opds::key(&id)).is_none());
     assert!(!pages_dir(&core.store).join(&id).exists());
 }
 
@@ -432,7 +432,312 @@ fn without_a_keychain_the_password_lasts_until_quit() {
     let opds = Opds::new(Arc::new(NoKeychain));
     let warning = opds.keep_password("a1", Some("pa55")).unwrap();
     assert!(warning.contains("until you quit"), "{warning}");
-    assert_eq!(opds.password("a1").as_deref(), Some("pa55"));
+    assert_eq!(opds.secret(&Opds::key("a1")).as_deref(), Some("pa55"));
     assert!(opds.keep_password("a1", None).is_none());
-    assert!(opds.password("a1").is_none());
+    assert!(opds.secret(&Opds::key("a1")).is_none());
+}
+
+// ---- Addresses that are secrets (B13.1) ---------------------------------------------------------
+
+const EPUB: &[u8] = include_bytes!("../../tests/fixtures/epub3.epub");
+
+/// Kavita's shape: the key is in every address, and other keys aren't found.
+fn kavita(key: Arc<Mutex<String>>) -> TestServer {
+    serve(Box::new(move |request| {
+        let path = request.split_once('|').unwrap().0;
+        let key = key.lock().unwrap().clone();
+        let Some(rest) = path.strip_prefix(&format!("/api/opds/{key}")) else {
+            if path == format!("/api/image/cover?id=1&apiKey={key}") {
+                return (200, vec![("Content-Type", "image/jpeg".into())], Vec::new());
+            }
+            return (404, Vec::new(), Vec::new());
+        };
+        let feed = |body: String| (200, vec![("Content-Type", "application/atom+xml".into())], body.into_bytes());
+        match rest {
+            "" => feed(format!(
+                r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>Kavita</title>
+                <link rel="search" type="application/atom+xml" href="/api/opds/{key}/series?query={{searchTerms}}"/>
+                <entry><id>1</id><title>All series</title>
+                <link rel="subsection" type="application/atom+xml;profile=opds-catalog" href="/api/opds/{key}/series"/></entry></feed>"#
+            )),
+            _ if rest.starts_with("/series") => feed(format!(
+                r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>Series</title><entry><id>/api/opds/{key}/1</id><title>Persuasion</title>
+                <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/cover?id=1&amp;apiKey={key}"/>
+                <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/api/opds/{key}/download/1.epub"/></entry></feed>"#
+            )),
+            "/download/1.epub" => (200, vec![("Content-Type", "application/epub+zip".into())], EPUB.to_vec()),
+            _ => (404, Vec::new(), Vec::new()),
+        }
+    }))
+}
+
+/// Every file under `dir` that has `text` in it.
+fn files_with(dir: &Path, text: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files_with(&path, text));
+        } else if fs::read(&path).unwrap().windows(text.len()).any(|w| w == text.as_bytes()) {
+            found.push(path);
+        }
+    }
+    found
+}
+
+const KEY: &str = "7c1f9a52-old";
+const NEW_KEY: &str = "e04b77d3-new";
+
+#[test]
+fn a_key_in_the_address_stays_in_the_keychain_and_can_change() {
+    let key = Arc::new(Mutex::new(KEY.to_string()));
+    let server = kavita(key.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Store::open(dir.path().join("profile"), dir.path().join("cache")));
+    let address = format!("{}/api/opds/{KEY}", server.url);
+    let (status, added) = call(&core, "POST", "/api/local/catalogs", "", json!({ "url": address, "name": "Comics" }));
+    assert_eq!(status, 200, "{added}");
+    let id = added["id"].as_str().unwrap().to_string();
+    let path = format!("/api/local/catalogs/{id}");
+
+    let (status, home) = call(&core, "GET", &format!("{path}/page"), "", Value::Null);
+    assert_eq!((status, &home["home"]), (200, &json!(true)), "{home}");
+    let shelf = home["navigation"][0]["href"].as_str().unwrap().to_string();
+    let (_, series) = call(&core, "GET", &format!("{path}/page"), &query(&[("url", &shelf)]), Value::Null);
+    let entry = &series["entries"][0];
+    assert_eq!(entry["title"], "Persuasion", "{series}");
+    let (_, found) = call(&core, "GET", &format!("{path}/search"), &query(&[("q", "austen")]), Value::Null);
+    assert_eq!(found["entries"][0]["title"], "Persuasion", "{found}");
+    let read = json!({ "href": entry["formats"][0]["href"], "kind": "epub", "title": "Persuasion" });
+    let (status, book) = call(&core, "POST", &format!("{path}/read"), "", read.clone());
+    assert_eq!(status, 200, "{book}");
+    let cover = query(&[("url", entry["cover"].as_str().unwrap())]);
+    core.handle(&Request { method: "GET", path: &format!("{path}/cover"), query: &cover, body: &[] });
+    assert!(server.seen.lock().unwrap().iter().any(|(p, _)| p == &format!("/api/image/cover?id=1&apiKey={KEY}")));
+
+    // Nothing the page gets, nothing on disk and nothing in a backup has the key.
+    let (_, list) = call(&core, "GET", "/api/local/catalogs", "", Value::Null);
+    for shown in [&added, &home, &series, &found, &list] {
+        assert!(!shown.to_string().contains(KEY), "{shown}");
+    }
+    assert_eq!(list["catalogs"][0]["address"], server.url.trim_start_matches("http://"));
+    assert_eq!(files_with(dir.path(), KEY), Vec::<PathBuf>::new());
+    let backup = tempfile::NamedTempFile::new().unwrap();
+    core.store.export_backup(backup.reopen().unwrap()).unwrap();
+    let mut zip = zip::ZipArchive::new(backup.reopen().unwrap()).unwrap();
+    let mut state = String::new();
+    zip.by_name("state.json").unwrap().read_to_string(&mut state).unwrap();
+    assert!(state.contains("Comics") && !state.contains(KEY));
+
+    // A new key: the old address stops, and the new one keeps the name and the download.
+    *key.lock().unwrap() = NEW_KEY.to_string();
+    let (status, gone) = call(&core, "GET", &format!("{path}/page"), "", Value::Null);
+    assert_eq!(status, 404, "{gone}");
+    let wrong = json!({ "url": format!("{}/api/opds/mistyped", server.url) });
+    assert_eq!(call(&core, "POST", &format!("{path}/address"), "", wrong).0, 404, "a wrong key changes nothing");
+    let moved = json!({ "url": format!("{}/api/opds/{NEW_KEY}", server.url) });
+    let (status, changed) = call(&core, "POST", &format!("{path}/address"), "", moved);
+    assert_eq!(status, 200, "{changed}");
+    let (status, home) = call(&core, "GET", &format!("{path}/page"), &query(&[("url", &shelf)]), Value::Null);
+    assert_eq!(status, 200, "links from before the change still work: {home}");
+    assert_eq!(home["catalog"]["name"], "Comics");
+    let downloads = |s: &TestServer| s.seen.lock().unwrap().iter().filter(|(p, _)| p.contains("/download/")).count();
+    let before = downloads(&server);
+    let (_, again) = call(&core, "POST", &format!("{path}/read"), "", read);
+    assert_eq!((again["id"].clone(), downloads(&server)), (book["id"].clone(), before), "it isn't downloaded again");
+    assert_eq!(files_with(dir.path(), NEW_KEY), Vec::<PathBuf>::new());
+}
+
+/// Secrets that outlive one `Core`, as the keychain does.
+#[derive(Clone, Default)]
+struct SharedSecrets(Arc<crate::MemorySecrets>);
+
+impl Secrets for SharedSecrets {
+    fn get(&self, key: &str) -> Option<String> {
+        self.0.get(key)
+    }
+    fn set(&self, key: &str, secret: &str) -> Result<(), String> {
+        self.0.set(key, secret)
+    }
+    fn delete(&self, key: &str) {
+        self.0.delete(key);
+    }
+}
+
+#[test]
+fn addresses_saved_before_move_to_the_keychain() {
+    let server = kavita(Arc::new(Mutex::new(KEY.to_string())));
+    let dir = tempfile::tempdir().unwrap();
+    let profile = dir.path().join("profile");
+    fs::create_dir_all(&profile).unwrap();
+    let old = json!({ "catalogs": [
+        { "id": "a1", "name": "Comics", "url": format!("{}/api/opds/{KEY}", server.url), "addedAt": 1 },
+        { "id": "b2", "name": "Project Gutenberg", "url": "https://www.gutenberg.org/ebooks.opds/", "addedAt": 2 },
+    ]});
+    fs::write(profile.join("state.json"), old.to_string()).unwrap();
+    fs::write(profile.join("state.json.bak"), old.to_string()).unwrap();
+    let pages = dir.path().join("cache").join("opds-pages").join("a1");
+    fs::create_dir_all(&pages).unwrap();
+    fs::write(pages.join("1.json"), format!("{{\"url\":\"{KEY}\"}}")).unwrap();
+    let open =
+        |secrets: Box<dyn Secrets>| Core::with_secrets(Store::open(profile.clone(), dir.path().join("cache")), secrets);
+
+    // Without a keychain the catalog has to keep working, so nothing moves.
+    let core = open(Box::new(NoKeychain));
+    assert!(!core.addresses_moved);
+    assert_eq!(call(&core, "GET", "/api/local/catalogs/a1/page", "", Value::Null).0, 200);
+    drop(core);
+
+    let secrets = SharedSecrets::default();
+    let core = open(Box::new(secrets.clone()));
+    assert!(core.addresses_moved);
+    assert_eq!(files_with(dir.path(), KEY), Vec::<PathBuf>::new());
+    let saved = core.store.catalogs();
+    assert_eq!((saved[0].url.clone(), saved[0].private), (format!("{}/", server.url), true));
+    assert_eq!((saved[1].url.as_str(), saved[1].private), ("https://www.gutenberg.org/ebooks.opds/", false));
+    drop(core);
+
+    let core = open(Box::new(secrets));
+    assert!(!core.addresses_moved, "only once");
+    assert_eq!(call(&core, "GET", "/api/local/catalogs/a1/page", "", Value::Null).0, 200);
+    drop(core);
+
+    // The keychain lost it: the catalog stays and asks for its address.
+    let core = open(Box::new(crate::MemorySecrets::default()));
+    let (status, lost) = call(&core, "GET", "/api/local/catalogs/a1/page", "", Value::Null);
+    assert_eq!((status, &lost["address"]), (403, &json!(true)), "{lost}");
+    let again = json!({ "url": format!("{}/api/opds/{KEY}", server.url) });
+    assert_eq!(call(&core, "POST", "/api/local/catalogs/a1/address", "", again).0, 200);
+    assert_eq!(call(&core, "GET", "/api/local/catalogs/a1/page", "", Value::Null).0, 200);
+}
+
+// ---- Signing in (B13.6) -------------------------------------------------------------------------
+
+const SHELF: &str = r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>Shelf</title></feed>"#;
+
+fn shelf() -> (u16, Vec<(&'static str, String)>, Vec<u8>) {
+    (200, vec![("Content-Type", "application/atom+xml".into())], SHELF.into())
+}
+
+fn fresh_core() -> (tempfile::TempDir, Core) {
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Store::open(dir.path().join("profile"), dir.path().join("cache")));
+    (dir, core)
+}
+
+#[test]
+fn digest_never_sends_the_password_and_survives_a_new_nonce() {
+    let nonce = Arc::new(Mutex::new("n1".to_string()));
+    let current = nonce.clone();
+    let server = serve(Box::new(move |request| {
+        let (path, auth) = request.split_once('|').unwrap();
+        let nonce = current.lock().unwrap().clone();
+        let field = |name: &str| {
+            auth.split([' ', ','])
+                .find_map(|p| p.strip_prefix(&format!("{name}=")))
+                .unwrap_or_default()
+                .trim_matches('"')
+        };
+        let md5 = |text: String| hex(&<md5::Md5 as md5::Digest>::digest(text));
+        let expected = md5(format!(
+            "{}:{nonce}:{}:{}:auth:{}",
+            md5("reader:calibre:pa55".into()),
+            field("nc"),
+            field("cnonce"),
+            md5(format!("GET:{path}"))
+        ));
+        if auth.starts_with("Digest ") && field("uri") == path && field("response") == expected {
+            return shelf();
+        }
+        let ask = format!("Digest realm=\"calibre\", nonce=\"{nonce}\", algorithm=\"MD5\", qop=\"auth\"");
+        (401, vec![("WWW-Authenticate", ask)], Vec::new())
+    }));
+    let (_dir, core) = fresh_core();
+    let address = format!("{}/opds", server.url);
+    let wrong = json!({ "url": address, "user": "reader", "password": "nope" });
+    let (status, refused) = call(&core, "POST", "/api/local/catalogs", "", wrong);
+    assert_eq!((status, &refused["signIn"]["password"]), (403, &json!(true)), "{refused}");
+    let right = json!({ "url": address, "user": "reader", "password": "pa55" });
+    let (status, added) = call(&core, "POST", "/api/local/catalogs", "", right);
+    assert_eq!(status, 200, "{added}");
+    let page = format!("/api/local/catalogs/{}/page", added["id"].as_str().unwrap());
+    assert_eq!(call(&core, "GET", &page, "", Value::Null).0, 200);
+    let before = server.seen.lock().unwrap().len();
+    assert_eq!(call(&core, "GET", &page, "", Value::Null).0, 200);
+    assert_eq!(server.seen.lock().unwrap().len(), before + 1, "the nonce is used again without asking");
+    *nonce.lock().unwrap() = "n2".into();
+    assert_eq!(call(&core, "GET", &page, "", Value::Null).0, 200, "a nonce that ran out is replaced");
+    assert!(server.seen.lock().unwrap().iter().flat_map(|(_, a)| a).all(|a| a.starts_with("Digest ")));
+}
+
+#[test]
+fn tokens_sign_in_and_a_refused_one_keeps_the_old() {
+    let server = serve(Box::new(|request| match request.split_once('|').unwrap().1 {
+        "Bearer t0ken" => shelf(),
+        _ => (401, vec![("WWW-Authenticate", "Bearer realm=\"x\"".into())], Vec::new()),
+    }));
+    let (_dir, core) = fresh_core();
+    let address = format!("{}/opds", server.url);
+    let (status, asked) = call(&core, "POST", "/api/local/catalogs", "", json!({ "url": address }));
+    assert_eq!(status, 403);
+    assert_eq!(asked["signIn"], json!({ "password": false, "token": true }));
+    let (status, added) = call(&core, "POST", "/api/local/catalogs", "", json!({ "url": address, "token": "t0ken" }));
+    assert_eq!(status, 200, "{added}");
+    let path = format!("/api/local/catalogs/{}", added["id"].as_str().unwrap());
+    assert_eq!(call(&core, "POST", &format!("{path}/sign-in"), "", json!({ "token": "other" })).0, 403);
+    assert_eq!(call(&core, "GET", &format!("{path}/page"), "", Value::Null).0, 200);
+    assert!(!serde_json::to_string(&core.store.catalogs()).unwrap().contains("t0ken"));
+}
+
+#[test]
+fn an_authentication_document_swaps_the_password_for_a_token() {
+    let expired = Arc::new(AtomicBool::new(false));
+    let run_out = expired.clone();
+    let server = serve(Box::new(move |request| {
+        let (path, auth) = request.split_once('|').unwrap();
+        let json =
+            |status, body: Value, mime: &str| (status, vec![("Content-Type", mime.into())], body.to_string().into());
+        match (path, auth) {
+            ("/opds", "Bearer first") if !run_out.load(Ordering::SeqCst) => shelf(),
+            ("/opds", "Bearer second") => shelf(),
+            ("/token", _) => json(200, json!({ "access_token": "first", "refresh_token": "r1" }), "application/json"),
+            ("/refresh", _) => json(200, json!({ "access_token": "second" }), "application/json"),
+            _ => json(
+                401,
+                json!({ "id": "x", "title": "Town Library", "authentication": [{
+                    "type": "http://opds-spec.org/auth/oauth/password",
+                    "labels": { "login": "Library card", "password": "PIN" },
+                    "links": [{ "rel": "authenticate", "href": "/token" }, { "rel": "refresh", "href": "/refresh" }] }] }),
+                "application/opds-authentication+json",
+            ),
+        }
+    }));
+    let (_dir, core) = fresh_core();
+    let address = format!("{}/opds", server.url);
+    let (_, asked) = call(&core, "POST", "/api/local/catalogs", "", json!({ "url": address }));
+    assert_eq!(asked["signIn"]["title"], "Town Library");
+    assert_eq!(asked["signIn"]["loginLabel"], "Library card");
+    let card = json!({ "url": address, "user": "1234", "password": "pa55" });
+    let (status, added) = call(&core, "POST", "/api/local/catalogs", "", card);
+    assert_eq!(status, 200, "{added}");
+    let id = added["id"].as_str().unwrap();
+    let kept = core.opds.secret(&Opds::key(id)).unwrap();
+    assert!(kept.contains("first") && !kept.contains("pa55"), "the password isn't kept: {kept}");
+    expired.store(true, Ordering::SeqCst);
+    let page = format!("/api/local/catalogs/{id}/page");
+    assert_eq!(call(&core, "GET", &page, "", Value::Null).0, 200, "a token that ran out is replaced");
+    assert!(core.opds.secret(&Opds::key(id)).unwrap().contains("second"));
+}
+
+#[test]
+fn a_basic_password_waits_until_the_catalog_asks() {
+    let server = serve(Box::new(|request| match request.split_once('|').unwrap().1 {
+        "" => (401, vec![("WWW-Authenticate", "Basic realm=\"x\"".into())], Vec::new()),
+        _ => shelf(),
+    }));
+    let (_dir, core) = fresh_core();
+    let body = json!({ "url": format!("{}/opds", server.url), "user": "a", "password": "b" });
+    assert_eq!(call(&core, "POST", "/api/local/catalogs", "", body).0, 200);
+    let seen: Vec<bool> = server.seen.lock().unwrap().iter().map(|(_, auth)| auth.is_some()).collect();
+    assert_eq!(seen, [false, true]);
 }
