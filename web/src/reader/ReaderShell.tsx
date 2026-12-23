@@ -7,7 +7,7 @@ import { isSettingsShortcut, openDesktopSettings } from '../desktopSettings'
 import { OPENED_ANCHOR, OpenResultsContext } from '../desktopOpen'
 import { desktop, onCommand } from '../platform'
 import { MarkCorner } from './MarkCorner'
-import { Marks, type ReaderMarks } from './Marks'
+import { MarksPanel, type ReaderMarks } from './MarksPanel'
 import { ReaderDialog } from './ReaderDialog'
 import { pagedCommand } from './pagedShortcuts'
 import { findPage, pagesHint, type FoundPage, type PrintedPages } from './printedPages'
@@ -566,7 +566,7 @@ export function ReaderShell(props: Props) {
       pages={{ labels: props.goTo?.labels ?? [], pages: total }} close={closeReaderDialog}
       go={(found) => { if ('page' in found) props.seek(found.page); else props.goTo?.go(found.index) }} />}
     {panel === 'marks' && props.marks && <ReaderDialog title="Bookmarks and page notes" close={closeReaderDialog}>
-      <Marks marks={props.marks} notes afterJump={closeReaderDialog} />
+      <MarksPanel marks={props.marks} notes afterJump={closeReaderDialog} />
     </ReaderDialog>}
     {panel === 'contents' && hasContents && <ReaderDialog title="Contents" close={() => setPanel(undefined)}>
       {props.contentsPanel ? props.contentsPanel(() => setPanel(undefined)) : contents && <ContentsList chapters={contents.chapters} page={page} book={props.place} printed={props.printedAt}

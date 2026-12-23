@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Quote } from './quotes'
 import { BookNotes, type ReaderNotes } from './BookNotes'
-import { Marks, type ReaderMarks } from './Marks'
+import { MarksPanel, type ReaderMarks } from './MarksPanel'
 import styles from './reader.module.css'
 
 const bookTabs = ['Pages', 'Quotes', 'Notes', 'Bookmarks'] as const
@@ -73,7 +73,7 @@ export function BookSidebar({ content, tab, setTab, current, total, seek, legacy
         </ul>}
       </>}
       {tab === 'Notes' && content.notes && <BookNotes notes={content.notes} current={current} total={total} legacy={legacyNotes} />}
-      {tab === 'Bookmarks' && marks && <Marks marks={marks} afterJump={afterMark} />}
+      {tab === 'Bookmarks' && marks && <MarksPanel marks={marks} afterJump={afterMark} />}
     </div>
   </aside>
 }

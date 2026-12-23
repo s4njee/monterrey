@@ -18,7 +18,7 @@ export type ReaderMarks = {
 type Editing = { kind: MarkKind; mark?: Mark; locator?: ReadingLocator; text: string }
 
 /** Adds, names, lists and removes bookmarks and, with `notes`, page notes (B4.2). */
-export function Marks({ marks, notes, afterJump }: { marks: ReaderMarks; notes?: boolean; afterJump?: () => void }) {
+export function MarksPanel({ marks, notes, afterJump }: { marks: ReaderMarks; notes?: boolean; afterJump?: () => void }) {
   const { state, current, here, place } = marks
   const [editing, setEditing] = useState<Editing>()
   const [notice, setNotice] = useState('')
