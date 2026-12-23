@@ -560,7 +560,7 @@ function AccountSecurity({ username, onChange, onSignedOut }: {
     setError('')
     try {
       setDevices(await signOutDevice(d.id))
-      setDeviceMessage(d.scope === 'opds' ? 'Catalog token revoked.' : `${d.name || 'The device'} was signed out.`)
+      setDeviceMessage(d.scope ? 'Token revoked.' : `${d.name || 'The device'} was signed out.`)
     } catch (e) {
       setError(failed(e))
     }

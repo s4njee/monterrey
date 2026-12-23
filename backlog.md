@@ -1416,7 +1416,8 @@ right-to-left), PDF and comic formats, with a highlight, and a scripted book
 against the vulnerability database, which cloud threads can't reach. npm's audit found nothing.
 
 **B14.5 — Tokens for scripts (P2, S)** · was F4.4
-- [ ] Named, revocable API tokens, read-only or read-write.
+- [x] Named, revocable API tokens, read-only or read-write (2026-12-23), under **Tokens for scripts**
+  on the Account and Admin pages.
 
 **B14.6 — Small machines and NAS boxes (P1, M)** · was SRV-4
 - [ ] Memory and first-page time on a 2 GB Raspberry Pi 4 and a NAS with 10,000 comics, with a

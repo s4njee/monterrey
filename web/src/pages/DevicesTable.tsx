@@ -5,6 +5,9 @@ import styles from './pages.module.css'
 
 const when = (unix?: number) => (unix ? new Date(unix * 1000).toLocaleString() : '—')
 
+const tokenKind = (scope: Device['scope']) =>
+  scope && { opds: 'Catalog token', read: 'Script token, read only', write: 'Script token, read and write' }[scope]
+
 export function DevicesTable({ devices, here, onSignOut }: {
   devices: Device[]
   /** What the current one is called: "this browser", "this computer". */
@@ -27,12 +30,12 @@ export function DevicesTable({ devices, here, onSignOut }: {
             <td>
               {d.name || 'Unnamed'} {d.current && <span className={styles.badge}>{here}</span>}
             </td>
-            <td>{d.scope === 'opds' ? 'Catalog token' : d.kind === 'device' ? `App (${d.platform || 'unknown'})` : 'Web session'}</td>
+            <td>{tokenKind(d.scope) ?? (d.kind === 'device' ? `App (${d.platform || 'unknown'})` : 'Web session')}</td>
             <td>{when(d.lastUsedAt)}</td>
             <td className={styles.rowActions}>
               {!d.current && (
                 <button className={styles.linkButton} onClick={() => onSignOut(d)}>
-                  {d.scope === 'opds' ? 'Revoke' : 'Sign out'}
+                  {d.scope ? 'Revoke' : 'Sign out'}
                 </button>
               )}
             </td>

@@ -322,6 +322,13 @@ clients and comic page streaming, `/opds/v2/` for OPDS 2.0. Sign in with your Ca
 password, or create a catalog token under **Account → Catalog access (OPDS)** and paste it as the
 password. Tokens only work on the read-only catalog, and can be revoked under **Your devices**.
 
+For your own scripts, **Account → Tokens for scripts** makes a token for the [HTTP
+API](server/api/openapi.yaml), read-only or read and write:
+
+```bash
+curl -H "Authorization: Bearer cafe_…" http://localhost:8080/api/books
+```
+
 Search runs on the server with [SQLite FTS5](https://www.sqlite.org/fts5.html). It indexes the text
 of EPUBs and PDFs locally, with no outside service. Scanned PDFs and image comics match by their
 details only, until an admin has a scanned PDF's text read under **Page text**.

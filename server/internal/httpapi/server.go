@@ -162,6 +162,7 @@ var routes = []route{
 	{"DELETE", "/api/me/identities/{id}", user, (*api).removeIdentity},
 	{"GET", "/api/me/devices", user, (*api).devices},
 	{"POST", "/api/me/opds-tokens", user, (*api).createOPDSToken},
+	{"POST", "/api/me/api-tokens", user, (*api).createAPIToken},
 	{"PATCH", "/api/me/devices/{id}", user, (*api).renameDevice},
 	{"DELETE", "/api/me/devices/{id}", user, (*api).revokeDevice},
 	{"GET", "/api/me/settings", user, (*api).getSettings},

@@ -337,6 +337,38 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Device" } }
         "401": { $ref: "#/components/responses/Error" }
+  /api/me/api-tokens:
+    post:
+      operationId: createAPIToken
+      summary: Issue a named token for a script
+      description: |
+        Sent as `Authorization: Bearer <token>`. It acts as its owner with what they may do; `read`
+        allows only GET and HEAD. It can't sign in, manage the account's sign-in or devices, or
+        manage readers and invites (403). The secret is shown once. Revoke it through the devices
+        endpoint; changing the password revokes it too.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, access]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 64 }
+                access: { type: string, enum: [read, write] }
+      responses:
+        "201":
+          description: The token and its revocable device record
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, device]
+                properties:
+                  token: { type: string }
+                  device: { $ref: "#/components/schemas/Device" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/me/opds-tokens:
     post:
       operationId: createCatalogToken
@@ -2766,7 +2798,7 @@ components:
         kind: { type: string, enum: [device, session] }
         name: { type: string }
         platform: { type: string }
-        scope: { type: string, enum: [opds] }
+        scope: { type: string, enum: [opds, read, write], description: Absent for apps and browsers }
         createdAt: { type: integer }
         lastUsedAt: { type: integer }
         expiresAt: { type: integer }

@@ -209,16 +209,21 @@ func (a *api) opdsBasicUser(w http.ResponseWriter, r *http.Request, username, pa
 	return nil
 }
 
+// tokenName trims a new token's name and answers the request if it won't do.
+func tokenName(w http.ResponseWriter, name *string) bool {
+	*name = strings.TrimSpace(*name)
+	if *name == "" || utf8.RuneCountInString(*name) > 64 || strings.ContainsFunc(*name, unicode.IsControl) {
+		writeError(w, http.StatusBadRequest, "name must contain 1 to 64 characters without control codes")
+		return false
+	}
+	return true
+}
+
 func (a *api) createOPDSToken(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name string `json:"name"`
 	}
-	if !readJSON(w, r, &body) {
-		return
-	}
-	body.Name = strings.TrimSpace(body.Name)
-	if body.Name == "" || utf8.RuneCountInString(body.Name) > 64 || strings.ContainsFunc(body.Name, unicode.IsControl) {
-		writeError(w, http.StatusBadRequest, "name must contain 1 to 64 characters without control codes")
+	if !readJSON(w, r, &body) || !tokenName(w, &body.Name) {
 		return
 	}
 	secret, err := auth.NewSecret()
