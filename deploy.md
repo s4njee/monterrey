@@ -336,6 +336,52 @@ without Docker on a machine with Calibre installed. It's found in `PATH`, or set
 
 Doing it again adds only what is new.
 
+Step 3 also lists the files that are in another series here than in Kavita. Nothing is renamed. If you
+only want that list, look at it and choose **Cancel**. For this, `kavita.db` from the newest zip in
+Kavita's `backups` folder is good enough, without stopping Kavita.
+
+### Kavita beside Cafe
+
+You don't need Kavita: Cafe reads the same books and comics. If you want both, `compose.yaml` can run
+Kavita on the same books, which it can only read.
+
+1. In `.env`, set `COMPOSE_PROFILES=kavita`, and your time zone in `TZ`. `KAVITA_PORT` changes its
+   port from 5000. Then run `tools/deploy.sh server`. On its very first start Kavita stops once with
+   an error about `appsettings-init.json`, and starts by itself a few seconds later.
+2. Open `http://<server>:5000` straight away and create the admin account: whoever does it first is
+   the admin.
+3. Add a library for each folder under `/books`, with Kavita's type for it (Book, Manga or Comic).
+   Kavita wants a folder for each series and leaves out files loose in a library's own folder.
+   Folders mounted in `compose.override.yaml` need the same lines under `kavita:` there.
+4. To turn off its usage reports, look for anonymous usage collection in its server settings.
+
+**Reading it in Cafe.** Copy the OPDS URL from your user settings in Kavita (3rd Party Clients), and
+add it under **Catalogs**. The key in that address works like a password: don't share it, and
+delete it in Kavita's settings if it gets out. A key can have an end date.
+
+**From outside your network.** Never open port 5000 to the internet. Put Kavita behind the same proxy
+or tunnel as Cafe, with https and a host name of its own, and set that name as Kavita's Host Name so
+that its catalog's links are right.
+
+**Backups.** Kavita copies its database and settings to `./data/kavita/backups` every day and keeps 30
+days of them. Cafe's own backups don't include them, so copy that folder off the machine too. To go
+back to one:
+
+```bash
+docker compose stop kavita
+rm -f data/kavita/kavita.db-wal data/kavita/kavita.db-shm
+unzip -o data/kavita/backups/<file>.zip kavita.db appsettings.json -d data/kavita
+docker compose start kavita
+```
+
+**Updating.** The version is pinned in `compose.yaml`, with its digest. Read Kavita's release notes,
+choose **Backup Database** in its tasks, change both, and run `tools/deploy.sh server`. If it goes
+wrong, put the old version back and restore the backup: a newer Kavita changes the database, and an
+older one may not read it.
+
+**Turning it off.** Run `docker compose stop kavita`, then take `COMPOSE_PROFILES` out of `.env`. Cafe
+isn't affected.
+
 ### Backups
 
 Everything worth keeping is in `./data/monterrey.db` (users, reading positions,

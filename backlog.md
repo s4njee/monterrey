@@ -1377,9 +1377,13 @@ catalog's web page (OAuth's implicit grant) isn't supported.
 **B13.7 — Kavita beside Cafe (P2, M)** · was KAV-1, KAV-2, KAV-4
 Lowered from P0: Cafe now aims to make Kavita unnecessary. It's still needed for B14.8's comparison
 and for B13.5.
-- [ ] An optional Compose profile runs a pinned Kavita on the same folders, read-only, with its
+- [x] An optional Compose profile runs a pinned Kavita on the same folders, read-only, with its
   settings backed up. The deploy guide covers https, updates and keys.
-- [ ] A report lists files the two servers would group differently. It renames nothing.
+- [x] A report lists files the two servers would group differently. It renames nothing.
+
+*Done 23 December 2026:* Kavita 0.9.2, `COMPOSE_PROFILES=kavita`. Its start as an ordinary user, and
+restoring its own daily backup, were tried here. The report is in **Admin → Move from Kavita**, from a
+copy of Kavita's database. Not checked: a Raspberry Pi, a proxy with https, and a real library.
 
 **B13.8 — Your place in Kavita (P2, L)** · was OPDS-8 · after B13.5
 - [ ] Send or take your place by hand first. Automatic sync waits until a month of real use shows it

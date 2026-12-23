@@ -2,6 +2,7 @@ package kavita
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -14,6 +15,8 @@ type Book struct {
 	Bytes   int64
 	Pages   int
 	Format  string
+	// SeriesID and Series are its series here, "" for a book on its own.
+	SeriesID, Series string
 }
 
 // Match finds the books of each of Kavita's files: several when Cafe lists an archive's
@@ -44,7 +47,7 @@ func (d *Data) Match(books []Book) (map[string][]Book, []string) {
 		f.books = append(f.books, b)
 	}
 	matches := map[string][]Book{}
-	var missing []string
+	missing := []string{} // never null: the page counts them
 	for _, c := range d.Chapters {
 		for _, theirs := range c.Files {
 			parts := split(theirs.Path)
@@ -107,5 +110,77 @@ func (c *Chapter) Parts(matches map[string][]Book) []Part {
 			at += b.Pages
 		}
 	}
+	return out
+}
+
+// Difference is a file that Kavita has in one series and Cafe in another. Here is "" for a
+// book that is on its own.
+type Difference struct {
+	Path   string `json:"path"`
+	Kavita string `json:"kavita"`
+	Here   string `json:"here"`
+}
+
+// Differences lists the files that the two servers group differently (backlog B13.7). A
+// series there is taken to be the one here that shares the most files with it; the files
+// outside such a pair are listed. A series that only has another name is the same series.
+func (d *Data) Differences(matches map[string][]Book) []Difference {
+	type pair struct {
+		theirs int
+		here   string // a series, or a book on its own
+	}
+	type member struct {
+		pair
+		Difference
+	}
+	files := map[pair]int{}
+	named := map[pair]bool{} // called the same on both
+	var members []member
+	for _, c := range d.Chapters {
+		s := d.Series[c.Series]
+		for _, f := range c.Files {
+			seen := map[pair]bool{}
+			for _, b := range matches[f.Path] {
+				p := pair{c.Series, "series " + b.SeriesID}
+				if b.SeriesID == "" {
+					p.here = "book " + b.ID
+				}
+				if seen[p] {
+					continue
+				}
+				seen[p] = true
+				files[p]++
+				named[p] = strings.EqualFold(s.Name, b.Series)
+				members = append(members, member{p, Difference{f.Path, s.Name, b.Series}})
+			}
+		}
+	}
+	pairs := slices.SortedFunc(maps.Keys(files), func(a, b pair) int {
+		if n := cmp.Compare(files[b], files[a]); n != 0 {
+			return n
+		}
+		if named[a] != named[b] {
+			if named[a] {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(a.theirs, b.theirs), cmp.Compare(a.here, b.here))
+	})
+	same, theirs, here := map[pair]bool{}, map[int]bool{}, map[string]bool{}
+	for _, p := range pairs {
+		if !theirs[p.theirs] && !here[p.here] {
+			same[p], theirs[p.theirs], here[p.here] = true, true, true
+		}
+	}
+	out := []Difference{}
+	for _, m := range members {
+		if !same[m.pair] {
+			out = append(out, m.Difference)
+		}
+	}
+	slices.SortFunc(out, func(a, b Difference) int {
+		return cmp.Or(cmp.Compare(a.Kavita, b.Kavita), cmp.Compare(a.Path, b.Path), cmp.Compare(a.Here, b.Here))
+	})
 	return out
 }

@@ -3,7 +3,7 @@ import { addsText, canMove, choicesOf, type Move, type MovedReader } from './kav
 
 const none = { places: 0, finished: 0, want: 0, ratings: 0, notes: 0, collections: 0, lists: 0 }
 const reader = (r: Partial<MovedReader>): MovedReader => ({ id: 1, name: 'Ada', admin: false, to: { user: 1 }, adds: none, notHere: 0, ...r })
-const move = (...readers: MovedReader[]): Move => ({ readers, files: 1, matched: 1, missing: [], written: false })
+const move = (...readers: MovedReader[]): Move => ({ readers, files: 1, matched: 1, missing: [], written: false, differ: 0, differences: [] })
 
 describe('moving from Kavita', () => {
   it('says what is new', () => {

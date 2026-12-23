@@ -1585,6 +1585,16 @@ paths:
                   files: { type: integer, description: Book files Kavita has }
                   matched: { type: integer, description: Those that are books here }
                   missing: { type: array, items: { type: string }, description: The first 500 paths that aren't }
+                  differ: { type: integer, description: Files that are in another series here than in Kavita }
+                  differences:
+                    type: array
+                    description: The first 500 of them
+                    items:
+                      type: object
+                      properties:
+                        path: { type: string }
+                        kavita: { type: string, description: Its series there }
+                        here: { type: string, description: Its series here, or empty for a book on its own }
                   readers:
                     type: array
                     items:

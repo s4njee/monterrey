@@ -19,7 +19,11 @@ export type MovedReader = {
   invite?: string
 }
 
-export type Move = { readers: MovedReader[]; files: number; matched: number; missing: string[]; written: boolean }
+export type Move = {
+  readers: MovedReader[]; files: number; matched: number; missing: string[]; written: boolean
+  /** Files in another series here than in Kavita: how many, and the first of them. */
+  differ: number; differences: { path: string; kavita: string; here: string }[]
+}
 
 /** Sends the database, and returns the upload to move from. */
 export async function sendKavita(file: File, onProgress: OnUpload, signal?: AbortSignal) {

@@ -98,6 +98,7 @@ func TestMoveFromKavita(t *testing.T) {
 		Readers        []reader
 		Files, Matched int
 		Missing        []string
+		Differ         int
 		Written        bool
 	}
 	run := func(upload string, body map[string]any, want int) {
@@ -115,7 +116,7 @@ func TestMoveFromKavita(t *testing.T) {
 
 	// The dry run: nothing is written.
 	run(id, nil, 200)
-	if got.Files != 4 || got.Matched != 3 || len(got.Missing) != 1 || got.Missing[0] != "/elsewhere/Persuasion.epub" {
+	if got.Files != 4 || got.Matched != 3 || len(got.Missing) != 1 || got.Missing[0] != "/elsewhere/Persuasion.epub" || got.Differ != 0 {
 		t.Fatalf("matches: %+v", got)
 	}
 	ada, ben, guest := got.Readers[0], got.Readers[1], got.Readers[2]
