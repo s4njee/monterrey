@@ -179,8 +179,10 @@ Cafe serves an [OPDS](https://specs.opds.io/opds-1.2.html) catalog at `/opds`, i
 comics. Apps such as KOReader can browse, search and download from your library, signed in with
 your password or a catalog token you can revoke.
 
-The desktop app also reads other servers' catalogs. It was checked with
-[Kavita, Komga and Calibre](desktop/README.md#catalogs-from-other-servers).
+Cafe also reads other servers' catalogs, checked with
+[Kavita, Komga and Calibre](desktop/README.md#catalogs-from-other-servers). An admin adds one on the
+**Catalogs** page, and the web and the app browse it through your server, so its address, key and
+password never reach a reader. The desktop app adds its own, with no server.
 
 ### The desktop app
 

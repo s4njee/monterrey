@@ -334,6 +334,7 @@ class _LoginFieldsState extends State<_LoginFields> {
               helperText: ask == null ? 'If the catalog needs one' : null,
             ),
           ),
+          const SizedBox(height: 10),
           TextField(
             controller: login.password,
             obscureText: true,
@@ -471,10 +472,12 @@ class _AddCatalogState extends State<_AddCatalog> {
           hintText: 'https://example.org/opds',
         ),
       ),
+      const SizedBox(height: 10),
       TextField(
         controller: _name,
         decoration: const InputDecoration(labelText: 'Name (optional)'),
       ),
+      const SizedBox(height: 10),
       _LoginFields(
         login: _login,
         ask: _ask,

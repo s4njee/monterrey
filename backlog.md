@@ -71,7 +71,7 @@ account on someone else's server.
 | Read aloud | — | — | — | B15.5 |
 | Offline reading | ✅ | — | ✅ | B12.1 |
 | Keyboard | ✅ | ✅ | ✅ | B5.1 |
-| OPDS catalogs from other servers | — | — | ✅ | B13.3 |
+| OPDS catalogs from other servers | ◐ through a server; real devices not checked | ✅ | ✅ | B13.4 |
 
 **The server** has accounts, per-library access, sync, full-text search, OPDS, nightly backups,
 disk limits, uploads that resume, invites for readers moving from Kavita, libraries set up in the
@@ -1334,9 +1334,14 @@ keychain, an address saved by an earlier version stays where it was.
 - [ ] The desktop suggests the catalog of the server it's signed in to.
 
 **B13.3 — Catalogs in the app (P1, L)** · was OPDS-5
-- [ ] Decide first whether the app reads feeds itself or the server does it (B13.9).
-- [ ] Add, browse, search and download from a catalog as on the desktop, with passwords in the
-  system's secure storage.
+- [x] Decide first whether the app reads feeds itself or the server does it (B13.9). The server.
+- [x] Add, browse, search and download from a catalog as on the desktop. Passwords stay on the
+  server, so the device has none to store.
+
+*Done 23 December 2026:* under **More → Catalogs from other servers**. A book is added to the
+library, or kept on the device only. The app's own code was run against a temporary server with real
+Kavita, Komga and Calibre catalogs. Not checked: the page on a phone or tablet. It has no "shelves
+you open most".
 
 **B13.4 — Read a catalog's comic without downloading it (P1, L)** · was OPDS-6, SA-1
 - [ ] A streamed comic opens at once on the desktop, then in the app, with spreads, direction and
@@ -1372,11 +1377,19 @@ and for B13.5.
   right.
 
 **B13.9 — Outside catalogs through the server (P2, M)** · was OPDS-9
-- [ ] An admin adds a catalog once. Readers browse it on the web and in the app and never see its
+- [x] An admin adds a catalog once. Readers browse it on the web and in the app and never see its
   key.
 
+*Done 23 December 2026:* links reach readers sealed, and stop working when the address changes.
+The parser is a second copy of the desktop's, in Go, and both run the cases in
+[design/opds](design/opds/). Checked in Chromium with real Kavita, Komga and Calibre, looking for the
+keys in everything the browser received and in the server's log. Not checked: Safari and Firefox,
+and tokens or OAuth with a real catalog.
+
 **B13.10 — Richer feeds (P2, M)** · was OPDS-7, OPDS-12, OPDS-11
-- [ ] **Reading other catalogs:** filters, grouped shelves and pinned shelves.
+- [x] **Reading other catalogs:** filters, grouped shelves and pinned shelves. *Done 23 December 2026:*
+  the shelves you open most come first, on the web and the desktop. Checked with Komga's groups.
+  Filters were checked only with feeds written by hand.
 - [ ] **Cafe's own feed:** Want to read, Finished and reading lists, small covers in lists, optional
   progress marks, and a proper sign-in document.
 

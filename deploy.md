@@ -352,7 +352,9 @@ docker compose exec monterrey /app/monterrey backup
 ```
 
 Backups sit on the same disk as the database, so copy `./data/backups` somewhere else as
-well (another disk, or off the machine) for when that disk dies.
+well (another disk, or off the machine) for when that disk dies. If you've added other servers under
+**Catalogs**, their addresses, keys and passwords are in the database and its backups too, so keep
+both private.
 
 **Restoring.** Stop the server first; `restore` refuses to run while it's up. It checks the
 backup before it touches anything, and keeps the database it replaces as
@@ -380,6 +382,12 @@ docker stop monterrey
 docker run --rm --user 65532:65532 -v /srv/monterrey/data:/data monterrey:vps restore /data/backups/<file>
 docker start monterrey
 ```
+
+**Other servers' catalogs.** The server fetches the catalogs an admin adds under **Catalogs**, so it
+has to reach them. In Docker, `localhost` is the container itself: use the other machine's name or
+address, or its service name on a shared Docker network. A catalog may be on your own network, but
+its pages can't send the server to any other private address. Covers are kept in
+`./data/cache/catalog-covers`, up to 200 MB.
 
 **Disk space.** Resized comic pages are cached in `./data/cache/pages`, up to
 `MONTERREY_PAGE_CACHE` (2 GB). When a disk has less than `MONTERREY_MIN_FREE` (1 GB) free,

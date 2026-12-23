@@ -204,6 +204,9 @@ library:
   `?token=`) are kept in the system keychain. Files, links, lists and backups have the host and a
   stand-in for the key. Without a keychain they last until you quit. An address counts as having a
   key when part of it isn't an ordinary catalog word (`desktop/core/src/opds/keys.rs`).
+- **Filters and shelves:** a catalog's filters show as buttons above its books, and grouped shelves
+  such as Komga's **Keep Reading** each get a heading. Shelves you've opened three times or more
+  come first on the catalog's front page, remembered on this computer.
 - **A new key:** choose **Change address**. The catalog's name and downloads stay.
 - **From an earlier version:** addresses move to the keychain the first time it starts. Library
   backups you saved before then may still have a key in them, so make a new key if you've shared one.
