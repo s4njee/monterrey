@@ -794,8 +794,17 @@ The app has this page and exports every book's notes as Markdown in a zip.
   with a preview before anything is saved.
 
 **B7.5 — Highlight with a pencil (P1, L)** · was TAB-17
-- [ ] Spike first: does the plugin tell a pencil from a finger?
+- [x] Spike first: does the plugin tell a pencil from a finger?
+  *23 December 2026:* flutter_readium 0.10.1 doesn't, but it needn't: Flutter sees each touch before
+  the plugin's view, with its kind, and can keep it from the page.
 - [ ] Dragging a pencil across text highlights it at once. Tapping a highlight opens its note.
+
+  *23 December 2026:* written for EPUBs and PDFs on iOS and Android, with **Undo** after each one. A
+  finger's touches, and a pencil's tap or long press, go to the page as before
+  (`app/lib/reader/pencil.dart`, `app/assets/reader/pencil.js`). Fixed-layout books and comics still
+  turn their pages. The touches have widget tests and the page's script ran in Chromium
+  (`web/e2e/app-pencil.mjs`). It wasn't tried with a real pencil, so this stays open until it has been
+  tried on an iPad.
 
 **B7.6 — Desktop quotes and notes sync (P1, M)** · New
 Desktop quotes, and notes on PDF and comic pages, stay on one computer. Only EPUB notes made

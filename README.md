@@ -136,7 +136,8 @@ or open your bookmarks, notes and quotes.
 
 ### Highlights, notes and bookmarks
 
-Select text to **highlight** it in a choice of colours or add a **note**. Bookmark any page and name
+Select text to **highlight** it in a choice of colours or add a **note**. In the app, a pencil
+dragged over the text highlights it at once. Bookmark any page and name
 the bookmark, add notes to a page, look up a word, and search inside the book. All of them sync
 between the app, the web and the desktop, and a marked page shows a sign in its corner. **Notes** has
 every note from every book on one page, with search and filters by book and colour, and exports them

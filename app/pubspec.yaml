@@ -88,6 +88,7 @@ flutter:
     - assets/reader/printed-page.js
     - assets/reader/screen-span.js
     - assets/reader/tap-zones.js
+    - assets/reader/pencil.js
     - vendor/unrar/third_party/unrar/license.txt
 
   fonts:

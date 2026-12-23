@@ -90,6 +90,7 @@ import WebKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MonterreyPages") {
       FlutterMethodChannel(name: "dev.monterrey/pages", binaryMessenger: registrar.messenger())
         .setMethodCallHandler { call, result in
+          if call.method == "pencil" { return pencil(call.arguments as? [String: Any] ?? [:], result) }
           guard call.method == "tapZones", let arguments = call.arguments as? [String: Any],
             let mode = arguments["mode"] as? String, mode.allSatisfy({ $0.isLetter })
           else { return result(FlutterMethodNotImplemented) }
@@ -152,6 +153,8 @@ class PdfPages: NSObject {
   /// just before it's put on screen; it's fitted again once it's there.
   private var shrunk = false
   private var menuAdded = false
+  /// The word a pencil came down on (B7.5), in its page's text.
+  private var pencilFrom: (page: PDFPage, word: NSRange)?
 
   /// Tells the app what was done with selected text.
   var chosen: (([String: Any]) -> Void)?
@@ -218,6 +221,9 @@ class PdfPages: NSObject {
       result(nil)
     case "tap":
       result(tapped(CGPoint(x: arguments["x"] as? Double ?? -1, y: arguments["y"] as? Double ?? -1)))
+    case "pencil":
+      let point = CGPoint(x: arguments["x"] as? Double ?? -1, y: arguments["y"] as? Double ?? -1)
+      result(pencil(arguments["step"] as? String ?? "", at: point))
     case "text":
       let page = (arguments["page"] as? Int ?? 0) - 1
       guard let file = file, page >= 0, page < file.pageCount else { return result(nil) }
@@ -375,6 +381,41 @@ class PdfPages: NSObject {
       return ""
     }
     return mark(at: view.convert(point, from: nil), in: view)?.id
+  }
+
+  /// A pencil dragged over the text: whole words from where it came down,
+  /// handed to the app when it's lifted. False when it isn't on text.
+  private func pencil(_ step: String, at point: CGPoint) -> Bool {
+    guard let view = view, view.window != nil else { return false }
+    let place = view.convert(point, from: nil)
+    if step == "start" {
+      pencilFrom = nil
+      view.clearSelection()
+      guard let page = view.page(for: place, nearest: false) else { return false }
+      guard let word = PdfPages.word(on: page, at: view.convert(place, to: page)) else { return false }
+      pencilFrom = (page, word)
+      view.setCurrentSelection(page.selection(for: word), animate: false)
+      return true
+    }
+    guard let from = pencilFrom else { return false }
+    if step == "move" || step == "end", view.page(for: place, nearest: false) === from.page,
+      let word = PdfPages.word(on: from.page, at: view.convert(place, to: from.page))
+    {
+      let picked = from.page.selection(for: NSUnionRange(from.word, word))
+      view.setCurrentSelection(picked, animate: false)
+    }
+    if step == "move" { return true }
+    pencilFrom = nil
+    if step == "end" { choose("pencil") } else { view.clearSelection() }
+    return step == "end"
+  }
+
+  /// The word at a point of a page, as a part of the page's text.
+  private static func word(on page: PDFPage, at point: CGPoint) -> NSRange? {
+    guard let word = page.selectionForWord(at: point), word.numberOfTextRanges(on: page) > 0
+    else { return nil }
+    let range = word.range(at: 0, on: page)
+    return range.length > 0 ? range : nil
   }
 
   /// Puts the reader's items in front of PDFKit's own in the menu over selected
@@ -629,6 +670,23 @@ class ReaderPdfPage: PDFPage {
       red: max(0, to.red - from.red), green: max(0, to.green - from.green),
       blue: max(0, to.blue - from.blue), alpha: 1)
   }
+}
+
+/// Tells the page under a pencil where it is (B7.5, pencil.js), and answers
+/// with what the page says. The place is a point of the window.
+private func pencil(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
+  let point = CGPoint(x: arguments["x"] as? Double ?? -1, y: arguments["y"] as? Double ?? -1)
+  guard let step = arguments["step"] as? String, step.allSatisfy({ $0.isLetter }),
+    let page = webViews().first(where: {
+      $0.window != nil && $0.bounds.contains($0.convert(point, from: nil))
+    })
+  else { return result("") }
+  let x = page.convert(point, from: nil).x
+  // Down the page from its top, which a scrolled page may keep clear of the bars.
+  let y = page.scrollView.convert(point, from: nil).y / page.scrollView.zoomScale
+  page.evaluateJavaScript(
+    "window.__cafePencil ? __cafePencil('\(step)', \(x), \(y) - window.scrollY) : ''"
+  ) { answer, _ in result(answer as? String ?? "") }
 }
 
 /// The open book's pages, which are web views: the one shown and its neighbours.

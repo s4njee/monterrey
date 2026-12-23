@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.RectF
 import android.os.Bundle
 import android.os.Handler
@@ -108,6 +109,10 @@ class PdfPages(
                 result.success(null)
             }
             "tap" -> result.success(tapped(call.argument<Double>("x")!!, call.argument<Double>("y")!!))
+            "pencil" -> {
+                val at = shown?.let { inView(it, call.argument<Double>("x")!!, call.argument<Double>("y")!!) }
+                result.success(at != null && selection?.pencil(call.argument<String>("step")!!, at.x, at.y) == true)
+            }
             "turn" -> result.success(
                 turn(call.argument<Boolean>("forward") == true, call.argument<Boolean>("animated") == true),
             )
@@ -139,9 +144,15 @@ class PdfPages(
             on.clear()
             return ""
         }
+        val at = inView(view, x, y)
+        return on.markAt(at.x, at.y)?.id
+    }
+
+    /** A point of the window, in logical pixels, as a point of the view. */
+    private fun inView(view: PDFView, x: Double, y: Double): PointF {
         val corner = IntArray(2).also(view::getLocationInWindow)
         val density = view.resources.displayMetrics.density
-        return on.markAt((x * density).toFloat() - corner[0], (y * density).toFloat() - corner[1])?.id
+        return PointF((x * density).toFloat() - corner[0], (y * density).toFloat() - corner[1])
     }
 
     private fun close() {

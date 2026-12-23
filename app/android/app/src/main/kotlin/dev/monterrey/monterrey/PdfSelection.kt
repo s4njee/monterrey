@@ -109,6 +109,40 @@ class PdfSelection(
         return true
     }
 
+    /**
+     * A pencil dragged over the text (B7.5): whole words from where it came
+     * down, handed to the app when it's lifted. False when it isn't on text.
+     */
+    fun pencil(step: String, x: Float, y: Float): Boolean {
+        val spot = whole(view.spotAt(x, y))
+        when (step) {
+            "start" -> {
+                clear()
+                if (spot == null) return false
+                from = spot
+                to = spot
+                words = true
+                return pick()
+            }
+            "move", "end" -> {
+                if (spot != null && spot.page == from?.page) {
+                    to = spot
+                    pick()
+                }
+                if (step == "move") return true
+                val picked = selected
+                clear()
+                if (picked == null) return false
+                chosen("pencil", picked)
+                return true
+            }
+            else -> {
+                clear()
+                return false
+            }
+        }
+    }
+
     /** A place on the shown part of a page, as a place on the whole page. */
     private fun whole(spot: PageSpot?): Spot? {
         if (spot == null || spot.x !in 0f..1f || spot.y !in 0f..1f) return null

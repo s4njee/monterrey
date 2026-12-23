@@ -13,6 +13,7 @@ import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
 import 'page_turns.dart';
+import 'pencil.dart';
 import 'pdf_colours.dart';
 import 'pdf_crop.dart';
 import 'pdf_position.dart';
@@ -380,9 +381,19 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
       controls: controls,
       turn: _tapped,
       claim: _claimed,
-      child: reader,
+      child: PencilDrags(told: _pencil, child: reader),
     );
   }
+
+  /// A pencil dragged over the text highlights it (B7.5). What it chose comes
+  /// back as selected text does, as 'pencil'.
+  Future<bool> _pencil(PencilStep step, Offset at) async =>
+      await _native.invokeMethod<bool>('pencil', {
+        'step': step.name,
+        'x': at.dx,
+        'y': at.dy,
+      }) ??
+      false;
 
   void _tapped(bool forward) {
     if (!tapTurns) return; // scrolling: a tap only shows the controls
