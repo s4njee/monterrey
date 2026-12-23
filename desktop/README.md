@@ -63,7 +63,7 @@ Desktop-only endpoints are under `/api/local/`.
 | `POST /api/local/server/sign-out` | Revokes the token and forgets the server's books (downloads stay) |
 | `POST /api/local/server/sync` | Syncs now |
 | `POST /api/local/server/password` `{current, new}` | Changes the account's password, then signs this computer back in (the server signs out every device) |
-| `GET /api/local/server/devices`, `DELETE .../devices/{id}` | The account's devices and browsers; signs another one out |
+| `GET /api/local/server/devices`, `PATCH` and `DELETE .../devices/{id}` | The account's devices and browsers; renames one, or signs another one out |
 | `POST /api/local/server/downloads` `{id}` | Queues a server book (202); the download thread fetches it and links it to the server's id |
 | `GET /api/local/server/downloads` | The queue, the bytes downloads take, the storage limit, and why the queue is waiting |
 | `GET /api/local/server/downloads/{id}/progress`, `POST .../{id}/cancel`, `/pause`, `/resume` | A book's place in the queue (`downloading`, `queued`, `paused`, `failed`, `none`), or changes it |

@@ -1309,7 +1309,10 @@ The app can download the next three in a series when asked.
   changes.
 
 **B12.6 — Your devices, in the app (P2, S)** · was PAR-2, PR-3
-- [ ] The app lists signed-in devices and can sign one out. The web can rename them.
+- [x] The app lists signed-in devices and can sign one out. The web can rename them.
+  *23 December 2026:* **Your devices** in the app's Settings lists, renames and signs out
+  (`devices_page_test.dart`); the web and the desktop rename too. Tried in Chromium and through the
+  desktop's own server. A name now survives a password change. Not tried in the app on a device.
 
 **B12.7 — E-ink and home screens (P2, M)** · was F8.4
 - [ ] An e-ink mode has no animation, pure black on white, and a full refresh every few turns.

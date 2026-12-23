@@ -480,6 +480,7 @@ impl Core {
             ("POST", ["api", "local", "server", "password"]) => self.change_password(body()),
             ("PUT", ["api", "local", "server", "addresses"]) => self.set_addresses(body()),
             ("GET", ["api", "local", "server", "devices"]) => self.devices(),
+            ("PATCH", ["api", "local", "server", "devices", id]) => self.rename_device(id, body()),
             ("DELETE", ["api", "local", "server", "devices", id]) => self.revoke_device(id),
             ("GET", ["api", "local", "server", "downloads"]) => self.downloads(),
             ("POST", ["api", "local", "server", "downloads"]) => self.download(body()),

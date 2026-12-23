@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, type Device } from '../api'
 import {
   cancelDownload, changeServerPassword, discoverServers, libraryChanged, pauseDownload, removeFinished,
-  resumeDownload, serverDevices, serverDownloads, serverStatus, setServerAddresses, setStorageLimit, signIn,
+  renameDevice, resumeDownload, serverDevices, serverDownloads, serverStatus, setServerAddresses, setStorageLimit, signIn,
   signOut, signOutDevice, syncNow, type DownloadProgress, type DownloadQueue, type FoundServer, type ServerStatus,
 } from '../platform'
 import { DevicesTable } from './DevicesTable'
@@ -438,6 +438,18 @@ function AccountSecurity({ username, onChange, onSignedOut }: {
     }
   }
 
+  async function rename(d: Device, name: string) {
+    setDeviceMessage('')
+    setError('')
+    try {
+      setDevices(await renameDevice(d.id, name))
+      return true
+    } catch (e) {
+      setError(failed(e))
+      return false
+    }
+  }
+
   async function signOutOther(d: Device) {
     setDeviceMessage('')
     setError('')
@@ -473,7 +485,7 @@ function AccountSecurity({ username, onChange, onSignedOut }: {
       </p>
       {deviceMessage && <p className="t-body" role="status">{deviceMessage}</p>}
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {devices ? <DevicesTable devices={devices} here="this computer" onSignOut={(d) => { void signOutOther(d) }} />
+      {devices ? <DevicesTable devices={devices} here="this computer" onRename={rename} onSignOut={(d) => { void signOutOther(d) }} />
         : !error && <p className={`t-body ${styles.secondary}`} role="status">Loading…</p>}
     </section>
   </>

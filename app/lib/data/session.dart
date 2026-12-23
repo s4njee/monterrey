@@ -359,10 +359,15 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> signIn(String name, String password) async {
+  /// [deviceName] is what this device was called before, if it had a name.
+  Future<void> signIn(
+    String name,
+    String password, {
+    String? deviceName,
+  }) async {
     final login = MonterreyApi(active ?? server!);
     try {
-      final model = await deviceModel();
+      final model = deviceName ?? await deviceModel();
       final Json result;
       try {
         result = await login.login(name.trim(), password, deviceName: model);
@@ -382,7 +387,8 @@ class Session extends ChangeNotifier {
       username = user['username'] as String;
       _token = result['token'] as String;
       _deviceId = (result['device'] as Json?)?['id'] as int?;
-      deviceName = (result['device'] as Json?)?['name'] as String? ?? model;
+      this.deviceName =
+          (result['device'] as Json?)?['name'] as String? ?? model;
       await loadAccount();
       await _persist();
       _setApi();
@@ -470,6 +476,34 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Everything signed in to the account (B12.6). Picks up this device's new name
+  /// when it was renamed somewhere else.
+  Future<List<Json>> devices() async {
+    final client = _account();
+    final devices = await client.devices();
+    final name =
+        devices.where((d) => d['current'] == true).firstOrNull?['name']
+            as String?;
+    if (name != null && name != deviceName && api == client) {
+      deviceName = name;
+      await _persist();
+      notifyListeners();
+    }
+    return devices;
+  }
+
+  /// Renames another of the account's devices; [renameDevice] is for this one.
+  Future<void> renameOtherDevice(int id, String input) {
+    final name = fitDeviceName(input);
+    if (name.isEmpty) throw const AppError('Enter a name for the device.');
+    return _account().renameDevice(id, name);
+  }
+
+  Future<void> signOutDevice(int id) => _account().signOutDevice(id);
+
+  MonterreyApi _account() =>
+      api ?? (throw const AppError('Your session expired. Sign in again.'));
+
   /// Changes the password, then signs this device straight back in: the server
   /// signs out every session and device, so only the others need to sign in again.
   Future<void> changePassword(String current, String next) async {
@@ -478,6 +512,7 @@ class Session extends ChangeNotifier {
     if (client == null || name == null) {
       throw const AppError('Your session expired. Sign in again.');
     }
+    final device = deviceName;
     await client.changePassword(current, next);
     // Our token is revoked too. Stop syncing with it, and clear it so its late 401s
     // (see _setApi) don't sign out the session we are about to create.
@@ -485,7 +520,7 @@ class Session extends ChangeNotifier {
     _sync = null;
     _token = null;
     try {
-      await signIn(name, next);
+      await signIn(name, next, deviceName: device);
     } catch (_) {
       await _expire();
       throw const AppError(

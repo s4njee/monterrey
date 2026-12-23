@@ -1248,7 +1248,10 @@ impl Core {
         if username.is_empty() || password.is_empty() {
             return Response::error(400, "Enter your username and password.");
         }
-        let device = device_name();
+        let device = match body["deviceName"].as_str() {
+            Some(name) if !name.is_empty() => name.to_string(),
+            _ => device_name(),
+        };
         let login = json!({
             "username": username, "password": password, "client": "device",
             "deviceName": device, "platform": platform(),
@@ -1399,7 +1402,7 @@ impl Core {
         }
         let again = self.sign_in(json!({
             "address": account.url, "away": account.away_url, "name": account.name,
-            "username": account.username, "password": new,
+            "username": account.username, "password": new, "deviceName": account.device_name,
         }));
         if again.status != 200 {
             lock(&self.server.live).expired = true;
@@ -1438,6 +1441,26 @@ impl Core {
             Ok(list) => Response::json(&list).no_store(),
             Err(r) => r.no_store(),
         }
+    }
+
+    /// Renames one of the account's devices, this computer included.
+    pub(crate) fn rename_device(&self, id: &str, body: Value) -> Response {
+        let Ok(id) = id.parse::<i64>() else { return Response::error(400, "bad device id") };
+        let name = body["name"].as_str().unwrap_or("").trim().to_string();
+        if name.is_empty() || name.len() > 64 {
+            return Response::error(400, "Enter a name of up to 64 characters.");
+        }
+        if let Err(r) = self.account_call("PATCH", &format!("/api/me/devices/{id}"), Some(&json!({"name": name}))) {
+            return r;
+        }
+        if let Err(error) = self.server.update(|f| {
+            if let Some(a) = f.account.as_mut().filter(|a| a.device_id == id) {
+                a.device_name = name;
+            }
+        }) {
+            return Response::error(507, &error);
+        }
+        self.devices()
     }
 
     /// Signs one of the account's other devices out. This computer signs out with Sign out.

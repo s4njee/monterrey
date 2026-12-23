@@ -187,6 +187,8 @@ export const syncNow = () => api<ServerStatus>('POST', '/api/local/server/sync')
 export const changeServerPassword = (current: string, next: string) =>
   api<ServerStatus>('POST', '/api/local/server/password', { current, new: next })
 export const serverDevices = () => api<Device[]>('GET', '/api/local/server/devices')
+/** Renames one of the account's devices, and returns the list. */
+export const renameDevice = (id: number, name: string) => api<Device[]>('PATCH', `/api/local/server/devices/${id}`, { name })
 /** Signs one of the account's other devices out, and returns the list left. */
 export const signOutDevice = (id: number) => api<Device[]>('DELETE', `/api/local/server/devices/${id}`)
 /** Sets or clears the away address; the desktop then picks whichever answers. */

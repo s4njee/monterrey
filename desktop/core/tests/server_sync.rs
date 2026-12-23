@@ -481,6 +481,14 @@ fn account_password_and_devices_on_the_server() {
     let list = json(&call(&core, "GET", "/api/local/server/devices", Value::Null));
     let here = list.as_array().unwrap().iter().find(|d| d["current"] == true).expect("this computer").clone();
     assert!(list.as_array().unwrap().iter().any(|d| d["id"] == ipad_id && d["current"] == false), "{list}");
+    for (id, name) in [(&here["id"], "Study computer"), (&json!(ipad_id), "Kitchen iPad")] {
+        let r = call(&core, "PATCH", &format!("/api/local/server/devices/{id}"), json!({"name": format!(" {name} ")}));
+        assert_eq!(r.status, 200);
+        assert!(json(&r).as_array().unwrap().iter().any(|d| d["id"] == *id && d["name"] == name));
+    }
+    assert_eq!(json(&call(&core, "GET", "/api/local/server", Value::Null))["account"]["deviceName"], "Study computer");
+    let r = call(&core, "PATCH", &format!("/api/local/server/devices/{ipad_id}"), json!({"name": " "}));
+    assert_eq!(r.status, 400);
     let r = call(&core, "DELETE", &format!("/api/local/server/devices/{}", here["id"]), Value::Null);
     assert_eq!(r.status, 409, "this computer signs out with Sign out");
     let r = call(&core, "DELETE", &format!("/api/local/server/devices/{ipad_id}"), Value::Null);
@@ -497,6 +505,7 @@ fn account_password_and_devices_on_the_server() {
     let r = call(&core, "POST", "/api/local/server/password", json!({"current": password, "new": changed}));
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     assert_eq!(json(&r)["state"], "online");
+    assert_eq!(json(&r)["account"]["deviceName"], "Study computer", "keeps the name it was given");
     assert!(ipad.json("GET", "/api/me", None).unwrap_err().signed_out());
     assert_eq!(call(&core, "GET", "/api/local/server/devices", Value::Null).status, 200);
     let r = call(&core, "POST", "/api/local/server/password", json!({"current": changed, "new": password}));

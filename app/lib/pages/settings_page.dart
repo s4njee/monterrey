@@ -8,6 +8,7 @@ import '../data/session.dart';
 import '../theme/accent.dart';
 import 'change_password_page.dart';
 import 'common.dart';
+import 'devices_page.dart';
 import 'download_widgets.dart';
 import 'manga_page.dart';
 import 'words_page.dart';
@@ -83,7 +84,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final session = widget.session;
     final input = await showDialog<String>(
       context: context,
-      builder: (context) => _DeviceNameDialog(initial: session.deviceName),
+      builder: (context) => DeviceNameDialog(initial: session.deviceName),
     );
     if (input == null || !mounted) return;
     try {
@@ -282,6 +283,18 @@ class _SettingsPageState extends State<SettingsPage> {
               trailing: const Icon(Icons.edit_outlined),
               enabled: !_busy,
               onTap: _renameDevice,
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.devices_outlined),
+              title: const Text('Your devices'),
+              subtitle: const Text('Everything signed in to your account'),
+              enabled: !_busy,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => DevicesPage(session: session),
+                ),
+              ),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
@@ -572,62 +585,6 @@ class _AwayDialogState extends State<_AwayDialog> {
       TextButton(
         onPressed: () => Navigator.pop(context, _address.text),
         child: const Text('Save'),
-      ),
-    ],
-  );
-}
-
-class _DeviceNameDialog extends StatefulWidget {
-  const _DeviceNameDialog({this.initial});
-
-  final String? initial;
-
-  @override
-  State<_DeviceNameDialog> createState() => _DeviceNameDialogState();
-}
-
-class _DeviceNameDialogState extends State<_DeviceNameDialog> {
-  late final _name = TextEditingController(text: widget.initial);
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    if (_name.text.trim().isNotEmpty) Navigator.pop(context, _name.text);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Device name'),
-    content: SizedBox(
-      width: 400,
-      child: TextField(
-        controller: _name,
-        autofocus: true,
-        maxLength: 64,
-        textCapitalization: TextCapitalization.words,
-        decoration: const InputDecoration(
-          labelText: 'Name',
-          helperText: 'Shown when you continue reading on another device.',
-          helperMaxLines: 2,
-        ),
-        onSubmitted: (_) => _save(),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      ListenableBuilder(
-        listenable: _name,
-        builder: (context, _) => TextButton(
-          onPressed: _name.text.trim().isEmpty ? null : _save,
-          child: const Text('Save'),
-        ),
       ),
     ],
   );

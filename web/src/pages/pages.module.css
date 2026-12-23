@@ -317,6 +317,20 @@ button.avatar {
 .rowActions > * + * {
   margin-left: var(--space-s16);
 }
+.deviceName {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s10);
+  align-items: center;
+}
+.deviceName input {
+  font: inherit;
+  color: var(--color-ink);
+  background: var(--color-fill-subtle);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-control);
+  padding: 6px 10px;
+}
 .mono {
   font-family: ui-monospace, monospace;
   font-size: 12px;
