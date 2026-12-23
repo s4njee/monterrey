@@ -349,6 +349,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     {link(statsPage, 'Statistics')}
     {link(wordsPage, 'Words')}
     {link(mangaPage, 'Manga')}
+    {link(catalogsPage, 'Catalogs')}
     {link('/admin', user.isAdmin ? 'Admin' : 'Account', onAdmin)}
     {themeButton}
     <button className={`${styles.avatar} t-avatar`} type="button" disabled={signingOut}
@@ -369,7 +370,8 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
       </header>
       <div className={styles.rule} />
       {onTasks ? <TasksPage /> : <AdminPage me={user} />}
-    </> : path === wordsPage ? <WordsPage actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={user.id} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
+    </> : path === wordsPage ? <WordsPage actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} />
+      : path === catalogsPage ? <CatalogsPage query={query ?? ''} onNavigate={navigate} onRead={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={user.id} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
       emptyLibrary={<div className={styles.welcome}>
         <p className="t-card-title">No books yet</p>
         {user.isAdmin ? <>

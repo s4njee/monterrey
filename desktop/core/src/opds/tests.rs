@@ -200,15 +200,16 @@ fn opds2_feeds_read_navigation_publications_and_groups() {
     assert_eq!(feed.search.as_deref(), Some("https://books.example.org/opds/v2/search{?query}"));
     assert_eq!(feed.next.as_deref(), Some("https://books.example.org/opds/v2/catalog?page=2"));
     let titles: Vec<&str> = feed.navigation.iter().map(|l| l.title.as_str()).collect();
-    assert_eq!(titles, ["Libraries", "New this week"]);
+    assert_eq!(titles, ["Libraries"]);
     let moby = &feed.entries[0];
     assert_eq!(moby.title, "Moby-Dick");
     assert_eq!(moby.authors, ["Herman Melville", "Someone Else"]);
     assert_eq!(moby.summary, "A whale.");
     assert_eq!(moby.formats.iter().map(|f| f.kind.as_str()).collect::<Vec<_>>(), ["epub", "pdf"]);
     assert_eq!(moby.cover.as_deref(), Some("https://books.example.org/covers/1-small.jpg"));
-    assert_eq!(feed.entries[1].title, "Persuasion");
-    assert_eq!(feed.entries[1].authors, ["Jane Austen"]);
+    assert_eq!(feed.groups[0].title, "New this week");
+    let persuasion = feed.groups[0].entries.iter().find(|e| e.title == "Persuasion").unwrap();
+    assert_eq!(persuasion.authors, ["Jane Austen"]);
 }
 
 #[test]

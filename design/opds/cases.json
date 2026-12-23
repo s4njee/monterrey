@@ -1,5 +1,5 @@
 {
-  "about": "Pages of other servers' OPDS catalogs, and how Cafe reads them. The desktop (desktop/core/src/opds.rs) runs them. Captured on 23 December 2026 from servers with the generated sample library; keys and addresses are replaced. After a change on purpose: UPDATE_OPDS_CASES=1 cargo test -p monterrey-core real_catalogs, then read the difference.",
+  "about": "Pages of other servers' OPDS catalogs, and how Cafe reads them. The desktop (desktop/core/src/opds.rs) and the server (server/internal/catalogs) run them. Captured on 23 December 2026 from servers with the generated sample library; keys and addresses are replaced. The two made-*.* files are written by hand, for filters and shelves the others don't have. After a change on purpose: UPDATE_OPDS_CASES=1 cargo test -p monterrey-core real_catalogs, then read the difference and run go test ./internal/catalogs in server.",
   "cases": [
     {
       "feed": {
@@ -511,98 +511,147 @@
     },
     {
       "feed": {
-        "entries": [
+        "entries": [],
+        "groups": [
           {
-            "authors": [
-              "Ada Fixture"
-            ],
-            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/thumbnail",
-            "formats": [
+            "entries": [],
+            "href": "http://komga.local:25600/opds/v2/libraries",
+            "navigation": [
               {
-                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/file",
-                "kind": "cbz",
-                "label": "CBZ"
+                "href": "http://komga.local:25600/opds/v2/libraries/0SMB9YCMFMF4A",
+                "title": "Everything"
               }
             ],
-            "id": "",
-            "summary": "A generated comic used to test the CBZ pipeline.",
-            "title": "The First One"
+            "title": "Libraries"
           },
           {
-            "authors": [
-              "Ada Fixture"
-            ],
-            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCVQM1P6/thumbnail",
-            "formats": [
+            "entries": [
               {
-                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCVQM1P6/file",
-                "kind": "cbz",
-                "label": "CBZ"
+                "authors": [
+                  "Ada Fixture"
+                ],
+                "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/thumbnail",
+                "formats": [
+                  {
+                    "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/file",
+                    "kind": "cbz",
+                    "label": "CBZ"
+                  }
+                ],
+                "id": "",
+                "summary": "A generated comic used to test the CBZ pipeline.",
+                "title": "The First One"
               }
             ],
-            "id": "",
-            "summary": "A generated comic used to test the CBZ pipeline.",
-            "title": "Right to Left"
+            "href": "http://komga.local:25600/opds/v2/libraries/keep-reading",
+            "navigation": [],
+            "title": "Keep Reading"
           },
           {
-            "authors": [
-              "Ada Fixture"
-            ],
-            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/thumbnail",
-            "formats": [
+            "entries": [
               {
-                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/file",
-                "kind": "cbz",
-                "label": "CBZ"
+                "authors": [
+                  "Ada Fixture"
+                ],
+                "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCVQM1P6/thumbnail",
+                "formats": [
+                  {
+                    "href": "http://komga.local:25600/opds/v2/books/0SMB9YCVQM1P6/file",
+                    "kind": "cbz",
+                    "label": "CBZ"
+                  }
+                ],
+                "id": "",
+                "summary": "A generated comic used to test the CBZ pipeline.",
+                "title": "Right to Left"
+              },
+              {
+                "authors": [
+                  "Ada Fixture"
+                ],
+                "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/thumbnail",
+                "formats": [
+                  {
+                    "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/file",
+                    "kind": "cbz",
+                    "label": "CBZ"
+                  }
+                ],
+                "id": "",
+                "summary": "A generated comic used to test the CBZ pipeline.",
+                "title": "The First One"
+              },
+              {
+                "authors": [],
+                "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NJ/thumbnail",
+                "formats": [
+                  {
+                    "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NJ/file",
+                    "kind": "cbz",
+                    "label": "CBZ"
+                  }
+                ],
+                "id": "",
+                "title": "Sample Series 002"
+              },
+              {
+                "authors": [
+                  "Ada Fixture"
+                ],
+                "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NK/thumbnail",
+                "formats": [
+                  {
+                    "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NK/file",
+                    "kind": "cbz",
+                    "label": "CBZ"
+                  }
+                ],
+                "id": "",
+                "summary": "A generated comic used to test the CBZ pipeline.",
+                "title": "Right to Left"
+              },
+              {
+                "authors": [
+                  "مؤلف تجريبي"
+                ],
+                "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NP/thumbnail",
+                "formats": [
+                  {
+                    "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NP/file",
+                    "kind": "epub",
+                    "label": "EPUB"
+                  }
+                ],
+                "id": "",
+                "title": "كتاب تجريبي"
               }
             ],
-            "id": "",
-            "summary": "A generated comic used to test the CBZ pipeline.",
-            "title": "The First One"
+            "href": "http://komga.local:25600/opds/v2/libraries/books/latest",
+            "navigation": [],
+            "title": "Latest Books"
           },
           {
-            "authors": [],
-            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NJ/thumbnail",
-            "formats": [
+            "entries": [],
+            "href": "http://komga.local:25600/opds/v2/libraries/series/latest",
+            "navigation": [
               {
-                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NJ/file",
-                "kind": "cbz",
-                "label": "CBZ"
+                "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW7M4NN",
+                "title": "Fixtures"
+              },
+              {
+                "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RD",
+                "title": "Manga Fixture"
+              },
+              {
+                "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RE",
+                "title": "Sample Series"
+              },
+              {
+                "href": "http://komga.local:25600/opds/v2/series/0SMB9YCVKMCR1",
+                "title": "Manga Fixture"
               }
             ],
-            "id": "",
-            "title": "Sample Series 002"
-          },
-          {
-            "authors": [
-              "Ada Fixture"
-            ],
-            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NK/thumbnail",
-            "formats": [
-              {
-                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NK/file",
-                "kind": "cbz",
-                "label": "CBZ"
-              }
-            ],
-            "id": "",
-            "summary": "A generated comic used to test the CBZ pipeline.",
-            "title": "Right to Left"
-          },
-          {
-            "authors": [
-              "مؤلف تجريبي"
-            ],
-            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NP/thumbnail",
-            "formats": [
-              {
-                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NP/file",
-                "kind": "epub",
-                "label": "EPUB"
-              }
-            ],
-            "id": "",
-            "title": "كتاب تجريبي"
+            "title": "Latest Series"
           }
         ],
         "navigation": [
@@ -613,34 +662,6 @@
           {
             "href": "http://komga.local:25600/opds/v2/libraries/browse",
             "title": "Browse"
-          },
-          {
-            "href": "http://komga.local:25600/opds/v2/libraries/0SMB9YCMFMF4A",
-            "title": "Everything"
-          },
-          {
-            "href": "http://komga.local:25600/opds/v2/libraries/keep-reading",
-            "title": "Keep Reading"
-          },
-          {
-            "href": "http://komga.local:25600/opds/v2/libraries/books/latest",
-            "title": "Latest Books"
-          },
-          {
-            "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW7M4NN",
-            "title": "Fixtures"
-          },
-          {
-            "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RD",
-            "title": "Manga Fixture"
-          },
-          {
-            "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RE",
-            "title": "Sample Series"
-          },
-          {
-            "href": "http://komga.local:25600/opds/v2/series/0SMB9YCVKMCR1",
-            "title": "Manga Fixture"
           }
         ],
         "search": "http://komga.local:25600/opds/v2/search{?query}",
@@ -825,6 +846,186 @@
       "name": "Calibre 7.6: authors",
       "type": "application/atom+xml; charset=UTF-8",
       "url": "http://calibre.local:8080/opds/navcatalog/4e617574686f7273?library_id=calib"
+    },
+    {
+      "feed": {
+        "entries": [
+          {
+            "authors": [],
+            "formats": [
+              {
+                "href": "https://books.example.org/files/4.epub",
+                "kind": "epub",
+                "label": "EPUB"
+              }
+            ],
+            "id": "urn:example:4",
+            "title": "On no shelf"
+          }
+        ],
+        "facets": [
+          {
+            "links": [
+              {
+                "active": true,
+                "href": "https://books.example.org/opds/shelves?sort=title",
+                "title": "Title"
+              },
+              {
+                "href": "https://books.example.org/opds/shelves?sort=new",
+                "title": "Newest"
+              }
+            ],
+            "title": "Sort"
+          },
+          {
+            "links": [
+              {
+                "count": 12,
+                "href": "https://books.example.org/opds/shelves?lang=fr",
+                "title": "French"
+              }
+            ],
+            "title": "Language"
+          },
+          {
+            "links": [
+              {
+                "href": "https://books.example.org/opds/shelves?free=1",
+                "title": "Free"
+              }
+            ],
+            "title": "Show"
+          }
+        ],
+        "groups": [
+          {
+            "entries": [
+              {
+                "authors": [
+                  "Ada Fixture"
+                ],
+                "formats": [
+                  {
+                    "href": "https://books.example.org/files/1.epub",
+                    "kind": "epub",
+                    "label": "EPUB"
+                  }
+                ],
+                "id": "urn:example:1",
+                "title": "On the first shelf"
+              },
+              {
+                "authors": [],
+                "formats": [
+                  {
+                    "href": "https://books.example.org/files/3.cbz",
+                    "kind": "cbz",
+                    "label": "CBZ"
+                  }
+                ],
+                "id": "urn:example:3",
+                "title": "Also on the first shelf"
+              }
+            ],
+            "href": "https://books.example.org/opds/new",
+            "navigation": [],
+            "title": "New this week"
+          },
+          {
+            "entries": [
+              {
+                "authors": [],
+                "formats": [
+                  {
+                    "href": "https://books.example.org/files/2.pdf",
+                    "kind": "pdf",
+                    "label": "PDF"
+                  }
+                ],
+                "id": "urn:example:2",
+                "title": "On the second shelf"
+              }
+            ],
+            "href": "https://books.example.org/opds/loved",
+            "navigation": [],
+            "title": "Most loved"
+          }
+        ],
+        "navigation": [],
+        "title": "Shelves and filters",
+        "url": "https://books.example.org/opds/shelves"
+      },
+      "file": "made-shelves.xml",
+      "name": "Shelves and filters, OPDS 1.2",
+      "type": "application/atom+xml",
+      "url": "https://books.example.org/opds/shelves"
+    },
+    {
+      "feed": {
+        "entries": [],
+        "facets": [
+          {
+            "links": [
+              {
+                "active": true,
+                "href": "https://books.example.org/opds2/shelves",
+                "title": "All"
+              },
+              {
+                "count": 12,
+                "href": "https://books.example.org/opds2/shelves?lang=fr",
+                "title": "French"
+              }
+            ],
+            "title": "Language"
+          }
+        ],
+        "groups": [
+          {
+            "entries": [
+              {
+                "authors": [
+                  "Ada Fixture"
+                ],
+                "cover": "https://books.example.org/covers/1.jpg",
+                "formats": [
+                  {
+                    "href": "https://books.example.org/files/1.epub",
+                    "kind": "epub",
+                    "label": "EPUB"
+                  }
+                ],
+                "id": "urn:example:1",
+                "title": "On the first shelf"
+              }
+            ],
+            "href": "https://books.example.org/opds2/new",
+            "navigation": [],
+            "title": "New this week"
+          },
+          {
+            "entries": [],
+            "navigation": [
+              {
+                "count": 7,
+                "href": "https://books.example.org/opds2/subject/1",
+                "title": "History"
+              }
+            ],
+            "title": "Subjects"
+          }
+        ],
+        "navigation": [],
+        "search": "https://books.example.org/opds2/search{?query}",
+        "title": "Shelves and filters",
+        "total": 40,
+        "url": "https://books.example.org/opds2/shelves"
+      },
+      "file": "made-shelves-2.json",
+      "name": "Shelves and filters, OPDS 2.0",
+      "type": "application/opds+json",
+      "url": "https://books.example.org/opds2/shelves"
     }
   ]
 }

@@ -1,35 +1,59 @@
-// Monterrey Desktop's OPDS catalogs (SA-1): the reader's list of catalogs, and
-// one catalog's pages. The desktop fetches every feed, cover and book itself
-// (desktop/core/src/opds.rs); this page only shows what it returns.
+// OPDS catalogs: the list of them, and one catalog's pages. On the desktop they are the
+// reader's own (SA-1, desktop/core/src/opds.rs); on the web an admin adds them to the
+// server for everyone (B13.9, server/internal/catalogs). Either one fetches every feed,
+// cover and book itself, and this page only shows what it returns.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, readerHref } from '../api'
 import { GalleryCover } from '../components/GalleryCover'
-import { catalogsPage, onCommand } from '../platform'
+import { catalogsPage, desktop, onCommand } from '../platform'
+import { oftenOpened, opened } from '../catalogVisits'
 import { CatalogSignIn, LoginFields, loginBody, noLogin, signInAsk, type Ask } from './CatalogSignIn'
 import styles from './catalogs.module.css'
 import gallery from './gutenberg.module.css'
 import shared from './pages.module.css'
 
 type Catalog = {
-  id: string; name: string; user?: string; token?: boolean; address: string
+  id: string; name: string; user?: string; token?: boolean; address?: string
+  /** On the server: whether readers see it, or only admins. */
+  shared?: boolean
   passwordUntilQuit?: boolean; addressUntilQuit?: boolean
 }
 type Suggestion = { name: string; url: string; about: string; user: string }
-type Listing = { catalogs: Catalog[]; suggestions: Suggestion[] }
-type Link = { title: string; href: string; about?: string; count?: number }
+type Listing = { catalogs: Catalog[]; suggestions: Suggestion[]; canAdd?: boolean }
+type Link = { title: string; href: string; about?: string; count?: number; active?: boolean }
 type Format = { kind: string; href: string; label: string; size?: number }
 type Entry = {
   id: string; title: string; authors: string[]; summary?: string; cover?: string; open?: string
   formats: Format[]; otherFormats?: string[]; related?: Link[]; progress?: number; resume?: boolean
 }
+type Group = { title: string; href?: string; navigation: Link[]; entries: Entry[] }
 type Page = {
   title: string; url: string; navigation: Link[]; entries: Entry[]
+  groups?: Group[]; facets?: { title: string; links: Link[] }[]
   next?: string; previous?: string; search?: string; total?: number
-  catalog: { id: string; name: string; user: string }; home: boolean
+  catalog: { id: string; name: string; user?: string }; home: boolean
+  /** On the server: whether this reader may add its books to the library. */
+  canKeep?: boolean
   offline?: boolean; savedAt?: number
 }
 
-const endpoint = '/api/local/catalogs'
+type Download = { id: string; state: 'downloading' | 'done' | 'failed'; bookId?: string; error?: string }
+
+const endpoint = desktop ? '/api/local/catalogs' : '/api/catalogs'
+
+/** Gets a book into the library and returns its id. The server answers before a download
+    ends, since a large one outlasts most reverse proxies. */
+async function fetchBook(base: string, entry: Entry, format: Format, signal: AbortSignal) {
+  let download = await api<Download>('POST', `${base}/read`, { href: format.href, kind: format.kind, title: entry.title }, { signal })
+  if (desktop) return download.id
+  while (download.state === 'downloading') {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    signal.throwIfAborted()
+    download = await api<Download>('GET', `/api/catalog-downloads/${encodeURIComponent(download.id)}`, undefined, { signal })
+  }
+  if (!download.bookId) throw new Error(download.error ?? 'The download failed.')
+  return download.bookId
+}
 
 /** The Catalogs page's address for a catalog, one of its pages, or a search. */
 function catalogHref(catalog?: string, page?: { url?: string; q?: string; link?: string }) {
@@ -61,7 +85,7 @@ function Header({ eyebrow, title, actions }: { eyebrow: string; title: string; a
       <p className={`t-eyebrow ${gallery.eyebrow}`}>{eyebrow}</p>
       <h1 className="t-screen-title" dir="auto">{title}</h1>
     </div>
-    <nav className={shared.headerActions} aria-label="Desktop controls">{actions}</nav>
+    <nav className={shared.headerActions} aria-label={desktop ? 'Desktop controls' : 'Account controls'}>{actions}</nav>
   </header>
 }
 
@@ -136,7 +160,9 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
   }
 
   async function remove(catalog: Catalog) {
-    if (removing || !confirm(`Remove ${catalog.name} from your catalogs? Books you downloaded from it stay in your library.`)) return
+    if (removing || !confirm(desktop
+      ? `Remove ${catalog.name} from your catalogs? Books you downloaded from it stay in your library.`
+      : `Remove ${catalog.name} for everyone on this server? Books added from it stay in the library.`)) return
     setRemoving(catalog.id)
     try {
       setListing(await api<Listing>('DELETE', `${endpoint}/${encodeURIComponent(catalog.id)}`))
@@ -147,18 +173,29 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
     }
   }
 
+  async function share(catalog: Catalog, shared: boolean) {
+    try {
+      setListing(await api<Listing>('PATCH', `${endpoint}/${encodeURIComponent(catalog.id)}`, { shared }))
+    } catch (error) {
+      setNotice(`${catalog.name} couldn’t be changed. ${(error as Error).message}`)
+    }
+  }
+
+  const canAdd = desktop || Boolean(listing?.canAdd)
+
   return <>
     <Header eyebrow="Discover" title="Catalogs" actions={actions} />
-    <p className={gallery.intro}>
-      Browse online libraries that use OPDS, the standard way reading apps share books, and download
-      what you want to read into your library. Monterrey only goes online when you open a catalog.
-    </p>
+    <p className={gallery.intro}>{desktop
+      ? 'Browse online libraries that use OPDS, the standard way reading apps share books, and download what you want to read into your library. Monterrey only goes online when you open a catalog.'
+      : 'Browse other book servers and online libraries through this server.'}</p>
     {notice && <p className={gallery.notice} role="status">{notice}</p>}
     {loadError && <p className={shared.error} role="alert">{loadError}</p>}
     {!listing && !loadError && <p role="status">Loading your catalogs…</p>}
 
+    {listing && !listing.catalogs.length && !canAdd && <p>An admin of this server hasn’t added a catalog yet.</p>}
+
     {listing && listing.catalogs.length > 0 && <section aria-labelledby="catalogs-yours">
-      <h2 id="catalogs-yours" className="t-section-title">Your catalogs</h2>
+      <h2 id="catalogs-yours" className="t-section-title">{desktop ? 'Your catalogs' : 'On this server'}</h2>
       <ul className={styles.list}>
         {listing.catalogs.map((catalog) => <li key={catalog.id} className={styles.row}>
           <div className={styles.rowEdit}>
@@ -167,14 +204,18 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
               event.preventDefault()
               onNavigate(catalogHref(catalog.id))
             }}>{catalog.name}</a>
-            <p className={styles.meta}>{catalog.address}{catalog.user ? ` · signed in as ${catalog.user}` : catalog.token ? ' · signed in with a token' : ''}</p>
+            {catalog.address && <p className={styles.meta}>{catalog.address}{catalog.user ? ` · signed in as ${catalog.user}` : catalog.token ? ' · signed in with a token' : ''}</p>}
+            {catalog.shared !== undefined && <label className={styles.share}>
+              <input type="checkbox" checked={catalog.shared} onChange={(event) => { void share(catalog, event.target.checked) }} />
+              Readers can browse it
+            </label>}
             {moving === catalog.id && <ChangeAddress catalog={catalog.id} onDone={(warning) => {
               setMoving(undefined)
               if (warning) setNotice(warning)
               onNavigate(catalogHref(catalog.id))
             }} onCancel={() => setMoving(undefined)} />}
           </div>
-          {moving !== catalog.id && <div className={styles.rowActions}>
+          {canAdd && moving !== catalog.id && <div className={styles.rowActions}>
           <button type="button" className={shared.secondaryButton} aria-label={`Change the address of ${catalog.name}`}
             onClick={() => setMoving(catalog.id)}>Change address</button>
           <button type="button" className={shared.secondaryButton} aria-disabled={removing === catalog.id}
@@ -186,7 +227,7 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
       </ul>
     </section>}
 
-    <section aria-labelledby="catalogs-add">
+    {canAdd && <section aria-labelledby="catalogs-add">
       <h2 id="catalogs-add" className="t-section-title">Add a catalog</h2>
       <form className={styles.form} onSubmit={submit}>
         <label className={shared.field}>
@@ -204,7 +245,9 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
         {ask?.description && <p className={styles.meta} dir="auto">{ask.description}</p>}
         <LoginFields value={form.login} ask={ask} userHint={userHint} userField={userField}
           onChange={(login) => setForm({ ...form, login })} />
-        <p className={styles.meta}>A password, token or key in the address is kept in your computer’s keychain and sent only to this catalog.</p>
+        <p className={styles.meta}>{desktop
+          ? 'A password, token or key in the address is kept in your computer’s keychain and sent only to this catalog.'
+          : 'Readers never see the address, or a password, token or key. They’re kept in this server’s database, and in its backups.'}</p>
         {addError && <p className={shared.error} role="alert">{addError}</p>}
         <div>
           <button type="submit" className={shared.primaryButton} aria-disabled={adding}>
@@ -212,7 +255,7 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
           </button>
         </div>
       </form>
-    </section>
+    </section>}
 
     {listing && listing.suggestions.length > 0 && <section aria-labelledby="catalogs-suggested">
       <h2 id="catalogs-suggested" className="t-section-title">Suggested catalogs</h2>
@@ -228,23 +271,23 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
       </ul>
     </section>}
 
-    <section aria-labelledby="catalogs-own">
+    {canAdd && <section aria-labelledby="catalogs-own">
       <h2 id="catalogs-own" className="t-section-title">Your own book server</h2>
       <p className={gallery.intro}>Most book servers have an OPDS address. Add it above:</p>
       <dl className={styles.servers}>
         <dt>Kavita</dt>
         <dd>Copy the OPDS URL from your user settings, under 3rd Party Clients. It looks like{' '}
           <code>http://192.168.1.20:5000/api/opds/your-api-key</code>. It needs no password.
-          If you make a new key, use Change address above: your downloads stay.</dd>
+          If you make a new key, use Change address above{desktop ? ': your downloads stay' : ''}.</dd>
         <dt>Komga</dt>
         <dd><code>http://192.168.1.20:25600/opds/v1.2/catalog</code>, with your Komga email and password.</dd>
         <dt>Calibre</dt>
         <dd>Start the content server, then add <code>http://192.168.1.20:8080/opds</code>.</dd>
         <dt>Monterrey</dt>
-        <dd>Your server’s address followed by <code>/opds</code>, with your user name and a catalog token
-          (Account → Catalog access) as the password. To sync your reading too, connect it on the Server page instead.</dd>
+        <dd>{desktop ? 'Your' : 'The other'} server’s address followed by <code>/opds</code>, with your user name and a catalog token
+          (Account → Catalog access) as the password.{desktop && ' To sync your reading too, connect it on the Server page instead.'}</dd>
       </dl>
-    </section>
+    </section>}
   </>
 }
 
@@ -305,7 +348,8 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
     setRetry((n) => n + 1)
   }
 
-  function go(href: string) {
+  function go(href: string, title?: string) {
+    if (title) opened(catalog, { href, title })
     onNavigate(catalogHref(catalog, { url: href }))
   }
 
@@ -315,8 +359,7 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
     setReading({ entry, format })
     setReadError(undefined)
     try {
-      const { id } = await api<{ id: string }>('POST', `${base}/read`,
-        { href: format.href, kind: format.kind, title: entry.title }, { signal: controller.signal })
+      const id = await fetchBook(base, entry, format, controller.signal)
       if (!controller.signal.aborted) onRead(readerHref(id))
     } catch (failure) {
       if (!controller.signal.aborted) {
@@ -337,7 +380,77 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
   const home = page ? page.home && !q : !url && !q
   const title = q ? `Search: ${q}` : page?.title || name
   const searchLink = page?.search ?? (link || undefined)
-  const detail = (page?.entries.length ?? 0) <= 2
+  const shown = page ? [...page.entries, ...(page.groups ?? []).flatMap((group) => group.entries)] : []
+  const detail = shown.length <= 2
+  // Keeping a book needs a place for it: the desktop always has one.
+  const canKeep = desktop || Boolean(page?.canKeep)
+  const places = page ? [...page.navigation, ...(page.groups ?? []).flatMap((g) => [...g.navigation, ...(g.href ? [{ title: g.title, href: g.href }] : [])])] : []
+  const often = home && page ? oftenOpened(catalog, places.map((place) => place.href)) : []
+
+  const fileHref = (entry: Entry, format: Format) =>
+    `${base}/file?${new URLSearchParams({ url: format.href, kind: format.kind, title: entry.title })}`
+
+  const renderPlaces = (places: Link[]) => <ul className={styles.places}>
+    {places.map((place) => <li key={place.href}>
+      <a href={catalogHref(catalog, { url: place.href })} onClick={(event) => {
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        go(place.href, place.title)
+      }}>
+        <span className={styles.rowTitle} dir="auto">{place.title}</span>
+        {place.about && <span className={styles.meta} dir="auto">{place.about}</span>}
+        {place.count != null && <span className={styles.meta}>{place.count.toLocaleString()} {place.count === 1 ? 'title' : 'titles'}</span>}
+      </a>
+    </li>)}
+  </ul>
+
+  const renderEntries = (entries: Entry[]) => <ul className={`${gallery.gallery} ${detail ? styles.detail : ''}`}>
+    {entries.map((entry, index) => <li key={`${entry.id}-${index}`} className={`${gallery.card} ${styles.entry}`}>
+      <GalleryCover title={entry.title} author={entry.authors[0]}
+        lazySrc={entry.cover ? `${base}/cover?${new URLSearchParams({ url: entry.cover })}` : undefined} />
+      <div className={gallery.details}>
+        {entry.resume && <p className="t-eyebrow">Continue</p>}
+        <h3 className="t-card-title" dir="auto">{entry.title}</h3>
+        {entry.authors.length > 0 && <p dir="auto">{entry.authors.join(', ')}</p>}
+        {entry.progress ? <p className={styles.progress}>
+          <progress max={100} value={entry.progress} aria-hidden="true" />
+          {entry.progress === 100 ? 'Finished' : `${entry.progress}% read`}
+        </p> : null}
+        {entry.summary && !detail && <p className={styles.summary} dir="auto">{entry.summary}</p>}
+        {entry.formats.length === 0 && entry.otherFormats?.length
+          ? <p>Not in a format Monterrey reads ({entry.otherFormats.join(', ')}).</p> : null}
+      </div>
+      <div className={styles.actions}>
+        {entry.formats[0] && canKeep && <button type="button" className={shared.secondaryButton} aria-disabled={Boolean(reading)}
+          aria-label={`Read ${entry.title}`} onClick={() => { void read(entry, entry.formats[0]!) }}>
+          {reading?.entry === entry ? 'Downloading…' : 'Read'}
+        </button>}
+        {entry.formats[0] && !desktop && <a className={shared.secondaryButton} download
+          href={fileHref(entry, entry.formats[0])} aria-label={`Download ${entry.title} to this device`}>Download</a>}
+        {entry.open && <button type="button" className={shared.secondaryButton}
+          aria-label={`Open ${entry.title}`} onClick={() => go(entry.open!)}>{entry.formats.length ? 'Details' : 'Open'}</button>}
+      </div>
+      {entry.formats.length > 1 && <details className={styles.formats}>
+        <summary>Other formats</summary>
+        <ul>
+          {entry.formats.slice(1).map((format) => <li key={format.href}>
+            {canKeep ? <button type="button" className={shared.linkButton} aria-disabled={Boolean(reading)}
+              onClick={() => { void read(entry, format) }}>
+              {format.label}{format.size ? ` · ${(format.size / 1048576).toFixed(1)} MB` : ''}
+            </button>
+              : <a href={fileHref(entry, format)} download>{format.label}{format.size ? ` · ${(format.size / 1048576).toFixed(1)} MB` : ''}</a>}
+          </li>)}
+        </ul>
+      </details>}
+      {detail && entry.summary && <p className={styles.summaryFull} dir="auto">{entry.summary}</p>}
+      {detail && entry.related && entry.related.length > 0 && <ul className={styles.related}>
+        {entry.related.map((related) => <li key={related.href}>
+          <button type="button" className={shared.linkButton} onClick={() => go(related.href)}>{related.title || 'More'}</button>
+        </li>)}
+      </ul>}
+      {readError?.entry === entry && !readError.ask && <p className={shared.error} role="alert">{readError.message}</p>}
+    </li>)}
+  </ul>
 
   return <>
     <Header eyebrow={home ? 'Catalog' : name} title={page || q || error ? title : 'Loading…'} actions={actions} />
@@ -370,7 +483,7 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
 
     <div className={gallery.feedback} aria-live="polite">
       {!page && !error && <p>{q ? 'Searching…' : 'Opening the catalog…'}</p>}
-      {reading && <p>Downloading <strong>{reading.entry.title}</strong>…</p>}
+      {reading && <p>{desktop ? 'Downloading' : 'Adding to the library:'} <strong>{reading.entry.title}</strong>…</p>}
     </div>
 
     {notice && <p className={gallery.notice} role="status">{notice}</p>}
@@ -396,68 +509,35 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
       You’re offline, or {name} can’t be reached. This is the copy from {page.savedAt ? new Date(page.savedAt).toLocaleString() : 'earlier'}.
     </p>}
 
-    {readError && !readError.ask && !page?.entries.includes(readError.entry) && <p className={shared.error} role="alert">{readError.message}</p>}
+    {readError && !readError.ask && !shown.includes(readError.entry) && <p className={shared.error} role="alert">{readError.message}</p>}
 
-    {page && page.navigation.length > 0 && <ul className={styles.places}>
-      {page.navigation.map((place) => <li key={place.href}>
-        <a href={catalogHref(catalog, { url: place.href })} onClick={(event) => {
-          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-          event.preventDefault()
-          go(place.href)
-        }}>
-          <span className={styles.rowTitle} dir="auto">{place.title}</span>
-          {place.about && <span className={styles.meta} dir="auto">{place.about}</span>}
-          {place.count != null && <span className={styles.meta}>{place.count.toLocaleString()} {place.count === 1 ? 'title' : 'titles'}</span>}
-        </a>
-      </li>)}
-    </ul>}
+    {page?.facets?.map((facet) => <div key={facet.title} role="group" aria-label={facet.title} className={styles.facet}>
+      <span className={styles.meta}>{facet.title}</span>
+      {facet.links.map((link) => <button key={link.href} type="button" aria-pressed={Boolean(link.active)}
+        onClick={() => go(link.href)}>
+        {link.title}{link.count != null && <small> {link.count.toLocaleString()}</small>}
+      </button>)}
+    </div>)}
 
-    {page && page.entries.length > 0 && <ul className={`${gallery.gallery} ${detail ? styles.detail : ''}`}>
-      {page.entries.map((entry, index) => <li key={`${entry.id}-${index}`} className={`${gallery.card} ${styles.entry}`}>
-        <GalleryCover title={entry.title} author={entry.authors[0]}
-          lazySrc={entry.cover ? `${base}/cover?${new URLSearchParams({ url: entry.cover })}` : undefined} />
-        <div className={gallery.details}>
-          {entry.resume && <p className="t-eyebrow">Continue</p>}
-          <h3 className="t-card-title" dir="auto">{entry.title}</h3>
-          {entry.authors.length > 0 && <p dir="auto">{entry.authors.join(', ')}</p>}
-          {entry.progress ? <p className={styles.progress}>
-            <progress max={100} value={entry.progress} aria-hidden="true" />
-            {entry.progress === 100 ? 'Finished' : `${entry.progress}% read`}
-          </p> : null}
-          {entry.summary && !detail && <p className={styles.summary} dir="auto">{entry.summary}</p>}
-          {entry.formats.length === 0 && entry.otherFormats?.length
-            ? <p>Not in a format Monterrey reads ({entry.otherFormats.join(', ')}).</p> : null}
-        </div>
-        <div className={styles.actions}>
-          {entry.formats[0] && <button type="button" className={shared.secondaryButton} aria-disabled={Boolean(reading)}
-            aria-label={`Read ${entry.title}`} onClick={() => { void read(entry, entry.formats[0]!) }}>
-            {reading?.entry === entry ? 'Downloading…' : 'Read'}
-          </button>}
-          {entry.open && <button type="button" className={shared.secondaryButton}
-            aria-label={`Open ${entry.title}`} onClick={() => go(entry.open!)}>{entry.formats.length ? 'Details' : 'Open'}</button>}
-        </div>
-        {entry.formats.length > 1 && <details className={styles.formats}>
-          <summary>Other formats</summary>
-          <ul>
-            {entry.formats.slice(1).map((format) => <li key={format.href}>
-              <button type="button" className={shared.linkButton} aria-disabled={Boolean(reading)}
-                onClick={() => { void read(entry, format) }}>
-                {format.label}{format.size ? ` · ${(format.size / 1048576).toFixed(1)} MB` : ''}
-              </button>
-            </li>)}
-          </ul>
-        </details>}
-        {detail && entry.summary && <p className={styles.summaryFull} dir="auto">{entry.summary}</p>}
-        {detail && entry.related && entry.related.length > 0 && <ul className={styles.related}>
-          {entry.related.map((related) => <li key={related.href}>
-            <button type="button" className={shared.linkButton} onClick={() => go(related.href)}>{related.title || 'More'}</button>
-          </li>)}
-        </ul>}
-        {readError?.entry === entry && !readError.ask && <p className={shared.error} role="alert">{readError.message}</p>}
-      </li>)}
-    </ul>}
+    {often.length > 0 && <section aria-labelledby="catalog-often">
+      <h2 id="catalog-often" className="t-section-title">Shelves you open most</h2>
+      {renderPlaces(often)}
+    </section>}
 
-    {page && !page.navigation.length && !page.entries.length && <p>{q ? 'Nothing matches your search.' : 'This page is empty.'}</p>}
+    {page && page.navigation.length > 0 && renderPlaces(page.navigation)}
+    {page && page.entries.length > 0 && renderEntries(page.entries)}
+
+    {page?.groups?.map((group, index) => <section key={`${group.title}-${index}`} aria-labelledby={`catalog-group-${index}`}>
+      <div className={styles.groupTitle}>
+        <h2 id={`catalog-group-${index}`} className="t-section-title" dir="auto">{group.title || 'More books'}</h2>
+        {group.href && <button type="button" className={shared.linkButton} aria-label={`More of ${group.title}`}
+          onClick={() => go(group.href!, group.title)}>More</button>}
+      </div>
+      {group.navigation.length > 0 && renderPlaces(group.navigation)}
+      {group.entries.length > 0 && renderEntries(group.entries)}
+    </section>)}
+
+    {page && !page.navigation.length && !page.entries.length && !page.groups?.length && <p>{q ? 'Nothing matches your search.' : 'This page is empty.'}</p>}
 
     {page && (page.previous || page.next) && <nav className={styles.trail} aria-label="Pages">
       {page.previous && <button type="button" className={shared.secondaryButton} onClick={() => go(page.previous!)}>Previous page</button>}
@@ -494,7 +574,7 @@ function ChangeAddress({ catalog, onDone, onCancel }: {
       <input type="text" inputMode="url" required autoFocus autoComplete="off" spellCheck={false} value={url}
         onChange={(event) => setUrl(event.target.value)} />
     </label>
-    <p className={styles.meta}>The catalog’s name and the books you downloaded from it stay.</p>
+    <p className={styles.meta}>The catalog’s name and the books {desktop ? 'you downloaded' : 'added'} from it stay.</p>
     {failure && <p className={shared.error} role="alert">{failure}</p>}
     <div className={styles.actions}>
       <button type="submit" className={shared.primaryButton} aria-disabled={saving}>{saving ? 'Checking…' : 'Save address'}</button>

@@ -136,6 +136,12 @@ pub(crate) struct Feed {
     /// Books, and series or issues that open to a page of their own.
     #[serde(default)]
     pub entries: Vec<Entry>,
+    /// Shelves shown on this page, each with a few of its books.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<Group>,
+    /// The ways to filter or sort this page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facets: Vec<Facet>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -156,6 +162,29 @@ pub(crate) struct Link {
     pub about: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub count: Option<u64>,
+    /// A filter that's on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Group {
+    pub title: String,
+    /// The whole shelf's own page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
+    #[serde(default)]
+    pub navigation: Vec<Link>,
+    #[serde(default)]
+    pub entries: Vec<Entry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Facet {
+    pub title: String,
+    pub links: Vec<Link>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1442,6 +1471,9 @@ struct RawLink {
     count: Option<u64>,
     /// The last page read, in a page stream's link.
     last_read: Option<u64>,
+    /// A filter's group, and whether it's on.
+    facet: String,
+    active: bool,
 }
 
 #[derive(Default)]
@@ -1450,6 +1482,8 @@ struct Builder {
     cover: Option<String>,
     thumbnail: Option<String>,
     formats: Vec<(usize, Format)>,
+    /// The shelf an Atom entry is on: its title and page.
+    group: Option<(String, String)>,
 }
 
 impl Builder {
@@ -1490,6 +1524,8 @@ impl Builder {
                     }
                 }
             }
+        } else if (rel("collection") || rel("http://opds-spec.org/group")) && !link.title.trim().is_empty() {
+            self.group.get_or_insert((one_line(&link.title), href));
         } else if rel("related") && catalog_type(&link.mime) {
             if self.entry.related.len() < 12 {
                 self.entry.related.push(Link { title: link.title.trim().to_string(), href, ..Link::default() });
@@ -1519,7 +1555,7 @@ impl Builder {
         };
         self.formats.sort_by_key(|(order, f)| (*order >= 1000, rank(f), *order));
         self.entry.formats = self.formats.into_iter().map(|(_, f)| f).collect();
-        self.entry.title = self.entry.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        self.entry.title = one_line(&self.entry.title);
         self.entry.read_marks();
         self.entry.summary = tidy(&self.entry.summary);
         self.entry
@@ -1547,25 +1583,58 @@ impl Entry {
     }
 }
 
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn tidy(text: &str) -> String {
     let lines: Vec<String> =
-        text.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect();
+        text.lines().map(one_line).filter(|l| !l.is_empty()).collect();
     let joined = lines.join("\n");
     if joined.chars().count() > 2000 { joined.chars().take(2000).collect::<String>() + "…" } else { joined }
 }
 
 /// Entries without a book, a cover or an author are places to go.
-fn place(feed: &mut Feed, entry: Entry) {
+fn place(entry: Entry, navigation: &mut Vec<Link>, entries: &mut Vec<Entry>) {
     let book = !entry.formats.is_empty() || entry.pages.is_some() || entry.cover.is_some() || !entry.authors.is_empty();
     match (&entry.open, book) {
-        (Some(open), false) => feed.navigation.push(Link {
+        (Some(open), false) => navigation.push(Link {
             title: entry.title.clone(),
             href: open.clone(),
             about: entry.summary,
-            count: None,
+            ..Link::default()
         }),
-        _ if book || !entry.other_formats.is_empty() => feed.entries.push(entry),
+        _ if book || !entry.other_formats.is_empty() => entries.push(entry),
         _ => {}
+    }
+}
+
+impl Feed {
+    fn place(&mut self, mut builder: Builder) {
+        let Some((title, href)) = builder.group.take() else {
+            return place(builder.finish(), &mut self.navigation, &mut self.entries);
+        };
+        let href = Some(href);
+        let i = self.groups.iter().position(|g| g.href == href).unwrap_or_else(|| {
+            self.groups.push(Group { title, href, ..Group::default() });
+            self.groups.len() - 1
+        });
+        let group = &mut self.groups[i];
+        place(builder.finish(), &mut group.navigation, &mut group.entries);
+    }
+
+    /// Adds a filter to its group.
+    fn facet(&mut self, group: &str, title: &str, href: Option<String>, count: Option<u64>, active: bool) {
+        let (Some(href), title) = (href, one_line(title)) else { return };
+        if title.is_empty() {
+            return;
+        }
+        let group = Some(one_line(group)).filter(|g| !g.is_empty()).unwrap_or_else(|| "Show".into());
+        let link = Link { title, href, count, active, ..Link::default() };
+        match self.facets.iter_mut().find(|f| f.title == group) {
+            Some(facet) => facet.links.push(link),
+            None => self.facets.push(Facet { title: group, links: vec![link] }),
+        }
     }
 }
 
@@ -1666,7 +1735,7 @@ fn parse_atom(text: &str, url: &Url) -> Result<Feed, String> {
                     && path.last().is_some_and(|n| n == "entry")
                     && let Some(builder) = entry.take()
                 {
-                    place(&mut feed, builder.finish());
+                    feed.place(builder);
                 }
                 path.pop();
             }
@@ -1677,7 +1746,7 @@ fn parse_atom(text: &str, url: &Url) -> Result<Feed, String> {
     if !root {
         return Err("empty".into());
     }
-    feed.title = feed.title.split_whitespace().collect::<Vec<_>>().join(" ");
+    feed.title = one_line(&feed.title);
     Ok(feed)
 }
 
@@ -1752,6 +1821,8 @@ fn atom_link(e: &BytesStart, path: &[String], feed: &mut Feed, entry: &mut Optio
         length: a.get("length").and_then(|n| n.parse().ok()),
         count: a.get("count").and_then(|n| n.parse().ok()),
         last_read: a.get("lastRead").and_then(|n| n.parse().ok()),
+        facet: a.get("facetGroup").cloned().unwrap_or_default(),
+        active: a.get("activeFacet").is_some_and(|v| v == "true"),
     };
     match (path.len(), entry.as_mut()) {
         (3, Some(builder)) => builder.link(base, link),
@@ -1765,6 +1836,9 @@ fn feed_link(feed: &mut Feed, base: &Url, link: RawLink) {
     match rel {
         "next" => feed.next = feed.next.take().or_else(|| resolve(base, &link.href)),
         "previous" | "prev" => feed.previous = feed.previous.take().or_else(|| resolve(base, &link.href)),
+        "http://opds-spec.org/facet" => {
+            feed.facet(&link.facet, &link.title, resolve(base, &link.href), link.count, link.active);
+        }
         "search" => {
             let atom = link.mime.contains("atom") || link.mime.contains("opds");
             let description = link.mime.contains("opensearchdescription");
@@ -1828,27 +1902,33 @@ fn parse_json(text: &str, url: &Url) -> Result<Feed, String> {
             feed.search = resolve(&base, &link.href).map(|u| u.replace("%7B", "{").replace("%7D", "}"));
         }
     }
-    json_section(&value, &base, &mut feed);
-    for group in value["groups"].as_array().into_iter().flatten() {
-        let title = localized(&group["metadata"]["title"]);
-        let more = json_links(group).find(|l| l.rel.iter().any(|r| r == "self")).and_then(|l| resolve(&base, &l.href));
-        if let (Some(href), false) = (more, title.is_empty())
-            && group["publications"].as_array().is_some_and(|p| !p.is_empty())
-        {
-            feed.navigation.push(Link { title: title.clone(), href, about: String::new(), count: None });
+    json_section(&value, &base, &mut feed.navigation, &mut feed.entries);
+    for value in value["groups"].as_array().into_iter().flatten() {
+        let href =
+            json_links(value).find(|l| l.rel.iter().any(|r| r == "self")).and_then(|l| resolve(&base, &l.href));
+        let mut group = Group { title: one_line(&localized(&value["metadata"]["title"])), href, ..Group::default() };
+        json_section(value, &base, &mut group.navigation, &mut group.entries);
+        if !group.navigation.is_empty() || !group.entries.is_empty() {
+            feed.groups.push(group);
         }
-        json_section(group, &base, &mut feed);
+    }
+    for value in value["facets"].as_array().into_iter().flatten() {
+        let group = localized(&value["metadata"]["title"]);
+        for link in json_links(value) {
+            let active = link.rel.iter().any(|r| r == "self");
+            feed.facet(&group, &link.title, resolve(&base, &link.href), link.count, active);
+        }
     }
     Ok(feed)
 }
 
-fn json_section(value: &Value, base: &Url, feed: &mut Feed) {
+fn json_section(value: &Value, base: &Url, navigation: &mut Vec<Link>, entries: &mut Vec<Entry>) {
     for nav in value["navigation"].as_array().into_iter().flatten() {
         if let Some(href) = nav["href"].as_str().and_then(|h| resolve(base, h)) {
             let title = localized(&nav["title"]);
-            if !title.is_empty() && !feed.navigation.iter().any(|l| l.href == href) {
+            if !title.is_empty() && !navigation.iter().any(|l| l.href == href) {
                 let count = nav["properties"]["numberOfItems"].as_u64();
-                feed.navigation.push(Link { title, href, about: String::new(), count });
+                navigation.push(Link { title, href, count, ..Link::default() });
             }
         }
     }
@@ -1880,10 +1960,10 @@ fn json_section(value: &Value, base: &Url, feed: &mut Feed) {
         if image.is_some() {
             builder.cover = image;
         }
-        if feed.entries.iter().any(|e| !builder.entry.id.is_empty() && e.id == builder.entry.id) {
+        if entries.iter().any(|e| !builder.entry.id.is_empty() && e.id == builder.entry.id) {
             continue;
         }
-        place(feed, builder.finish());
+        place(builder.finish(), navigation, entries);
     }
 }
 
@@ -1898,10 +1978,12 @@ fn json_links(value: &Value) -> impl Iterator<Item = RawLink> + '_ {
             rel,
             href: l["href"].as_str()?.to_string(),
             mime: l["type"].as_str().unwrap_or_default().to_string(),
-            title: l["title"].as_str().unwrap_or_default().to_string(),
+            title: localized(&l["title"]),
             length: l["properties"]["size"].as_u64(),
             count: l["properties"]["numberOfItems"].as_u64(),
             last_read: None,
+            facet: String::new(),
+            active: false,
         })
     })
 }
