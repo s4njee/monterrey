@@ -112,6 +112,7 @@ const (
 	user
 	admin
 	opdsReader
+	koreaderReader
 )
 
 type route struct {
@@ -135,6 +136,9 @@ var routes = []route{
 	{"POST", "/api/me/password", user, (*api).changePassword},
 	{"GET", "/api/me/devices", user, (*api).devices},
 	{"POST", "/api/me/opds-tokens", user, (*api).createOPDSToken},
+	{"GET", "/api/me/koreader", user, (*api).koreaderAccount},
+	{"POST", "/api/me/koreader", user, (*api).createKoreaderKey},
+	{"DELETE", "/api/me/koreader", user, (*api).removeKoreaderKey},
 	{"PATCH", "/api/me/devices/{id}", user, (*api).renameDevice},
 	{"DELETE", "/api/me/devices/{id}", user, (*api).revokeDevice},
 	{"GET", "/api/me/settings", user, (*api).getSettings},
@@ -187,6 +191,7 @@ var routes = []route{
 	{"PUT", "/api/books/{id}/state", user, (*api).setBookState},
 	{"GET", "/api/books/{id}/progress", user, (*api).getProgress},
 	{"PUT", "/api/books/{id}/progress", user, (*api).setProgress},
+	{"GET", "/api/books/{id}/koreader", user, (*api).bookKoreader},
 	{"GET", "/api/books/{id}/highlights", user, (*api).highlights},
 	{"PUT", "/api/books/{id}/highlights/{highlightId}", user, (*api).putHighlight},
 	{"PUT", "/api/books/{id}/collection", user, (*api).setCollection},
@@ -265,6 +270,12 @@ var routes = []route{
 	{"GET", "/opds/books/{id}/cover", opdsReader, (*api).cover},
 	{"GET", "/opds/books/{id}/file", opdsReader, (*api).file},
 	{"GET", "/opds/books/{id}/page/{n}", opdsReader, (*api).opdsPage},
+
+	{"GET", "/kosync/healthcheck", public, (*api).koreaderHealth},
+	{"POST", "/kosync/users/create", public, (*api).koreaderRegister},
+	{"GET", "/kosync/users/auth", koreaderReader, (*api).koreaderAuth},
+	{"PUT", "/kosync/syncs/progress", koreaderReader, (*api).koreaderPutPlace},
+	{"GET", "/kosync/syncs/progress/{document}", koreaderReader, (*api).koreaderGetPlace},
 }
 
 // New returns the root handler.
@@ -327,6 +338,8 @@ func New(opts Options) http.Handler {
 			handler = a.requireUser(handler, true)
 		case opdsReader:
 			handler = a.requireOPDS(handler)
+		case koreaderReader:
+			handler = a.requireKoreader(handler)
 		}
 		mux.Handle(rt.method+" "+rt.pattern, handler)
 	}

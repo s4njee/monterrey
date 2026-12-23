@@ -1,0 +1,165 @@
+{
+  "about": "KOReader's progress sync (B12.2), shared by server/internal/koreader and desktop/core/src/koreader.rs. A digest is of `size` bytes, where byte i is (i*31 + i/1024) mod 251. `places` are read from KOReader; `pointers` are what the desktop sends it.",
+  "digests": [
+    {
+      "size": 0,
+      "md5": "d41d8cd98f00b204e9800998ecf8427e"
+    },
+    {
+      "size": 500,
+      "md5": "2577638d2ebdc8758bc63dd3450572b1"
+    },
+    {
+      "size": 1024,
+      "md5": "419adacf69f4d5615907edbdf8e77c39"
+    },
+    {
+      "size": 1500,
+      "md5": "165a396eaee2daaf13b2c01455f4e31b"
+    },
+    {
+      "size": 5000,
+      "md5": "e48431a3a240c74f1c67d2011f9c19ba"
+    },
+    {
+      "size": 70000,
+      "md5": "a77adaf2116acd6bd0bce9d96c1a745b"
+    }
+  ],
+  "documents": {
+    "plain": "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title/><style>p { color: red }</style></head><body><p>abcde</p> <p>fghij</p><p>klmnopqrst</p></body></html>",
+    "nested": "<html><head><title>Not counted</title></head><body><div><h1>One</h1><p>two<br/>3 &amp; 4</p></div><div class=\"b\"><p>five <em>six</em> seven</p><script>var p = 1</script><p>eight</p></div></body></html>",
+    "empty": "<html><body><img src=\"a.png\"/></body></html>"
+  },
+  "places": [
+    {
+      "progress": "/body/DocFragment[3]/body/p[2]/text().0",
+      "document": "plain",
+      "fragment": 3,
+      "progression": 0.25
+    },
+    {
+      "progress": "/body/DocFragment[3]/body/p[3]/text().5",
+      "document": "plain",
+      "fragment": 3,
+      "progression": 0.75
+    },
+    {
+      "progress": "/body/DocFragment/body/p/text().3",
+      "document": "plain",
+      "fragment": 1,
+      "progression": 0.15
+    },
+    {
+      "progress": "/body/DocFragment[12]",
+      "document": "plain",
+      "fragment": 12,
+      "progression": 0
+    },
+    {
+      "progress": "/body/DocFragment[12].0",
+      "document": "plain",
+      "fragment": 12,
+      "progression": 0
+    },
+    {
+      "progress": "/body/DocFragment[2]/body/p[9]/text().4",
+      "document": "plain",
+      "fragment": 2,
+      "progression": 0
+    },
+    {
+      "progress": "/body/DocFragment[2]/body/div[1]/p/text()[2].2",
+      "document": "nested",
+      "fragment": 2,
+      "progression": 0.269230769
+    },
+    {
+      "progress": "/body/DocFragment[2]/body/div[2]/p[1]/em/text().1",
+      "document": "nested",
+      "fragment": 2,
+      "progression": 0.538461538
+    },
+    {
+      "progress": "/body/DocFragment[2]/body/div[2]/p[1]/text()[2].0",
+      "document": "nested",
+      "fragment": 2,
+      "progression": 0.615384615
+    },
+    {
+      "progress": "/body/DocFragment[2]/body/div[2]/autoBoxing/p[2]",
+      "document": "nested",
+      "fragment": 2,
+      "progression": 0.807692308
+    },
+    {
+      "progress": "/body/DocFragment[2]/body/div[2]/ul/li[4]/text().0",
+      "document": "nested",
+      "fragment": 2,
+      "progression": 0.346153846
+    },
+    {
+      "progress": "/body/DocFragment[2]/body/div[1]/p[2]/text().0",
+      "document": "nested",
+      "fragment": 2,
+      "progression": 0
+    },
+    {
+      "progress": "/body/DocFragment[5]/body/img",
+      "document": "empty",
+      "fragment": 5,
+      "progression": 0
+    }
+  ],
+  "notPlaces": [
+    "",
+    "12",
+    "/body/p[2]",
+    "/body/DocFragment[0]/body",
+    "DocFragment[2]"
+  ],
+  "pointers": [
+    {
+      "document": "plain",
+      "fragment": 3,
+      "progression": 0,
+      "progress": "/body/DocFragment[3]/body/p[1]/text()[1].0"
+    },
+    {
+      "document": "plain",
+      "fragment": 3,
+      "progression": 0.3,
+      "progress": "/body/DocFragment[3]/body/p[2]/text()[1].0"
+    },
+    {
+      "document": "plain",
+      "fragment": 3,
+      "progression": 1,
+      "progress": "/body/DocFragment[3]/body/p[3]/text()[1].0"
+    },
+    {
+      "document": "nested",
+      "fragment": 2,
+      "progression": 0.3,
+      "progress": "/body/DocFragment[2]/body/div[1]/p[1]/text()[2].0"
+    },
+    {
+      "document": "nested",
+      "fragment": 2,
+      "progression": 0.55,
+      "progress": "/body/DocFragment[2]/body/div[2]/p[1]/em[1]/text()[1].0"
+    },
+    {
+      "document": "nested",
+      "fragment": 2,
+      "progression": 0.9,
+      "progress": "/body/DocFragment[2]/body/div[2]/p[2]/text()[1].0"
+    },
+    {
+      "document": "empty",
+      "fragment": 5,
+      "progression": 0.5,
+      "progress": "/body/DocFragment[5]/body"
+    }
+  ]
+}

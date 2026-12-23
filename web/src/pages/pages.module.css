@@ -1187,3 +1187,9 @@ a.primaryButton {
   color: inherit;
   font: inherit;
 }
+
+/* KOReader's place on a book's page (B12.2). */
+.koreader { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 14px; }
+.koreader p { margin: 0; }
+.koreader [role='status'] { flex-basis: 100%; }
+.koreader [role='status']:empty { display: none; }
