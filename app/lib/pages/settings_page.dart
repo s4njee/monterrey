@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../data/keep_ready.dart';
+import '../data/frame_log.dart';
 import '../data/models.dart';
 import '../data/session.dart';
 import '../theme/accent.dart';
 import 'change_password_page.dart';
+import 'choose_books.dart';
 import 'common.dart';
 import 'devices_page.dart';
 import 'download_widgets.dart';
@@ -228,6 +231,32 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  /// The hidden switch for frame times (B16.2): on, then off and shared.
+  Future<void> _logFrames() async {
+    final box = context.findRenderObject();
+    final log = FrameLog.instance;
+    try {
+      if (!log.on.value) {
+        await log.start();
+        if (mounted) {
+          say(context, 'Logging frame times until you stop it here.');
+        }
+        return;
+      }
+      final file = await log.stop();
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'text/csv')],
+          sharePositionOrigin: box is RenderBox
+              ? box.localToGlobal(Offset.zero) & box.size
+              : null,
+        ),
+      );
+    } catch (_) {
+      if (mounted) say(context, 'Could not log frame times.');
+    }
+  }
+
   String _syncStatus(Session session) {
     final synced = session.lastSyncedAt;
     final text = synced == null
@@ -247,7 +276,11 @@ class _SettingsPageState extends State<SettingsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListenableBuilder(
-        listenable: Listenable.merge([session, session.syncUpdates]),
+        listenable: Listenable.merge([
+          session,
+          session.syncUpdates,
+          session.syncsDone,
+        ]),
         builder: (context, _) => ListView(
           padding: EdgeInsets.symmetric(
             horizontal: pageGutter(context),
@@ -563,14 +596,23 @@ class _SettingsPageState extends State<SettingsPage> {
                 },
               ),
             const Divider(),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('About Cafe'),
-              onTap: () => showAboutDialog(
-                context: context,
-                applicationName: 'Cafe',
-                applicationVersion: appVersionLabel,
-                applicationLegalese: 'A self-hosted EPUB and comic reader.',
+            ValueListenableBuilder(
+              valueListenable: FrameLog.instance.on,
+              builder: (context, logging, _) => ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('About Cafe'),
+                subtitle: logging
+                    ? const Text(
+                        'Logging frame times. Press and hold to stop and share.',
+                      )
+                    : null,
+                onLongPress: _logFrames,
+                onTap: () => showAboutDialog(
+                  context: context,
+                  applicationName: 'Cafe',
+                  applicationVersion: appVersionLabel,
+                  applicationLegalese: 'A self-hosted EPUB and comic reader.',
+                ),
               ),
             ),
             ListTile(

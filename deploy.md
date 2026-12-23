@@ -685,6 +685,29 @@ settings are kept, because the app updates in place. A paid Apple Developer acco
 ($99/year) makes the signature last a year. A free team can also have only **3 apps** installed on a device at
 once.
 
+### Measuring speed on a device
+
+The app can log its own frame times, with no Mac attached. Use a release build, which is what
+`tools/deploy.sh ios` installs, because a debug build is several times slower.
+
+1. In the app, open **Settings** and hold **About Cafe** until it says that the log has started.
+2. Use the app for a few minutes on what you want to measure: scroll the library, turn pages,
+   change the text size.
+3. Hold **About Cafe** again. The log stops and the share sheet offers `frame-times.csv`.
+
+Every 10 seconds, and whenever you change screens, the log gets a line with the screen, the number
+of frames, the median, 95th percentile and worst time in milliseconds, the share of frames within
+16.7 ms (60 Hz) and 8.3 ms (120 Hz), the device's heat and the app's memory. Heat goes from 0
+(normal) to 3 (critical), and is empty before Android 10. A page that keeps still draws no
+frames, so it adds no lines.
+
+For a closer look at one slow moment, use Xcode's Instruments on the Mac: **Product → Profile** with
+the device connected, then **Animation Hitches** for frames, **Allocations** for memory or **Power
+Profiler** for battery.
+
+Use the same books each time: a long novel, a 500-page scan and a 300-page comic. The memory each
+format should stay within is in [docs/app-memory.md](docs/app-memory.md).
+
 ## Troubleshooting
 
 | Symptom | Fix |

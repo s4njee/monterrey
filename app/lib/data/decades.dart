@@ -26,6 +26,13 @@ class Decades {
     return Decades([for (final d in decades) (d, counts[d]!)], undated);
   }
 
+  Json get json => {
+    'decades': [
+      for (final (decade, count) in counts) {'decade': decade, 'count': count},
+    ],
+    'undated': undated,
+  };
+
   static const none = Decades([], 0);
 
   final List<(int, int)> counts;

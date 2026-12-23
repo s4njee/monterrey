@@ -187,8 +187,14 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
     }
   }
 
+  List<(String, int)>? _marks;
+
   /// Draws the book's highlights that say where on their page they are (B6.5).
   Future<void> setHighlights(List<SyncRecord> records) async {
+    // Drawing them again draws the page again (B16.9).
+    final marks = [for (final r in records) (r.id, r.updatedAt)];
+    if (listEquals(marks, _marks)) return;
+    _marks = marks;
     try {
       await _native.invokeMethod<void>('marks', {
         'marks': [
@@ -356,6 +362,13 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
 
   @override
   bool get tapTurns => layout == PdfPageLayout.paginated;
+
+  @override
+  bool get turning => false;
+
+  /// Readium keeps its own pages.
+  @override
+  void freeMemory() {}
 
   @override
   bool get wheelTurns => tapTurns;

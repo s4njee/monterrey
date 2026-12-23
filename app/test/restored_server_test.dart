@@ -24,7 +24,7 @@ void main() {
       account: 'account',
       api: server,
       journal: journal,
-      onChanged: () async {},
+      onChanged: (_) async {},
     );
   });
   tearDown(() async {

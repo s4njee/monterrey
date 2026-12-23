@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -79,10 +81,10 @@ void main() {
       streaming: true,
     );
     await tester.runAsync(() => engine.open(api: api, restart: true));
-    await tester.runAsync(() => engine.thumbnail(2));
+    await tester.runAsync(() => shown(engine.thumbnail(2)));
     expect(api.asked, ['/api/books/g/pages/2?w=160']);
     // Kept: not asked for twice.
-    await tester.runAsync(() => engine.thumbnail(2));
+    await tester.runAsync(() => shown(engine.thumbnail(2)));
     expect(api.asked, hasLength(1));
     // And a bookmark's picture is the same small copy (B8.9).
     await tester.runAsync(() => engine.thumbnailBytes(1));
@@ -105,6 +107,24 @@ void main() {
   });
 }
 
+/// Loads a picture as a grid that shows it would.
+Future<void> shown(ImageProvider image) {
+  final done = Completer<void>();
+  image
+      .resolve(ImageConfiguration.empty)
+      .addListener(
+        ImageStreamListener(
+          (_, _) => done.isCompleted ? null : done.complete(),
+          onError: done.completeError,
+        ),
+      );
+  return done.future;
+}
+
+/// A PNG of one pixel.
+const _dot =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
 class _FakeApi extends MonterreyApi {
   _FakeApi() : super(Uri.parse('http://127.0.0.1:9'));
   final asked = <String>[];
@@ -125,6 +145,7 @@ class _FakeApi extends MonterreyApi {
   @override
   Future<Uint8List> bytes(String path) async {
     asked.add(path);
-    return Uint8List(0);
+    // The JPEG XL page can't be decoded.
+    return path.contains('/pages/3') ? Uint8List(0) : base64Decode(_dot);
   }
 }
