@@ -12,16 +12,48 @@ class SyncClient {
     required this.journal,
     required this.onChanged,
     this.deviceId,
+    this.quiet = false,
+    this.saving = false,
   });
 
   final String account;
   final MonterreyApi api;
   final SyncJournal journal;
-  final Future<void> Function() onChanged;
+
+  /// Told when a sync ends, and whether it sent or brought anything.
+  final Future<void> Function(bool changed) onChanged;
   final int? deviceId;
 
   static const _progressInterval = Duration(seconds: 10);
   static const _pollInterval = Duration(seconds: 30);
+
+  /// While a book is open the server is asked less often, and less often still
+  /// in Low Power Mode. The place is sent once pages stop turning, or after a
+  /// minute of turning them (B16.9).
+  static const _quietInterval = Duration(minutes: 5);
+  static const _savingInterval = Duration(minutes: 15);
+  static const _turningPause = Duration(seconds: 10);
+  static const _longestWait = Duration(minutes: 1);
+
+  /// Whether a book is open, and whether the device is saving power.
+  bool quiet;
+  bool saving;
+
+  Duration get interval => !quiet
+      ? _pollInterval
+      : saving
+      ? _savingInterval
+      : _quietInterval;
+
+  /// When a place turned to at [changed], last sent at [sent], may be sent.
+  int progressDue(int changed, int sent) {
+    final next = sent + _progressInterval.inMilliseconds;
+    if (!quiet) return next;
+    final paused = changed + _turningPause.inMilliseconds;
+    final latest = sent + _longestWait.inMilliseconds;
+    return max(next, min(paused, latest));
+  }
+
   final _progressSentAt = <String, int>{};
   Timer? _timer;
   int? _wakeAt;
@@ -82,6 +114,7 @@ class SyncClient {
   Future<bool> _sync(bool flushProgress) async {
     final sent = <SyncRecord>[];
     var resending = false;
+    var changed = false;
     try {
       for (final change in await journal.pending(account)) {
         if (_closed) return false;
@@ -90,9 +123,11 @@ class SyncClient {
           continue;
         }
         if (change.kind == SyncKind.progress && !flushProgress) {
-          final eligible =
-              (_progressSentAt[change.bookId] ?? 0) +
-              _progressInterval.inMilliseconds;
+          // Not sent yet: counted from the first look at it.
+          final eligible = progressDue(
+            change.updatedAt,
+            _progressSentAt[change.bookId] ??= quiet ? now() : 0,
+          );
           if (eligible > now()) {
             _wakeFor(eligible);
             continue;
@@ -136,7 +171,9 @@ class SyncClient {
           resending = await _startAgain();
           break;
         }
-        await journal.applyPage(account, _changes(page), next);
+        final changes = _changes(page);
+        changed = changed || changes.isNotEmpty;
+        await journal.applyPage(account, changes, next);
         if (page['hasMore'] != true || next <= cursor) break;
         cursor = next;
       }
@@ -146,10 +183,10 @@ class SyncClient {
         await journal.local.setSetting(account, 'syncHistory', history);
       }
       await journal.acknowledge(account, sent, now());
-      await onChanged();
+      await onChanged(changed || resending || sent.isNotEmpty);
       _consecutiveFailures = 0;
       _retryUntil = 0;
-      schedule(resending ? const Duration(seconds: 1) : _pollInterval);
+      schedule(resending ? const Duration(seconds: 1) : interval);
       return true;
     } catch (_) {
       if (!_closed) {

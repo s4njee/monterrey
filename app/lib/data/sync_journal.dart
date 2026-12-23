@@ -64,9 +64,8 @@ class SyncRecord {
 }
 
 class SyncSnapshot {
-  SyncSnapshot(List<SyncRecord> cache, this.pending)
-    : remote = {for (final record in cache) record.key: record},
-      queued = {for (final record in pending) record.key: record};
+  SyncSnapshot(this.remote, this.pending)
+    : queued = {for (final record in pending) record.key: record};
 
   final Map<SyncKey, SyncRecord> remote;
   final Map<SyncKey, SyncRecord> queued;
@@ -120,6 +119,11 @@ class SyncJournal {
   SyncJournal(this.local);
   final LocalLibrary local;
 
+  /// What the server sent, as read once from the database and kept in step
+  /// with it: with thousands of notes, reading it all again at each turned page
+  /// would show as a stutter (B16.10).
+  final _remote = <String, Map<SyncKey, SyncRecord>>{};
+
   /// Changes to send. A time a book was read goes before the shelf it comes from,
   /// which would otherwise start another one on the server.
   Future<List<SyncRecord>> pending(String account) async =>
@@ -135,19 +139,19 @@ class SyncJournal {
           .map(_row)
           .toList();
 
-  Future<SyncSnapshot> snapshot(String account) => local.transaction(
-    () async => SyncSnapshot(
-      (await local
+  Future<SyncSnapshot> snapshot(String account) => local.transaction(() async {
+    final remote = _remote[account] ??= {
+      for (final row
+          in await local
               .customSelect(
                 'SELECT * FROM sync_cache WHERE account = ?',
                 variables: [Variable(account)],
               )
               .get())
-          .map(_row)
-          .toList(),
-      await pending(account),
-    ),
-  );
+        if (_row(row) case final record) record.key: record,
+    };
+    return SyncSnapshot(remote, await pending(account));
+  });
 
   SyncRecord _row(QueryRow row) => SyncRecord(
     SyncKind.values.byName(row.read<String>('kind')),
@@ -202,7 +206,22 @@ class SyncJournal {
     String account,
     List<SyncRecord> records,
     int cursor,
-  ) => local.transaction(() async {
+  ) async {
+    await local.transaction(() => _write(account, records, cursor));
+    final remote = _remote[account];
+    if (remote == null) return;
+    for (final record in records) {
+      if (record.seq > (remote[record.key]?.seq ?? -1)) {
+        remote[record.key] = record;
+      }
+    }
+  }
+
+  Future<void> _write(
+    String account,
+    List<SyncRecord> records,
+    int cursor,
+  ) async {
     for (final record in records) {
       await local.customStatement(
         '''
@@ -226,7 +245,7 @@ class SyncJournal {
     if (cursor > await this.cursor(account)) {
       await local.setSetting(account, 'syncCursor', '$cursor');
     }
-  });
+  }
 
   /// What this device last had from the server that is newer than in [records],
   /// as changes to send. Deletions are left out: what a backup brought back
@@ -293,16 +312,20 @@ class SyncJournal {
     List<SyncRecord> records,
     List<SyncRecord> resend,
     int cursor,
-  ) => local.transaction(() async {
-    await local.customStatement('DELETE FROM sync_cache WHERE account = ?', [
-      account,
-    ]);
-    await local.setSetting(account, 'syncCursor', '0');
-    await applyPage(account, records, cursor);
-    for (final record in resend) {
-      await enqueue(account, record);
-    }
-  });
+  ) async {
+    _remote.remove(account);
+    await local.transaction(() async {
+      await local.customStatement('DELETE FROM sync_cache WHERE account = ?', [
+        account,
+      ]);
+      await local.setSetting(account, 'syncCursor', '0');
+      await _write(account, records, cursor);
+      for (final record in resend) {
+        await enqueue(account, record);
+      }
+    });
+    _remote.remove(account);
+  }
 
   Future<void> acknowledge(
     String account,

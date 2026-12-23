@@ -1519,32 +1519,48 @@ Orca passed on Linux.
 Targets are for release builds. The iPad mini 6 is the reference tablet: 4 GB of memory, 60 Hz.
 
 **B16.1 — Numbers from real devices (P0, S)** · was MINI-1, MINI-2, TAB-23, R8.1
-- [ ] Steps to profile on the mini are in [deploy.md](deploy.md).
+- [x] Steps to profile on the mini are in [deploy.md](deploy.md#measuring-speed-on-a-device).
+  *23 December 2026:* they use the app's own log (B16.2). Not followed on a device yet.
 - [ ] `docs/perf-mini.md` records cold start, library scrolling, opening a book, page turns, setting
   changes, memory after 30 minutes and battery after an hour. It uses the same named books each
   time, including a long novel, a 500-page scan and a 300-page comic.
 - [ ] The same for one mid-range Android phone.
 
 **B16.2 — Frame times from the app itself (P1, S)** · was MINI-3
-- [ ] A hidden switch logs frame times and heat per screen to a file you can share.
+- [x] A hidden switch logs frame times and heat per screen to a file you can share.
+  *23 December 2026:* hold **About Cafe** in Settings. The file also has the app's memory. A test covers
+  the file; sharing it and the heat haven't been tried on a device.
 
 **B16.3 — The library shows at once (P0, S)** · was MINI-4
 It waits for sync today.
 - [ ] The saved shelf shows within 300 ms of closing a book, and updates in place without jumping.
+  *23 December 2026:* the library opens on the saved shelf and never waits for sync, and changes take
+  their place without a spinner (`library_at_once_test.dart`). Every library, tab,
+  opened listing and series is kept on the device, the 40 used last. With 1,250 comics on a test
+  server that took 1.5 seconds an answer, a shelf seen before showed in under 0.1 seconds (it took
+  1.7). Still to do: the 300 ms on a device.
 
 **B16.4 — Covers at the size shown (P0, S)** · was MINI-5
 Covers are decoded at full size in the grid.
 - [ ] Covers decode at their size on screen. Scrolling 200 books keeps 95% of frames under 16.7 ms.
+  *23 December 2026:* covers decode at the size shown. Still to do: the frames on a device.
 
 **B16.5 — Smooth page turns (P0, M)** · was MINI-7, R8.1, TAB-23, A1.1
 - [ ] 95% of frames under 16.7 ms (8.3 ms at 120 Hz) for EPUB, PDF and comics, one and two pages,
   on an iPad and an Android phone. Saving and sending your place never runs during a turn.
+  *23 December 2026:* your place is saved once the finger is up and the turn has ended, and comic pages
+  decode between turns. Still to do: the frames on both devices.
 
 **B16.6 — Comics within memory (P0, M)** · was MINI-11, MINI-12, R8.3, TAB-23
-- [ ] Decode the current spread, two pages ahead and one behind, at the width the screen needs.
-- [ ] A written memory budget per format. A memory warning frees what can be rebuilt, and an app
+- [x] Decode the current spread, two pages ahead and one behind, at the width the screen needs.
+  *23 December 2026:* `comic_memory_test.dart`.
+- [x] A written memory budget per format. A memory warning frees what can be rebuilt, and an app
   closed by the system reopens on the same page.
+  *23 December 2026:* the budget is in [docs/app-memory.md](docs/app-memory.md), worked out from the
+  code. Tested in the app's tests, not on a device.
 - [ ] A 600-page volume keeps memory flat with no blank pages.
+  *23 December 2026:* a test turns through 600 pages: no blank ones, and only the pages nearby are kept.
+  Still to do: the memory on a device.
 
 **B16.7 — Quick to open (P1, M)** · was MINI-6, MINI-9, MINI-10, R6.1
 - [ ] A cold start takes under 1.5 seconds. A long downloaded novel opens in under 1 second, and a
@@ -1554,17 +1570,24 @@ Covers are decoded at full size in the grid.
 **B16.8 — Settings feel instant (P1, S)** · was MINI-8, R8.2
 - [ ] Size, theme and margin changes show within 150 ms, even in a long novel. Slower ones show
   quiet progress.
+  *23 December 2026:* in the app, only the latest of several quick changes to an EPUB is laid out, and
+  one that takes over 300 ms shows a thin line at the top. Still to do: the 150 ms on a device.
 
 **B16.9 — Quiet while you read (P1, M)** · was MINI-13, MINI-14, MINI-15, R8.3
 Sync asks the server every 30 seconds.
 - [ ] Nothing redraws on a still page. Sync checks less often while reading and sends your place
   after a pause in turning.
+  *23 December 2026:* with a book open sync asks every 5 minutes, or 15 in Low Power Mode, and your
+  place goes 10 seconds after the last turn, or once a minute if you keep turning
+  (`quiet_sync_test.dart`). Still to do: seeing on a device that a still page draws no frames.
 - [ ] An hour of reading uses no more battery than Apple Books, without heat. Low Power Mode does
   less still.
 
 **B16.10 — Work behind the page (P1, S)** · was MINI-16, MINI-17
 - [ ] Page turns stay smooth while a 300 MB comic downloads.
 - [ ] With 5,000 notes, a sync change takes under 50 ms and the Notes page opens in under 300 ms.
+  *23 December 2026:* a sync change with 5,000 notes takes under 50 ms in a test on a computer. The
+  Notes page opens as fast with 5,000 notes as with 100. Still to do: both on a device.
 
 **B16.11 — Big libraries (P0, M)** · was SRV-5, C1.6, desktop LIB-6
 - [ ] **50,000 files on a Raspberry Pi 4:** listed within 30 minutes and rescanned within a minute,

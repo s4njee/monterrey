@@ -40,6 +40,7 @@ class _SeriesPageState extends State<SeriesPage> {
     super.initState();
     session.syncUpdates.addListener(_localState);
     session.downloads.completed.addListener(_localState);
+    unawaited(_showSaved());
     unawaited(_load());
   }
 
@@ -59,6 +60,18 @@ class _SeriesPageState extends State<SeriesPage> {
         for (final book in series.items) session.withLocalState(book),
       ]),
     );
+  }
+
+  /// The series as it was last seen, until the server answers.
+  Future<void> _showSaved() async {
+    try {
+      final saved = await session.savedSeries(widget.id);
+      if (saved != null && mounted && _series == null) {
+        setState(() => _series = saved);
+      }
+    } catch (_) {
+      // The server's answer is on its way.
+    }
   }
 
   Future<void> _load() async {

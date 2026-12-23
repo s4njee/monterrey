@@ -15,6 +15,12 @@ address and sign in. The Android emulator uses `10.0.2.2` for a server on the ho
 - When an administrator is signed in, sharing or dropping books on Cafe asks whether to **Add to
   library**, and download them too, or **Only open here**. Other readers' books open on the device.
 - Drag a quote from the Quotes or Notes list into another app to take its title and author along.
+- The library opens on the shelf it last showed and brings in changes as they arrive. If the system
+  closes the app while you read, it opens again on the same page.
+- While a book is open, the app checks for changes less often, and less still in Low Power Mode or
+  Battery Saver. Your place is sent when you pause.
+- To measure the app's speed, hold **About Cafe** in Settings. See
+  [deploy.md](../deploy.md#measuring-speed-on-a-device).
 - Open a book or choose **Download** in Book Detail to keep a copy on the device. Use
   **Read online** for comic page streaming.
 - When the server is unreachable, pull to refresh to switch to the downloaded shelf.

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/paper_theme.dart';
+import 'sized_image.dart';
 
 /// The three cover sizes in the design, each with its own radius, shadow and
 /// placeholder typography.
@@ -104,10 +105,20 @@ class BookCover extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (image != null)
-              Image(
-                image: image!,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => _placeholder(),
+              LayoutBuilder(
+                builder: (context, box) => Image(
+                  // Another book's cover never stands in while this one loads,
+                  // but this one does while it's decoded at another size.
+                  key: ValueKey(image),
+                  gaplessPlayback: true,
+                  image: CoveringImage.at(
+                    image!,
+                    box.biggest,
+                    MediaQuery.devicePixelRatioOf(context),
+                  ),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => _placeholder(),
+                ),
               )
             else
               _placeholder(),

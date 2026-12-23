@@ -45,17 +45,22 @@ class _LookBackState extends State<LookBack> {
       if (_notes.isNotEmpty) setState(() => _notes = const []);
       return;
     }
-    final books = await Future.wait([
+    final all = {
       for (final MapEntry(key: id, value: (highlights, _))
           in (await session.allNotes()).entries)
-        if (highlights.isNotEmpty)
-          session.bookById(id).then((book) => (book, highlights)),
-    ]);
+        if (highlights.isNotEmpty) id: highlights,
+    };
+    final books = await session.keptBooks(all.keys);
+    final missing = [
+      for (final id in all.keys)
+        if (!books.containsKey(id)) id,
+    ];
+    if (missing.isNotEmpty) books.addAll(await session.askBooks(missing));
     if (!mounted) return;
     setState(
       () => _notes = lookBack([
-        for (final (book, highlights) in books)
-          if (book != null) (book, highlights),
+        for (final MapEntry(key: id, value: highlights) in all.entries)
+          if (books[id] case final book?) (book, highlights),
       ], DateTime.now()),
     );
   }

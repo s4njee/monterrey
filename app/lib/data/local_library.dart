@@ -385,4 +385,9 @@ class LocalLibrary extends GeneratedDatabase {
         key,
         value,
       ]);
+
+  Future<void> removeSetting(String account, String key) => customStatement(
+    'DELETE FROM settings WHERE account = ? AND key = ?',
+    [account, key],
+  );
 }

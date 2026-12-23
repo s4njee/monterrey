@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_readium/flutter_readium.dart'
     show Locator, ReadiumReaderWidget, TextSearchResult;
@@ -11,6 +13,7 @@ import 'package:path_provider/path_provider.dart';
 import '../data/api.dart';
 import '../data/device_library.dart';
 import '../data/dictionaries.dart';
+import '../data/frame_log.dart';
 import '../data/models.dart';
 import '../data/reading_marks.dart';
 import '../data/reading_session.dart';
@@ -41,6 +44,7 @@ import '../reader/page_mouse.dart';
 import '../reader/tap_zones.dart';
 import '../theme/paper_theme.dart';
 import '../ui/mark_corner.dart';
+import '../ui/slow_work.dart';
 import 'common.dart';
 import 'book_search_sheet.dart';
 import 'highlight_editor.dart';
@@ -208,6 +212,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     unawaited(session.refreshColorNames());
     WidgetsBinding.instance.addObserver(this);
     _controls.addListener(_updateSystemBars);
+    session.readingBook(true);
+    FrameLog.instance.entered(_frames);
     session.syncUpdates.addListener(_refreshHighlights);
     session.readingMarksUpdates.addListener(_refreshBookmarks);
     session.addListener(_sessionChanged);
@@ -301,7 +307,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       if (widget.startAt case final Json start) {
         ready = ready.withState({'locator': start});
       } else if (!widget.restart && widget.chapter == null) {
-        final resume = await session.readingResume(ready);
+        // A book read here opens at once, and another device's place is
+        // offered when the server gives it (B16.7).
+        final asked = session.readingResume(ready);
+        final here = session.resumeHere(ready);
+        if (here != null) unawaited(asked.then(_offerLate, onError: (_) {}));
+        final resume = here ?? await asked;
         if (!mounted || _closing) return;
         _remoteOffer = resume.offer;
         ready = ready.withState(resume.initial);
@@ -617,6 +628,21 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       }
       _awake.activity();
       _listShortcuts();
+      // After a moment: a book whose pages bring the app down isn't opened
+      // again at the next start.
+      _staying?.cancel();
+      _staying = Timer(const Duration(seconds: 5), () {
+        unawaited(
+          session
+              .keepOpen(
+                _account,
+                ready,
+                order: widget.order,
+                stream: widget.streamComic,
+              )
+              .catchError((Object _) {}),
+        );
+      });
       unawaited(_brightness.open());
       unawaited(_showTapHint(opening));
       final openedBook = ready;
@@ -631,6 +657,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       await opening?.close().catchError((Object _) {});
       _readerFailed(error, stack);
     }
+  }
+
+  void _offerLate(ReadingResume resume) {
+    if (resume.offer == null || _remoteOffer != null) return;
+    if (!mounted || _closing || _failure != null) return;
+    setState(() => _remoteOffer = resume.offer);
   }
 
   /// Shows where taps go once on this device, on a tablet, in a book whose
@@ -667,6 +699,35 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
   }
 
+  /// The engine's page, made once: a page number or a prompt that changes here
+  /// doesn't build the page again in the middle of a turn (B16.5). It listens
+  /// for what changes it.
+  (ReaderEngine, Widget)? _pages;
+  Widget _view(ReaderEngine engine) {
+    final made = _pages;
+    if (made != null && identical(made.$1, engine)) return made.$2;
+    final view = engine.view();
+    _pages = (engine, view);
+    return view;
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    _engine?.freeMemory();
+    _pdfThumbs.clear();
+  }
+
+  /// The screen's name in the log of frame times (B16.2).
+  late final _frames = 'Reader (${widget.book.format})';
+
+  Timer? _staying;
+
+  /// Leaves the book, unless the next one has opened over it.
+  Future<void> _leave() async {
+    if (session.bookOpen) return;
+    await session.keepOpen(_account, null);
+  }
+
   SystemUiMode? _bars;
 
   void _updateSystemBars() {
@@ -681,14 +742,21 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     unawaited(SystemChrome.setEnabledSystemUIMode(mode));
   }
 
+  /// A change of settings that a long chapter takes a while over (B16.8).
+  final _applying = SlowWork();
+
   void _applyPreferences() {
     _refreshHighlights();
     _appliedReading = session.readingNow;
     _appliedBold = _boldText;
     if (_engine case final EpubEngine engine) engine.boldText = _appliedBold!;
+    final engine = _engine;
+    if (engine == null) return;
     unawaited(
-      _engine
-          ?.preferences(_readerColors, session.readingNow, _textScale)
+      _applying
+          .watch(
+            engine.preferences(_readerColors, session.readingNow, _textScale),
+          )
           .catchError((Object _) {
             if (mounted) {
               setState(() => _notice = 'Could not apply the reading settings.');
@@ -899,8 +967,24 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     // position from another device.
     if (!moved || _remoteOffer != null || _offerBusy) return;
     _pending = locator;
+    _saveSoon();
+  }
+
+  /// Fingers on the page.
+  int _touching = 0;
+
+  /// Saves the place once the page has settled: writing it, and sending it,
+  /// never share a frame with a turn (B16.5). Leaving the book or the app
+  /// saves it at once.
+  void _saveSoon() {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 275), _flush);
+    _debounce = Timer(const Duration(milliseconds: 600), () {
+      if (_touching > 0 || (_engine?.turning ?? false)) {
+        _saveSoon();
+      } else {
+        _flush();
+      }
+    });
   }
 
   static double _seconds(DateTime time) => time.millisecondsSinceEpoch / 1000;
@@ -1121,9 +1205,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (_heldApplied != null) unawaited(holdOrientation(null));
     _stopTiming();
     _flushAndSync();
+    _staying?.cancel();
+    session.readingBook(false);
+    FrameLog.instance.left(_frames);
+    unawaited(_leave().catchError((Object _) {}));
     session.syncUpdates.removeListener(_refreshHighlights);
     session.readingMarksUpdates.removeListener(_refreshBookmarks);
     session.removeListener(_sessionChanged);
+    _applying.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _backTimer?.cancel();
     FocusManager.instance.removeListener(_listShortcuts);
@@ -2022,14 +2111,19 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 // scrolling keeps the screen on, as a page turn does.
                 child: Listener(
                   behavior: HitTestBehavior.translucent,
-                  onPointerDown: (_) => _awake.activity(),
+                  onPointerDown: (_) {
+                    _touching++;
+                    _awake.activity();
+                  },
+                  onPointerUp: (_) => _touching = max(0, _touching - 1),
+                  onPointerCancel: (_) => _touching = max(0, _touching - 1),
                   child: PageMouse(
                     rtl: engine.rtl,
                     turns: () => engine.wheelTurns,
                     turn: (forward) => _command(
                       forward ? ReaderCommand.forward : ReaderCommand.back,
                     ),
-                    child: engine.view(),
+                    child: _view(engine),
                   ),
                 ),
               )
@@ -2078,6 +2172,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         ),
                 ),
               ),
+            Positioned(
+              top: inset.top,
+              left: 0,
+              right: 0,
+              child: SlowWorkLine(work: _applying),
+            ),
             // Warmth: an amber wash over the page (pointer events pass through).
             if (here.isNotEmpty && engine != null && failure == null)
               Positioned(
@@ -2507,9 +2607,17 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// Small pictures of a PDF's pages, drawn by the server (B8.3); null when
   /// there's no server to ask.
   final _pdfThumbs = <int, Future<ImageProvider>>{};
+  static const _pdfThumbsKept = 200;
   Future<ImageProvider>? _pdfThumbnail(int index) {
     final api = session.api;
     if (api == null) return null;
+    // The latest looked at are kept.
+    if (_pdfThumbs.remove(index) case final kept?) {
+      return _pdfThumbs[index] = kept;
+    }
+    if (_pdfThumbs.length >= _pdfThumbsKept) {
+      _pdfThumbs.remove(_pdfThumbs.keys.first);
+    }
     return _pdfThumbs.putIfAbsent(index, () async {
       try {
         return MemoryImage(
@@ -2540,7 +2648,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       thumbnail: (index) => PageThumbnail(
         number: index + 1,
         image: engine is ComicEngine
-            ? engine.thumbnail(index)
+            ? SynchronousFuture(engine.thumbnail(index))
             : _pdfThumbnail(index),
       ),
     );

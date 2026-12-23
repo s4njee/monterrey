@@ -64,8 +64,15 @@ class _Session extends Session {
   }
 
   @override
-  Future<Book?> bookById(String id) async =>
-      Book({'id': id, 'title': 'Book $id', 'format': 'epub', 'pageCount': 9});
+  Future<Map<String, Book>> keptBooks(Iterable<String> ids) async => {
+    for (final id in ids)
+      id: Book({
+        'id': id,
+        'title': 'Book $id',
+        'format': 'epub',
+        'pageCount': 9,
+      }),
+  };
 }
 
 void main() {
