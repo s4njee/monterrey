@@ -296,17 +296,21 @@ fn serve(route: Route) -> TestServer {
             reader.read_line(&mut line).unwrap();
             let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
             let mut auth = None;
+            let mut length = 0;
             loop {
                 let mut header = String::new();
                 if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
                     break;
                 }
-                if let Some((name, value)) = header.split_once(':')
-                    && name.eq_ignore_ascii_case("authorization")
-                {
+                let Some((name, value)) = header.split_once(':') else { continue };
+                if name.eq_ignore_ascii_case("authorization") {
                     auth = Some(value.trim().to_string());
+                } else if name.eq_ignore_ascii_case("content-length") {
+                    length = value.trim().parse().unwrap();
                 }
             }
+            // Closing with some of the request unread makes Windows drop the answer.
+            io::copy(&mut reader.by_ref().take(length), &mut io::sink()).unwrap();
             log.lock().unwrap().push((path.clone(), auth.clone()));
             let (status, headers, body) = route(&format!("{path}|{}", auth.unwrap_or_default()));
             let mut head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
