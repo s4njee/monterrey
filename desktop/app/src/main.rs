@@ -610,6 +610,13 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
             ("POST", "/api/local/notes/folder") => notes_folder::pick(app, label, &core),
             ("PUT", "/api/local/notes/folder") => notes_folder::update(&core, request.body()),
             ("DELETE", "/api/local/notes/folder") => notes_folder::stop(&core),
+            ("POST", "/api/local/server/browser-sign-in") => {
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
+                    Response::error(403, "Sign in from the Server page.")
+                } else {
+                    core.browser_sign_in(request.body(), note_actions::open_browser)
+                }
+            }
             ("POST", "/api/local/palettes/export") => {
                 if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
                     Response::error(403, "Export palettes from Monterrey Settings.")

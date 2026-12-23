@@ -193,8 +193,7 @@ func (s *Store) MatchEntries(ctx context.Context, userID int64, entries []ListEn
 			WHERE b.series_index = ? AND b.special = 0 AND k.key IN (?` + strings.Repeat(", ?", len(keys)-1) + `) AND `
 		args = append(args, anys(keys)...)
 		if userID != 0 {
-			access += " AND " + accessClause
-			args = append(args, userID, userID)
+			access += " AND " + visibleTo(userID)
 		}
 		rows, err := s.DB.QueryContext(ctx, q+access, args...)
 		if err != nil {

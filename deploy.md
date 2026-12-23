@@ -118,8 +118,8 @@ books, when the server has Calibre: see [Kindle and FB2 books](#kindle-and-fb2-b
    ```
 
 3. Open the URL it prints (the machine's LAN address, e.g. `http://192.168.1.10:8080`) and
-   create the admin account. That account is also used to sign in from the app. You can add more
-   readers in **Admin → Readers**.
+   create the admin account. That account is also used to sign in from the app. You can
+   [invite more readers](#readers-and-invites) in **Admin → Readers**.
 
    Or skip the setup page: set `MONTERREY_ADMIN_USER` and `MONTERREY_ADMIN_PASSWORD` in `.env`, and
    the server creates that admin on startup while it has no accounts. It never changes an existing
@@ -168,8 +168,107 @@ make down                 # stop it (it otherwise restarts with Docker)
 ```
 
 New, changed and removed books are picked up within seconds, and a full rescan runs every
-`MONTERREY_SCAN_INTERVAL` (6 h). **Admin → Libraries** shows unreadable files and has
-**Rescan now**.
+`MONTERREY_SCAN_INTERVAL` (6 h), or as often as the library's own setting says (**Edit →
+Advanced**). **Admin** lists unreadable files, with **Try again** for each.
+
+**Admin → Tasks and log** shows when each scan, backup and clean-up last ran, how long it took and
+when it runs next, and starts one now. It can also make every cover again, and the search index. Below
+that are the last 1,000 lines of the server's log, to search or download. Passwords, tokens and keys
+are taken out, but file names, usernames and addresses aren't: look through it before sharing it.
+
+### Watching the server
+
+- `/healthz` answers `ok` while the server runs. Docker's health check asks it.
+- `/readyz` answers `ready` when the database can be read and the data folder written to, and 503
+  with the reason when not. Point an uptime monitor at this one.
+- `/metrics` has totals, free space and each task's last run in Prometheus' format. It's off until
+  `MONTERREY_METRICS_TOKEN` is set (16 characters or more), and wants that token:
+
+  ```yaml
+  scrape_configs:
+    - job_name: cafe
+      authorization: { credentials: "<the token>" }
+      static_configs: [{ targets: ["192.168.1.10:8080"] }]
+  ```
+
+### Readers and invites
+
+**Admin → Readers → Invite someone** makes a link for one new reader. They choose their own username
+and password, in a browser or with **I have an invite link** in the app and Monterrey Desktop. A
+link works once, for as long as you choose (2 weeks, or up to 90 days), and is shown only when it's
+made. Open invites are listed, and can be withdrawn. Links use the address you have Admin open at,
+so open it at the address they will use.
+
+For each reader, in the invite or later with **Change**, choose:
+
+- **Libraries:** all of them, or only some.
+- **Download books:** on for new readers. Without it, reading goes on in the browser and Monterrey
+  Desktop, and comics open in the app, but no files are sent, over OPDS either. The app reads other
+  books from a copy, so it can't open them. PDFs are the exception: browsers draw one from its file,
+  so this hides the download but can't stop someone from saving it.
+- **Add books:** off for new readers. They upload under **Account**, and need to see the
+  **Uploads** library. Replacing and deleting books stay with admins.
+- **Edit details and covers:** off for new readers. Hiding books and choosing sources stay with
+  admins.
+- **Age rating:** hides books rated for older readers everywhere: lists, search, series, OPDS and
+  links to them. The rating comes from a comic's `ComicInfo.xml`, or from **Edit details → Age
+  rating**, which takes names such as "Teen" and "MA15+", or an age, such as "12+". You also choose
+  whether books without a rating are hidden, which they are at first, or shown.
+
+An admin may do and see everything, except libraries you leave out. Copies a reader has downloaded
+stay on their device when you change any of this. Accounts from before these settings keep what they
+had: they may download, and don't upload or edit.
+
+### Two-factor sign-in
+
+Anyone with a password can ask for a second step: under **Admin** (or **Account**), **Set up
+two-factor sign-in** shows a QR code for an authenticator app. From then on, signing in on the web, in
+the app and on the desktop asks for its code too. Ten recovery codes each work once instead.
+
+- An OPDS catalog can't ask for a code, so those accounts use a catalog token there.
+- Someone who loses both their phone and their codes needs an admin: **Admin → Readers → Turn off
+  two-factor**.
+- Codes depend on the time, so the server's clock has to be right.
+- The database and its backups hold the secrets the codes are made from. Keep them private.
+
+### Single sign-on
+
+People can sign in with an OpenID Connect provider, on the web, in the app and on the desktop.
+Passwords go on working beside it.
+
+1. At the provider, add an application (a "client") that is confidential and uses the authorization
+   code flow. Its redirect address is your server's public address and `/api/auth/oidc/callback`,
+   such as `https://books.example.com/api/auth/oidc/callback`. That one address covers the app and
+   the desktop too.
+2. Set these where the server gets its settings, and start it again. That's `.env` with Compose, or
+   `/srv/monterrey/server.env` on the VPS and `~/monterrey/server.env` on the Pi, which have
+   `MONTERREY_PUBLIC_URL` set already. `MONTERREY_OIDC_NAME` is what the button says.
+
+   ```bash
+   MONTERREY_PUBLIC_URL=https://books.example.com
+   MONTERREY_OIDC_ISSUER=https://auth.example.com
+   MONTERREY_OIDC_CLIENT_ID=cafe
+   MONTERREY_OIDC_CLIENT_SECRET=…
+   MONTERREY_OIDC_NAME=Authelia
+   ```
+
+3. Readers who have an account connect it once: sign in with the password at the public address, then
+   **Admin** (or **Account**) **→ Connect**. An account is never matched by name alone.
+
+Set `MONTERREY_OIDC_CREATE_READERS=true` to make a reader of anyone new the provider lets in. They
+get what a new reader gets, never Admin, and have no password here until an admin sets one. Limit who
+may use the application at the provider.
+
+| Provider | `MONTERREY_OIDC_ISSUER` |
+|---|---|
+| Authelia | its address: `https://auth.example.com` |
+| Authentik | with the application's slug and the last slash: `https://auth.example.com/application/o/cafe/` |
+| Keycloak | with the realm: `https://auth.example.com/realms/home` |
+| Pocket ID | its address: `https://id.example.com` |
+
+The server itself must reach the provider at that address, with a certificate it trusts. If the button
+leads to "The sign-in service didn't answer", **Admin → Tasks and log** says why. The second step is the
+provider's to ask for: Cafe's own codes are only for passwords.
 
 ### Free comics and manga
 
@@ -232,7 +331,7 @@ without Docker on a machine with Calibre installed. It's found in `PATH`, or set
    their file paths.
 2. Stop Kavita and copy `kavita.db` from its config folder, so that the copy is complete.
 3. In **Admin → Move from Kavita**, choose the copy. It shows what matches, and where each reader
-   goes, before anything is written.
+   goes, before anything is written. New readers keep their age limit from Kavita.
 4. Send each new reader their invite link. It works once, for 14 days; passwords can't be moved.
 
 Doing it again adds only what is new.
@@ -406,6 +505,51 @@ tools/deploy-pi.sh tunnel-logs   # cloudflared log
 - **Cloudflare's terms:** they don't want the free plan used mainly for serving large amounts
   of media. A few readers of a personal library is light use, but read the current terms if
   the audience grows.
+
+## NAS boxes
+
+Each template runs the published image with its data in one folder and the books read-only. Change
+the paths, start it, then open `http://<NAS>:8080` to create the admin account and add libraries
+from the folders under `/books`. Keep the data folder on an SSD if there is one. The image is
+published with the first release; before that, build it and put its name in the template.
+
+| NAS | Template | Runs as |
+|---|---|---|
+| Unraid 6.12 or later | [docker/unraid/cafe.xml](docker/unraid/cafe.xml) | `99:100` (`nobody:users`) |
+| TrueNAS 24.10 or later | [docker/truenas.yaml](docker/truenas.yaml) | `568:568` (`apps`) |
+| Synology DSM 7.2 or later | [docker/synology.yaml](docker/synology.yaml) | your user, `1026:100` for the first one made |
+
+- **Unraid:** copy the file to `/boot/config/plugins/dockerMan/templates-user/my-cafe.xml` on the
+  server. Then choose **Docker → Add Container** and pick **cafe** under **Template**.
+- **TrueNAS:** make a dataset for the data and give the `apps` user Modify on it, and Read on the
+  books. In **Apps → Discover Apps**, open the three-dot menu, choose **Install via YAML**, name it
+  `cafe` and paste the file.
+- **Synology:** make the data folder in File Station. In **Container Manager → Project → Create**,
+  choose a folder, then **Create docker-compose.yml**, and paste the file.
+
+The user in the template must be able to write the data folder and read the books. If the container
+keeps restarting, that's the first thing to check; its log names the folder. For anything else that
+runs Docker Compose, use [docker/compose.yaml](docker/compose.yaml).
+
+### What a small machine needs
+
+A 64-bit Intel or ARM processor and 1 GB of free memory run the server; a 2 GB Raspberry Pi 4 is the
+smallest machine it's meant for. Building the image on the Pi needs the full 2 GB. With 10,000
+comics, these are the limits it should stay within, and what it took in a container held to 2 GB of
+memory and 1.3 cores of a 2.1 GHz server processor, chosen to stand in for a Pi 4:
+
+| | Limit | Measured, 23 December 2026 |
+|---|---|---|
+| Memory while idle | 150 MB | 54 MB |
+| Memory during the first scan | 400 MB | 162 MB |
+| First scan of 10,000 comics | 30 minutes | 12 minutes |
+| Home, opened in a browser | 1.5 s | 0.6 s |
+| A comic opened in a browser, to its first pages | 2 s | 1.0 to 1.3 s |
+
+The database, covers and one backup took 0.7 GB. Resized pages take up to another 2 GB
+(`MONTERREY_PAGE_CACHE`). The comics were small made-up ones on a fast disk: big files on a slow
+drive or a network share make the first scan longer. AVIF pages, and PDFs and scanned text, need
+more processor time and memory than JPEG pages.
 
 ## iPad / iPhone
 

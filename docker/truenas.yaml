@@ -1,0 +1,18 @@
+# Cafe on TrueNAS (24.10 or later): Apps, Discover Apps, the three-dot menu, Install via YAML.
+# Name it "cafe", paste this file and change the two paths under `volumes:`.
+services:
+  cafe:
+    image: ghcr.io/s4njee/cafe:latest
+    restart: unless-stopped
+    # TrueNAS's own "apps" user. It needs Modify on the data dataset and Read on the books.
+    user: "568:568"
+    ports:
+      - "8080:8080"
+    environment:
+      # Apps find the server on your network when it uses the host's network (replace
+      # `ports:` with `network_mode: host`); without it, add the server by its address.
+      MONTERREY_DISCOVERY: "false"
+      # MONTERREY_PUBLIC_URL: https://books.example.com
+    volumes:
+      - /mnt/tank/books:/books:ro # your books, comics and manga, read only
+      - /mnt/tank/apps/cafe:/data # database, covers and backups

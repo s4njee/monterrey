@@ -346,10 +346,10 @@ func (s *Store) editBook(ctx context.Context, tx *sql.Tx, b *Book, change Edit) 
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE books SET title = ?, sort_title = ?, subtitle = NULLIF(?, ''), authors = ?, sort_author = ?,
 		series_id = NULLIF(?, ''), series = NULLIF(?, ''), series_index = ?, volume = ?, chapter = ?, special = ?, year = ?, month = ?,
-		date_source = ?, language = NULLIF(?, ''), description = NULLIF(?, ''), publisher = NULLIF(?, ''), credits = ?, updated_at = ?,
+		date_source = ?, language = NULLIF(?, ''), description = NULLIF(?, ''), publisher = NULLIF(?, ''), credits = ?, min_age = ?, updated_at = ?,
 		extract_version = CASE WHEN ? THEN 0 ELSE extract_version END WHERE id = ?`,
 		b.Title, b.SortTitle, b.Subtitle, mustJSON(b.Authors), b.SortAuthor, b.SeriesID, b.Series, b.SeriesIndex, b.Volume, b.Chapter, b.Special,
-		b.Year, b.Month, b.DateSource, b.Language, b.Description, b.Publisher, creditsJSON(b.Credits), s.nowUnix(), stale, b.ID); err != nil {
+		b.Year, b.Month, b.DateSource, b.Language, b.Description, b.Publisher, creditsJSON(b.Credits), MinAge(b.Credits.AgeRating), s.nowUnix(), stale, b.ID); err != nil {
 		return err
 	}
 	return indexBook(ctx, tx, b)

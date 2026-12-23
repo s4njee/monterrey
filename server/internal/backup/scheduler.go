@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"monterrey/server/internal/tasks"
 )
 
 // Scheduler backs up the database whenever the newest backup is older than Interval.
@@ -17,6 +19,7 @@ type Scheduler struct {
 	Keep     int
 	Interval time.Duration // 0 turns scheduled backups off ("Back up now" still works)
 	Log      *slog.Logger
+	Tasks    *tasks.Runner // records each backup for Admin's Tasks page; nil doesn't
 
 	now func() time.Time
 	mu  sync.Mutex // one backup at a time; guards lastErr
@@ -49,7 +52,11 @@ func (s *Scheduler) clock() time.Time {
 func (s *Scheduler) Now(ctx context.Context) (Info, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	info, err := Create(ctx, s.DB, s.Dir, s.Keep, s.clock())
+	var info Info
+	err := s.Tasks.Do(ctx, tasks.Backup, func(func(int, int)) (err error) {
+		info, err = Create(ctx, s.DB, s.Dir, s.Keep, s.clock())
+		return err
+	})
 	if err != nil {
 		s.lastErr, s.lastErrAt = err.Error(), s.clock()
 		return Info{}, err
@@ -93,6 +100,24 @@ func (s *Scheduler) Run(ctx context.Context, check time.Duration) {
 		case <-time.After(check):
 		}
 	}
+}
+
+// Next is when the next scheduled backup is due, or false when they're off. It's made
+// within a few minutes of that.
+func (s *Scheduler) Next() (time.Time, bool) {
+	if s.Interval <= 0 {
+		return time.Time{}, false
+	}
+	next := s.clock()
+	if all, err := List(s.Dir); err == nil && len(all) > 0 {
+		next = time.Unix(all[0].CreatedAt, 0).Add(s.Interval)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if retry := s.lastErrAt.Add(time.Hour); s.lastErr != "" && next.Before(retry) {
+		next = retry
+	}
+	return next, true
 }
 
 // Status reports the backups on disk and the last failure.

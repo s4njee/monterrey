@@ -1,23 +1,16 @@
 // Change your own password (Account/Admin page, and the desktop's Server page). The
-// server signs out every session and device when the password changes, so this browser
-// signs straight back in with the new one; only the user's other devices and browsers have
-// to sign in again. The desktop passes `change`, which does both through its core.
+// server signs out every session and device when the password changes, except this browser;
+// the user's other devices and browsers have to sign in again. The desktop passes `change`,
+// which does the same through its core.
 import { useId, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api'
 import styles from './pages.module.css'
 
 export const minPasswordLength = 10
 
-/** The browser's way: change it, then sign this browser back in. */
-async function changeHere(username: string, current: string, next: string) {
-  await api('POST', '/api/me/password', { current, new: next })
-  try {
-    await api('POST', '/api/auth/login', { username, password: next, client: 'web' })
-  } catch {
-    // Changed, but this browser is signed out too: show the sign-in page.
-    window.dispatchEvent(new Event('monterrey:session-expired'))
-    return false
-  }
+/** The browser's way: with `stay` the server gives this browser a new session. */
+async function changeHere(current: string, next: string) {
+  await api('POST', '/api/me/password?stay', { current, new: next })
   return true
 }
 
@@ -47,7 +40,7 @@ export function PasswordForm({ username, change, onChanged }: {
     setBusy(true)
     setError('')
     try {
-      if (!await (change ?? ((c, n) => changeHere(username, c, n)))(current, next)) return
+      if (!await (change ?? changeHere)(current, next)) return
     } catch (err) {
       setError(err instanceof ApiError ? sentence(err.message) : 'Can’t reach the server.')
       setBusy(false)

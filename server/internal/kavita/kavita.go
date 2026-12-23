@@ -79,7 +79,8 @@ type Reader struct {
 	ID            int
 	Name          string
 	Admin         bool
-	AgeLimited    bool
+	MaxAge        *int // the oldest readers their books may be for; nil is no limit
+	Unrated       bool // with a limit, they still see books without a rating
 	Libraries     []int
 	Progress      []Progress
 	Want          []int // series
@@ -292,9 +293,12 @@ func (r *reader) read() (*Data, error) {
 		}
 		return &Reader{}
 	}
-	r.each("AspNetUsers", []string{"Id", "UserName", "AgeRestriction"}, func(v row) {
-		// NotApplicable, -1, is no limit.
-		u := &Reader{ID: v.int(0), Name: v.str(1), AgeLimited: v[2] != nil && v.int(2) >= 0}
+	r.each("AspNetUsers", []string{"Id", "UserName", "AgeRestriction", "AgeRestrictionIncludeUnknowns"}, func(v row) {
+		u := &Reader{ID: v.int(0), Name: v.str(1)}
+		if v[2] != nil && v.int(2) >= 0 { // NotApplicable, -1, is no limit
+			age := ageOf[min(v.int(2), len(ageOf)-1)]
+			u.MaxAge, u.Unrated = &age, v[3] != nil && v.int(3) != 0
+		}
 		readers[u.ID] = u
 		d.Readers = append(d.Readers, u)
 	})
@@ -373,3 +377,8 @@ func (r *reader) read() (*Data, error) {
 	}
 	return d, nil
 }
+
+// ageOf turns Kavita's AgeRating into the age it goes up to: Unknown, Rating Pending, Early
+// Childhood, Everyone, G, Everyone 10+, PG, Kids to Adults, Teen, MA15+, Mature 17+, M, R18+,
+// Adults Only 18+ and X18+. A limit takes in every rating before it.
+var ageOf = [...]int{0, 0, 0, 0, 0, 10, 10, 10, 13, 15, 17, 17, 18, 18, 18}

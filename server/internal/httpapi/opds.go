@@ -37,6 +37,7 @@ type opdsView struct {
 	books                       []store.BookWithState
 	nav                         []opdsNavItem
 	acquisitions                bool
+	downloads                   bool // the reader may download books
 }
 
 type opdsNavItem struct {
@@ -137,7 +138,7 @@ func (a *api) opdsFeed(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown OPDS version")
 		return
 	}
-	v := opdsView{version: version, section: section, query: make(url.Values), page: 1}
+	v := opdsView{version: version, section: section, query: make(url.Values), page: 1, downloads: currentUser(r).CanDownload}
 	if section == "search.xml" && version == "v1" {
 		writeOPDSXML(w, opdsOpenSearch, opdsSearchDescription{
 			Namespace: opdsSearchNS, Name: "Monterrey", Description: "Search books by title, author or series",
@@ -320,16 +321,21 @@ func (v *opdsView) navLink(item opdsNavItem) opdsLink {
 	return opdsLink{Rel: rel, Href: v.href(item.section, item.query), Type: v.mediaType(item.acquisitions), Title: item.title}
 }
 
-func opdsPublicationLinks(b store.BookWithState) (acq opdsLink, stream *opdsLink, images []opdsLink) {
+// opdsPublicationLinks are a book's file, for a reader who may download, its pages for one
+// that streams comics, and its cover.
+func opdsPublicationLinks(b store.BookWithState, downloads bool) (links, images []opdsLink) {
 	path := "/opds/books/" + url.PathEscape(b.ID)
 	mime := bookMediaTypes[b.Format]
 	if b.Part != "" {
 		mime = "application/vnd.comicbook+zip"
 	}
-	acq = opdsLink{Rel: opdsAcq, Href: path + "/file", Type: mime}
+	links = []opdsLink{}
+	if downloads {
+		links = append(links, opdsLink{Rel: opdsAcq, Href: path + "/file", Type: mime})
+	}
 	if n := len(b.Pages); comicFormat(b.Format) && n > 0 {
-		stream = &opdsLink{Rel: opdsPSE, Href: path + "/page/{pageNumber}?maxWidth={maxWidth}", Type: "image/jpeg",
-			Templated: true, Count: n, Properties: &opdsLinkProperties{NumberOfItems: n}}
+		links = append(links, opdsLink{Rel: opdsPSE, Href: path + "/page/{pageNumber}?maxWidth={maxWidth}", Type: "image/jpeg",
+			Templated: true, Count: n, Properties: &opdsLinkProperties{NumberOfItems: n}})
 	}
 	if b.HasCover {
 		revision := fmt.Sprintf("&v=%d", b.UpdatedAt)
@@ -427,11 +433,7 @@ func (v *opdsView) writeAtom(w http.ResponseWriter) {
 		doc.Entries = append(doc.Entries, opdsAtomEntry{ID: opdsID(link.Href), Title: n.title, Updated: date, Links: []opdsLink{link}})
 	}
 	for _, b := range v.books {
-		acq, stream, images := opdsPublicationLinks(b)
-		links := []opdsLink{acq}
-		if stream != nil {
-			links = append(links, *stream)
-		}
+		links, images := opdsPublicationLinks(b, v.downloads)
 		links = append(links, images...)
 		if b.Series != "" {
 			links = append(links, opdsLink{Rel: "collection", Href: v.href("series", seriesQuery(b)), Title: b.Series, Type: opdsAtomAcq})
@@ -482,11 +484,7 @@ func (v *opdsView) writeJSON(w http.ResponseWriter) {
 				}
 				md["belongsTo"] = map[string]any{"series": []any{series}}
 			}
-			acq, stream, images := opdsPublicationLinks(b)
-			links := []opdsLink{acq}
-			if stream != nil {
-				links = append(links, *stream)
-			}
+			links, images := opdsPublicationLinks(b, v.downloads)
 			pub = append(pub, opdsJSONPublication{Metadata: md, Links: links, Images: images})
 		}
 		feed["publications"] = pub

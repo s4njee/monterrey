@@ -220,7 +220,7 @@ void main() {
     addTearDown(server.close);
     await readSome();
     final session = await signedIn(server);
-    expect(await session.api!.isAdmin(), isTrue);
+    expect(await session.api!.mayUpload(), isTrue);
 
     server.drops = 1; // the first part's connection is lost
     server.finishes.add((202, {}));

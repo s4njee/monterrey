@@ -485,6 +485,9 @@ button.avatar {
   .table td:nth-child(2) {
     display: none;
   }
+  .table .rowActions {
+    white-space: normal;
+  }
 }
 
 /* Library and book detail */
@@ -693,7 +696,8 @@ button.avatar {
 .serverForm p {
   margin: 0;
 }
-.serverForm .primary {
+.serverForm .primary,
+.serverForm > .linkButton {
   align-self: flex-start;
 }
 .serverSection {
@@ -1098,6 +1102,29 @@ a.primaryButton {
   padding: 6px 14px;
   cursor: pointer;
 }
+.libraryPicker button:has(.libraryCover) {
+  padding: 3px 14px 3px 5px;
+}
+.libraryCover {
+  inline-size: 20px;
+  block-size: 28px;
+  margin-right: 6px;
+  object-fit: cover;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+.libraryCoverNow {
+  inline-size: 72px;
+  block-size: 108px;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+}
+.libraryCoverChoice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s12);
+}
 .libraryPicker button[aria-pressed='true'] {
   color: var(--color-on-accent);
   background: var(--color-accent);
@@ -1181,9 +1208,122 @@ a.primaryButton {
 .moveTo input,
 .moveTo select {
   padding: 6px 8px;
-  border: 1px solid var(--color-hairline);
+  border: 1px solid var(--color-line);
   border-radius: 6px;
   background: var(--color-surface);
   color: inherit;
   font: inherit;
+}
+
+.tasksTable {
+  margin-top: var(--space-s16);
+}
+.tasksTable td:nth-child(1) {
+  max-width: 420px;
+}
+@media (max-width: 600px) {
+  .tasksTable th:nth-child(2),
+  .tasksTable td:nth-child(2) {
+    display: table-cell;
+  }
+  .tasksTable th:nth-child(3),
+  .tasksTable td:nth-child(3) {
+    display: none;
+  }
+}
+a.secondaryButton {
+  text-decoration: none;
+}
+.log {
+  max-height: 60vh;
+  overflow: auto;
+  margin-top: var(--space-s10);
+  padding: var(--space-s10);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  font: 400 12px/1.6 ui-monospace, monospace;
+}
+.log > div {
+  overflow-wrap: anywhere;
+}
+.log > [data-level='WARN'],
+.log > [data-level='ERROR'] {
+  color: var(--color-accent);
+}
+.logTime {
+  color: var(--color-text-tertiary);
+}
+.logFields {
+  color: var(--color-text-secondary);
+}
+
+/* What a reader may do and see (B14.2). */
+.accessForm,
+.accessFields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s16);
+}
+.accessForm {
+  margin-top: var(--space-s16);
+}
+.accessForm p {
+  margin: 0;
+}
+.accessForm .inlineForm {
+  margin-top: 0;
+}
+.accessForm .inlineForm input:not([type='checkbox']) {
+  flex: 0 1 300px;
+}
+.accessForm .rowActions {
+  text-align: left;
+}
+.inviteList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 400 14px var(--font-sans);
+}
+.inviteList li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s6) var(--space-s16);
+  justify-content: space-between;
+  padding: var(--space-s10) 0;
+  border-bottom: 1px solid var(--color-line);
+}
+/* How you sign in (B14.3) */
+.signIn {
+  display: grid;
+  gap: var(--space-s22);
+}
+.signIn h3 {
+  margin: 0 0 var(--space-s10);
+}
+.signIn p {
+  margin: 0 0 var(--space-s10);
+  max-width: 60ch;
+}
+.signIn .rowActions {
+  text-align: left;
+}
+.qr {
+  width: 220px;
+  max-width: 100%;
+  image-rendering: pixelated;
+  border-radius: var(--radius-control);
+}
+.secretKey,
+.recoveryCodes {
+  font: 400 14px/1.6 ui-monospace, monospace;
+  user-select: all;
+}
+.recoveryCodes {
+  margin: 0 0 var(--space-s10);
+  columns: 2;
+  max-width: 340px;
+}
+.providerButton {
+  text-align: center;
 }

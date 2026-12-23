@@ -22,12 +22,14 @@ import (
 	"monterrey/server/internal/dictionary"
 	"monterrey/server/internal/freecomics"
 	"monterrey/server/internal/library"
+	"monterrey/server/internal/logbuf"
 	"monterrey/server/internal/notices"
 	"monterrey/server/internal/pagecache"
 	"monterrey/server/internal/recognize"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/sources"
 	"monterrey/server/internal/store"
+	"monterrey/server/internal/tasks"
 )
 
 // Version and Commit are set at build time with -ldflags "-X monterrey/server/internal/httpapi.Version=..."
@@ -51,7 +53,9 @@ type Options struct {
 	Publications      http.Handler
 	PublicURL         *url.URL
 	AllowRegistration bool
-	SessionTTL        time.Duration
+	// SingleSignOn is an OpenID Connect provider to sign in with; it needs PublicURL.
+	SingleSignOn *SingleSignOn
+	SessionTTL   time.Duration
 	// TrustedProxies are reverse proxies whose X-Forwarded-For is believed when they
 	// connect, so sign-in limits count each client behind them separately.
 	TrustedProxies []netip.Prefix
@@ -66,6 +70,12 @@ type Options struct {
 	Recognizer *recognize.Recognizer
 	// Backups backs up the database; nil means "Back up now" and backup status are off.
 	Backups *backup.Scheduler
+	// Tasks remembers when the server's housekeeping ran; New makes one if nil.
+	Tasks *tasks.Runner
+	// Logs holds the last log lines, for Admin; nil means none are kept.
+	Logs *logbuf.Buffer
+	// MetricsToken opens /metrics; "" turns it off.
+	MetricsToken string
 	// MinFree is the disk space kept free: below it uploads are refused and pages
 	// aren't cached. 0 turns the check off.
 	MinFree int64
@@ -94,7 +104,10 @@ type api struct {
 	ipLimit   *auth.Limiter // per IP
 	opdsAuth  *opdsAuthState
 	signups   *auth.Limiter // new accounts per IP
+	codes     *auth.Limiter // second factors per user
 	passwords *passwordQueue
+	sso       *ssoState
+	ssoClient *http.Client
 	searches  chan struct{} // EPUBs being searched
 	warm      *pageWarmer
 
@@ -104,12 +117,15 @@ type api struct {
 	finishes     uploadFinishes
 	sources      *sources.Client
 	notices      *notices.Sender
+	ready        readiness
 }
 
 // access levels for routes
 const (
 	public = iota
 	user
+	uploader // may add books
+	editor   // may edit books' details
 	admin
 	opdsReader
 )
@@ -123,6 +139,8 @@ type route struct {
 // routes is the API surface. TestOpenAPICoversRoutes checks it against api/openapi.yaml.
 var routes = []route{
 	{"GET", "/healthz", public, (*api).healthz},
+	{"GET", "/readyz", public, (*api).readyz},
+	{"GET", "/metrics", public, (*api).metrics},
 	{"GET", "/api/info", public, (*api).info},
 	{"GET", "/api/setup", public, (*api).setupStatus},
 	{"POST", "/api/setup", public, (*api).setup},
@@ -130,9 +148,18 @@ var routes = []route{
 	{"POST", "/api/auth/join", public, (*api).join},
 	{"POST", "/api/auth/register", public, (*api).register},
 	{"POST", "/api/auth/logout", user, (*api).logout},
+	{"GET", "/api/auth/oidc", public, (*api).ssoStart},
+	{"GET", "/api/auth/oidc/callback", public, (*api).ssoCallback},
+	{"POST", "/api/auth/oidc/finish", public, (*api).ssoFinish},
 
 	{"GET", "/api/me", user, (*api).me},
 	{"POST", "/api/me/password", user, (*api).changePassword},
+	{"GET", "/api/me/sign-in", user, (*api).signInOptions},
+	{"POST", "/api/me/two-factor", user, (*api).setUpTwoFactor},
+	{"POST", "/api/me/two-factor/recovery-codes", user, (*api).newRecoveryCodes},
+	{"POST", "/api/me/two-factor/off", user, (*api).turnOffTwoFactor},
+	{"POST", "/api/me/identities", user, (*api).ssoLink},
+	{"DELETE", "/api/me/identities/{id}", user, (*api).removeIdentity},
 	{"GET", "/api/me/devices", user, (*api).devices},
 	{"POST", "/api/me/opds-tokens", user, (*api).createOPDSToken},
 	{"PATCH", "/api/me/devices/{id}", user, (*api).renameDevice},
@@ -157,6 +184,7 @@ var routes = []route{
 	{"POST", "/api/comics/follow", user, (*api).followComics},
 	{"POST", "/api/comics/download", admin, (*api).adminDownloadComic},
 	{"GET", "/api/libraries", user, (*api).libraries},
+	{"GET", "/api/libraries/{id}/cover", user, (*api).libraryCover},
 	{"GET", "/api/collections", user, (*api).collections},
 	{"PATCH", "/api/collections/{name}", user, (*api).renameCollection},
 	{"DELETE", "/api/collections/{name}", user, (*api).deleteCollection},
@@ -211,6 +239,9 @@ var routes = []route{
 	{"GET", "/api/admin/users", admin, (*api).adminUsers},
 	{"POST", "/api/admin/users", admin, (*api).adminCreateUser},
 	{"POST", "/api/admin/users/{id}/invite", admin, (*api).adminInvite},
+	{"GET", "/api/admin/invites", admin, (*api).adminInvites},
+	{"POST", "/api/admin/invites", admin, (*api).adminAddInvite},
+	{"DELETE", "/api/admin/invites/{id}", admin, (*api).adminRemoveInvite},
 	{"POST", "/api/admin/kavita", admin, (*api).adminKavita},
 	{"PATCH", "/api/admin/users/{id}", admin, (*api).adminUpdateUser},
 	{"DELETE", "/api/admin/users/{id}", admin, (*api).adminDeleteUser},
@@ -219,44 +250,50 @@ var routes = []route{
 	{"POST", "/api/admin/libraries", admin, (*api).adminCreateLibrary},
 	{"PATCH", "/api/admin/libraries/{id}", admin, (*api).adminUpdateLibrary},
 	{"DELETE", "/api/admin/libraries/{id}", admin, (*api).adminRemoveLibrary},
+	{"PUT", "/api/admin/libraries/{id}/cover", admin, (*api).adminSetLibraryCover},
+	{"DELETE", "/api/admin/libraries/{id}/cover", admin, (*api).adminRemoveLibraryCover},
 	{"GET", "/api/admin/folders", admin, (*api).adminFolders},
 	{"GET", "/api/admin/libraries/{id}/undated", admin, (*api).adminUndated},
 	{"POST", "/api/admin/books/{id}/recognition", admin, (*api).adminRecognise},
 	{"POST", "/api/admin/books/{id}/recognition/stop", admin, (*api).adminStopRecognition},
 	{"DELETE", "/api/admin/books/{id}/recognition", admin, (*api).adminRemoveRecognition},
-	{"PATCH", "/api/admin/books", admin, (*api).adminEditBooks},
+	{"PATCH", "/api/admin/books", editor, (*api).adminEditBooks},
 	{"POST", "/api/admin/books/hide", admin, (*api).adminHideBooks},
 	{"GET", "/api/admin/books/hidden", admin, (*api).adminHiddenBooks},
 	{"GET", "/api/admin/books/duplicates", admin, (*api).adminDuplicates},
 	{"POST", "/api/admin/books/duplicates", admin, (*api).adminChooseCopy},
-	{"GET", "/api/admin/books/{id}", admin, (*api).adminBookDetails},
+	{"GET", "/api/admin/books/{id}", editor, (*api).adminBookDetails},
 	{"DELETE", "/api/admin/books/{id}", admin, (*api).adminDeleteBook},
 	{"PUT", "/api/admin/books/{id}/file", admin, (*api).adminReplaceFile},
-	{"PUT", "/api/admin/books/{id}/cover", admin, (*api).adminSetCover},
-	{"DELETE", "/api/admin/books/{id}/cover", admin, (*api).adminResetCover},
-	{"PATCH", "/api/admin/series/{id}", admin, (*api).adminEditSeries},
+	{"PUT", "/api/admin/books/{id}/cover", editor, (*api).adminSetCover},
+	{"DELETE", "/api/admin/books/{id}/cover", editor, (*api).adminResetCover},
+	{"PATCH", "/api/admin/series/{id}", editor, (*api).adminEditSeries},
 	{"GET", "/api/admin/stats", admin, (*api).adminStats},
-	{"GET", "/api/admin/sources", admin, (*api).adminSources},
+	{"GET", "/api/admin/sources", editor, (*api).adminSources},
 	{"PUT", "/api/admin/sources/{name}", admin, (*api).adminSetSource},
-	{"GET", "/api/admin/sources/{name}/search", admin, (*api).adminSearchSource},
-	{"GET", "/api/admin/sources/{name}/matches/{id}", admin, (*api).adminSourceMatch},
-	{"GET", "/api/admin/sources/{name}/matches/{id}/cover", admin, (*api).adminSourceCover},
+	{"GET", "/api/admin/sources/{name}/search", editor, (*api).adminSearchSource},
+	{"GET", "/api/admin/sources/{name}/matches/{id}", editor, (*api).adminSourceMatch},
+	{"GET", "/api/admin/sources/{name}/matches/{id}/cover", editor, (*api).adminSourceCover},
 	{"GET", "/api/admin/notices", admin, (*api).adminNotices},
 	{"PUT", "/api/admin/notices", admin, (*api).adminSetNotices},
 	{"POST", "/api/admin/notices/test", admin, (*api).adminTestNotices},
-	{"POST", "/api/admin/uploads", admin, (*api).adminUpload},
-	{"GET", "/api/admin/uploads", admin, (*api).adminUploads},
-	{"POST", "/api/admin/uploads/parts", admin, (*api).adminStartUpload},
-	{"GET", "/api/admin/uploads/{id}", admin, (*api).adminUploadStatus},
-	{"PATCH", "/api/admin/uploads/{id}", admin, (*api).adminUploadPart},
-	{"DELETE", "/api/admin/uploads/{id}", admin, (*api).adminCancelUpload},
-	{"POST", "/api/admin/uploads/{id}/finish", admin, (*api).adminFinishUpload},
+	{"POST", "/api/admin/uploads", uploader, (*api).adminUpload},
+	{"GET", "/api/admin/uploads", uploader, (*api).adminUploads},
+	{"POST", "/api/admin/uploads/parts", uploader, (*api).adminStartUpload},
+	{"GET", "/api/admin/uploads/{id}", uploader, (*api).adminUploadStatus},
+	{"PATCH", "/api/admin/uploads/{id}", uploader, (*api).adminUploadPart},
+	{"DELETE", "/api/admin/uploads/{id}", uploader, (*api).adminCancelUpload},
+	{"POST", "/api/admin/uploads/{id}/finish", uploader, (*api).adminFinishUpload},
 	{"POST", "/api/admin/fonts", admin, (*api).adminUploadFont},
 	{"DELETE", "/api/admin/fonts/{id}", admin, (*api).adminRemoveFont},
 	{"POST", "/api/admin/dictionaries", admin, (*api).adminAddDictionary},
 	{"DELETE", "/api/admin/dictionaries/{id}", admin, (*api).adminRemoveDictionary},
 	{"POST", "/api/admin/scan", admin, (*api).adminScan},
 	{"GET", "/api/admin/errors", admin, (*api).adminErrors},
+	{"POST", "/api/admin/errors/retry", admin, (*api).adminRetryErrors},
+	{"GET", "/api/admin/tasks", admin, (*api).adminTasks},
+	{"POST", "/api/admin/tasks/{id}/start", admin, (*api).adminStartTask},
+	{"GET", "/api/admin/logs", admin, (*api).adminLogs},
 	{"GET", "/api/admin/status", admin, (*api).adminStatus},
 	{"POST", "/api/admin/backups", admin, (*api).adminBackup},
 
@@ -276,11 +313,18 @@ func New(opts Options) http.Handler {
 	if opts.SessionTTL == 0 {
 		opts.SessionTTL = 30 * 24 * time.Hour
 	}
+	if opts.PublicURL == nil {
+		opts.SingleSignOn = nil // the provider has nowhere to send people back to
+	}
 	if opts.Background == nil {
 		opts.Background = context.Background()
 	}
+	if opts.Tasks == nil {
+		opts.Tasks = tasks.New(opts.Store, opts.Logger)
+	}
 	if opts.PageCache == nil {
 		opts.PageCache = pagecache.New(filepath.Join(opts.DataDir, "cache", "pages"), 2_000_000_000)
+		opts.PageCache.Tasks = opts.Tasks
 	}
 	if opts.Archives == nil {
 		opts.Archives = comics.NewArchives(8, 2*time.Minute)
@@ -296,7 +340,10 @@ func New(opts Options) http.Handler {
 		ipLimit:   auth.NewLimiter(30, time.Minute),
 		opdsAuth:  newOPDSAuth(),
 		signups:   auth.NewLimiter(5, time.Hour),
+		codes:     auth.NewLimiter(10, 15*time.Minute),
 		passwords: newPasswordQueue(),
+		sso:       newSSOState(),
+		ssoClient: &http.Client{Timeout: 15 * time.Second},
 		searches:  make(chan struct{}, max(2, runtime.NumCPU())),
 		warm:      opts.warmer,
 
@@ -322,10 +369,8 @@ func New(opts Options) http.Handler {
 		switch rt.access {
 		case public:
 			handler = a.sameSite(handler)
-		case user:
-			handler = a.requireUser(handler, false)
-		case admin:
-			handler = a.requireUser(handler, true)
+		case user, uploader, editor, admin:
+			handler = a.requireUser(handler, rt.access)
 		case opdsReader:
 			handler = a.requireOPDS(handler)
 		}
@@ -356,6 +401,7 @@ func (a *api) info(w http.ResponseWriter, _ *http.Request) {
 		"commit":            Commit,
 		"apiVersion":        APIVersion,
 		"allowRegistration": a.AllowRegistration,
+		"singleSignOn":      a.SingleSignOn.name(),
 	})
 }
 
@@ -445,7 +491,8 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		if r.URL.Path == "/healthz" {
+		if p := r.URL.Path; p == "/healthz" || p == "/readyz" || p == "/metrics" ||
+			p == "/api/admin/tasks" && rec.status == http.StatusOK { // the Tasks page asks every few seconds
 			return
 		}
 		log.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status, "dur", time.Since(start))

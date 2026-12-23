@@ -20,6 +20,7 @@ import (
 
 	"monterrey/server/internal/convert"
 	"monterrey/server/internal/store"
+	"monterrey/server/internal/tasks"
 )
 
 // Root is a configured library folder.
@@ -38,6 +39,9 @@ type Root struct {
 	Formats []string
 	// Exclude holds patterns of files and folders the scan skips (see Excluded).
 	Exclude []string
+	// ScanEvery is how often the library is scanned; 0 never, below 0 as often as Run's
+	// interval.
+	ScanEvery time.Duration
 	// NoWatch leaves the library to periodic scans: file changes don't start one.
 	NoWatch bool
 	// ImageFolders reads a folder of images, with no books beside them, as a comic
@@ -59,6 +63,7 @@ func (r Root) WithOptions(o store.LibraryOptions) Root {
 	r.Formats = o.Formats
 	r.Exclude = o.Exclude
 	r.NoWatch = !o.Watch
+	r.ScanEvery = time.Duration(o.ScanInterval) * time.Second
 	return r
 }
 
@@ -167,6 +172,15 @@ type Scanner struct {
 	// Converter makes EPUBs of books in formats the readers don't open (B11.4, B11.5).
 	Converter *convert.Converter
 
+	// Tasks records each scan for Admin's Tasks page; nil doesn't.
+	Tasks *tasks.Runner
+
+	// interval is how often Run scans a library without its own; scanned is when each was
+	// last scanned since the server started, or taken on.
+	interval time.Duration
+	watching bool
+	scanned  map[int64]time.Time
+
 	// arrived is told of books a scan or an upload added.
 	arrived func([]store.AddedBook)
 
@@ -229,7 +243,7 @@ func (s *Scanner) Progress(libraryID int64) (Progress, bool) {
 func NewScanner(st *store.Store, dataDir string, roots []Root, log *slog.Logger, grace time.Duration) *Scanner {
 	s := &Scanner{
 		Store: st, DataDir: dataDir, Log: log, MissingGrace: grace,
-		roots: map[int64]Root{}, locks: map[int64]*sync.Mutex{}, progress: map[int64]*progress{},
+		roots: map[int64]Root{}, locks: map[int64]*sync.Mutex{}, scanned: map[int64]time.Time{}, progress: map[int64]*progress{},
 		added: make(chan Root, 16), Converter: convert.New(filepath.Join(dataDir, "converted"), ""),
 	}
 	for _, r := range roots {
@@ -300,6 +314,45 @@ func (s *Scanner) Rename(id int64, name string) {
 		r.Name = name
 		s.roots[id] = r
 	}
+}
+
+// SetScanEvery changes how often a library is scanned.
+func (s *Scanner) SetScanEvery(id int64, every time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.roots[id]; ok {
+		r.ScanEvery = every
+		s.roots[id] = r
+	}
+}
+
+// NextScan is when Run scans a library next, or false if it doesn't on its own.
+func (s *Scanner) NextScan(id int64) (time.Time, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	every := s.roots[id].ScanEvery
+	if every < 0 {
+		every = s.interval
+	}
+	last, ok := s.scanned[id]
+	if !ok || every <= 0 {
+		return time.Time{}, false
+	}
+	return last.Add(every), true
+}
+
+// Watching reports whether Run was told to watch for file changes.
+func (s *Scanner) Watching() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.watching
+}
+
+// Interval is how often libraries without an interval of their own are scanned; 0 is never.
+func (s *Scanner) Interval() time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.interval
 }
 
 // Remove stops scanning and watching a library removed in Admin. A scan already running
@@ -395,9 +448,10 @@ func (s *Scanner) Scan(ctx context.Context, libraryID int64) (Stats, error) {
 	defer func() {
 		s.mu.Lock()
 		delete(s.progress, libraryID)
+		s.scanned[libraryID] = time.Now()
 		s.mu.Unlock()
 	}()
-	err := s.scan(ctx, root, &stats, p)
+	err := s.Tasks.Do(ctx, tasks.Scan(libraryID), func(func(int, int)) error { return s.scan(ctx, root, &stats, p) })
 	stats.Duration = time.Since(start).Round(time.Millisecond)
 	_ = s.Store.ScanFinished(ctx, libraryID, err)
 	s.Log.Info("scan finished", "library", root.Name, "seen", stats.Seen, "saved", stats.Saved, "unchanged", stats.Unchanged,

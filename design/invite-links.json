@@ -1,0 +1,80 @@
+{
+  "note": "Invite links (B14.2) as people paste them, read by the app and Monterrey Desktop. address and invite are null when it isn't one.",
+  "cases": [
+    {
+      "link": "https://books.example.com/join#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec",
+      "address": "https://books.example.com",
+      "invite": "uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec"
+    },
+    {
+      "link": "http://192.168.1.10:8080/join#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec",
+      "address": "http://192.168.1.10:8080",
+      "invite": "uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec"
+    },
+    {
+      "link": "  https://books.example.com/join/#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec\n",
+      "address": "https://books.example.com",
+      "invite": "uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec"
+    },
+    {
+      "link": "HTTPS://Books.Example.com/join#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec",
+      "address": "HTTPS://Books.Example.com",
+      "invite": "uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec"
+    },
+    {
+      "link": "books.example.com:8443/join#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec",
+      "address": "books.example.com:8443",
+      "invite": "uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec"
+    },
+    {
+      "link": "http://[fd00::1]:8080/join#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec",
+      "address": "http://[fd00::1]:8080",
+      "invite": "uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec"
+    },
+    {
+      "link": "https://books.example.com/join",
+      "address": null,
+      "invite": null
+    },
+    {
+      "link": "https://books.example.com/join#short",
+      "address": null,
+      "invite": null
+    },
+    {
+      "link": "https://books.example.com/join#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ecx",
+      "address": null,
+      "invite": null
+    },
+    {
+      "link": "https://books.example.com/books#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec",
+      "address": null,
+      "invite": null
+    },
+    {
+      "link": "https://ada:secret@books.example.com/join#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec",
+      "address": null,
+      "invite": null
+    },
+    {
+      "link": "ftp://books.example.com/join#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec",
+      "address": null,
+      "invite": null
+    },
+    {
+      "link": "join#uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec",
+      "address": null,
+      "invite": null
+    },
+    {
+      "link": "uYVq3m9wC_8kZr-4TnXb1LhQeA7sJd0PfGi2RoUy5Ec",
+      "address": null,
+      "invite": null
+    },
+    {
+      "link": "",
+      "address": null,
+      "invite": null
+    }
+  ]
+}

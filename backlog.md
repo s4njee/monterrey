@@ -1256,7 +1256,7 @@ large comics.
 
 **B11.2 — Share to Cafe (P1, S)** · was F8.2, PR-20, TAB-20 · after B11.1
 - [ ] On iOS and Android, sharing or dropping an EPUB, PDF or comic uploads it and can download it
-  at once. *(Admins only, until roles exist: B14.2.)*
+  at once.
   *22 December 2026:* written, and covered by the app's tests. In an Android 16 emulator without a
   server, a shared EPUB opened. Left: adding shared and dropped books to the library as an admin, on
   an iPhone or iPad and an Android device.
@@ -1414,22 +1414,37 @@ and for B13.5.
 
 **B14.1 — Run it without a terminal (P1, M)** · was V1.9, SRV-6, F7.3, F7.2, S6.5.1
 Admin shows the version, disks, backups, warnings and unreadable files.
-- [ ] A Tasks page shows each scan, backup, cover rebuild, index rebuild and cache clean-up: last
+- [x] A Tasks page shows each scan, backup, cover rebuild, index rebuild and cache clean-up: last
   run, how long it took, next run, and Start. Each library has its own scan interval.
-- [ ] `/readyz` fails when the database or disk can't be used.
-- [ ] The last 1,000 log lines can be read and downloaded with secrets removed. Unreadable files
+- [x] `/readyz` fails when the database or disk can't be used.
+- [x] The last 1,000 log lines can be read and downloaded with secrets removed. Unreadable files
   have Try again.
-- [ ] Library, reader and device totals show in Admin. `/metrics` is optional.
+- [x] Library, reader and device totals show in Admin. `/metrics` is optional.
+
+*Done 23 December 2026:* server and web; the app and desktop have no Admin. `/metrics` needs
+`MONTERREY_METRICS_TOKEN`. Checked in Chromium on a temporary server with the generated fixtures.
+Not checked: how long rebuilding covers or the search index takes in a big library.
 
 **B14.2 — Invites, roles and age ratings (P1, M)** · was V1.8, SRV-24, F4.3, PAR-2
-- [ ] An invite link expires, sets the libraries, and works in the web, app and desktop.
-- [ ] Permissions to download, upload and edit details are separate from Admin.
-- [ ] A reader can be limited to an age rating. The admin chooses what happens to unrated books.
+- [x] An invite link expires, sets the libraries, and works in the web, app and desktop.
+  *23 December 2026:* **Admin → Readers → Invite someone** makes a link for 1 to 90 days that adds
+  one reader, who chooses their name and password. The app and desktop take the pasted link.
+- [x] Permissions to download, upload and edit details are separate from Admin.
+  *23 December 2026:* PDFs are still sent to the browser without the download permission, because it
+  draws them from the file. The app reads EPUBs and PDFs from a copy, so there it opens only comics.
+- [x] A reader can be limited to an age rating. The admin chooses what happens to unrated books.
+  *23 December 2026:* ratings are read as an age, from ComicInfo or what an admin typed. Readers moved
+  from Kavita keep their limit.
 
 **B14.3 — Two-factor and single sign-on (P1, M)** · was F4.1, F4.2, SRV-25, PAR-2
-- [ ] Password accounts can add a code from an authenticator app, with recovery codes.
+- [x] Password accounts can add a code from an authenticator app, with recovery codes.
+  *23 December 2026:* set up on the web, and asked for in the web, app and desktop. An admin can turn
+  it off for someone who lost their phone. OPDS needs a catalog token then.
 - [ ] OpenID Connect works with Authentik, Authelia, Keycloak and Pocket ID, in the web, app and
   desktop through the system browser.
+  *23 December 2026:* works with Authelia 4.39 and Keycloak: web in Chromium, the desktop in its
+  window on Linux, and the app's own code with a browser beside it. Not tried: Authentik, Pocket ID
+  (their images can't be downloaded in cloud threads), and the app on a device.
 
 **B14.4 — Security review (P0, S)** · was F7.4
 Raised from P1, because the server is already on the internet and the image is about to be public.
@@ -1449,7 +1464,12 @@ against the vulnerability database, which cloud threads can't reach. npm's audit
 **B14.6 — Small machines and NAS boxes (P1, M)** · was SRV-4
 - [ ] Memory and first-page time on a 2 GB Raspberry Pi 4 and a NAS with 10,000 comics, with a
   written budget and the needs stated in the README.
+  - 2026-12-23: the budget is in `deploy.md` and the needs are in the README. They come from a
+    container held to 2 GB and 1.3 cores, with 10,000 made-up comics. Resizing pages and covers
+    became about five times faster. Still to do: the same on a real Raspberry Pi 4 and a NAS.
 - [ ] Tested templates for Unraid, TrueNAS and Synology.
+  - 2026-12-23: the templates are in `docker/`. Each was started with its own user, folders and
+    options on a Linux machine. Still to do: trying them on the real systems.
 
 **B14.7 — Books in a bucket (P2, L)** · was F7.1, R10.1
 - [ ] Follow [ADR 0006](docs/adr/0006-s3-storage.md). Parked unless the VPS becomes the main server.
@@ -1477,7 +1497,9 @@ against the vulnerability database, which cloud threads can't reach. npm's audit
 - [x] The web Library page has a picker to browse one library or all of them.
 - [x] The app lists the libraries and browses one at a time: a menu on the Library title,
   remembered per account and kept for offline use.
-- [ ] A library's own cover, and its own scan interval (B14.1).
+- [x] A library's own scan interval (B14.1).
+- [x] A library's own cover (2026-12-23), chosen in its dialog and shown where readers pick a library on
+  the web and in the app.
 
 ---
 

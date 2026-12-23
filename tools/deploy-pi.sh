@@ -142,6 +142,9 @@ for entry in "${entries[@]}"; do
 done
 docker rm -f monterrey cloudflared >/dev/null 2>&1 || true
 # Runs as the Pi user, so it can read the book folders and write data/ without chown.
+# More settings, such as MONTERREY_OIDC_*, one NAME=value a line.
+extra=()
+[[ -f $DIR/server.env ]] && extra=(--env-file "$DIR/server.env")
 docker run -d --name monterrey --restart unless-stopped --network host --user "$(id -u):$(id -g)" \
   -e MONTERREY_LISTEN=127.0.0.1:$PORT \
   -e MONTERREY_PUBLIC_URL="$PUBLIC_URL" \
@@ -150,7 +153,7 @@ docker run -d --name monterrey --restart unless-stopped --network host --user "$
   -e MONTERREY_TRUSTED_PROXIES=127.0.0.1,::1 \
   -e MONTERREY_LIBRARIES="$libraries" \
   -e MONTERREY_UPLOADS_DIR=/data/uploads \
-  -v "$DIR/data:/data" "${volumes[@]}" \
+  -v "$DIR/data:/data" "${volumes[@]}" "${extra[@]}" \
   monterrey:pi >/dev/null
 if grep -q '^TUNNEL_TOKEN=.' "$DIR/tunnel.env"; then
   docker run -d --name cloudflared --restart unless-stopped --network host --env-file "$DIR/tunnel.env" \

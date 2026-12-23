@@ -231,7 +231,12 @@ mkdir -p data && docker compose up -d
 ```
 
 The image is for 64-bit Intel and ARM: a NAS, a Raspberry Pi 4 or 5, or a rented server. The same
-file, with notes, is [docker/compose.yaml](docker/compose.yaml).
+file, with notes, is [docker/compose.yaml](docker/compose.yaml), and there are templates for
+[Unraid, TrueNAS and Synology](deploy.md#nas-boxes).
+
+It needs little: a machine with 2 GB of memory, such as a Raspberry Pi 4, and about 3 GB of disk for
+the data of a library of 10,000 comics. [What a small machine needs](deploy.md#what-a-small-machine-needs)
+has the measurements.
 
 > [!NOTE]
 > The image is published when the first release is tagged. Until then, build it from this
@@ -243,10 +248,15 @@ Open <http://localhost:8080> and create the admin account. In **Admin → Librar
 library**. Give it a name and a kind, **Books**, **Comics** or **Manga** (whose comics read right to
 left), and add one or more folders that hold its books. Under **Advanced** you can choose which
 kinds of file it lists, skip folders and files by pattern (`Extras`, `*.tmp.cbz`), stop watching
-its folders, and leave it off Home or out of searches. Each library is scanned straight away, and
+its folders, and leave it off Home or out of searches. A library can have its own cover, too. Each library is scanned straight away, and
 **Edit** changes any of this later; books keep their reading history when folders are added or
 removed. **Admin** also lists unreadable
-files, adds readers, resets passwords and signs out devices.
+files, resets passwords and signs out devices.
+
+To let someone else in, choose **Admin → Readers → Invite someone** and send them the link. It works
+once, and they choose their own name and password in a browser, the app or the desktop. You choose
+which libraries they see, whether they may download books, add books or edit details, and the oldest
+age rating they're shown.
 
 ### 3. Read everywhere
 
@@ -278,19 +288,27 @@ Every setting is an environment variable, described in [.env.example](.env.examp
   libraries in the environment instead (`;` between a library's folders). They show in Admin as set
   by the environment; their name and folders can't change there, but their kind and settings can.
 - **Series and details:** comics and manga are grouped into series by their ComicInfo or file names.
-  Admins can edit any book's details in the browser; edits survive rescans and never touch the file.
+  Admins, and readers they allow, can edit books' details in the browser; edits survive rescans and never touch the file.
+- **Readers:** each has their own libraries, permissions to download, upload and edit details, and an
+  optional [age limit](deploy.md#readers-and-invites). Invite links expire after 1 to 90 days.
+- **Signing in:** a password, with a code from an authenticator app if you like, or an OpenID Connect
+  provider such as Authentik, Authelia, Keycloak or Pocket ID
+  ([how](deploy.md#single-sign-on)).
 - **Uploads:** set `MONTERREY_UPLOADS_DIR=/data/uploads` to drop EPUB, PDF and comic files into
-  Admin, up to 512 MiB each. They go in parts, and carry on after a dropped connection or a page
+  Admin, or into **Account** for readers who may add books, up to 512 MiB each. They go in parts, and carry on after a dropped connection or a page
   reload. Duplicates are refused by fingerprint.
 - **Moving in:** a Calibre library's series, tags, ratings and covers come with its folder.
   **Admin → Move from Kavita** brings readers, places, lists, ratings and notes from a copy of
   Kavita's database, and shows what matches first. **Your reading** saves and adds a reading history as
   a Goodreads-style CSV.
 - **Scanning:** file watching picks up changes within seconds, and a full rescan runs every
-  `MONTERREY_SCAN_INTERVAL` (6 hours). A missing file is kept for `MONTERREY_MISSING_GRACE`
+  `MONTERREY_SCAN_INTERVAL` (6 hours) unless a library has its own interval. A missing file is kept for `MONTERREY_MISSING_GRACE`
   (30 days).
 - **Discovery:** the server announces itself as `_monterrey._tcp` over mDNS when it uses the host's
   network. Otherwise, add it in the app by address, such as `192.168.1.10:8080`.
+- **Upkeep:** **Admin → Tasks and log** shows each scan, backup and clean-up with its last and next
+  run, starts one now, and has the server's recent log. `/readyz` and an optional `/metrics` are for
+  [monitoring](deploy.md#watching-the-server).
 - **Backups:** `monterrey backup` and `monterrey restore` run from the same binary.
 - **Text from scans:** an admin can have a scanned PDF's text read, under **Page text** in the
   browser. The Docker image has [Tesseract](https://github.com/tesseract-ocr/tesseract) for this,
@@ -348,7 +366,7 @@ cafe/
 ├── app/         Flutter app for iOS and Android, phone and tablet
 ├── desktop/     Rust + Tauri desktop reader, its packages and release checks
 ├── design/      tokens.json and the shared reading rules: the source of truth for every client
-├── docker/      Dockerfile and the published compose.yaml
+├── docker/      Dockerfile, the published compose.yaml and NAS templates
 ├── tools/       go wrapper, token generator, fonts, sample library, deploy scripts
 ├── docs/        ADRs, brand, screenshots, spikes and the archived backlogs
 ├── backlog.md   all open work

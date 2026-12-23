@@ -359,4 +359,13 @@ func TestNotesFromEveryBook(t *testing.T) {
 	if got := list(app.device("bob", pw)); got != "" {
 		t.Fatalf("someone else's notes = %s", got)
 	}
+	// A book past the reader's age limit now, though it was marked before.
+	for _, set := range []string{"UPDATE books SET min_age = 18 WHERE title = 'First'", "UPDATE users SET max_age = 12, hide_unrated = 0 WHERE id = 1"} {
+		if _, err := app.st.DB.Exec(set); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := list(web); got != "The Second: s1 s2;" {
+		t.Fatalf("notes within the age limit = %s", got)
+	}
 }
