@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"monterrey/server/internal/auth"
@@ -92,6 +93,9 @@ type api struct {
 	userLimit *auth.Limiter // per IP + username
 	ipLimit   *auth.Limiter // per IP
 	opdsAuth  *opdsAuthState
+	signups   *auth.Limiter // new accounts per IP
+	passwords *passwordQueue
+	searches  chan struct{} // EPUBs being searched
 	warm      *pageWarmer
 
 	dictionaries *dictionary.Library
@@ -289,6 +293,9 @@ func New(opts Options) http.Handler {
 		userLimit: auth.NewLimiter(5, time.Minute),
 		ipLimit:   auth.NewLimiter(30, time.Minute),
 		opdsAuth:  newOPDSAuth(),
+		signups:   auth.NewLimiter(5, time.Hour),
+		passwords: newPasswordQueue(),
+		searches:  make(chan struct{}, max(2, runtime.NumCPU())),
 		warm:      opts.warmer,
 
 		dictionaries: dictionary.NewLibrary(filepath.Join(opts.DataDir, "dictionaries")),
@@ -311,6 +318,8 @@ func New(opts Options) http.Handler {
 		h := rt.handler
 		var handler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h(a, w, r) })
 		switch rt.access {
+		case public:
+			handler = a.sameSite(handler)
 		case user:
 			handler = a.requireUser(handler, false)
 		case admin:
@@ -369,6 +378,11 @@ func (a *api) internal(w http.ResponseWriter, r *http.Request, err error) {
 
 // readJSON decodes a small JSON body, rejecting unknown fields.
 func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	// A sender that stalls is let go.
+	rc := http.NewResponseController(w)
+	if rc.SetReadDeadline(time.Now().Add(30*time.Second)) == nil {
+		defer func() { _ = rc.SetReadDeadline(time.Time{}) }()
+	}
 	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
@@ -397,7 +411,7 @@ func spaHandler(web fs.FS) http.Handler {
 		}
 		p := r.URL.Path
 		if p != "/" {
-			if _, err := fs.Stat(web, p[1:]); err != nil {
+			if fi, err := fs.Stat(web, p[1:]); err != nil || fi.IsDir() { // a folder isn't listed
 				r = r.Clone(r.Context())
 				r.URL.Path = "/"
 			}
@@ -408,16 +422,6 @@ func spaHandler(web fs.FS) http.Handler {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		files.ServeHTTP(w, r)
-	})
-}
-
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h := w.Header()
-		h.Set("X-Content-Type-Options", "nosniff")
-		h.Set("Referrer-Policy", "same-origin")
-		h.Set("X-Frame-Options", "SAMEORIGIN") // the web reader frames its own EPUB resources
-		next.ServeHTTP(w, r)
 	})
 }
 

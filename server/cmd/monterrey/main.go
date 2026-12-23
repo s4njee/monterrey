@@ -192,6 +192,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 			LibraryRoot: cfg.LibraryRoot, UploadsDir: cfg.UploadsDir,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
 	}
 	errc := make(chan error, 1)
 	go func() {

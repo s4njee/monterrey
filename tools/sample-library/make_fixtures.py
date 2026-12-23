@@ -1,6 +1,7 @@
 """Generates edge-case EPUBs and CBZs for the sample library.
 
 Usage: python3 -I make_fixtures.py DEST
+       python3 -I make_fixtures.py --scripted FILE.epub   (one book, for web/e2e/book-policy.mjs)
 
 Writes into DEST/Books and DEST/Comics:
   epub2-ncx-only.epub     EPUB 2 with only an NCX table of contents
@@ -585,6 +586,39 @@ def sections_one_file(dest):
     _write_epub(os.path.join(dest, "sections-one-file.epub"), files)
 
 
+def scripted(path):
+    """A book with scripts, for web/e2e/book-policy.mjs: any that runs sets data-ran."""
+    run = "try{document.documentElement.dataset.ran=1}catch(e){}"
+    chapter = f"""<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="en">
+<head><title>Scripted</title><link rel="stylesheet" href="book.css"/><script>{run}</script><script src="book.js"></script></head>
+<body><h1>Scripted</h1><nav epub:type="toc"><ol><li><a href="chapter.xhtml">Scripted</a></li></ol></nav>
+<p>Readable text stays.</p><p><img src="art.png" alt="Art"/><img src="none.png" onerror="{run}" alt=""/></p></body></html>"""
+    opf = """<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>Scripted Fixture</dc:title><dc:language>en</dc:language>
+    <dc:identifier id="uid">urn:uuid:7d1d9a6e-0000-4000-8000-000000000199</dc:identifier>
+    <meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>
+  </metadata>
+  <manifest>
+    <item id="c" href="chapter.xhtml" media-type="application/xhtml+xml" properties="nav scripted"/>
+    <item id="css" href="book.css" media-type="text/css"/>
+    <item id="js" href="book.js" media-type="text/javascript"/>
+    <item id="art" href="art.png" media-type="image/png"/>
+  </manifest>
+  <spine><itemref idref="c"/></spine>
+</package>"""
+    _write_epub(path, [
+        ("META-INF/container.xml", CONTAINER),
+        ("OEBPS/content.opf", opf),
+        ("OEBPS/chapter.xhtml", chapter),
+        ("OEBPS/book.css", "h1 { border-top: 2px dashed }"),
+        ("OEBPS/book.js", run),
+        ("OEBPS/art.png", page_image("Art", (120, 90), "#B4532A", "PNG")),
+    ])
+
+
 # ---------------------------------------------------------------------------
 # PDF (written by hand: no library needed)
 
@@ -699,6 +733,8 @@ def pdf_untitled(dest):
 
 
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--scripted":
+        return scripted(sys.argv[2])
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     root = sys.argv[1]

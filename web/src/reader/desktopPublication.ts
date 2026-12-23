@@ -1,4 +1,5 @@
 import { HttpFetcher, HttpResource, type Link } from '@readium/shared'
+import { removeActiveContent, restrictBookPage } from './bookContent'
 
 function inPublication(url: URL, root: URL) {
   return url.protocol === root.protocol && url.host === root.host &&
@@ -6,9 +7,7 @@ function inPublication(url: URL, root: URL) {
 }
 
 function stripNavigation(doc: Document, source: string, root: URL) {
-  for (const element of doc.querySelectorAll('base, script, iframe, frame, object, embed, portal, meta[http-equiv]')) {
-    element.remove()
-  }
+  removeActiveContent(doc)
   for (const link of doc.querySelectorAll('link')) {
     if (link.getAttribute('rel')?.toLowerCase() !== 'stylesheet') link.remove()
   }
@@ -66,15 +65,10 @@ export function desktopPublication(manifestUrl: string) {
   // Readium builds a fresh blob document, so the resource's response CSP does
   // not travel with it. The trusted navigator can still operate on the DOM.
   function protectFrame(doc: Document) {
-    const meta = doc.createElementNS('http://www.w3.org/1999/xhtml', 'meta')
-    meta.setAttribute('http-equiv', 'Content-Security-Policy')
-    meta.setAttribute('data-monterrey', 'publication')
-    meta.setAttribute('content', [
-      "default-src 'none'", "connect-src 'none'", `base-uri ${book}`, "form-action 'none'",
-      `style-src ${book} ${origin}/fonts/reader-fonts.css ${origin}/fonts/reader-pages.css blob: 'unsafe-inline'`,
-      `img-src ${book} data:`, `font-src ${book} ${origin}/fonts/ data:`, `media-src ${book}`,
-    ].join('; '))
-    doc.head.prepend(meta)
+    restrictBookPage(doc, {
+      base: book, style: `${book} ${origin}/fonts/reader-fonts.css ${origin}/fonts/reader-pages.css blob:`,
+      image: `${book} data:`, font: `${book} ${origin}/fonts/ data:`, media: book,
+    })
     return true
   }
 

@@ -1,4 +1,5 @@
 import { HttpFetcher, HttpResource, type Link } from '@readium/shared'
+import { removeActiveContent, restrictBookPage } from './bookContent'
 
 export function bookAsset(value: string, base: string, root: URL): URL | undefined {
   if (!value.trim() || value.trim().startsWith('#')) return
@@ -130,7 +131,19 @@ export function webPublication(manifest: string, signal: AbortSignal) {
     ])
   }
 
-  return new class extends HttpFetcher {
+  // Pictures, styles and fonts are blobs by now; the book's folder is for what isn't
+  // materialized, such as sound.
+  function protectFrame(doc: Document) {
+    const book = root.href
+    const fonts = `${root.origin}/fonts/`
+    restrictBookPage(doc, {
+      base: book, style: `${book} ${fonts} blob:`, image: `${book} blob: data:`,
+      font: `${book} ${fonts} ${root.origin}/api/fonts/ blob: data:`, media: `${book} blob:`,
+    })
+    return true
+  }
+
+  const fetcher = new class extends HttpFetcher {
     override get(link: Link) {
       const source = link.toURL(manifest)
       if (!source || !bookAsset(source, manifest, root)) return super.get(link)
@@ -138,6 +151,7 @@ export function webPublication(manifest: string, signal: AbortSignal) {
       return new class extends HttpResource {
         override async readAsXML() {
           const doc = await super.readAsXML()
+          removeActiveContent(doc)
           await materialize(doc, href)
           return doc
         }
@@ -151,4 +165,5 @@ export function webPublication(manifest: string, signal: AbortSignal) {
       assets.clear()
     }
   }(local, manifest)
+  return { fetcher, protectFrame }
 }

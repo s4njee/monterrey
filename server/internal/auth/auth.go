@@ -122,6 +122,7 @@ type Limiter struct {
 
 	mu       sync.Mutex
 	failures map[string][]time.Time
+	swept    time.Time
 }
 
 func NewLimiter(max int, window time.Duration) *Limiter {
@@ -143,7 +144,43 @@ func (l *Limiter) Allowed(key string) (bool, time.Duration) {
 func (l *Limiter) Fail(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.failures[key] = append(l.prune(key), l.now())
+	l.record(key, l.prune(key))
+}
+
+// Take counts an attempt before its outcome is known, so attempts made at the same time
+// can't all pass. One that succeeds is given back with Return or Reset.
+func (l *Limiter) Take(key string) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	recent := l.prune(key)
+	if len(recent) >= l.Max {
+		return false, l.Window - l.now().Sub(recent[0])
+	}
+	l.record(key, recent)
+	return true, 0
+}
+
+// Return takes back the last attempt counted.
+func (l *Limiter) Return(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if ts := l.prune(key); len(ts) > 1 {
+		l.failures[key] = ts[:len(ts)-1]
+	} else {
+		delete(l.failures, key)
+	}
+}
+
+// record adds an attempt. Keys nobody comes back to are dropped once a window.
+func (l *Limiter) record(key string, recent []time.Time) {
+	now := l.now()
+	l.failures[key] = append(recent, now)
+	if now.Sub(l.swept) >= l.Window {
+		l.swept = now
+		for k := range l.failures {
+			l.prune(k)
+		}
+	}
 }
 
 // Reset clears a key after a successful attempt.

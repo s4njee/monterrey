@@ -24,11 +24,12 @@ void main() {
     }
   });
 
-  test('reads a book file: the sample library names no font, the fidelity '
+  test('reads a book file: the typography fixture names no font, the fidelity '
       'fixture does', () async {
+    // Its stylesheet asks for serif, which isn't a font of the book's own.
     expect(
       await epubNamesFont(
-        File('../tools/sample-library/books/Books/jane-austen_persuasion.epub'),
+        File('../desktop/core/tests/fixtures/typography.epub'),
       ),
       isFalse,
     );

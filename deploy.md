@@ -286,6 +286,22 @@ docker start monterrey
 `MONTERREY_PAGE_CACHE` (2 GB). When a disk has less than `MONTERREY_MIN_FREE` (1 GB) free,
 uploads are refused, pages stop being cached, and **Admin → Server** says so.
 
+## Security limits
+
+- **Books can't run scripts.** The web and desktop readers show a book's text, pictures, styles and
+  fonts only. The server sends a content security policy with every response, so a reverse proxy
+  shouldn't replace that header.
+- **Reverse proxies** must pass the original `Host` header, as Caddy and `cloudflared` do. If yours
+  can't, set `MONTERREY_PUBLIC_URL`, or signing in from the browser may answer "this request came
+  from another site".
+- **Passwords:** 5 wrong ones a minute for an account from one address, and 30 for the address. Two
+  are checked at once and others wait their turn.
+- **Files:** a comic page over 128 MB, or over 100 megapixels where it has to be resized, isn't
+  shown. An EPUB holding a chapter over 64 MB or another packed file over 256 MB isn't opened, and
+  **Admin → Libraries** lists it with the reason.
+- **Registration** (`MONTERREY_ALLOW_REGISTRATION`) is off unless you turn it on. New accounts see
+  every library.
+
 ## Server on a VPS (for readers outside the LAN)
 
 `tools/deploy-vps.sh` runs a second, separate server on a VPS, behind

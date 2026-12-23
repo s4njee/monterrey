@@ -464,7 +464,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       const isolated = desktop && apiPath ? desktopPublication(manifestUrl) : undefined
       const fonts = isolated?.fonts ?? `${location.origin}/fonts/`
       webAssets = !desktop && apiPath ? webPublication(manifestUrl, signal) : undefined
-      const publication = new Publication({ manifest, fetcher: isolated?.fetcher ?? webAssets ?? new HttpFetcher(undefined, manifestUrl) })
+      const publication = new Publication({ manifest, fetcher: (isolated ?? webAssets)?.fetcher ?? new HttpFetcher(undefined, manifestUrl) })
       setBookFont(undefined)
       void publicationNamesFont(publication).then((names) => { if (!signal.aborted) setBookFont(names) }, () => {})
       const positions = rawPositions.positions.map(Locator.deserialize).filter((p): p is Locator => !!p)
@@ -555,7 +555,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
             {
               resources: [/\.x?html$/i, /.*/],
               append: [
-                { as: 'link', rel: 'stylesheet', url: `${fonts}reader-fonts.css`, condition: isolated?.protectFrame },
+                { as: 'link', rel: 'stylesheet', url: `${fonts}reader-fonts.css`, condition: (isolated ?? webAssets)?.protectFrame },
                 // Whole tables, code, headings kept with their text, figures
                 // (B3.3). A fixed-layout page is shown as made.
                 ...(fixed ? [] : [{ as: 'link' as const, rel: 'stylesheet', url: `${fonts}reader-pages.css` }]),
@@ -617,7 +617,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       if (poll !== undefined) window.clearInterval(poll)
       document.removeEventListener('visibilitychange', visibility)
       if (nav.current === navigator) nav.current = null
-      webAssets?.close()
+      webAssets?.fetcher.close()
       void navigator?.destroy().catch(() => {})
       host.remove()
     }

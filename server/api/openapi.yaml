@@ -66,11 +66,12 @@ paths:
         "201": { $ref: "#/components/responses/Login" }
         "400": { $ref: "#/components/responses/Error" }
         "409": { description: Setup already complete, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { $ref: "#/components/responses/Error", description: Too many passwords are being checked; see Retry-After }
 
   /api/auth/login:
     post:
       operationId: login
-      summary: Sign in (rate-limited to 5 failures/minute per IP and username)
+      summary: Sign in (rate-limited to 5 failures/minute per IP and username; an IPv6 /64 counts as one address)
       security: []
       requestBody: { $ref: "#/components/requestBodies/Login" }
       responses:
@@ -110,6 +111,8 @@ paths:
         "201": { $ref: "#/components/responses/Login" }
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error", description: More than 5 accounts in an hour from one address }
+        "503": { $ref: "#/components/responses/Error" }
   /api/auth/logout:
     post:
       operationId: logout

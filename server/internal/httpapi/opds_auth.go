@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,10 +25,16 @@ const opdsTokenPrefix = "opds_"
 // and always re-read the user so disabling it or changing its password takes
 // effect immediately. Keys are process-keyed digests, not credentials.
 type opdsAuthState struct {
-	key    [32]byte
-	checks chan struct{}
-	mu     sync.Mutex
-	valid  map[[32]byte]opdsPasswordCheck
+	key   [32]byte
+	mu    sync.Mutex
+	valid map[[32]byte]opdsPasswordCheck
+	// checking has the credentials being checked now.
+	checking map[[32]byte]*opdsChecking
+}
+
+type opdsChecking struct {
+	turn chan struct{}
+	uses int
 }
 
 type opdsPasswordCheck struct {
@@ -38,7 +43,7 @@ type opdsPasswordCheck struct {
 }
 
 func newOPDSAuth() *opdsAuthState {
-	s := &opdsAuthState{checks: make(chan struct{}, 2), valid: make(map[[32]byte]opdsPasswordCheck)}
+	s := &opdsAuthState{valid: map[[32]byte]opdsPasswordCheck{}, checking: map[[32]byte]*opdsChecking{}}
 	_, _ = rand.Read(s.key[:])
 	return s
 }
@@ -70,6 +75,32 @@ func (s *opdsAuthState) remember(key [32]byte, hash string) {
 	}
 	if len(s.valid) < 256 {
 		s.valid[key] = opdsPasswordCheck{hash, now.Add(time.Minute)}
+	}
+}
+
+// one waits until nobody else is checking the same credentials.
+func (s *opdsAuthState) one(ctx context.Context, key [32]byte) (unlock func(), err error) {
+	s.mu.Lock()
+	c := s.checking[key]
+	if c == nil {
+		c = &opdsChecking{turn: make(chan struct{}, 1)}
+		s.checking[key] = c
+	}
+	c.uses++
+	s.mu.Unlock()
+	leave := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if c.uses--; c.uses == 0 {
+			delete(s.checking, key)
+		}
+	}
+	select {
+	case c.turn <- struct{}{}:
+		return func() { <-c.turn; leave() }, nil
+	case <-ctx.Done():
+		leave()
+		return nil, ctx.Err()
 	}
 }
 
@@ -156,36 +187,24 @@ func (a *api) opdsBasicUser(w http.ResponseWriter, r *http.Request, username, pa
 	if u != nil && !u.Disabled && a.opdsAuth.checked(key, u.PasswordHash) {
 		return u
 	}
-	select {
-	case a.opdsAuth.checks <- struct{}{}:
-		defer func() { <-a.opdsAuth.checks }()
-	case <-r.Context().Done():
+	// A client's parallel requests wait for the first one's check rather than each
+	// making (and counting) its own.
+	unlock, err := a.opdsAuth.one(r.Context(), key)
+	if err != nil {
 		return nil
 	}
+	defer unlock()
 	if u != nil && !u.Disabled && a.opdsAuth.checked(key, u.PasswordHash) {
 		return u
 	}
-	ip := a.clientIP(r)
-	account := ip + "|" + strings.ToLower(username)
-	for _, check := range []struct {
-		lim *auth.Limiter
-		key string
-	}{{a.ipLimit, ip}, {a.userLimit, account}} {
-		if ok, wait := check.lim.Allowed(check.key); !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			writeError(w, http.StatusTooManyRequests, "too many sign-in attempts")
-			return nil
-		}
+	ok, answered := a.checkPassword(w, r, username, password, u)
+	if answered {
+		return nil
 	}
-	if u == nil || u.Disabled {
-		auth.VerifyAgainstNothing(password)
-	} else if auth.VerifyPassword(password, u.PasswordHash) {
+	if ok {
 		a.opdsAuth.remember(key, u.PasswordHash)
-		a.userLimit.Reset(account)
 		return u
 	}
-	a.ipLimit.Fail(ip)
-	a.userLimit.Fail(account)
 	opdsUnauthorized(w)
 	return nil
 }

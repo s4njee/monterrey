@@ -87,6 +87,42 @@ func protected(file string) bool {
 	return false
 }
 
+// Reading a file inside an EPUB takes as much memory as it says it unpacks to, and a small
+// EPUB can say anything. Text is parsed whole, so its limit is lower.
+const (
+	maxText     = 64 << 20
+	MaxResource = 256 << 20
+)
+
+// ErrTooLarge is returned for an EPUB holding a file too large to open.
+var ErrTooLarge = errors.New("a file inside the book is too large to open")
+
+func checkSizes(file string) error {
+	z, err := zip.OpenReader(file)
+	if err != nil {
+		return nil // the parser says what is wrong with it
+	}
+	defer z.Close()
+	for _, f := range z.File {
+		limit := uint64(MaxResource)
+		switch strings.ToLower(path.Ext(f.Name)) {
+		case ".opf", ".ncx", ".xml", ".xhtml", ".html", ".htm", ".css", ".svg", ".js", ".smil":
+			limit = maxText
+		default:
+			// Sound and film stored as they are can't be larger than the EPUB itself.
+			if f.Method == zip.Store && f.UncompressedSize64 == f.CompressedSize64 {
+				if st, err := os.Stat(file); err == nil && f.UncompressedSize64 <= uint64(st.Size()) {
+					continue
+				}
+			}
+		}
+		if f.UncompressedSize64 > limit {
+			return fmt.Errorf("%w: %s", ErrTooLarge, path.Base(f.Name))
+		}
+	}
+	return nil
+}
+
 // Open parses a local EPUB. Panics inside the toolkit are turned into errors so
 // one malformed book can't take the server down.
 func Open(ctx context.Context, file string) (p *pub.Publication, err error) {
@@ -95,6 +131,9 @@ func Open(ctx context.Context, file string) (p *pub.Publication, err error) {
 			p, err = nil, fmt.Errorf("readium parser panic: %v", r)
 		}
 	}()
+	if err := checkSizes(file); err != nil {
+		return nil, err
+	}
 	if protected(file) {
 		return nil, ErrProtected
 	}
@@ -269,6 +308,10 @@ func ServeResource(w http.ResponseWriter, r *http.Request, p *pub.Publication, r
 	}
 	res := p.Get(r.Context(), *link)
 	defer res.Close()
+	if n, err := res.Length(r.Context()); err == nil && n > MaxResource {
+		http.Error(w, ErrTooLarge.Error(), http.StatusRequestEntityTooLarge)
+		return
+	}
 	// Whole-resource read is fine for EPUB parts and comic pages; ServeContent
 	// then handles Range and conditional requests.
 	data, rerr := res.Read(r.Context(), 0, 0)
@@ -281,6 +324,9 @@ func ServeResource(w http.ResponseWriter, r *http.Request, p *pub.Publication, r
 		ct = l.MediaType.String()
 	} else if link.MediaType != nil {
 		ct = link.MediaType.String()
+	}
+	if strings.Contains(strings.ToLower(ct), "script") { // no reader runs a book's scripts
+		ct = "text/plain; charset=utf-8"
 	}
 	if ct != "" {
 		w.Header().Set("Content-Type", ct)
