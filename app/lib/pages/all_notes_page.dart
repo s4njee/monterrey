@@ -43,32 +43,55 @@ class _BookNotes {
 
 class _AllNotesPageState extends State<AllNotesPage> {
   Session get session => widget.session;
-  late Future<List<_BookNotes>> _notes = _load();
+
+  /// Null until read. A change from sync takes their place without a spinner.
+  List<_BookNotes>? _notes;
+  int _asked = 0;
   final _search = TextEditingController();
   String _query = '';
   String? _bookId;
   bool _exporting = false;
 
-  Future<List<_BookNotes>> _load() async {
+  /// Shows the notes at once with the books known here, then asks the server
+  /// about the others (B16.10).
+  Future<void> _load() async {
+    final asked = ++_asked;
     final all = await session.allNotes();
-    final books = await Future.wait(
-      all.entries.map((entry) async {
-        final (highlights, pageNotes) = entry.value;
-        return _BookNotes(
-          entry.key,
-          await session.bookById(entry.key),
-          highlights,
-          pageNotes..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
-        );
-      }),
-    );
-    return books.where((b) => b.count > 0).toList()
-      ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    final books = await session.keptBooks(all.keys);
+    void show() {
+      if (!mounted || asked != _asked) return;
+      setState(() {
+        _notes =
+            [
+              for (final MapEntry(key: id, value: (highlights, pageNotes))
+                  in all.entries)
+                _BookNotes(
+                  id,
+                  books[id],
+                  highlights,
+                  [...pageNotes]
+                    ..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+                ),
+            ].where((b) => b.count > 0).toList()..sort(
+              (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+            );
+      });
+    }
+
+    final missing = [
+      for (final id in all.keys)
+        if (!books.containsKey(id)) id,
+    ];
+    if (books.isNotEmpty || missing.isEmpty) show();
+    if (missing.isEmpty) return;
+    books.addAll(await session.askBooks(missing));
+    show();
   }
 
   @override
   void initState() {
     super.initState();
+    _reload();
     session.syncUpdates.addListener(_reload);
   }
 
@@ -80,7 +103,7 @@ class _AllNotesPageState extends State<AllNotesPage> {
   }
 
   void _reload() {
-    if (mounted) setState(() => _notes = _load());
+    if (mounted) unawaited(_load().catchError((Object _) {}));
   }
 
   Future<void> _open(Book book, Json locator) async {
@@ -131,10 +154,9 @@ class _AllNotesPageState extends State<AllNotesPage> {
     final c = context.colors;
     return Scaffold(
       body: SafeArea(
-        child: FutureBuilder(
-          future: _notes,
-          builder: (context, snapshot) {
-            final notes = snapshot.data;
+        child: Builder(
+          builder: (context) {
+            final notes = _notes;
             return CustomScrollView(
               slivers: [
                 SliverPadding(
@@ -215,11 +237,11 @@ class _AllNotesPageState extends State<AllNotesPage> {
                     ],
                   ),
                 ),
-                if (snapshot.connectionState != ConnectionState.done)
+                if (notes == null)
                   const SliverFillRemaining(
                     child: Center(child: CircularProgressIndicator()),
                   )
-                else if (notes == null || notes.isEmpty)
+                else if (notes.isEmpty)
                   SliverFillRemaining(
                     child: Center(
                       child: Text(
@@ -261,6 +283,7 @@ class _AllNotesPageState extends State<AllNotesPage> {
           .where((p) => q.isEmpty || p.note.toLowerCase().contains(q))
           .toList();
       if (groups.isEmpty && pageNotes.isEmpty) continue;
+      final entries = [for (final (_, entries) in groups) ...entries];
       slivers.add(
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 4),
@@ -279,56 +302,11 @@ class _AllNotesPageState extends State<AllNotesPage> {
         ),
       );
       slivers.add(
-        SliverList.list(
-          children: [
-            for (final (_, entries) in groups)
-              for (final entry in entries)
-                QuoteDrag(
-                  quote: entry.quote,
-                  book: book,
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: highlightTint(c, entry.color),
-                      foregroundColor: c.ink,
-                      child: const Icon(Icons.format_quote),
-                    ),
-                    title: Text(
-                      '“${entry.quote}”',
-                      maxLines: 5,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (entry.note.isNotEmpty)
-                          Text(
-                            entry.note,
-                            style: PaperText.body.copyWith(color: c.ink),
-                          ),
-                        Text(markLocationLabel(book!, entry.locator)),
-                      ],
-                    ),
-                    onTap: () => unawaited(_open(book, entry.locator)),
-                  ),
-                ),
-            for (final note in pageNotes)
-              ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: c.surface,
-                  foregroundColor: c.ink,
-                  child: const Icon(Icons.sticky_note_2_outlined),
-                ),
-                title: Text(note.note, maxLines: 5),
-                subtitle: Text(
-                  book == null
-                      ? 'Page note'
-                      : markLocationLabel(book, note.locator),
-                ),
-                onTap: book == null
-                    ? null
-                    : () => unawaited(_open(book, note.locator)),
-              ),
-          ],
+        SliverList.builder(
+          itemCount: entries.length + pageNotes.length,
+          itemBuilder: (context, index) => index < entries.length
+              ? _quote(book!, entries[index])
+              : _pageNote(book, pageNotes[index - entries.length]),
         ),
       );
     }
@@ -347,5 +325,50 @@ class _AllNotesPageState extends State<AllNotesPage> {
     }
     slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 32)));
     return slivers;
+  }
+
+  Widget _quote(Book book, NoteEntry entry) {
+    final c = context.colors;
+    return QuoteDrag(
+      quote: entry.quote,
+      book: book,
+      child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: highlightTint(c, entry.color),
+          foregroundColor: c.ink,
+          child: const Icon(Icons.format_quote),
+        ),
+        title: Text(
+          '“${entry.quote}”',
+          maxLines: 5,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (entry.note.isNotEmpty)
+              Text(entry.note, style: PaperText.body.copyWith(color: c.ink)),
+            Text(markLocationLabel(book, entry.locator)),
+          ],
+        ),
+        onTap: () => unawaited(_open(book, entry.locator)),
+      ),
+    );
+  }
+
+  Widget _pageNote(Book? book, ReadingMark note) {
+    final c = context.colors;
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: c.surface,
+        foregroundColor: c.ink,
+        child: const Icon(Icons.sticky_note_2_outlined),
+      ),
+      title: Text(note.note, maxLines: 5),
+      subtitle: Text(
+        book == null ? 'Page note' : markLocationLabel(book, note.locator),
+      ),
+      onTap: book == null ? null : () => unawaited(_open(book, note.locator)),
+    );
   }
 }

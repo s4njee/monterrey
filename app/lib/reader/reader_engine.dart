@@ -38,6 +38,13 @@ abstract interface class ReaderEngine {
   /// book, or moves about a page larger than the screen.
   bool get wheelTurns;
 
+  /// Whether a page is on its way in or out now, as far as Flutter can tell:
+  /// Readium turns its own pages. Work that can wait does (B16.5).
+  bool get turning;
+
+  /// Lets go of what can be read again: the device is short of memory (B16.6).
+  void freeMemory();
+
   /// Completes once the first page is on screen.
   Future<void> get shown;
 

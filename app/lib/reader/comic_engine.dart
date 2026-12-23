@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -119,13 +120,27 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   /// The pages on the screen, counted from 1.
   List<int> get shownPages {
     if (!paired) return [_index + 1];
-    final group = comicGroups(
-      [for (final page in pages) page.spread],
-      paired,
-      shifts: shifts,
-    ).firstWhere((group) => group.contains(_index), orElse: () => [_index]);
-    return [for (final page in group) page + 1];
+    return [for (final page in _groupOf(_index)) page + 1];
   }
+
+  /// The pages shown together with [index], in pairs.
+  List<int> _groupOf(int index) {
+    if (_grouped != shifts || _groups.isEmpty) {
+      _grouped = shifts;
+      _groups = {
+        for (final group in comicGroups(
+          [for (final page in pages) page.spread],
+          true,
+          shifts: shifts,
+        ))
+          for (final page in group) page: group,
+      };
+    }
+    return _groups[index] ?? [index];
+  }
+
+  Set<int>? _grouped;
+  Map<int, List<int>> _groups = const {};
 
   /// Shift by one page, from the pages shown.
   void toggleShift() {
@@ -166,16 +181,32 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
 
   /// A page's small picture straight from the server, when streaming.
   ComicBytes? _thumbBytes;
-  final _thumbs = <int, Future<ImageProvider>>{};
+  final _thumbs = <int, ComicThumb>{};
   ComicArchive? _archive;
   int _index = 0;
   int _viewVersion = 0;
-  final _images = <int, Future<ImageProvider>>{};
 
-  /// The pages whose images have arrived, so a page shows in the frame it's
-  /// built: a turn without the slide (TAB-4) doesn't flash an empty page.
-  final _loaded = <int, ImageProvider>{};
-  static final _memoryLimit = 1600;
+  /// The page shown, for the colour behind it.
+  late final _at = ValueNotifier(_index);
+
+  /// The files of the pages near the one shown, asked for and arrived. Those
+  /// that have arrived show in the frame they're built: a turn without the
+  /// slide (TAB-4) doesn't flash an empty page.
+  final _files = <int, Future<Uint8List>>{};
+  final _arrived = <int, Uint8List>{};
+
+  /// The images made of them that may be held decoded.
+  final _decoded = <int, Set<ImageProvider>>{};
+
+  /// How wide a page is asked for from the server.
+  static const _streamed = 1600;
+
+  /// The widest a page is decoded, zoomed.
+  static const _widest = 3200;
+
+  /// The view's size and the screen's pixels to a point, once laid out.
+  Size? _view;
+  double _ratio = 1;
 
   @override
   bool get tapTurns => mode != ComicLayout.scroll;
@@ -213,7 +244,7 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   }
 
   void _readAllPanels() {
-    for (final index in _images.keys.toList()) {
+    for (final index in _files.keys.toList()) {
       unawaited(
         _read(pages[index])
             .then((bytes) => _readPanels(index, bytes), onError: (Object _) {}),
@@ -239,8 +270,7 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
     look = value;
     if (resharpen) {
       // The pages are decoded again, sharpened as now chosen.
-      _images.clear();
-      _loaded.clear();
+      _decoded.keys.toList().forEach(_forget);
       _viewVersion++;
     }
     lookChanged?.call(value);
@@ -296,7 +326,7 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
           .map(ComicPage.new)
           .toList();
       _read = (page) => client.bytes(
-        '${client.bookPath(book.id)}/pages/${page.index}?w=$_memoryLimit',
+        '${client.bookPath(book.id)}/pages/${page.index}?w=$_streamed',
       );
       _thumbBytes = (page) =>
           client.bytes('${client.bookPath(book.id)}/pages/${page.index}?w=160');
@@ -327,35 +357,143 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   @override
   int get pageCount => pages.length;
 
-  Future<ImageProvider> image(int index) => _images.putIfAbsent(
-    index,
-    () async {
-      try {
-        final bytes = await _read(pages[index]);
-        if (_framed && !edges.value.containsKey(index)) {
-          unawaited(_readEdges(index, bytes));
-        }
-        if (panelMode && !panels.value.containsKey(index)) {
-          unawaited(_readPanels(index, bytes));
-        }
-        final listed = pages[index].json;
-        if ((listed['width'] is! num || listed['height'] is! num) &&
-            !_aspects.containsKey(index)) {
-          unawaited(_measure(index, bytes));
-        }
-        return _loaded[index] = look.sharpness > 0
-            ? SharpenedImage(bytes, width: _memoryLimit, level: look.sharpness)
-            : ResizeImage(
-                MemoryImage(bytes),
-                width: _memoryLimit,
-                allowUpscaling: false,
-              );
-      } catch (_) {
-        _images.remove(index);
-        rethrow;
+  /// The width in pixels to decode a page at: what it takes on the screen
+  /// (B16.6), or twice that when it's [zoomed] into.
+  int decodeWidth(int index, {bool zoomed = false}) {
+    final view = _view;
+    if (view == null || view.isEmpty) return _streamed;
+    final aspect = aspectOf(index);
+    final double width;
+    if (mode == ComicLayout.scroll) {
+      width = view.width * _stripShare;
+    } else {
+      final alone = !paired || _groupOf(index).length == 1;
+      final slot = alone ? view.width : view.width / 2;
+      final part = alone
+          ? wideParts(pages[index].spread, paired, wide, rtl).first
+          : WidePart.whole;
+      final shown = switch (part) {
+        WidePart.left || WidePart.right => aspect / 2,
+        WidePart.rotate => 1 / aspect,
+        WidePart.whole => aspect,
+      };
+      final fitted = fittedSize(
+        fit,
+        Size(slot, view.height),
+        [shown],
+        // Original size is the file's own.
+        natural: _widest / _ratio / aspect,
+      );
+      width = switch (part) {
+        WidePart.left || WidePart.right => fitted.width * 2,
+        WidePart.rotate => fitted.height,
+        WidePart.whole => fitted.width,
+      };
+    }
+    final found = trim ? edges.value[index] : null;
+    final cropped = found != null && found.trims
+        ? found.crop.right - found.crop.left
+        : 1.0;
+    final pixels = width * _ratio / cropped * (zoomed ? 2 : 1);
+    // In steps, so a pixel's difference doesn't decode a page again.
+    return min(_widest, max(1, (pixels / 160).ceil()) * 160);
+  }
+
+  /// A vertical strip's share of the view's width.
+  double _stripShare = 1;
+
+  /// Takes in how much room the pages have.
+  void _measured(Size view, double ratio) {
+    if (view == _view && ratio == _ratio) return;
+    // Turned, or in another window: the pages are decoded for the new size.
+    _decoded.keys.toList().forEach(_forget);
+    _view = view;
+    _ratio = ratio;
+  }
+
+  ImageProvider _imageOf(int index, Uint8List bytes, {bool zoomed = false}) {
+    final width = decodeWidth(index, zoomed: zoomed);
+    final ImageProvider image = look.sharpness > 0
+        ? SharpenedImage(bytes, width: width, level: look.sharpness)
+        : ResizeImage(MemoryImage(bytes), width: width, allowUpscaling: false);
+    (_decoded[index] ??= {}).add(image);
+    return image;
+  }
+
+  /// Lets go of a page's decoded images.
+  void _forget(int index) {
+    for (final image in _decoded.remove(index) ?? const <ImageProvider>{}) {
+      unawaited(image.evict());
+    }
+  }
+
+  /// The pages kept decoded: those shown, two ahead and one behind; a spread
+  /// is two pages (B16.6).
+  (int, int) get decodedPages {
+    final shown = shownPages;
+    return (
+      max(0, shown.first - 1 - (paired ? 2 : 1)),
+      min(pageCount - 1, shown.last - 1 + 2),
+    );
+  }
+
+  /// The pages whose files are kept: one more ahead, and two over the network,
+  /// so the pages to come are never waited for (B8.4).
+  (int, int) get filedPages {
+    final (first, last) = decodedPages;
+    return (first, min(pageCount - 1, last + (streaming ? 2 : 1)));
+  }
+
+  /// Lets go of the pages the reader has left behind.
+  void _keepNear() {
+    final (first, last) = decodedPages;
+    for (final index in _decoded.keys.toList()) {
+      if (index < first || index > last) _forget(index);
+    }
+    final (from, to) = filedPages;
+    bool gone(int index) => index < from || index > to;
+    _files.removeWhere((index, _) => gone(index));
+    _arrived.removeWhere((index, _) => gone(index));
+  }
+
+  /// Memory is short: only the pages shown stay, and the rest is read again
+  /// when it's wanted.
+  @override
+  void freeMemory() {
+    final shown = {for (final page in shownPages) page - 1};
+    for (final index in _decoded.keys.toList()) {
+      if (!shown.contains(index)) _forget(index);
+    }
+    _files.removeWhere((index, _) => !shown.contains(index));
+    _arrived.removeWhere((index, _) => !shown.contains(index));
+    _thumbs.clear();
+  }
+
+  Future<ImageProvider> image(int index) async =>
+      _imageOf(index, await _file(index));
+
+  Future<Uint8List> _file(int index) => _files.putIfAbsent(index, () async {
+    try {
+      final bytes = await _read(pages[index]);
+      if (_framed && !edges.value.containsKey(index)) {
+        unawaited(_readEdges(index, bytes));
       }
-    },
-  );
+      if (panelMode && !panels.value.containsKey(index)) {
+        unawaited(_readPanels(index, bytes));
+      }
+      final listed = pages[index].json;
+      if ((listed['width'] is! num || listed['height'] is! num) &&
+          !_aspects.containsKey(index)) {
+        unawaited(_measure(index, bytes));
+      }
+      // Not if the reader has gone on meanwhile.
+      if (_files.containsKey(index)) _arrived[index] = bytes;
+      return bytes;
+    } catch (_) {
+      _files.remove(index);
+      rethrow;
+    }
+  });
 
   bool get _framed => trim || background == ComicBackground.edge;
   bool _closed = false;
@@ -375,7 +513,7 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
     framingChanged?.call(next, trimming);
     // The pages already read are read again for their edges.
     if (_framed) {
-      for (final index in _images.keys.toList()) {
+      for (final index in _files.keys.toList()) {
         if (!edges.value.containsKey(index)) {
           unawaited(
             _read(
@@ -397,26 +535,14 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
 
   /// A page's small picture for the page grid (B8.3): the server's 160 px
   /// copy when streaming, else the page decoded small. The last 120 are kept.
-  Future<ImageProvider> thumbnail(int index) {
-    final kept = _thumbs.remove(index);
-    if (kept != null) return _thumbs[index] = kept;
-    Future<ImageProvider> load() async {
-      final small = _thumbBytes;
-      if (small != null) return MemoryImage(await small(pages[index]));
-      return ResizeImage(
-        MemoryImage(await _read(pages[index])),
-        width: 200,
-        allowUpscaling: false,
-      );
-    }
-
-    final made = load();
-    // A picture that couldn't be had is asked for again next time.
-    unawaited(
-      made.then<void>((_) {}, onError: (Object _) => _thumbs.remove(index)),
-    );
+  ImageProvider thumbnail(int index) {
+    final made =
+        _thumbs.remove(index) ??
+        ComicThumb(this, index, () => (_thumbBytes ?? _read)(pages[index]));
     _thumbs[index] = made;
-    if (_thumbs.length > 120) _thumbs.remove(_thumbs.keys.first);
+    if (_thumbs.length > 120) {
+      unawaited(_thumbs.remove(_thumbs.keys.first)!.evict());
+    }
     return made;
   }
 
@@ -441,13 +567,44 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   }
 
   /// The page's image, if it has arrived.
-  ImageProvider? loaded(int index) => _loaded[index];
+  ImageProvider? loaded(int index, {bool zoomed = false}) =>
+      switch (_arrived[index]) {
+        final bytes? => _imageOf(index, bytes, zoomed: zoomed),
+        null => null,
+      };
 
-  Future<void> prefetch(BuildContext context, int index) async {
-    final image = await this.image(index);
-    if (context.mounted) {
-      await precacheImage(image, context, onError: (_, _) {});
-    }
+  /// Makes the pages near the one shown ready, the next first.
+  Future<void> prefetch(BuildContext context) async {
+    final (first, last) = decodedPages;
+    final (from, to) = filedPages;
+    final index = _index;
+    final order = [
+      for (var next = index; next <= to; next++) next,
+      for (var before = index - 1; before >= from; before--) before,
+    ];
+    await Future.wait([
+      for (final page in order)
+        () async {
+          try {
+            final bytes = await _file(page);
+            // The reader may have turned on since.
+            if (page < first ||
+                page > last ||
+                _closed ||
+                !_files.containsKey(page) ||
+                !context.mounted) {
+              return;
+            }
+            await precacheImage(
+              _imageOf(page, bytes),
+              context,
+              onError: (_, _) {},
+            );
+          } catch (_) {
+            // Shown as a page that couldn't be loaded once it's reached.
+          }
+        }(),
+    ]);
   }
 
   void updatePage(int index) {
@@ -455,12 +612,11 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
     _index = index;
     controls.value = false;
     report();
-    if (background == ComicBackground.edge) notifyListeners();
+    _at.value = index;
   }
 
   void report() {
-    _images.removeWhere((index, _) => (index - _index).abs() > 7);
-    _loaded.removeWhere((index, _) => !_images.containsKey(index));
+    _keepNear();
     final page = pages[_index];
     changed({
       'href': page.href,
@@ -539,6 +695,7 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
           constraints.maxWidth,
         );
         this.paired = paired;
+        _measured(constraints.biggest, MediaQuery.devicePixelRatioOf(context));
         final viewport = _ComicViewport(
           key: ValueKey((
             _viewVersion,
@@ -550,10 +707,10 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
         );
         final magnified = ComicMagnifier(child: viewport);
         if (background == ComicBackground.theme) return magnified;
-        return ValueListenableBuilder(
-          valueListenable: edges,
+        return ListenableBuilder(
+          listenable: Listenable.merge([edges, _at]),
           child: magnified,
-          builder: (context, _, child) => AnimatedContainer(
+          builder: (context, child) => AnimatedContainer(
             duration: MediaQuery.disableAnimationsOf(context)
                 ? Duration.zero
                 : const Duration(milliseconds: 200),
@@ -579,6 +736,9 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   _ComicViewportState? _viewport;
 
   @override
+  bool get turning => _viewport?._moving ?? false;
+
+  @override
   Future<void> turn(bool forward) async => _viewport?.move(forward);
 
   @override
@@ -600,9 +760,11 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
     edges.dispose();
     panels.dispose();
     _archive?.close();
-    _images.clear();
-    _loaded.clear();
+    _decoded.keys.toList().forEach(_forget);
+    _files.clear();
+    _arrived.clear();
     _thumbs.clear();
+    _at.dispose();
     dispose();
   }
 
@@ -667,7 +829,7 @@ class _ComicViewportState extends State<_ComicViewport> {
     super.initState();
     engine._viewport = this;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _prefetch(engine.current);
+      if (mounted) unawaited(engine.prefetch(context));
     });
   }
 
@@ -680,23 +842,39 @@ class _ComicViewportState extends State<_ComicViewport> {
     super.dispose();
   }
 
-  /// The pages either side are decoded ahead: the next three at least, on
-  /// every client (B8.4), and one more when they come over the network.
-  void _prefetch(int index) {
-    final forward = engine.streaming ? 4 : 3;
-    for (
-      var next = max(0, index - 2);
-      next <= min(engine.pageCount - 1, index + forward);
-      next++
-    ) {
-      unawaited(engine.prefetch(context, next).catchError((Object _) {}));
-    }
-  }
+  ScrollPosition? get _position => _pageController.hasClients
+      ? _pageController.position
+      : (_scroll?.hasClients ?? false)
+      ? _scroll!.position
+      : null;
+
+  /// Whether the pages are sliding or scrolling now.
+  bool get _moving => _position?.isScrollingNotifier.value ?? false;
 
   void _indexChanged(int index) {
     engine.updatePage(index);
-    _prefetch(index);
+    // A page comes in halfway through its slide, and decoding the ones after
+    // it then could hold a frame up (B16.5). A strip scrolls on for longer
+    // than its pages last, so it's read ahead as it moves.
+    final moving = _position?.isScrollingNotifier;
+    if (moving == null || !moving.value || engine.mode == ComicLayout.scroll) {
+      unawaited(engine.prefetch(context));
+      return;
+    }
+    if (_waiting) return;
+    _waiting = true;
+    void settled() {
+      if (moving.value) return;
+      moving.removeListener(settled);
+      _waiting = false;
+      if (mounted) unawaited(engine.prefetch(context));
+    }
+
+    moving.addListener(settled);
   }
+
+  /// The pages ahead are read once this slide ends.
+  bool _waiting = false;
 
   List<double> _pageOffsets(double width) {
     final offsets = <double>[0];
@@ -804,6 +982,7 @@ class _ComicViewportState extends State<_ComicViewport> {
                     100
               : 1.0;
           final width = constraints.maxWidth * share;
+          engine._stripShare = share;
           final offsets = _offsets ??= _pageOffsets(width);
           final scroll = _scroll ??=
               ScrollController(
@@ -903,6 +1082,9 @@ class _FittedSpreadState extends State<_FittedSpread>
   Animation<Matrix4>? _moving;
   Offset _doubleTap = Offset.zero;
   bool _pannable = false;
+
+  /// Zoomed into, so the pages are drawn from more of their files' pixels.
+  bool _zoomed = false;
   PageScroll? _scroll;
   Size? _laidOut;
   Offset? _gestureFrom;
@@ -943,6 +1125,11 @@ class _FittedSpreadState extends State<_FittedSpread>
   };
 
   void _changed() {
+    final zoomed = _scale > (_zoomed ? 1.1 : 1.4);
+    if (zoomed != _zoomed) {
+      _zoomed = zoomed;
+      if (mounted) setState(() {});
+    }
     final pannable = _scaled?.overflows ?? false;
     if (pannable != _pannable) {
       _pannable = pannable;
@@ -1207,6 +1394,7 @@ class _FittedSpreadState extends State<_FittedSpread>
                               engine: engine,
                               index: index,
                               part: widget.part,
+                              zoomed: _zoomed,
                             ),
                           ),
                       ],
@@ -1229,31 +1417,40 @@ class ComicImage extends StatefulWidget {
     required this.index,
     this.thumbnail = false,
     this.part = WidePart.whole,
+    this.zoomed = false,
   });
   final ComicEngine engine;
   final int index;
   final bool thumbnail;
   final WidePart part;
+  final bool zoomed;
 
   @override
   State<ComicImage> createState() => _ComicImageState();
 }
 
 class _ComicImageState extends State<ComicImage> {
-  late Future<ImageProvider> _image = widget.engine.image(widget.index);
+  late Future<ImageProvider> _image = _load();
+
+  /// The page has shown, so it stays while it's decoded at another size.
+  bool _drawn = false;
+
+  Future<ImageProvider> _load() => widget.thumbnail
+      ? SynchronousFuture(widget.engine.thumbnail(widget.index))
+      : widget.engine.image(widget.index);
 
   @override
   void didUpdateWidget(ComicImage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.index != oldWidget.index || widget.engine != oldWidget.engine) {
-      _image = widget.engine.image(widget.index);
+      _image = _load();
+      _drawn = false;
     }
   }
 
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: _image,
-    initialData: widget.engine.loaded(widget.index),
     builder: (context, snapshot) {
       if (snapshot.hasError) {
         return widget.thumbnail
@@ -1262,22 +1459,33 @@ class _ComicImageState extends State<ComicImage> {
                 child: TextButton(
                   onPressed: () {
                     setState(() {
-                      _image = widget.engine.image(widget.index);
+                      _image = _load();
                     });
                   },
                   child: const Text('Could not load this page. Retry'),
                 ),
               );
       }
-      final image = snapshot.data;
-      if (image == null) {
-        return const Center(child: CircularProgressIndicator());
-      }
+      final image = widget.thumbnail
+          ? widget.engine.thumbnail(widget.index)
+          : widget.engine.loaded(widget.index, zoomed: widget.zoomed) ??
+                snapshot.data;
+      if (image == null) return const _PageComing();
       Widget page(BoxFit fit) => _looked(
         widget.thumbnail ? null : widget.engine.look.colorMatrix,
         Image(
+          // The page stays as it is while it's decoded again, sharper.
+          key: ValueKey(widget.index),
+          gaplessPlayback: true,
           image: image,
           fit: fit,
+          // Read but not decoded yet: said to be coming, not left blank.
+          frameBuilder: widget.thumbnail
+              ? null
+              : (_, child, frame, now) {
+                  _drawn = _drawn || now || frame != null;
+                  return _drawn ? child : const _PageComing();
+                },
           errorBuilder: (_, _, _) => Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
@@ -1319,6 +1527,75 @@ class _ComicImageState extends State<ComicImage> {
       );
     },
   );
+}
+
+/// A page that takes a moment. One that's nearly there doesn't flash a spinner.
+class _PageComing extends StatefulWidget {
+  const _PageComing();
+
+  @override
+  State<_PageComing> createState() => _PageComingState();
+}
+
+class _PageComingState extends State<_PageComing> {
+  bool _long = false;
+  late final _timer = Timer(const Duration(milliseconds: 200), () {
+    setState(() => _long = true);
+  });
+
+  @override
+  void initState() {
+    super.initState();
+    _timer;
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _long
+      ? const Center(child: CircularProgressIndicator())
+      : const SizedBox.expand();
+}
+
+/// A page's small picture (B8.3). It keeps nothing but the picture itself: a
+/// page's file can be megabytes, and a grid shows a hundred (B16.6).
+class ComicThumb extends ImageProvider<ComicThumb> {
+  const ComicThumb(this.of, this.index, this.read);
+  final Object of;
+  final int index;
+  final Future<Uint8List> Function() read;
+
+  @override
+  Future<ComicThumb> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(ComicThumb key, ImageDecoderCallback decode) =>
+      OneFrameImageStreamCompleter(_load(decode));
+
+  Future<ImageInfo> _load(ImageDecoderCallback decode) async {
+    final codec = await decode(
+      await ui.ImmutableBuffer.fromUint8List(await read()),
+      getTargetSize: (width, height) =>
+          ui.TargetImageSize(width: min(200, width)),
+    );
+    try {
+      return ImageInfo(image: (await codec.getNextFrame()).image);
+    } finally {
+      codec.dispose();
+    }
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ComicThumb && identical(other.of, of) && other.index == index;
+
+  @override
+  int get hashCode => Object.hash(identityHashCode(of), index);
 }
 
 /// A page drawn through the colour changes chosen for it (B8.10).
