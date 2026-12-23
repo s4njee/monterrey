@@ -191,6 +191,10 @@ there. Nothing moves until you choose it.
 **Send to Kindle** on a book's page emails an EPUB or PDF to your Kindle, once an admin has given Cafe a
 mail server to send with.
 
+**AniList**, off by default: once an admin has [set it up](deploy.md#finished-volumes-to-anilist), a reader can connect
+their account under **Account** and choose series on their pages. Cafe then sends the number of the last volume or
+chapter they finished there, and whether they're reading the series or completed it, and nothing else.
+
 ### The desktop app
 
 [Cafe Desktop](desktop/README.md) reads EPUB, PDF, CBZ, CBR, CB7, CBT and folders of images from

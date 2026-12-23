@@ -5,6 +5,7 @@ import { api } from '../api'
 import type { Source } from '../details'
 import { duration } from '../personal'
 import { MailSection } from './MailSection'
+import { TrackerSettings } from './TrackerSection'
 import { formatBytes } from './uploadFormat'
 import styles from './pages.module.css'
 import extra from './library.module.css'
@@ -139,5 +140,5 @@ function TotalsSection() {
 }
 
 export function LibraryCare() {
-  return <><DuplicatesSection /><HiddenSection /><SourcesSection /><NoticesSection /><MailSection /><TotalsSection /></>
+  return <><DuplicatesSection /><HiddenSection /><SourcesSection /><NoticesSection /><MailSection /><TrackerSettings /><TotalsSection /></>
 }

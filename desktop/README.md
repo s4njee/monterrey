@@ -73,6 +73,7 @@ Desktop-only endpoints are under `/api/local/`.
 | `PUT /api/local/server/downloads/limit` `{limit}` | Sets the storage limit in bytes (0: none); finished books go first, oldest finished first |
 | `DELETE /api/local/server/downloads/{id}` `{confirmPath}` | Deletes only the managed downloaded copy at the confirmed path |
 | `GET` / `PUT` / `DELETE /api/local/koreader` `{url, user, password, create?}` | The KOReader sync server for books on this computer. The password's MD5, all its protocol sends, goes to the keychain |
+| `GET /api/me/tracker`, `GET /api/me/tracker/search`, `PUT` / `DELETE /api/series/{id}/tracker` | Passed on to the signed-in server, which sends finished volumes to AniList |
 | `GET` / `PUT /api/me/kindle`, `POST /api/books/{id}/kindle` | Passed on to the signed-in server, which emails its own copy of the book |
 | `GET /api/books/{id}/koreader`, `POST` | Where KOReader was in the book, and sending your place there. A server book's is asked of the server |
 
@@ -655,6 +656,8 @@ a server is given. Run one locally with at least one EPUB and one PDF and a test
 ```bash
 MONTERREY_TEST_SERVER=http://127.0.0.1:18080 MONTERREY_TEST_USER=… MONTERREY_TEST_PASSWORD=… cargo test -p monterrey-core --test server_sync
 ```
+
+With a second such server in `MONTERREY_TEST_SERVER_2`, it also tries moving between servers.
 
 The [installed server smoke test](tools/server-formats-smoke-linux.sh) takes a `pdf-spike` test
 package. It checks that a server PDF renders before download and again from the indexed local

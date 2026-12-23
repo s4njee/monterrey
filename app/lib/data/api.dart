@@ -779,6 +779,22 @@ class MonterreyApi {
     data: {'address': address},
   );
 
+  /// The reader's AniList account and the series sent there (B12.8). They
+  /// connect it on the web.
+  Future<Json> tracker() => _request<Json>('/api/me/tracker');
+
+  Future<List<Json>> searchTracker(String name) async =>
+      (await _request<List<dynamic>>(
+        '/api/me/tracker/search?q=${Uri.encodeQueryComponent(name)}',
+      )).cast<Json>();
+
+  /// Sends a series' finished volumes to the manga [media], or stops with null.
+  Future<Json> trackSeries(String id, int? media) => _request<Json>(
+    '${_seriesPath(id)}/tracker',
+    method: media == null ? 'DELETE' : 'PUT',
+    data: media == null ? null : {'mediaId': media},
+  );
+
   /// Has the server email the book. True while it's still being sent.
   Future<bool> sendToKindle(String id) async {
     final reply = await answer('${bookPath(id)}/kindle');

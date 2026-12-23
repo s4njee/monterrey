@@ -1345,8 +1345,12 @@ The app can download the next three in a series when asked.
   signing the iOS app with its new app group.
 
 **B12.8 — Reading trackers (P2, M)** · New
-- [ ] Finished volumes can be sent to AniList or another tracker, per reader, off by default. It
+- [x] Finished volumes can be sent to AniList or another tracker, per reader, off by default. It
   says what it sends.
+  *23 December 2026:* AniList. An admin enters a client's ID, a reader connects their account under
+  Account on the web, and picks series on their pages (web, desktop, app). The server sends the last
+  finished volume and chapter, and never lowers a number. Tried in Chromium against a stand-in for
+  AniList. Not tried with the real AniList, which needs a client of Sanjee's.
 
 ---
 

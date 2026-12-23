@@ -275,6 +275,8 @@ export type SeriesSummary = {
   new?: number
 }
 export type SeriesDetail = SeriesSummary & {
+  /** False on the desktop when the server has no such series. */
+  server?: boolean
   description?: string
   /** The book to go on with, null when all are finished. */
   continue: BookSummary | null

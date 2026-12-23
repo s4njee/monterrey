@@ -277,6 +277,15 @@ impl Core {
             ("POST", ["api", "books", id, "kindle"]) if self.server.on_server(id) => {
                 self.server_call("POST", req.path, None)
             }
+            // Finished volumes go to AniList from the server, once they've synced there (B12.8).
+            ("GET", ["api", "me", "tracker"]) => self.server_call("GET", req.path, None),
+            ("GET", ["api", "me", "tracker", "search"]) => {
+                self.server_call("GET", &format!("{}?{}", req.path, req.query), None)
+            }
+            (method @ ("PUT" | "DELETE"), ["api", "series", _, "tracker"]) => {
+                let sent = (method == "PUT").then(&body);
+                self.server_call(method, req.path, sent.as_ref())
+            }
             ("GET", ["api", "local", "koreader"]) => self.koreader.account(&self.store),
             ("PUT", ["api", "local", "koreader"]) => self.koreader.sign_in(&self.store, &body()),
             ("DELETE", ["api", "local", "koreader"]) => self.koreader.sign_out(&self.store),

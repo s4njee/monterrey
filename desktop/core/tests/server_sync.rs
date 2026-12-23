@@ -647,6 +647,12 @@ fn account_password_and_devices_on_the_server() {
     let epub = books["items"].as_array().unwrap().iter().find(|b| b["format"] == "epub").unwrap();
     let r = call(&core, "POST", &format!("/api/books/{}/kindle", epub["id"].as_str().unwrap()), Value::Null);
     assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+    // So is AniList, which no admin set up there.
+    let r = json(&call(&core, "GET", "/api/me/tracker", Value::Null));
+    assert_eq!((&r["connectPage"], &r["name"]), (&json!(""), &json!("")));
+    let r = core.handle(&Request { method: "GET", path: "/api/me/tracker/search", query: "q=a%20name", body: b"" });
+    assert_eq!(r.status, 409, "{}", String::from_utf8_lossy(&r.body));
+    assert_eq!(call(&core, "PUT", "/api/series/none/tracker", json!({"mediaId": 0})).status, 400);
 
     // Password: the current one is checked, other devices are signed out, this one stays in.
     let (_, ipad) = device("Test iPad", &password);
