@@ -431,10 +431,11 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
     </div>}
     {(libraries.length > 1 || (filters.library && !activeLibrary && libraries.length > 0)) &&
       <nav className={styles.libraryPicker} aria-label="Libraries">
-        {[{ id: '', name: 'All libraries', books: libraries.reduce((n, l) => n + l.books, 0) },
+        {[{ id: '', name: 'All libraries', books: libraries.reduce((n, l) => n + l.books, 0), cover: null },
           ...libraries.map((l) => ({ ...l, id: String(l.id) }))].map((l) => <button
           type="button" key={l.id} aria-pressed={filters.library === l.id}
           onClick={() => update({ library: l.id, decade: '', year: '', view: '', tab: l.id || filters.tab !== 'home' ? filters.tab === 'home' ? 'all' : filters.tab : 'home' })}>
+          {l.cover && <img className={styles.libraryCover} src={l.cover.small} alt="" />}
           {l.name} <span className={styles.libraryCount}>{l.books.toLocaleString()}</span>
         </button>)}
       </nav>}

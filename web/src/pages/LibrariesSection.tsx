@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api, type AdminLibrary, type LibraryKind, type ScanProgress } from '../api'
 import { LibraryDialog } from './LibraryDialog'
-import { libraryKinds, settingsSummary } from './libraryKinds'
+import { libraryCoverPath, libraryKinds, settingsSummary } from './libraryKinds'
 import styles from './pages.module.css'
 
 const when = (unix?: number) => (unix ? new Date(unix * 1000).toLocaleString() : '—')
@@ -75,6 +75,7 @@ export function LibrariesSection({ libs, act, reload }: {
               {libs.map((l) => (
                 <tr key={l.id}>
                   <td>
+                    {l.coverAt && <img className={styles.libraryCover} src={libraryCoverPath(l)} alt="" />}
                     {l.name}
                     {l.source === 'env' && <div className="t-caption">Set by the environment</div>}
                     {settingsSummary(l) && <div className="t-caption">{settingsSummary(l)}</div>}

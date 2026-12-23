@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, type AdminLibrary, type FolderListing, type LibraryFormat, type LibraryKind } from '../api'
 import { scanIntervalLabel, scanIntervals } from './taskText'
-import { excludeLines, guessKind, libraryFormats, libraryKinds, overlaps, suggestedName, usualFormats } from './libraryKinds'
+import { excludeLines, guessKind, libraryCoverPath, libraryFormats, libraryKinds, overlaps, suggestedName, usualFormats } from './libraryKinds'
 import styles from './pages.module.css'
 
 const tabs = ['General', 'Folders', 'Advanced'] as const
@@ -37,6 +37,9 @@ export function LibraryDialog({ lib, libs, onClose, onSaved }: {
   const [onHome, setOnHome] = useState(lib?.onHome ?? true)
   const [inSearch, setInSearch] = useState(lib?.inSearch ?? true)
   const [scanInterval, setScanInterval] = useState(lib?.scanInterval ?? -1)
+  // A picture chosen as the cover, or null to remove the one it has; sent on Save.
+  const [cover, setCover] = useState<File | null>()
+  const [preview, setPreview] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   // A new library's name and kind come from its first folder, unless they were typed.
@@ -46,6 +49,23 @@ export function LibraryDialog({ lib, libs, onClose, onSaved }: {
     const element = dialog.current
     if (element && !element.open) element.showModal()
   }, [])
+
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
+  const shownCover = preview || (cover !== null && lib?.coverAt ? libraryCoverPath(lib) : '')
+  function chooseCover(file: File | null) {
+    setCover(file)
+    setPreview(file ? URL.createObjectURL(file) : '')
+  }
+  /** Sends the cover once the library is saved. The library stands if that fails. */
+  async function saveCover(id: number) {
+    if (cover === undefined || (cover === null && !lib?.coverAt)) return ''
+    try {
+      await (cover ? api('PUT', `/api/admin/libraries/${id}/cover`, cover) : api('DELETE', `/api/admin/libraries/${id}/cover`))
+      return ''
+    } catch (err) {
+      return ` Its cover wasn't changed: ${message(err)}.`
+    }
+  }
 
   const trimmed = name.trim()
   const taken = libs.some((l) => l.id !== lib?.id && l.name.toLowerCase() === trimmed.toLowerCase())
@@ -76,14 +96,14 @@ export function LibraryDialog({ lib, libs, onClose, onSaved }: {
     try {
       if (!lib) {
         const added = await api<AdminLibrary>('POST', '/api/admin/libraries', { name: trimmed, folders, ...settings })
-        onSaved(`Added ${added.name}. It's being scanned now; its books appear as they're found.`)
+        onSaved(`Added ${added.name}. It's being scanned now; its books appear as they're found.${await saveCover(added.id)}`)
         return
       }
       const saved = await api<AdminLibrary>('PATCH', `/api/admin/libraries/${lib.id}`,
         fixed ? settings : { name: trimmed, folders, ...settings })
       const rescan = saved.root !== lib.root || saved.watch !== lib.watch ||
         saved.formats.join() !== lib.formats.join() || saved.exclude.join('\n') !== lib.exclude.join('\n')
-      onSaved(`Saved ${saved.name}.${rescan ? ' It is being scanned again.' : ''}`)
+      onSaved(`Saved ${saved.name}.${rescan ? ' It is being scanned again.' : ''}${await saveCover(lib.id)}`)
     } catch (err) {
       setError(message(err))
     } finally {
@@ -127,6 +147,16 @@ export function LibraryDialog({ lib, libs, onClose, onSaved }: {
             </select>
           </label>
           <p className={styles.hint}>{libraryKinds.find((k) => k.value === kind)?.hint}</p>
+          <div className={styles.libraryCoverChoice}>
+            {shownCover && <img className={styles.libraryCoverNow} src={shownCover} alt="The library's cover" />}
+            <label className={styles.field}>
+              Cover
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/gif"
+                onChange={(e) => { const file = e.target.files?.[0]; if (file) chooseCover(file) }} />
+            </label>
+            {shownCover && <button type="button" className={styles.linkButton} onClick={() => chooseCover(null)}>Remove cover</button>}
+          </div>
+          <p className={styles.hint}>Optional. It's shown beside the library's name where readers choose one.</p>
         </>}
         {tab === 'Folders' && <>
           <p className={styles.hint}>

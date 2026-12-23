@@ -80,6 +80,7 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 		ALTER TABLE libraries DROP COLUMN on_home;
 		ALTER TABLE libraries DROP COLUMN in_search;
 		ALTER TABLE libraries DROP COLUMN scan_interval;
+		ALTER TABLE libraries DROP COLUMN cover_at;
 		DROP TABLE book_passages;
 		DROP TABLE book_text_fts;
 		DROP TABLE fonts;

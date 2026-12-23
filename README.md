@@ -235,7 +235,7 @@ Open <http://localhost:8080> and create the admin account. In **Admin → Librar
 library**. Give it a name and a kind, **Books**, **Comics** or **Manga** (whose comics read right to
 left), and add one or more folders that hold its books. Under **Advanced** you can choose which
 kinds of file it lists, skip folders and files by pattern (`Extras`, `*.tmp.cbz`), stop watching
-its folders, and leave it off Home or out of searches. Each library is scanned straight away, and
+its folders, and leave it off Home or out of searches. A library can have its own cover, too. Each library is scanned straight away, and
 **Edit** changes any of this later; books keep their reading history when folders are added or
 removed. **Admin** also lists unreadable
 files, resets passwords and signs out devices.

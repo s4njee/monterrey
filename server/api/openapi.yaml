@@ -657,7 +657,25 @@ paths:
                     books: { type: integer }
                     kind: { type: string, enum: [books, comics, manga], description: Sets reading defaults; a Manga library's comics read right to left }
                     onHome: { type: boolean, description: "Its books are on Home's shelf" }
+                    cover:
+                      description: "The library's own cover, or null"
+                      oneOf:
+                        - type: "null"
+                        - type: object
+                          properties:
+                            small: { type: string }
+                            medium: { type: string }
         "401": { $ref: "#/components/responses/Error" }
+  /api/libraries/{id}/cover:
+    get:
+      operationId: getLibraryCover
+      summary: A library's own cover (JPEG). 404 when it has none, or isn't one of the user's.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: size, in: query, schema: { type: string, enum: [sm, md], default: sm } }
+      responses:
+        "200": { description: Image, content: { image/jpeg: {} } }
+        "404": { $ref: "#/components/responses/Error" }
   /api/home:
     get:
       operationId: getHome
@@ -1518,6 +1536,26 @@ paths:
         "204": { description: Removed }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/admin/libraries/{id}/cover:
+    put:
+      operationId: adminSetLibraryCover
+      summary: Make the picture in the body the library's cover (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody: { required: true, content: { application/octet-stream: {} } }
+      responses:
+        "200": { description: "The library, without counts; coverAt changes with its cover" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: adminRemoveLibraryCover
+      summary: Remove the library's own cover (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "The library, without counts" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/admin/folders:
     get:
       operationId: adminListFolders

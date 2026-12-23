@@ -1,5 +1,5 @@
 import { every } from './taskText'
-import type { LibraryFormat, LibraryKind, LibrarySettings } from '../api'
+import type { AdminLibrary, LibraryFormat, LibraryKind, LibrarySettings } from '../api'
 
 /** What each kind of library sets (backlog-server.md SRV-8). */
 export const libraryKinds: { value: LibraryKind; label: string; hint: string }[] = [
@@ -70,3 +70,7 @@ export function suggestedName(folders: string[]) {
   }
   return common.at(-1) ?? ''
 }
+
+/** The address of a library's own cover, as Admin shows it. */
+export const libraryCoverPath = (lib: Pick<AdminLibrary, 'id' | 'coverAt'>) =>
+  `/api/libraries/${lib.id}/cover?size=sm&v=${lib.coverAt}`

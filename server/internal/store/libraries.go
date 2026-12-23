@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Kinds of library (SRV-8).
@@ -65,6 +66,8 @@ type Library struct {
 	// Folders are the library's folders: Root split at each ";".
 	Folders []string `json:"folders"`
 	LibraryOptions
+	// CoverAt is when its own cover was last set; 0 without one.
+	CoverAt        int64  `json:"coverAt,omitempty"`
 	ScanStartedAt  *int64 `json:"scanStartedAt,omitempty"`
 	ScanFinishedAt *int64 `json:"scanFinishedAt,omitempty"`
 	ScanError      string `json:"scanError,omitempty"`
@@ -113,14 +116,14 @@ func (s *Store) SyncLibraries(ctx context.Context, libs []EnvLibrary) (map[strin
 }
 
 // libraryColumns are read by scanLibrary.
-const libraryColumns = `l.id, l.name, l.root, l.source, l.kind, l.formats, l.exclude, l.watch, l.on_home, l.in_search, l.scan_interval`
+const libraryColumns = `l.id, l.name, l.root, l.source, l.kind, l.formats, l.exclude, l.watch, l.on_home, l.in_search, l.scan_interval, l.cover_at`
 
 type rowScanner interface{ Scan(...any) error }
 
 // scanLibrary reads libraryColumns, then extra.
 func scanLibrary(row rowScanner, l *Library, extra ...any) error {
 	var formats, exclude string
-	dest := append([]any{&l.ID, &l.Name, &l.Root, &l.Source, &l.Kind, &formats, &exclude, &l.Watch, &l.OnHome, &l.InSearch, &l.ScanInterval}, extra...)
+	dest := append([]any{&l.ID, &l.Name, &l.Root, &l.Source, &l.Kind, &formats, &exclude, &l.Watch, &l.OnHome, &l.InSearch, &l.ScanInterval, &l.CoverAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return err
 	}
@@ -322,6 +325,22 @@ func rebase(ctx context.Context, tx *sql.Tx, id int64, from, to string) error {
 			WHERE library_id = ? AND substr(rel_path, 1, 1) = char(1)`, id); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// SetLibraryCover records that a library's own cover was set just now, or removed.
+func (s *Store) SetLibraryCover(ctx context.Context, id int64, has bool) error {
+	at := int64(0)
+	if has {
+		at = time.Now().UnixMilli() // covers replaced within a second need different addresses
+	}
+	res, err := s.DB.ExecContext(ctx, `UPDATE libraries SET cover_at = ? WHERE id = ? AND removed_at IS NULL`, at, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
 	}
 	return nil
 }

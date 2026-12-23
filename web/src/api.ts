@@ -247,7 +247,14 @@ export type SeriesDetail = SeriesSummary & {
 export type SeriesList = { items: SeriesSummary[]; total: number; others?: number; nextCursor: string }
 export type CollectionSummary = { name: string; books: number }
 /** GET /api/libraries: the libraries the signed-in reader can see. */
-export type LibrarySummary = { id: number; name: string; books: number; kind: LibraryKind }
+export type LibrarySummary = {
+  id: number
+  name: string
+  books: number
+  kind: LibraryKind
+  /** The library's own cover, if an admin gave it one. */
+  cover?: { small: string; medium: string } | null
+}
 
 /** How many comics a listing holds in each decade (1960 = 1960–1969), and how many are undated. */
 export type Decades = { decades: { decade: number; count: number }[]; undated: number }
@@ -334,6 +341,8 @@ export type AdminLibrary = LibrarySettings & {
   /** env: set in MONTERREY_LIBRARIES, so its name and folders can't change here; web: added in Admin. */
   source: 'env' | 'web'
   kind: LibraryKind
+  /** When its own cover was last set; absent without one. */
+  coverAt?: number
   scanStartedAt?: number
   scanFinishedAt?: number
   scanError?: string

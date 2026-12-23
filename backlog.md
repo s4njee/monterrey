@@ -1428,7 +1428,8 @@ against the vulnerability database, which cloud threads can't reach. npm's audit
 - [x] The app lists the libraries and browses one at a time: a menu on the Library title,
   remembered per account and kept for offline use.
 - [x] A library's own scan interval (B14.1).
-- [ ] A library's own cover.
+- [x] A library's own cover (2026-12-23), chosen in its dialog and shown where readers pick a library on
+  the web and in the app.
 
 ---
 

@@ -890,8 +890,11 @@ class Session extends ChangeNotifier {
 
   // Cache both thumbnail sizes. Callers share in-flight requests for each cover.
   final _covers = <String, Future<File?>>{};
-  Future<File?> cover(Book book, {bool large = false}) async {
-    final path = book.cover(large: large);
+  Future<File?> cover(Book book, {bool large = false}) =>
+      coverAt(book.cover(large: large));
+
+  /// The cover at a [path] of the server's, such as a library's own.
+  Future<File?> coverAt(String? path) async {
     if (path == null) return null;
     final client = api;
     final file = local.cover(account, path);

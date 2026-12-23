@@ -1102,6 +1102,29 @@ a.primaryButton {
   padding: 6px 14px;
   cursor: pointer;
 }
+.libraryPicker button:has(.libraryCover) {
+  padding: 3px 14px 3px 5px;
+}
+.libraryCover {
+  inline-size: 20px;
+  block-size: 28px;
+  margin-right: 6px;
+  object-fit: cover;
+  border-radius: 3px;
+  vertical-align: middle;
+}
+.libraryCoverNow {
+  inline-size: 72px;
+  block-size: 108px;
+  object-fit: cover;
+  border-radius: var(--radius-control);
+}
+.libraryCoverChoice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-s12);
+}
 .libraryPicker button[aria-pressed='true'] {
   color: var(--color-on-accent);
   background: var(--color-accent);
