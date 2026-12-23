@@ -62,3 +62,27 @@ func TestLimiter(t *testing.T) {
 		t.Fatal("should unblock after the window")
 	}
 }
+
+func TestLimiterCountsBeforeTheOutcome(t *testing.T) {
+	now := time.Unix(0, 0)
+	l := NewLimiter(2, time.Minute)
+	l.now = func() time.Time { return now }
+	take := func(want bool) {
+		t.Helper()
+		if ok, _ := l.Take("k"); ok != want {
+			t.Fatalf("Take = %v, want %v", ok, want)
+		}
+	}
+	take(true)
+	take(true)
+	take(false)
+	l.Return("k") // one succeeded
+	take(true)
+	take(false)
+	// Keys nobody comes back to are forgotten.
+	now = now.Add(2 * time.Minute)
+	l.Fail("other")
+	if len(l.failures) != 1 {
+		t.Fatalf("%d keys kept, want 1", len(l.failures))
+	}
+}

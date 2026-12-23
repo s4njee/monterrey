@@ -614,7 +614,7 @@ func (a *api) join(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	ip := a.clientIP(r)
+	ip := limitKey(a.clientIP(r))
 	if ok, wait := a.ipLimit.Allowed(ip); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many attempts; try again in %d seconds", int(wait.Seconds())+1))
@@ -642,9 +642,8 @@ func (a *api) join(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	password, err := auth.HashPassword(req.Password)
-	if err != nil {
-		a.internal(w, r, err)
+	password, ok := a.hashPassword(w, r, req.Password)
+	if !ok {
 		return
 	}
 	if u, err = a.Store.UseInvite(r.Context(), hash, password); err != nil {

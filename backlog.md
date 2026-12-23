@@ -1363,10 +1363,15 @@ Admin shows the version, disks, backups, warnings and unreadable files.
 
 **B14.4 — Security review (P0, S)** · was F7.4
 Raised from P1, because the server is already on the internet and the image is about to be public.
-Responses set no content security policy today.
-- [ ] Add a content security policy that still lets EPUBs draw, and block scripts in books.
-- [ ] Check cookies, upload limits (zip bombs, paths that escape), image sizes, rate limits beyond
+- [x] Add a content security policy that still lets EPUBs draw, and block scripts in books.
+- [x] Check cookies, upload limits (zip bombs, paths that escape), image sizes, rate limits beyond
   sign-in, and the code under `register`. Fix what's found, with a test for each.
+
+*Done 23 December 2026:* server and web. Limits are listed in [deploy.md](deploy.md#security-limits).
+Checked in Chromium on the generated fixtures: 16 books in EPUB (flowing, fixed-layout,
+right-to-left), PDF and comic formats, with a highlight, and a scripted book
+(`web/e2e/book-policy.mjs`). Not checked: Safari, Firefox, the packaged desktop app, and Go modules
+against the vulnerability database, which cloud threads can't reach. npm's audit found nothing.
 
 **B14.5 — Tokens for scripts (P2, S)** · was F4.4
 - [ ] Named, revocable API tokens, read-only or read-write.

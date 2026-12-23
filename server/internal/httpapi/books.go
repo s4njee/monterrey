@@ -861,7 +861,10 @@ func writeCBZ(ctx context.Context, w io.Writer, b *store.Book, src string) error
 			return err
 		}
 		if !avif {
-			_, err = io.Copy(f, page)
+			var n int64
+			if n, err = io.Copy(f, io.LimitReader(page, comics.MaxPage+1)); n > comics.MaxPage {
+				return comics.ErrPageTooLarge
+			}
 			return err
 		}
 		img, err := comics.Decode(page)
@@ -969,6 +972,9 @@ func (a *api) comicPage(w http.ResponseWriter, r *http.Request, pse bool) {
 	case errors.Is(err, errPageMissing):
 		writeError(w, http.StatusNotFound, "page is not available")
 		return
+	case errors.Is(err, comics.ErrImageTooLarge):
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	case errors.Is(err, errPageUndecodable):
 		message := "page image cannot be decoded"
 		if format := comics.Unconverted(pg.Name); format != "" {
@@ -1058,6 +1064,9 @@ func (a *api) resizePage(b *store.BookWithState, src string, n, width int) ([]by
 		return nil, errPageMissing
 	}
 	img, err := comics.Decode(bytes.NewReader(raw))
+	if errors.Is(err, comics.ErrImageTooLarge) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, errPageUndecodable
 	}
@@ -1186,6 +1195,13 @@ func (a *api) search(w http.ResponseWriter, r *http.Request) {
 	}
 	p, ok := a.publicationOf(w, r, b)
 	if !ok {
+		return
+	}
+	// Each search reads the whole book, so they take turns.
+	select {
+	case a.searches <- struct{}{}:
+		defer func() { <-a.searches }()
+	case <-r.Context().Done():
 		return
 	}
 	hits, total := rwpm.Search(r.Context(), p, q, limit)

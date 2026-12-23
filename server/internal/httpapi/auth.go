@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"net/http"
 	"strconv"
@@ -166,9 +165,16 @@ func (a *api) setup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	hash, err := auth.HashPassword(req.Password)
-	if err != nil {
+	// Answered before any hashing: this route stays open to everyone after setup.
+	if n, err := a.Store.UserCount(r.Context()); err != nil {
 		a.internal(w, r, err)
+		return
+	} else if n > 0 {
+		writeError(w, http.StatusConflict, "setup is already complete")
+		return
+	}
+	hash, ok := a.hashPassword(w, r, req.Password)
+	if !ok {
 		return
 	}
 	u, err := a.Store.CreateFirstAdmin(r.Context(), req.Username, hash)
@@ -189,33 +195,24 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	ip := a.clientIP(r)
-	key := ip + "|" + strings.ToLower(req.Username)
-	for _, c := range []struct {
-		lim *auth.Limiter
-		key string
-	}{{a.ipLimit, ip}, {a.userLimit, key}} {
-		if ok, wait := c.lim.Allowed(c.key); !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-			writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many attempts; try again in %d seconds", int(wait.Seconds())+1))
+	var u *store.User
+	if len(req.Username) <= maxUsername {
+		var err error
+		if u, err = a.Store.UserByName(r.Context(), req.Username); err != nil && !errors.Is(err, store.ErrNotFound) {
+			a.internal(w, r, err)
 			return
 		}
+	} else {
+		req.Username = req.Username[:maxUsername]
 	}
-	u, err := a.Store.UserByName(r.Context(), req.Username)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		auth.VerifyAgainstNothing(req.Password)
-	case err != nil:
-		a.internal(w, r, err)
+	ok, answered := a.checkPassword(w, r, req.Username, req.Password, u)
+	if answered {
 		return
 	}
-	if u == nil || u.Disabled || !auth.VerifyPassword(req.Password, u.PasswordHash) {
-		a.ipLimit.Fail(ip)
-		a.userLimit.Fail(key)
+	if !ok {
 		writeError(w, http.StatusUnauthorized, "wrong username or password")
 		return
 	}
-	a.userLimit.Reset(key)
 	a.issue(w, r, u, req, http.StatusOK)
 }
 
@@ -232,9 +229,14 @@ func (a *api) register(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	hash, err := auth.HashPassword(req.Password)
-	if err != nil {
-		a.internal(w, r, err)
+	ip := limitKey(a.clientIP(r))
+	if ok, wait := a.signups.Take(ip); !ok {
+		tooManyAttempts(w, wait)
+		return
+	}
+	hash, ok := a.hashPassword(w, r, req.Password)
+	if !ok {
+		a.signups.Return(ip)
 		return
 	}
 	u, err := a.Store.CreateUser(r.Context(), req.Username, hash, false)
@@ -284,25 +286,20 @@ func (a *api) changePassword(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)
 	// Same limits as sign-in, so a stolen session can't be used to guess the password.
 	// 403, not 401: the session is fine, and clients treat 401 as "signed out".
-	key := a.clientIP(r) + "|" + strings.ToLower(u.Username)
-	if ok, wait := a.userLimit.Allowed(key); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many attempts; try again in %d seconds", int(wait.Seconds())+1))
+	ok, answered := a.checkPassword(w, r, u.Username, req.Current, u)
+	if answered {
 		return
 	}
-	if !auth.VerifyPassword(req.Current, u.PasswordHash) {
-		a.userLimit.Fail(key)
+	if !ok {
 		writeError(w, http.StatusForbidden, "current password is wrong")
 		return
 	}
-	a.userLimit.Reset(key)
 	if err := auth.ValidateCredentials(u.Username, req.New); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	hash, err := auth.HashPassword(req.New)
-	if err != nil {
-		a.internal(w, r, err)
+	hash, ok := a.hashPassword(w, r, req.New)
+	if !ok {
 		return
 	}
 	// Revokes every token, including this one; the client signs in again.
