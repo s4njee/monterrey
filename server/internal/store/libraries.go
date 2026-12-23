@@ -382,7 +382,7 @@ func (s *Store) ScanFinished(ctx context.Context, id int64, scanErr error) error
 func (s *Store) Libraries(ctx context.Context, userID int64) ([]Library, error) {
 	visible := ""
 	if userID != 0 {
-		visible = " AND " + visibleTo(userID)
+		visible = " AND " + listed(ctx, userID)
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+libraryColumns+`, l.scan_started_at, l.scan_finished_at, COALESCE(l.scan_error, ''),
 		(SELECT COUNT(*) FROM books b WHERE library_id = l.id AND missing_since IS NULL AND duplicate_of IS NULL`+visible+`),
@@ -391,9 +391,9 @@ func (s *Store) Libraries(ctx context.Context, userID int64) ([]Library, error) 
 		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND format IN ('cbz', 'cbr', 'cb7', 'cbt', 'images') AND missing_since IS NULL AND duplicate_of IS NULL AND year IS NULL),
 		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NULL AND duplicate_of IS NOT NULL)
 		FROM libraries l
-		WHERE l.removed_at IS NULL AND (? = 0 OR NOT EXISTS (SELECT 1 FROM user_libraries WHERE user_id = ?)
+		WHERE l.removed_at IS NULL AND NOT EXISTS (SELECT 1 FROM private_libraries WHERE user_id = ? AND library_id = l.id) AND (? = 0 OR NOT EXISTS (SELECT 1 FROM user_libraries WHERE user_id = ?)
 		   OR l.id IN (SELECT library_id FROM user_libraries WHERE user_id = ?))
-		ORDER BY l.name`, userID, userID, userID)
+		ORDER BY l.name`, lockedFor(ctx, userID), userID, userID, userID)
 	if err != nil {
 		return nil, err
 	}

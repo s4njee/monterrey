@@ -231,6 +231,24 @@ the app and on the desktop asks for its code too. Ten recovery codes each work o
 - Codes depend on the time, so the server's clock has to be right.
 - The database and its backups hold the secrets the codes are made from. Keep them private.
 
+### Private shelves
+
+Each reader can choose a PIN under **Private shelves** on the **Account** (or **Admin**) page, on the
+desktop's **Server** page, or in the app under **Settings → Privacy**. **Make private** in a book's
+menu, or a library's switch there, then keeps it out of what's listed until the lock is opened.
+
+- Each browser and device is unlocked by itself. A browser and the desktop lock again after 30
+  minutes without use, or when the server restarts; the app also after a minute in the background.
+- The account's password opens the lock too, for a forgotten PIN. Someone who only uses single sign-on
+  has no password: an admin can set one under **Admin → Readers**.
+- OPDS catalogs and tokens for scripts never list private books.
+- The home screen's Continue reading widget never shows a private book. One kept for offline in a browser
+  is listed only while unlocked, which needs the server. The app can unlock offline.
+- This hides books from someone looking at the screen. It isn't encryption: a private book still
+  opens from a direct link in a browser that's signed in, and an admin can see its file.
+- Apps and desktops from before this feature can't unlock, so they leave private books out. An old
+  desktop also removes its cached copies of them.
+
 ### Single sign-on
 
 People can sign in with an OpenID Connect provider, on the web, in the app and on the desktop.
@@ -356,7 +374,7 @@ three of these are done:
 The server then sends the number of the last whole volume and chapter that reader finished in that series,
 beginning with what they had finished already, and whether they're reading or have completed it. It sends a
 finished book after about a minute, wherever it was read. It only ever raises a number, and leaves series
-marked completed or being reread as they are. Searching sends the name searched for.
+marked completed or being reread as they are. Books on private shelves aren't sent. Searching sends the name searched for.
 
 AniList's tokens last a year and can change nearly everything in the account they're from; there is no
 narrower kind. They are kept in Cafe's database, and so in its backups. **Disconnect** forgets the token.

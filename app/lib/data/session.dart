@@ -18,8 +18,9 @@ import '../theme/accent.dart';
 import 'addresses.dart';
 import 'api.dart';
 import 'decades.dart';
-import 'device_power.dart';
+import 'device_lock.dart';
 import 'device_name.dart';
+import 'device_power.dart';
 import 'dictionaries.dart';
 import 'download_policy.dart';
 import 'downloads.dart';
@@ -28,6 +29,7 @@ import 'keep_ready.dart';
 import 'local_library.dart';
 import 'models.dart';
 import 'personal.dart';
+import 'private_shelves.dart';
 import 'reading_defaults.g.dart';
 import 'reading_marks.dart';
 import 'reading_session.dart';
@@ -66,6 +68,12 @@ class Session extends ChangeNotifier {
   final LocalLibrary local;
   final Downloads downloads;
   final SyncJournal journal;
+
+  /// What the reader keeps private (B14.10).
+  late final private = PrivateShelves(this, _secure);
+
+  /// Whether the app asks for the device's passcode before it opens (B14.10).
+  late final appLock = AppLock(local);
   SyncClient? _sync;
   SyncSnapshot _snapshot = SyncSnapshot({}, []);
   int _snapshotRequest = 0;
@@ -203,6 +211,8 @@ class Session extends ChangeNotifier {
     continueReading.dispose();
     syncsDone.dispose();
     readingMarksUpdates.dispose();
+    private.dispose();
+    appLock.dispose();
     downloads.dispose();
     super.dispose();
   }
@@ -900,6 +910,7 @@ class Session extends ChangeNotifier {
     );
 
     _downloaded = await _downloadIds(key);
+    await private.load();
     final savedTheme = await local.setting(key, 'theme');
     theme = ThemeMode.values.firstWhere(
       (mode) => mode.name == savedTheme,
@@ -1081,7 +1092,13 @@ class Session extends ChangeNotifier {
     if (_speedSamples.length >= 20) unawaited(syncReading());
   }
 
+  /// The downloaded books to list, without those kept private while that's locked.
   Future<List<Book>> offlineBooks() async => [
+    for (final book in await _everyDownload())
+      if (!private.hides(book)) book,
+  ];
+
+  Future<List<Book>> _everyDownload() async => [
     for (final book in await local.downloadRecords(account))
       if (downloads.has(account, book)) withLocalState(book),
   ];
@@ -1308,9 +1325,10 @@ class Session extends ChangeNotifier {
   Future<List<LibrarySummary>> savedLibraries() async {
     final saved = await local.setting(account, 'libraries');
     if (saved == null || saved.isEmpty) return const [];
+    final all = (jsonDecode(saved) as List).cast<Json>();
     return [
-      for (final json in (jsonDecode(saved) as List).cast<Json>())
-        LibrarySummary.fromJson(json),
+      for (final library in all.map(LibrarySummary.fromJson))
+        if (!private.hidesLibrary(library.id)) library,
     ];
   }
 
@@ -1379,8 +1397,22 @@ class Session extends ChangeNotifier {
   Future<void>? _readying;
   bool _readyAgain = false;
 
-  /// What has its next few books kept ready on this device (B12.4).
-  List<ReadySource> get readySources => [..._ready];
+  /// The sources that had books to list while private shelves were locked, by
+  /// [PrivateShelves.changes] then (B14.10).
+  (int, Set<ReadySource>) _readySeen = (0, const {});
+
+  /// What has its next few books kept ready on this device (B12.4). While
+  /// private shelves are locked, only what's known not to be private.
+  List<ReadySource> get readySources {
+    final (changes, seen) = _readySeen;
+    final locked = private.on && !private.unlocked;
+    return [
+      for (final source in _ready)
+        if (!locked || changes == private.changes && seen.contains(source))
+          source,
+    ];
+  }
+
   bool keepsReady(ReadySource source) => _ready.contains(source);
 
   Future<void> setKeepsReady(ReadySource source, bool keep) async {
@@ -1450,26 +1482,31 @@ class Session extends ChangeNotifier {
         if (counted.add(book.id)) used += book.size;
       }
 
-      for (final book in await offlineBooks()) {
+      for (final book in await _everyDownload()) {
         if (book.status != 'finished') count(book);
       }
       for (final item in downloads.items(key)) {
         final queued = await local.cachedBook(key, item.bookId);
         if (queued != null) count(queued);
       }
+      final changes = private.changes;
+      final seen = <ReadySource>{};
       for (final source in [..._ready]) {
         final List<Book> books;
         try {
           books = await _readyBooks(source, client);
         } on AppError catch (error) {
           if (error.status != 404) rethrow;
-          // The series or list has gone.
           if (!current()) return;
+          // All of it may only be private, and locked (B14.10).
+          if (private.on && !private.unlocked) continue;
+          // The series or list has gone.
           _ready.remove(source);
           await _saveReady(key);
           notifyListeners();
           continue;
         }
+        if (private.keeps && books.isNotEmpty) seen.add(source);
         for (final book in booksToKeepReady(books, source.kind)) {
           if (!current()) return;
           if (!_ready.contains(source)) break;
@@ -1484,7 +1521,10 @@ class Session extends ChangeNotifier {
           count(detail);
         }
       }
-      if (current()) _readyAt = clock();
+      if (current()) {
+        _readyAt = clock();
+        if (private.changes == changes) _readySeen = (changes, seen);
+      }
     } on AppError {
       // Without the server, the next sync tries again.
       if (current()) _readyAt = null;
@@ -1561,14 +1601,35 @@ class Session extends ChangeNotifier {
 
   Future<ReadingList?> savedList(String id) async {
     final saved = await local.setting(account, 'list.$id');
-    return saved == null || saved.isEmpty
-        ? null
-        : ReadingList(jsonDecode(saved) as Json);
+    if (saved == null || saved.isEmpty) return null;
+    final json = jsonDecode(saved) as Json;
+    final items = [
+      for (final item in (json['items'] as List? ?? []).cast<Json>())
+        _hidesEntry(item)
+            ? {'bookId': item['bookId'], 'series': privateEntry, 'book': null}
+            : item,
+    ];
+    final next = json['continue'];
+    return ReadingList({
+      ...json,
+      'items': items,
+      if (next is Json && private.hides(Book(next))) 'continue': null,
+    });
   }
 
-  /// A series with what's read here, sent or not. Offline, its downloads.
-  /// What the server last listed, to show before it answers again.
-  late final listings = SavedListings(local, () => account);
+  bool _hidesEntry(Json item) => switch (item['book']) {
+    final Json book => private.hides(Book(book)),
+    _ => private.hidesId(item['bookId'] as String? ?? ''),
+  };
+
+  /// What the server last listed, to show before it answers again. Nothing is
+  /// kept while private shelves are unlocked, as it would show once they're
+  /// locked again (B14.10).
+  late final listings = SavedListings(
+    local,
+    () => account,
+    keeps: () => private.keeps,
+  );
 
   static String _seriesKey(String id) => 'series $id';
 
@@ -1582,12 +1643,17 @@ class Session extends ChangeNotifier {
     ]);
   }
 
+  /// A series with what's read here, sent or not. Offline, its downloads.
   Future<SeriesDetail> seriesDetail(String id) async {
     try {
       final client = api;
       if (client == null) throw const AppError('Sign in again.', status: 401);
+      await private.agree();
+      final before = private.changes;
       final series = await client.seriesDetail(id);
-      listings.save(_seriesKey(id), series.json);
+      if (private.changes == before) {
+        listings.save(_seriesKey(id), series.json);
+      }
       return series.withBooks([
         for (final book in series.items) withLocalState(book),
       ]);
@@ -1789,7 +1855,7 @@ class Session extends ChangeNotifier {
   /// Deletes downloaded finished books, oldest finished first, until the
   /// downloads fit the limit. Unfinished books are never removed.
   Future<int> keepUnderLimit() async {
-    final remove = overLimit(await offlineBooks(), storageLimit);
+    final remove = overLimit(await _everyDownload(), storageLimit);
     for (final book in remove) {
       await removeDownload(book);
     }
@@ -1798,7 +1864,7 @@ class Session extends ChangeNotifier {
 
   /// "Remove finished books": deletes the downloads of every finished book.
   Future<int> removeFinished() async {
-    final finished = finishedFirst(await offlineBooks());
+    final finished = finishedFirst(await _everyDownload());
     for (final book in finished) {
       await removeDownload(book);
     }
@@ -1903,7 +1969,7 @@ class Session extends ChangeNotifier {
     await keepOpen(key, null);
     final json = jsonDecode(saved) as Json;
     final book = await bookById(json['id'] as String);
-    if (book == null) return null;
+    if (book == null || private.hides(book)) return null;
     return (
       book: book,
       order: json['order'] as String? ?? '',
@@ -2119,10 +2185,12 @@ class Session extends ChangeNotifier {
   /// Every book's bookmarks, newest first, for the comic bookmarks page (B8.9).
   Future<Map<String, List<ReadingMark>>> allBookmarks() async {
     await _moveLocalMarks(account);
+    final hidden = await hiddenIds();
     final out = <String, List<ReadingMark>>{};
     for (final record in _snapshot.objects(SyncKind.mark).values) {
       final mark = readingMarkFromSync(record);
       if (mark == null || mark.kind != ReadingMarkKind.bookmark) continue;
+      if (hidden.contains(record.bookId)) continue;
       out.putIfAbsent(record.bookId, () => []).add(mark);
     }
     for (final marks in out.values) {
@@ -2163,17 +2231,32 @@ class Session extends ChangeNotifier {
     await file.writeAsBytes(bytes, flush: true);
   }
 
+  /// The private books this device knows of, while they're locked. A library's
+  /// are told by the details kept of them.
+  Future<Set<String>> hiddenIds() async {
+    if (!private.on || private.unlocked) return const {};
+    return {
+      ...private.books,
+      if (private.libraries.isNotEmpty)
+        for (final book in await local.downloadRecords(account))
+          if (private.hides(book)) book.id,
+    };
+  }
+
   /// Every book's highlights and page notes, for the notes page (PR-12).
   Future<Map<String, (List<SyncRecord>, List<ReadingMark>)>> allNotes() async {
     final key = account;
     await _moveLocalMarks(key);
+    final hidden = await hiddenIds();
     final out = <String, (List<SyncRecord>, List<ReadingMark>)>{};
     for (final record in _snapshot.objects(SyncKind.highlight).values) {
+      if (hidden.contains(record.bookId)) continue;
       out.putIfAbsent(record.bookId, () => ([], [])).$1.add(record);
     }
     for (final record in _snapshot.objects(SyncKind.mark).values) {
       final mark = readingMarkFromSync(record);
       if (mark == null || mark.kind != ReadingMarkKind.pageNote) continue;
+      if (hidden.contains(record.bookId)) continue;
       out.putIfAbsent(record.bookId, () => ([], [])).$2.add(mark);
     }
     return out;
@@ -2183,7 +2266,7 @@ class Session extends ChangeNotifier {
   List<KeptWord> words() =>
       [
         for (final record in _snapshot.objects(SyncKind.word).values)
-          ?KeptWord.fromSync(record),
+          if (!private.hidesId(record.bookId)) ?KeptWord.fromSync(record),
       ]..sort(
         (a, b) => a.createdAt != b.createdAt
             ? b.createdAt.compareTo(a.createdAt)
@@ -2453,6 +2536,7 @@ class Session extends ChangeNotifier {
     final collections = <String, List<Book>>{};
     for (final item in _snapshot.objects(SyncKind.collection).values) {
       final book = Book(item.value['book'] as Json);
+      if (private.hides(book)) continue;
       (collections[item.id] ??= []).add(withLocalState(book));
     }
     int place(String name) {

@@ -196,6 +196,28 @@ func TestTracker(t *testing.T) {
 		t.Fatalf("saved %q", list.saved)
 	}
 
+	// What's private isn't sent, unlocked or not, and isn't listed while locked.
+	admin.json("PUT", "/api/me/private", map[string]any{"new": "2468"}, 200, nil)
+	admin.json("POST", "/api/me/private/unlock", map[string]any{"pin": "2468"}, 200, nil)
+	private := []string{ids["Naruto Vol. 3"]}
+	admin.json("PATCH", "/api/me/private", map[string]any{"private": true, "books": private}, 200, nil)
+	list.status, list.volumes, list.saved = "", 0, nil
+	admin.json("PUT", series["Naruto"], map[string]int{"mediaId": 20}, 200, nil)
+	send()
+	if want := []string{"CURRENT 2 0"}; !slices.Equal(list.saved, want) {
+		t.Fatalf("saved %q, want %q", list.saved, want)
+	}
+	private = append(private, ids["Naruto Vol. 1"], ids["Naruto Vol. 2"])
+	admin.json("PATCH", "/api/me/private", map[string]any{"private": true, "books": private}, 200, nil)
+	if admin.json("GET", "/api/me/tracker", nil, 200, &mine); len(mine.Series) != 1 {
+		t.Fatalf("unlocked: %+v", mine.Series)
+	}
+	admin.json("POST", "/api/me/private/lock", nil, 200, nil)
+	if admin.json("GET", "/api/me/tracker", nil, 200, &mine); len(mine.Series) != 0 {
+		t.Fatalf("locked: %+v", mine.Series)
+	}
+	admin.json("POST", "/api/me/private/unlock", map[string]any{"pin": "2468"}, 200, nil)
+
 	// Off for the series, the reader or everyone is off.
 	admin.json("DELETE", series["Naruto"], nil, 200, &mine)
 	if len(mine.Series) != 0 {

@@ -25,7 +25,7 @@ export function TrackerSection() {
   return <section data-section="tracker">
     <h2 className="t-section-title">AniList</h2>
     <p>Cafe can keep your manga list on AniList up to date, for the series you choose on their pages. It sends the number of the last
-      volume or chapter you finished, and whether you’re reading the series or have completed it. Looking a series up sends the name you search for. Nothing else is sent, and nothing there is lowered.</p>
+      volume or chapter you finished, and whether you’re reading the series or have completed it. Looking a series up sends the name you search for. Nothing else is sent, and nothing there is lowered. Books you keep private aren’t sent.</p>
     {tracker.name && !tracker.refused && <p>Connected as <b>{tracker.name}</b>{tracker.expiresAt > 0 && ` until ${day(tracker.expiresAt)}`}.
       {!tracker.connectPage && ' An admin has turned sending off.'}</p>}
     {tracker.refused && <p className={styles.errorText}>AniList stopped accepting Cafe’s access. Connect again to go on sending.</p>}

@@ -101,9 +101,11 @@ func (s *Store) tracked(ctx context.Context, where string, args ...any) ([]Track
 	return out, rows.Err()
 }
 
-// Tracked is every series a reader sends.
+// Tracked is every series a reader sends, less those with only private books when the
+// request is locked.
 func (s *Store) Tracked(ctx context.Context, userID int64) ([]TrackedSeries, error) {
-	return s.tracked(ctx, `WHERE t.user_id = ? ORDER BY s.sort_name`, userID)
+	return s.tracked(ctx, `WHERE t.user_id = ? AND EXISTS (SELECT 1 FROM books b WHERE b.series_id = t.series_id AND `+unlessPrivate(ctx)+`)
+		ORDER BY s.sort_name`, userID)
 }
 
 // TrackedDue is what's to be sent now, for readers whose sign-in still works.
@@ -113,13 +115,15 @@ func (s *Store) TrackedDue(ctx context.Context) ([]TrackedSeries, error) {
 }
 
 // FinishedIn is the last whole volume, and the last whole chapter, a reader finished in a series.
-// A chapter's file may say which volume it's in, which doesn't finish the volume.
+// A chapter's file may say which volume it's in, which doesn't finish the volume. Private
+// books don't count: this is what leaves the server.
 func (s *Store) FinishedIn(ctx context.Context, userID int64, seriesID string) (volumes, chapters int, err error) {
+	ctx = Locked(ctx, userID)
 	err = s.DB.QueryRowContext(ctx, `SELECT
 		COALESCE(MAX(CASE WHEN b.chapter IS NULL THEN CAST(COALESCE(b.volume, b.series_index) AS INTEGER) END), 0),
 		COALESCE(MAX(CAST(b.chapter AS INTEGER)), 0)
 		FROM books b JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ?
-		WHERE b.series_id = ? AND b.special = 0 AND ub.status = 'finished'`, userID, seriesID).Scan(&volumes, &chapters)
+		WHERE b.series_id = ? AND b.special = 0 AND ub.status = 'finished' AND `+unlessPrivate(ctx), userID, seriesID).Scan(&volumes, &chapters)
 	return volumes, chapters, err
 }
 

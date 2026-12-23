@@ -1472,7 +1472,8 @@ right-to-left), PDF and comic formats, with a highlight, and a scripted book
 against the vulnerability database, which cloud threads can't reach. npm's audit found nothing.
 
 **B14.5 — Tokens for scripts (P2, S)** · was F4.4
-- [ ] Named, revocable API tokens, read-only or read-write.
+- [x] Named, revocable API tokens, read-only or read-write (2026-12-23), under **Tokens for scripts**
+  on the Account and Admin pages.
 
 **B14.6 — Small machines and NAS boxes (P1, M)** · was SRV-4
 - [ ] Memory and first-page time on a 2 GB Raspberry Pi 4 and a NAS with 10,000 comics, with a
@@ -1498,7 +1499,10 @@ against the vulnerability database, which cloud threads can't reach. npm's audit
 
 **B14.10 — Private shelves (P2, S)** · New
 - [ ] The app can ask for Face ID, a fingerprint or a PIN to open.
-- [ ] A reader can hide books or a library from home, search and history until unlocked.
+  - 2026-12-23: built, under **Settings → Privacy**, with the device's own passcode as the PIN. Still
+    to do: trying it on a real iPhone or iPad and an Android device.
+- [x] A reader can hide books or a library from home, search and history until unlocked (2026-12-23),
+  with a PIN that works on the web, the desktop and the app. Script tokens and OPDS never list them.
 
 **B14.11 — Libraries set up like Kavita's (P1, M)** · New
 - [x] An admin adds as many libraries as they like, each with a name, a kind and one or more

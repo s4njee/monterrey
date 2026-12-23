@@ -230,7 +230,7 @@ func (s *Store) ListSeries(ctx context.Context, o SeriesOptions) (SeriesResult, 
 	}
 	status := o.Status
 	o.ListOptions.Status = ""
-	where, args := listWhere(o.ListOptions)
+	where, args := listWhere(ctx, o.ListOptions)
 	where = append(where, "b.series_id IS NOT NULL")
 	finished := `SUM(COALESCE(ub.status, '') = 'finished')`
 	started := `SUM(COALESCE(ub.status, '') NOT IN ('finished', 'stopped') AND (ub.last_opened_at IS NOT NULL OR COALESCE(ub.total_progression, 0) > 0))`
@@ -302,7 +302,7 @@ func (s *Store) ListSeries(ctx context.Context, o SeriesOptions) (SeriesResult, 
 // seriesCover finds the cover a series shows, and the direction it reads in.
 func (s *Store) seriesCover(ctx context.Context, x *Series) error {
 	err := s.DB.QueryRowContext(ctx, `SELECT b.id, b.updated_at FROM books b JOIN series s ON s.id = b.series_id
-		WHERE b.series_id = ? AND b.missing_since IS NULL AND b.has_cover = 1 AND (b.duplicate_of IS NULL OR b.id = s.cover_book)
+		WHERE b.series_id = ? AND b.missing_since IS NULL AND b.has_cover = 1 AND `+unlessPrivate(ctx)+` AND (b.duplicate_of IS NULL OR b.id = s.cover_book)
 		ORDER BY b.id = s.cover_book DESC, `+seriesOrder+` LIMIT 1`, x.ID).Scan(&x.Cover, &x.CoverUpdatedAt)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err

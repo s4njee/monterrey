@@ -21,6 +21,7 @@ enum BookAction {
   next,
   remove,
   kindle,
+  private,
   info,
 }
 
@@ -69,6 +70,13 @@ List<PopupMenuEntry<BookAction>> bookMenu(Session session, Book book) => [
     const PopupMenuItem(
       value: BookAction.kindle,
       child: Text('Send to Kindle'),
+    ),
+  if (session.private.on)
+    PopupMenuItem(
+      value: BookAction.private,
+      child: Text(
+        session.private.holds(book) ? 'Stop keeping private' : 'Make private',
+      ),
     ),
   const PopupMenuItem(value: BookAction.info, child: Text('Book info')),
 ];
@@ -155,6 +163,8 @@ Future<bool> runBookAction(
           ],
         ),
       );
+    case BookAction.private:
+      await session.private.mark(!session.private.holds(book), books: [book]);
     case BookAction.collection:
       await addToCollection(context, session, [book]);
     case BookAction.list:

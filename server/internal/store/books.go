@@ -566,7 +566,7 @@ func (s *Store) ListBooks(ctx context.Context, o ListOptions) (ListResult, error
 		offset = decodeCursor(o.Cursor)
 	}
 
-	where, args := listWhere(o)
+	where, args := listWhere(ctx, o)
 	where, args = o.dates(where, args)
 	query := ftsQuery(o.Query)
 	from := ` FROM books b LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ? WHERE ` + strings.Join(where, " AND ")
@@ -644,7 +644,7 @@ var listOrders = map[string]string{
 // BookAfter is the book that follows id in the listing o describes, or ErrNotFound at
 // its end or when the listing doesn't hold it.
 func (s *Store) BookAfter(ctx context.Context, o ListOptions, id string) (*BookWithState, error) {
-	where, args := listWhere(o)
+	where, args := listWhere(ctx, o)
 	where, args = o.dates(where, args)
 	var next sql.NullString
 	err := s.DB.QueryRowContext(ctx, `SELECT next FROM (SELECT b.id, LEAD(b.id) OVER (ORDER BY `+listOrder(o.Sort)+`, b.id) AS next
@@ -664,9 +664,9 @@ const comicFormats = "b.format IN ('cbz', 'cbr', 'cb7', 'cbt', 'images')"
 // listWhere is what every listing shares: present, listed once, accessible, and the
 // shelf, collection, library, series and search filters. Its args start with the user id
 // for the LEFT JOIN on user_books.
-func listWhere(o ListOptions) ([]string, []any) {
+func listWhere(ctx context.Context, o ListOptions) ([]string, []any) {
 	// A copy of an issue that's listed under another book isn't listed itself (C2.3).
-	where := []string{"b.missing_since IS NULL", "b.duplicate_of IS NULL", visibleTo(o.UserID)}
+	where := []string{"b.missing_since IS NULL", "b.duplicate_of IS NULL", listed(ctx, o.UserID)}
 	args := []any{o.UserID}
 	if o.Status == "unread" {
 		where = append(where, "COALESCE(ub.status, 'want') = 'want' AND ub.last_opened_at IS NULL AND COALESCE(ub.total_progression, 0) = 0")
@@ -726,7 +726,7 @@ type DecadeCount struct {
 // series and search filters would show, by decade, and those without a date (C3.1). Only
 // decades with comics in them are returned, earliest first.
 func (s *Store) Decades(ctx context.Context, o ListOptions) ([]DecadeCount, int, error) {
-	where, args := listWhere(o)
+	where, args := listWhere(ctx, o)
 	where = append(where, comicFormats)
 	rows, err := s.DB.QueryContext(ctx, `SELECT b.year / 10 * 10, COUNT(*) FROM books b
 		LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ?

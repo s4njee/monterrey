@@ -63,7 +63,7 @@ type TermCount struct {
 // Browse lists the names of a role, or the languages, among the books a listing with o's
 // filters would show. prefix narrows it to names with a word that starts with it.
 func (s *Store) Browse(ctx context.Context, role string, o ListOptions, find string, limit, offset int) ([]TermCount, int, error) {
-	where, args := listWhere(o)
+	where, args := listWhere(ctx, o)
 	from := ` FROM books b LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ?`
 	name := "t.name"
 	switch role {

@@ -4,6 +4,8 @@ import { Me, mayDo } from './access'
 import { retryLocalPdf } from './desktopPdfIndex'
 import { AdminBookActions } from './components/AdminActions'
 import { Link } from './components/Link'
+import { PrivateLock } from './components/PrivateShelves'
+import { Private, usePrivateShelves } from './private'
 import { roles, type Role } from './filters'
 import { listsPage } from './personal'
 import { BrowsePage, browsePage } from './pages/BrowsePage'
@@ -201,6 +203,8 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   const [signOutError, setSignOutError] = useState('')
   const [server, setServer] = useServerStatus()
   const folders = useLocalFolders(path === '/')
+  const shelves = usePrivateShelves(phase.kind !== 'ready' ? undefined : desktop ? server?.account ? `${server.account.address} ${server.account.username}` : undefined : String(phase.user.id))
+  const shown = (content: ReactNode) => <Private value={shelves}>{content}</Private>
   const keptBooks = useKept()
 
   useEffect(() => {
@@ -294,10 +298,10 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   const inList = /^\/lists\/([a-zA-Z0-9_-]+)$/.exec(path)
   const role = path.startsWith(`${browsePage}/`) ? path.slice(browsePage.length + 1) : 'author'
   /** The pages of Epic 10, the same on the web and in Monterrey Desktop. */
-  const personalPage = (actions: ReactNode) => inList ? <ListPage key={path} id={inList[1]} downloadable={Boolean(server?.account)} />
-    : path === listsPage ? <ListsPage actions={actions} />
-    : path === statsPage ? <StatsPage actions={actions} />
-    : path === browsePage || path.startsWith(`${browsePage}/`) ? <BrowsePage key={role} role={Object.hasOwn(roles, role) ? role as Role : 'author'} actions={actions} />
+  const personalPage = (actions: ReactNode) => inList ? <ListPage key={`${path} ${shelves.version}`} id={inList[1]} downloadable={Boolean(server?.account)} />
+    : path === listsPage ? <ListsPage key={shelves.version} actions={actions} />
+    : path === statsPage ? <StatsPage key={shelves.version} actions={actions} />
+    : path === browsePage || path.startsWith(`${browsePage}/`) ? <BrowsePage key={`${role} ${shelves.version}`} role={Object.hasOwn(roles, role) ? role as Role : 'author'} actions={actions} />
     : undefined
   const kind = route?.[1] === 'read' && readerPresentation?.id === route[2] ? readerPresentation.kind : 'defaults'
   // Monterrey Desktop has no accounts of its own: its library is the folders on this
@@ -310,10 +314,10 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
       { value: 'computer', label: 'On this computer' },
       { value: 'server', label: `On ${account.name}` },
     ] : undefined
-    const settingsButton = <button className={styles.secondaryButton} type="button"
-      onClick={(event) => openDesktopSettings({ trigger: event.currentTarget })}>Settings</button>
+    const settingsButton = <><PrivateLock /><button className={styles.secondaryButton} type="button"
+      onClick={(event) => openDesktopSettings({ trigger: event.currentTarget })}>Settings</button></>
     const personal = personalPage(<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>)
-    return <ReadingPreferencesProvider key={user.id} user={user.id}>
+    return shown(<ReadingPreferencesProvider key={user.id} user={user.id}>
       {book || (path === gutenbergPage ? <main className={styles.page}>
         <GutenbergPage
           actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><DesktopActions />{settingsButton}</>}
@@ -321,7 +325,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
           onRead={navigate}
         />
       </main> : inSeries ? <main className={styles.page}>
-        <SeriesPage key={path} id={inSeries[1]} back={libraryHref()} actions={account ? (series, _, say) => <button type="button" className={styles.secondaryButton}
+        <SeriesPage key={`${path} ${shelves.version}`} id={inSeries[1]} back={libraryHref()} actions={account ? (series, _, say) => <button type="button" className={styles.secondaryButton}
           onClick={() => { downloadBooks(series.items.map((b) => b.id)).then(say, (e: Error) => say(e.message)) }}>Download</button> : undefined} />
       </main> : personal ? <main className={styles.page}>{personal}</main> : path === mangaPage ? <main className={styles.page}>
         <MangaPage onNavigate={navigate} actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><DesktopActions />{settingsButton}</>} />
@@ -329,14 +333,14 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
         <CatalogsPage query={query ?? ''} onNavigate={navigate} onRead={navigate}
           actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><DesktopActions />{settingsButton}</>} />
       </main> : path === wordsPage ? <main className={styles.page}>
-        <WordsPage actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>} />
+        <WordsPage key={shelves.version} actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>} />
       </main> : path === '/server' ? <main className={styles.page}>
         <ServerPage back={libraryHref()} onChange={setServer} />
       </main> : <main className={styles.page}>
         {startup && <DesktopStartupNotice reason={startup} />}
         {opened && <OpenedPanel batches={opened} />}
         <DesktopFolders folders={folders} current={folder} onNavigate={(id) => navigate(folderHref(id))} />
-        <LibraryPage key={JSON.stringify([folder, account?.address])}
+        <LibraryPage key={JSON.stringify([folder, account?.address, shelves.version])}
           sources={folder ? undefined : sources} folder={folder} localFolders={folders}
           onFolderChange={(id) => navigate(folderHref(id))}
           coverWidth={coverWidth} setCoverWidth={setCoverWidth}
@@ -352,17 +356,17 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
       </main>)}
       <DesktopSettings appearance={appearance} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
         openServer={() => navigate('/server')} readingKind={kind} />
-    </ReadingPreferencesProvider>
+    </ReadingPreferencesProvider>)
   }
 
-  if (book) return <Me value={user}>{book}</Me>
-  if (phase.away || path === offlinePage) return <main className={styles.page}>
+  if (book) return <Me value={user}>{shown(book)}</Me>
+  if (phase.away || path === offlinePage) return shown(<main className={styles.page}>
     <OfflinePage away={isAway} onRetry={() => setRetry((n) => n + 1)} />
-  </main>
-  if (inSeries) return <Me value={user}><main className={styles.page}>
-    <SeriesPage key={path} id={inSeries[1]} back={libraryHref()} actions={(series) => mayDo(user).download &&
+  </main>)
+  if (inSeries) return <Me value={user}>{shown(<main className={styles.page}>
+    <SeriesPage key={`${path} ${shelves.version}`} id={inSeries[1]} back={libraryHref()} actions={(series) => mayDo(user).download &&
       <a className={styles.secondaryButton} href={`${seriesPath(series.id)}/file`} download>Download</a>} />
-  </main></Me>
+  </main>)}</Me>
   const themeButton = <button className={styles.circleButton} type="button" title={`Theme: ${theme}`}
     aria-label="Switch theme"
     onClick={() => setTheme(theme === 'system' ? 'paper-night' : theme === 'paper-night' ? 'paper' : 'system')}>
@@ -382,6 +386,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     {link(mangaPage, 'Manga')}
     {keptBooks.length > 0 && link(offlinePage, 'Offline')}
     {link('/admin', user.isAdmin ? 'Admin' : 'Account', onAdmin)}
+    <PrivateLock />
     {themeButton}
     <button className={`${styles.avatar} t-avatar`} type="button" disabled={signingOut}
       title={`Signed in as ${user.username}. Click to sign out.`}
@@ -390,7 +395,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     </button>
   </>
 
-  return <Me value={user}><main className={styles.page}>
+  return <Me value={user}>{shown(<main className={styles.page}>
     {signOutError && <p className={styles.error} role="alert">{signOutError}</p>}
     {onAdmin ? <>
       <header className={styles.header}>
@@ -401,7 +406,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
       </header>
       <div className={styles.rule} />
       {onTasks ? <TasksPage /> : <AdminPage me={user} />}
-    </> : path === wordsPage ? <WordsPage actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={user.id} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
+    </> : path === wordsPage ? <WordsPage key={shelves.version} actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={`${user.id} ${shelves.version}`} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
       emptyLibrary={<div className={styles.welcome}>
         <p className="t-card-title">No books yet</p>
         {user.isAdmin ? <>
@@ -414,5 +419,5 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
           </div>
         </> : <p className={`t-body ${styles.secondary}`}>An admin of this server hasn't added a library you can see yet.</p>}
       </div>} />}
-  </main></Me>
+  </main>)}</Me>
 }

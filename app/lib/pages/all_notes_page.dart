@@ -65,13 +65,16 @@ class _AllNotesPageState extends State<AllNotesPage> {
             [
               for (final MapEntry(key: id, value: (highlights, pageNotes))
                   in all.entries)
-                _BookNotes(
-                  id,
-                  books[id],
-                  highlights,
-                  [...pageNotes]
-                    ..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
-                ),
+                // One in a private library may be known only now.
+                if (books[id] case final book
+                    when book == null || !session.private.hides(book))
+                  _BookNotes(
+                    id,
+                    book,
+                    highlights,
+                    [...pageNotes]
+                      ..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+                  ),
             ].where((b) => b.count > 0).toList()..sort(
               (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
             );

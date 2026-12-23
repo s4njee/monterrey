@@ -100,6 +100,27 @@ void main() {
     expect([for (final t in told) (t! as Map)['book']], ['a', 'b']);
   });
 
+  test('never shows a private book', () async {
+    HomeWidget().follow([session, device]);
+    session.private
+      ..on = true
+      ..libraries = {2};
+    session.continueReading.value = Book({'id': 'a', 'title': 'Open'});
+    await pumpEventQueue();
+    session.continueReading.value = Book({'id': 'b', 'libraryId': 2});
+    await pumpEventQueue();
+    expect(told.last, isNull);
+    // One made private while it's on show goes.
+    session.continueReading.value = Book({'id': 'a', 'title': 'Open'});
+    await pumpEventQueue();
+    expect(told.last, isNotNull);
+    session.private
+      ..books = {'a'}
+      ..notifyListeners();
+    await pumpEventQueue();
+    expect(told.last, isNull);
+  });
+
   test('a tap opens its book, also one that started the app', () async {
     tapped = 'first';
     final opened = <String>[];
