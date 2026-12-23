@@ -440,9 +440,11 @@ impl Core {
                 _ => Response::error(404, "Cover not found.").no_store(),
             },
             ("POST", ["api", "local", "gutenberg", "read"]) => self.gutenberg.read(&self.store, body()),
-            ("GET", ["api", "local", "catalogs"]) => self.opds.listing(&self.store),
+            ("GET", ["api", "local", "catalogs"]) => self.opds.listing(&self.store, self.server.account().as_ref()),
             ("POST", ["api", "local", "catalogs"]) => self.opds.add(&self.store, body()),
-            ("DELETE", ["api", "local", "catalogs", id]) => self.opds.remove(&self.store, id),
+            ("DELETE", ["api", "local", "catalogs", id]) => {
+                self.opds.remove(&self.store, id, self.server.account().as_ref())
+            }
             ("POST", ["api", "local", "catalogs", id, "sign-in"]) => self.opds.sign_in(&self.store, id, body()),
             ("POST", ["api", "local", "catalogs", id, "address"]) => self.opds.move_to(&self.store, id, body()),
             ("GET", ["api", "local", "catalogs", id, "page"]) => {

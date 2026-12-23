@@ -216,6 +216,9 @@ library:
 - **From an earlier version:** addresses move to the keychain the first time it starts. Library
   backups you saved before then may still have a key in them, so make a new key if you've shared one.
 
+When you're signed in to a Cafe server, the page suggests that server's own catalog first, with the
+address and your user name filled in.
+
 The feeds these servers sent, with keys replaced, are test cases in [design/opds](../design/opds/).
 
 ### Manga and comics

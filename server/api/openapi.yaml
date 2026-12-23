@@ -2175,7 +2175,14 @@ paths:
       security: [{ opdsBasic: [] }, { bearer: [] }]
       responses:
         "200": { $ref: "#/components/responses/OPDSFeed" }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
+  /opds/auth:
+    get:
+      operationId: getCatalogAuthentication
+      summary: How to sign in to the OPDS catalog, as OPDS Authentication 1.0 describes. A 401 carries the same document.
+      security: []
+      responses:
+        "200": { description: The authentication document, content: { application/opds-authentication+json: { schema: { type: object } } } }
   /opds/{version}:
     get:
       operationId: getVersionedCatalog
@@ -2184,20 +2191,21 @@ paths:
       parameters: [{ $ref: "#/components/parameters/OPDSVersion" }]
       responses:
         "200": { $ref: "#/components/responses/OPDSFeed" }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
         "404": { $ref: "#/components/responses/Error" }
   /opds/{version}/{section}:
     get:
       operationId: getCatalogSection
-      summary: Browse libraries, series, collections, recently added books, or search
+      summary: Browse your shelves and reading lists, libraries, series, collections, recently added books, or search
       security: [{ opdsBasic: [] }, { bearer: [] }]
       parameters:
         - $ref: "#/components/parameters/OPDSVersion"
         - name: section
           in: path
           required: true
-          schema: { type: string, enum: [libraries, library, series, collections, recent, all, search, search.xml] }
-        - { name: id, in: query, description: Library ID for the library section, schema: { type: integer, minimum: 1 } }
+          schema: { type: string, enum: [reading, want, finished, lists, libraries, library, series, collections, recent, all, search, search.xml] }
+        - { name: id, in: query, description: "ID of the library, series or reading list to open", schema: { type: string } }
+        - { name: marks, in: query, description: "1 puts how far you've read before each title (◔ ◑ ◕ ⬤), here and on every page linked from it. The roots take it too.", schema: { type: string, enum: ["1"] } }
         - { name: name, in: query, description: Exact series or collection name, schema: { type: string } }
         - { name: q, in: query, description: OPDS 1.2 search query, schema: { type: string } }
         - { name: query, in: query, description: OPDS 2.0 search query, schema: { type: string } }
@@ -2205,7 +2213,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/OPDSFeed" }
         "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
         "404": { $ref: "#/components/responses/Error" }
   /opds/books/{id}/file:
     get:
@@ -2216,7 +2224,7 @@ paths:
       responses:
         "200": { description: Publication file }
         "206": { description: A range of the original file, when not repacking a comic issue }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
         "404": { $ref: "#/components/responses/Error" }
   /opds/books/{id}/cover:
     get:
@@ -2228,7 +2236,7 @@ paths:
         - { name: size, in: query, schema: { type: string, enum: [sm, md], default: sm } }
       responses:
         "200": { description: JPEG cover, content: { image/jpeg: {} } }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
         "404": { $ref: "#/components/responses/Error" }
   /opds/books/{id}/page/{n}:
     get:
@@ -2242,7 +2250,7 @@ paths:
       responses:
         "200": { description: One unsplit JPEG page, content: { image/jpeg: {} } }
         "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
         "404": { $ref: "#/components/responses/Error" }
   /api/collections/{name}:
     patch:
@@ -2728,6 +2736,10 @@ components:
               found: { type: integer, description: "Pages text was found on" }
               language: { type: string }
               error: { type: string }
+    OPDSSignIn:
+      description: The OPDS Authentication 1.0 document, also linked in the Link header
+      content:
+        application/opds-authentication+json: { schema: { type: object } }
     OPDSFeed:
       description: OPDS navigation, acquisitions, or the OpenSearch description for OPDS 1.2
       content:

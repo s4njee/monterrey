@@ -18,7 +18,7 @@ type Catalog = {
   shared?: boolean
   passwordUntilQuit?: boolean; addressUntilQuit?: boolean
 }
-type Suggestion = { name: string; url: string; about: string; user: string }
+type Suggestion = { name: string; url: string; about: string; user: string; login?: string }
 type Listing = { catalogs: Catalog[]; suggestions: Suggestion[]; canAdd?: boolean }
 type Link = { title: string; href: string; about?: string; count?: number; active?: boolean }
 type Format = { kind: string; href: string; label: string; size?: number }
@@ -154,7 +154,7 @@ function CatalogList({ actions, onNavigate }: { actions: ReactNode; onNavigate: 
       void add({ url: suggestion.url, name: suggestion.name, login: noLogin })
       return
     }
-    setForm({ url: suggestion.url, name: suggestion.name, login: noLogin })
+    setForm({ url: suggestion.url, name: suggestion.name, login: { ...noLogin, user: suggestion.login ?? '' } })
     setAsk(undefined)
     setUserHint(suggestion.user)
     setAddError('')

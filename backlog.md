@@ -1330,8 +1330,11 @@ keychain, an address saved by an earlier version stays where it was.
 **B13.2 — Cafe's catalog in real reading apps (P1, M)** · was OPDS-10
 - [ ] Sign in, browse, search, download and stream from KOReader, Panels, Chunky, Moon+ Reader,
   Librera and Thorium. Results go in the README.
-- [ ] Both feed versions pass an OPDS validator.
-- [ ] The desktop suggests the catalog of the server it's signed in to.
+- [x] Both feed versions pass an OPDS validator. *23 December 2026:* every page of a small test
+  library, against the published 1.2 and 2.0 schemas (`tools/opds-check.py`). Thorium's own parser
+  (`r2-opds-js`) reads both too. The apps themselves haven't been tried.
+- [x] The desktop suggests the catalog of the server it's signed in to. *23 December 2026:* tried in
+  the Linux window, up to reading a comic from it.
 
 **B13.3 — Catalogs in the app (P1, L)** · was OPDS-5
 - [x] Decide first whether the app reads feeds itself or the server does it (B13.9). The server.
@@ -1396,8 +1399,9 @@ and tokens or OAuth with a real catalog.
 - [x] **Reading other catalogs:** filters, grouped shelves and pinned shelves. *Done 23 December 2026:*
   the shelves you open most come first, on the web and the desktop. Checked with Komga's groups.
   Filters were checked only with feeds written by hand.
-- [ ] **Cafe's own feed:** Want to read, Finished and reading lists, small covers in lists, optional
-  progress marks, and a proper sign-in document.
+- [x] **Cafe's own feed:** Want to read, Finished and reading lists, small covers in lists, optional
+  progress marks, and a proper sign-in document. *Done 23 December 2026:* small covers show on
+  series and reading lists, in 1.2 (2.0 has no place for them). Marks are `?marks=1`.
 
 ---
 

@@ -33,7 +33,7 @@ use crate::epub::Epub;
 use crate::gutenberg_cover::{Covers, Lookup};
 use crate::images;
 use crate::remote::{disposition_filename, local_host};
-use crate::server::Secrets;
+use crate::server::{Account, Secrets};
 use crate::store::Store;
 use crate::util::{attrs, entity, now_ms, plain_text};
 
@@ -494,10 +494,23 @@ impl Opds {
         ask(source)
     }
 
-    pub(crate) fn listing(&self, store: &Store) -> Response {
+    /// The reader's catalogs, and some to add: `server` is the one they're signed in to.
+    pub(crate) fn listing(&self, store: &Store, server: Option<&Account>) -> Response {
         let catalogs = store.catalogs();
         let added: HashSet<&str> = catalogs.iter().map(|c| c.url.as_str()).collect();
         let held: HashSet<String> = self.session.lock().map(|s| s.keys().cloned().collect()).unwrap_or_default();
+        // The older version: it streams comics and says where you are in them.
+        let own = server.map(|a| (a, format!("{}/opds", a.url.trim_end_matches('/')))).filter(|(_, url)| {
+            !catalogs.iter().any(|c| c.url.starts_with(url.as_str())) && catalog_address(url).is_ok()
+        });
+        let own = own.map(|(a, url)| json!({
+            "name": a.name,
+            "url": format!("{url}/v1/"),
+            "about": "The server you’re signed in to. Its catalog shows its books and comics beside your other catalogs. \
+                      Enter your password there, or a catalog token.",
+            "user": "User name",
+            "login": a.username,
+        }));
         Response::json(&json!({
             "catalogs": catalogs.iter().map(|c| json!({
                 "id": c.id,
@@ -509,12 +522,12 @@ impl Opds {
                 "passwordUntilQuit": held.contains(&Self::key(&c.id)),
                 "addressUntilQuit": held.contains(&Self::address_key(&c.id)),
             })).collect::<Vec<_>>(),
-            "suggestions": SUGGESTIONS.iter().filter(|s| !added.contains(s.url)).map(|s| json!({
+            "suggestions": own.into_iter().chain(SUGGESTIONS.iter().filter(|s| !added.contains(s.url)).map(|s| json!({
                 "name": s.name,
                 "url": s.url,
                 "about": s.about,
                 "user": s.user,
-            })).collect::<Vec<_>>(),
+            }))).collect::<Vec<_>>(),
         }))
         .no_store()
     }
@@ -616,7 +629,7 @@ impl Opds {
         }
     }
 
-    pub(crate) fn remove(&self, store: &Store, id: &str) -> Response {
+    pub(crate) fn remove(&self, store: &Store, id: &str, server: Option<&Account>) -> Response {
         let catalog = match Self::catalog(store, id) {
             Ok(catalog) => catalog,
             Err(response) => return response,
@@ -627,7 +640,7 @@ impl Opds {
         let _ = store.update_streams(|list| list.retain(|s| s.catalog != id));
         self.forget(&catalog.id);
         let _ = fs::remove_dir_all(pages_dir(store).join(&catalog.id));
-        self.listing(store)
+        self.listing(store, server)
     }
 
     fn update(&self, store: &Store, new: &SavedCatalog) -> Result<(), Response> {

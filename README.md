@@ -327,6 +327,12 @@ clients and comic page streaming, `/opds/v2/` for OPDS 2.0. Sign in with your Ca
 password, or create a catalog token under **Account → Catalog access (OPDS)** and paste it as the
 password. Tokens only work on the read-only catalog, and can be revoked under **Your devices**.
 
+The catalog has your own shelves (Reading now, Want to read, Finished) and reading lists beside the
+libraries, series and collections. In 1.2, a comic's page stream says the last page you read, for
+apps that open there. For apps that don't, add `?marks=1` (`/opds/v1/?marks=1`) to see how far
+you've read before each title: ◔ ◑ ◕, and ⬤ for finished. `tools/opds-check.py` checks both
+versions against the published schemas.
+
 Search runs on the server with [SQLite FTS5](https://www.sqlite.org/fts5.html). It indexes the text
 of EPUBs and PDFs locally, with no outside service. Scanned PDFs and image comics match by their
 details only, until an admin has a scanned PDF's text read under **Page text**.

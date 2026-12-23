@@ -397,6 +397,23 @@ fn signed_in_catalogs_browse_download_and_work_offline() {
     );
     assert_eq!(list["suggestions"].as_array().unwrap().len(), SUGGESTIONS.len());
 
+    // The server you're signed in to comes first, until its catalog is added.
+    let mut own: Account = serde_json::from_value(json!({
+        "url": "http://192.168.1.9:8080", "name": "Home", "username": "ada", "userId": 1, "deviceId": 2, "deviceName": "d",
+    }))
+    .unwrap();
+    let first = |own: &Account| {
+        let list: Value = serde_json::from_slice(&core.opds.listing(&core.store, Some(own)).body).unwrap();
+        list["suggestions"][0].clone()
+    };
+    let suggested = first(&own);
+    assert_eq!(
+        (&suggested["name"], &suggested["url"], &suggested["login"]),
+        (&json!("Home"), &json!("http://192.168.1.9:8080/opds/v1/"), &json!("ada"))
+    );
+    own.url = address.strip_suffix("/opds").unwrap_or(&address).to_string();
+    assert_eq!(first(&own)["name"], SUGGESTIONS[0].name);
+
     let (status, page) = call(&core, "GET", &format!("/api/local/catalogs/{id}/page"), "", Value::Null);
     assert_eq!(status, 200, "{page}");
     assert_eq!(page["home"], true);

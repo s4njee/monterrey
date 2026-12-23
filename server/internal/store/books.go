@@ -501,6 +501,7 @@ type ListOptions struct {
 	Series     string // exact indexed series name
 	SeriesID   string // a series' record, or NoSeries
 	LibraryID  int64  // 0 = all accessible
+	ListID     string // a reading list, in its order whatever Sort says. Whether the reader may see the list is for the caller to check.
 	Query      string // full-text over title/author/series
 	SearchText bool   // include indexed book text and passage snippets in results
 	Sort       string // recent (default) | title | author | progress | added | published | grouped
@@ -575,6 +576,10 @@ func (s *Store) ListBooks(ctx context.Context, o ListOptions) (ListResult, error
 	var res ListResult
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*)`+from, args...).Scan(&res.Total); err != nil {
 		return res, err
+	}
+	if o.ListID != "" {
+		order = "(SELECT MIN(e.pos) FROM reading_list_entries e WHERE e.list_id = ? AND e.book_id = b.id)"
+		args = append(args, o.ListID)
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+bookColumns+`, COALESCE(ub.status, ''), COALESCE(ub.locator, ''),
 		COALESCE(ub.total_progression, 0), ub.last_opened_at, ub.progress_updated_at`+from+` ORDER BY `+order+`, b.id LIMIT ? OFFSET ?`,
@@ -695,6 +700,10 @@ func listWhere(o ListOptions) ([]string, []any) {
 	} else if o.SeriesID != "" {
 		where = append(where, "b.series_id = ?")
 		args = append(args, o.SeriesID)
+	}
+	if o.ListID != "" {
+		where = append(where, "b.id IN (SELECT book_id FROM reading_list_entries WHERE list_id = ?)")
+		args = append(args, o.ListID)
 	}
 	where, args = o.filter(where, args)
 	if o.Home {

@@ -319,6 +319,7 @@ var routes = []route{
 	{"GET", "/api/admin/status", admin, (*api).adminStatus},
 	{"POST", "/api/admin/backups", admin, (*api).adminBackup},
 
+	{"GET", "/opds/auth", public, (*api).opdsAuthentication},
 	{"GET", "/opds", opdsReader, (*api).opdsFeed},
 	{"GET", "/opds/{version}", opdsReader, (*api).opdsFeed},
 	{"GET", "/opds/{version}/{section...}", opdsReader, (*api).opdsFeed},

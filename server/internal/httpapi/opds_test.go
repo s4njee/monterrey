@@ -199,14 +199,14 @@ func TestOPDSNavigationSearchAndComicStreaming(t *testing.T) {
 		t.Fatalf("Atom media type: %v", res.Header)
 	}
 	root := parseAtom(t, body)
-	if root.Title != "Monterrey" || len(root.Entries) != 5 {
+	if root.Title != "Monterrey" || len(root.Entries) != 9 {
 		t.Fatalf("wrong root: %+v", root)
 	}
 	start := atomLink(t, root.Links, "start")
 	basic.get(start.Href, 200)
 	res, body = bearer.get("/opds", 200, "Accept", "application/opds+json")
 	jsonRoot := parseCatalog(t, body)
-	if res.Header.Get("Content-Type") != opdsJSON || len(jsonRoot.Navigation) != 5 {
+	if res.Header.Get("Content-Type") != opdsJSON || len(jsonRoot.Navigation) != 9 {
 		t.Fatalf("wrong JSON root: %s", body)
 	}
 	next := bearer.getNavigation(jsonRoot, "Libraries")
@@ -479,5 +479,108 @@ func TestOPDSPaginationAndRecent(t *testing.T) {
 	atom := parseAtom(t, body)
 	if atomLink(t, atom.Links, "previous").Href != "/opds/v1/search?q=Volume" || len(atom.Entries) != 3 {
 		t.Fatalf("Atom search pagination wrong: %+v", atom)
+	}
+}
+
+func TestOPDSShelvesListsAndMarks(t *testing.T) {
+	app, admin, ids := comicApp(t, "")
+	client := catalogTestClient{app: app, username: "ada", password: pw}
+	started, finished, wanted := ids["Bleach Vol. 1"], ids["Naruto Vol. 1"], ids["Naruto Vol. 2"]
+	ctx := context.Background()
+	me, err := app.st.UserByName(ctx, "ada")
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := app.st.BookForUser(ctx, me.ID, started)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := len(book.Pages)
+	admin.json("PUT", "/api/books/"+started+"/state", map[string]any{"status": "reading"}, 200, nil)
+	admin.json("PUT", "/api/books/"+finished+"/state", map[string]any{"status": "finished"}, 200, nil)
+	admin.json("PUT", "/api/books/"+wanted+"/state", map[string]any{"status": "want"}, 200, nil)
+	if _, err := app.st.DB.Exec(`UPDATE user_books SET total_progression = 0.4, last_opened_at = 1700000000 WHERE book_id = ?`, started); err != nil {
+		t.Fatal(err)
+	}
+	var list listDetail
+	admin.json("POST", "/api/lists", map[string]any{"name": "Z to A", "entries": []map[string]any{{"bookId": wanted}, {"bookId": started}}}, 201, &list)
+
+	titles := func(path string) (out []string) {
+		_, body := client.get(path, 200)
+		for _, e := range parseAtom(t, body).Entries {
+			out = append(out, e.Title)
+		}
+		return out
+	}
+	for path, want := range map[string][]string{
+		"/opds/v1/reading":                       {"Bleach Vol. 1"},
+		"/opds/v1/finished":                      {"Naruto Vol. 1"},
+		"/opds/v1/want":                          {"Naruto Vol. 2"},
+		"/opds/v1/lists":                         {"Z to A"},
+		"/opds/v1/lists?id=" + list.ID:           {"Naruto Vol. 2", "Bleach Vol. 1"},
+		"/opds/v1/reading?marks=1":               {"◔ Bleach Vol. 1"},
+		"/opds/v1/finished?marks=1":              {"⬤ Naruto Vol. 1"},
+		"/opds/v1/want?marks=1":                  {"Naruto Vol. 2"},
+		"/opds/v1/search?marks=1&q=Bleach+Vol+1": {"◔ Bleach Vol. 1"},
+	} {
+		if got := titles(path); !slices.Equal(got, want) {
+			t.Errorf("%s = %q, want %q", path, got, want)
+		}
+	}
+
+	// Marks stay on from page to page, and a comic's stream says where you are.
+	_, body := client.get("/opds/v1/?marks=1", 200)
+	for _, e := range parseAtom(t, body).Entries {
+		if !strings.Contains(e.Links[0].Href, "marks=1") {
+			t.Errorf("%s loses the marks: %s", e.Title, e.Links[0].Href)
+		}
+	}
+	_, body = client.get("/opds/v1/search.xml?marks=1", 200)
+	if !strings.Contains(string(body), "/opds/v1/search?marks=1&amp;q={searchTerms}") {
+		t.Errorf("search template = %s", body)
+	}
+	_, body = client.get("/opds/v1/reading", 200)
+	if want := fmt.Sprintf(`pse:lastRead="%d" pse:lastReadDate="2023-11-14T22:13:20Z"`, (pages*4+9)/10); !strings.Contains(string(body), want) {
+		t.Errorf("no %s in %s", want, body)
+	}
+	_, body = client.get("/opds/v1/want", 200)
+	if strings.Contains(string(body), "lastRead") {
+		t.Error("an unread comic has a last page read")
+	}
+
+	// Shelves of shelves show a small cover each.
+	for _, section := range []string{"series", "lists"} {
+		_, body = client.get("/opds/v1/"+section, 200)
+		cover := atomLink(t, parseAtom(t, body).Entries[0].Links, opdsThumb)
+		client.get(cover.Href, 200)
+	}
+
+	// Someone else's private list stays private, and the new shelves are each reader's own.
+	admin.json("POST", "/api/admin/users", map[string]any{"username": "bob", "password": pw}, 201, nil)
+	client.username = "bob"
+	client.get("/opds/v1/lists?id="+list.ID, 404)
+	if got := titles("/opds/v1/finished"); len(got) != 0 {
+		t.Errorf("bob has finished %q", got)
+	}
+}
+
+func TestOPDSAuthenticationDocument(t *testing.T) {
+	app := newApp(t, false, nil)
+	app.setupAdmin()
+	anon := catalogTestClient{app: app}
+	res, body := anon.get("/opds/v2/", 401)
+	if res.Header.Get("Content-Type") != opdsAuthType || !strings.Contains(res.Header.Get("Link"), "<"+app.srv.URL+"/opds/auth>") {
+		t.Fatalf("headers = %v", res.Header)
+	}
+	_, public := anon.get("/opds/auth", 200)
+	for _, data := range [][]byte{body, public} {
+		var doc struct {
+			ID, Title      string
+			Authentication []struct{ Type string }
+		}
+		if err := json.Unmarshal(data, &doc); err != nil || doc.ID != app.srv.URL+"/opds/auth" || doc.Title == "" ||
+			len(doc.Authentication) != 1 || doc.Authentication[0].Type != "http://opds-spec.org/auth/basic" {
+			t.Fatalf("document = %s (%v)", data, err)
+		}
 	}
 }
