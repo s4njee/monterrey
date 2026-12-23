@@ -15,6 +15,7 @@ import { BookUploads } from './BookUploads'
 import { DevicesTable } from './DevicesTable'
 import { KavitaSection } from './KavitaSection'
 import { OfflineSection } from './OfflinePage'
+import { EInkSettings } from '../components/EInkSettings'
 import { InviteLink } from '../components/InviteLink'
 import { LibrariesSection } from './LibrariesSection'
 import { LibraryCare } from './LibraryCare'
@@ -338,6 +339,10 @@ export function AdminPage({ me }: { me: User }) {
       </section>
 
       <OfflineSection />
+      <section>
+        <h2 className="t-section-title">E-ink screen</h2>
+        <EInkSettings />
+      </section>
       <CatalogAccess onCreate={reload} />
       <section>
         <h2 className="t-section-title">Your devices</h2>

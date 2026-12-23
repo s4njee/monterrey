@@ -372,6 +372,40 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('E-ink screen'),
+              subtitle: const Text(
+                'Black on white, and nothing moves. On this device only.',
+              ),
+              value: session.eInk,
+              onChanged: (on) => unawaited(session.setEInk(on)),
+            ),
+            if (session.eInk)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Redraw the whole screen'),
+                subtitle: const Text(
+                  'Clears what earlier pages leave behind while reading.',
+                ),
+                trailing: DropdownButton<int>(
+                  value: session.eInkRefresh,
+                  onChanged: (turns) {
+                    if (turns != null) unawaited(session.setEInkRefresh(turns));
+                  },
+                  items: [
+                    for (final turns in Session.eInkRefreshes)
+                      DropdownMenuItem(
+                        value: turns,
+                        child: Text(switch (turns) {
+                          0 => 'Never',
+                          1 => 'Every turn',
+                          _ => 'Every $turns turns',
+                        }),
+                      ),
+                  ],
+                ),
+              ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(Icons.style_outlined),

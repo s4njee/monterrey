@@ -3,6 +3,7 @@ import { DecorationStyleType, EpubNavigator, EpubPreferences, TextAlignment, typ
 import { HttpFetcher, Locator, LocatorLocations, Manifest, Publication } from '@readium/shared'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { api, bookPath, type Chapter, type ReadingLocator } from '../api'
+import { eInk } from '../eInk'
 import { desktop, systemDictionary } from '../platform'
 import { readerThemes, type ReaderThemeName } from '../styles/tokens'
 import demo from '../spike/SpikeReader.module.css'
@@ -68,7 +69,7 @@ const samePlace = (a: Place, b: Place) => normalizeHref(a.locator.href) === norm
   a.locator.locations.position === b.locator.locations.position &&
   Math.abs((a.locator.locations.progression ?? 0) - (b.locator.locations.progression ?? 0)) < 0.0005
 // Reduce Motion: turn pages without the slide.
-const animatedTurns = () => !matchMedia('(prefers-reduced-motion: reduce)').matches
+const animatedTurns = () => !eInk().on && !matchMedia('(prefers-reduced-motion: reduce)').matches
 
 function savedNumber(key: string, fallback: number, min: number, max: number) {
   try {

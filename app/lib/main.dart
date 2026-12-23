@@ -14,6 +14,7 @@ import 'pages/common.dart';
 import 'pages/connect_page.dart';
 import 'pages/library_page.dart';
 import 'pages/open_books.dart';
+import 'still_binding.dart';
 import 'theme/accent.dart';
 import 'theme/paper_theme.dart';
 
@@ -24,12 +25,13 @@ final _library = FutureProvider<LocalLibrary>((ref) async {
 });
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
+  StillBinding.ensureInitialized();
   // The unrar package names UnRAR's licence without including it.
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(const [
-      'UnRAR',
-    ], await rootBundle.loadString('vendor/unrar/third_party/unrar/license.txt'));
+    yield LicenseEntryWithLineBreaks(
+      const ['UnRAR'],
+      await rootBundle.loadString('vendor/unrar/third_party/unrar/license.txt'),
+    );
   });
   runApp(const ProviderScope(child: _Launch()));
 }
@@ -190,30 +192,43 @@ class _MonterreyAppState extends State<_MonterreyApp>
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _session,
-    builder: (context, _) => MaterialApp.router(
-      title: 'Cafe',
-      debugShowCheckedModeBanner: false,
-      theme: buildPaperTheme(PaperTheme.day.accented(_session.accent)),
-      darkTheme: buildPaperTheme(PaperTheme.night.accented(_session.accent)),
-      // Small text at WCAG AA when the OS asks for more contrast.
-      highContrastTheme: buildPaperTheme(
-        PaperTheme.dayHighContrast.accented(
-          _session.accent,
+    builder: (context, _) {
+      // Black on white, with nothing moving (B12.7).
+      final eInk = _session.eInk;
+      StillBinding.ensureInitialized().still = eInk;
+      ThemeData theme(PaperTheme paper, {bool highContrast = false}) =>
+          buildPaperTheme(
+            eInk
+                ? PaperTheme.eInk
+                : paper.accented(_session.accent, highContrast: highContrast),
+          );
+      return MaterialApp.router(
+        title: 'Cafe',
+        debugShowCheckedModeBanner: false,
+        theme: theme(PaperTheme.day),
+        darkTheme: theme(PaperTheme.night),
+        // Small text at WCAG AA when the OS asks for more contrast.
+        highContrastTheme: theme(
+          PaperTheme.dayHighContrast,
           highContrast: true,
         ),
-      ),
-      highContrastDarkTheme: buildPaperTheme(
-        PaperTheme.nightHighContrast.accented(
-          _session.accent,
+        highContrastDarkTheme: theme(
+          PaperTheme.nightHighContrast,
           highContrast: true,
         ),
-      ),
-      themeMode: _session.theme,
-      // Reduce Motion: switch themes without the crossfade.
-      themeAnimationDuration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : PaperMotion.themeCrossfade,
-      routerConfig: _router,
-    ),
+        themeMode: _session.theme,
+        // Reduce Motion: switch themes without the crossfade.
+        themeAnimationDuration: eInk || MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : PaperMotion.themeCrossfade,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: eInk || MediaQuery.disableAnimationsOf(context),
+          ),
+          child: child!,
+        ),
+        routerConfig: _router,
+      );
+    },
   );
 }

@@ -1022,3 +1022,6 @@
   overflow-y: auto;
   margin-top: var(--space-s16);
 }
+
+/* The redraw of an e-ink screen (B12.7). */
+.eInkRefresh { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }

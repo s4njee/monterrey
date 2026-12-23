@@ -111,6 +111,7 @@ class Session extends ChangeNotifier {
   /// The reading settings in effect now: a schedule sets the page theme and
   /// warmth by time of day (B3.8). Listeners hear when the schedule switches.
   ReadingSettings get readingNow {
+    if (eInk) return reading.onEInk;
     _watchSchedule();
     return reading.inEffect(clock());
   }
@@ -726,6 +727,10 @@ class Session extends ChangeNotifier {
     pageTurn =
         PageTurn.values.asNameMap()[await local.setting(key, 'pageTurn')] ??
         PageTurn.slide;
+    eInk = await local.setting(key, 'eInk') == 'true';
+    eInkRefresh =
+        int.tryParse(await local.setting(key, 'eInkRefresh') ?? '') ??
+        eInkRefreshes[2];
     followBoldText = await local.setting(key, 'followBoldText') != 'false';
     readerBrightness = {
       for (final theme in PageTheme.values)
@@ -1422,6 +1427,31 @@ class Session extends ChangeNotifier {
 
   /// How pages turn on a tap, on this device (TAB-4).
   PageTurn pageTurn = PageTurn.slide;
+
+  /// Whether this device has an e-ink screen (B12.7): nothing moves, and
+  /// everything is black on white.
+  bool eInk = false;
+
+  Future<void> setEInk(bool value) async {
+    if (value == eInk) return;
+    eInk = value;
+    notifyListeners();
+    await local.setSetting(account, 'eInk', '$value');
+  }
+
+  /// The choices for [eInkRefresh].
+  static const eInkRefreshes = [0, 1, 5, 10, 20];
+
+  /// How many page turns before the whole screen is redrawn, to clear what
+  /// earlier pages left behind; 0 for never.
+  int eInkRefresh = eInkRefreshes[2];
+
+  Future<void> setEInkRefresh(int value) async {
+    if (value == eInkRefresh) return;
+    eInkRefresh = value;
+    notifyListeners();
+    await local.setSetting(account, 'eInkRefresh', '$value');
+  }
 
   /// Whether books follow the system's Bold Text, on this device (B3.2).
   bool followBoldText = true;
