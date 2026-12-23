@@ -23,7 +23,7 @@ describe('overlaps', () => {
 })
 
 describe('settingsSummary', () => {
-  const plain = { formats: [], exclude: [], watch: true, onHome: true, inSearch: true }
+  const plain = { formats: [], exclude: [], watch: true, onHome: true, inSearch: true, scanInterval: -1 }
   it('says nothing for the defaults', () => {
     expect(settingsSummary(plain)).toBe('')
     expect(settingsSummary({ ...plain, formats: usualFormats })).toBe('')
@@ -31,8 +31,8 @@ describe('settingsSummary', () => {
     expect(settingsSummary({ ...plain, formats: ['epub', 'kindle'] })).toBe('EPUB, Kindle and FB2 only')
   })
   it('names what is different', () => {
-    expect(settingsSummary({ formats: ['cbr', 'cbz'], exclude: ['Extras'], watch: false, onHome: false, inSearch: false }))
-      .toBe('CBZ, CBR only · 1 exclude pattern · Not watched · Not on Home · Not in search')
+    expect(settingsSummary({ formats: ['cbr', 'cbz'], exclude: ['Extras'], watch: false, onHome: false, inSearch: false, scanInterval: 3600 }))
+      .toBe('CBZ, CBR only · 1 exclude pattern · Not watched · Scanned every hour · Not on Home · Not in search')
   })
 })
 

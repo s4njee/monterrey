@@ -53,9 +53,10 @@ List<PopupMenuEntry<BookAction>> bookMenu(Session session, Book book) => [
       value: BookAction.remove,
       child: Text('Remove download'),
     )
-  else if (session.downloads.item(session.account, book) == null)
+  else if (session.mayDownload &&
+      session.downloads.item(session.account, book) == null)
     const PopupMenuItem(value: BookAction.download, child: Text('Download')),
-  if (book.series.isNotEmpty && book.seriesIndex != null)
+  if (session.mayDownload && book.series.isNotEmpty && book.seriesIndex != null)
     const PopupMenuItem(
       value: BookAction.next,
       child: Text('Download next 3 in series'),

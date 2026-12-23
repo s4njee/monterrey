@@ -13,6 +13,7 @@ class SavedServer {
     this.token,
     this.deviceId,
     this.deviceName,
+    this.mayDownload = true,
   });
 
   factory SavedServer.fromJson(Json json) {
@@ -25,6 +26,7 @@ class SavedServer {
       token: json['token'] as String?,
       deviceId: json['deviceId'] as int?,
       deviceName: json['deviceName'] as String?,
+      mayDownload: json['mayDownload'] != false,
     );
   }
 
@@ -37,6 +39,9 @@ class SavedServer {
   final String? token;
   final int? deviceId;
   final String? deviceName;
+
+  /// Whether the account may keep copies of books, as last heard (B14.2).
+  final bool mayDownload;
 
   /// The key its data is kept under.
   String get account => accountKey(server, id);
@@ -57,6 +62,7 @@ class SavedServer {
     'token': ?token,
     'deviceId': ?deviceId,
     'deviceName': ?deviceName,
+    if (!mayDownload) 'mayDownload': false,
   };
 
   static String _path(Uri uri) => uri.path == '/' ? '' : uri.path;

@@ -1197,12 +1197,13 @@ class _LibraryPageState extends State<LibraryPage> {
       return Text(name, style: style, overflow: TextOverflow.ellipsis);
     }
     final c = context.colors;
-    Widget item(String label, int count, bool selected) => Row(
+    Widget item(String label, int count, bool selected, [String? cover]) => Row(
       children: [
         SizedBox(
           width: 28,
           child: selected ? Icon(Icons.check, size: 18, color: c.accent) : null,
         ),
+        if (cover != null) _LibraryCover(widget.session, cover),
         Expanded(child: Text(label, overflow: TextOverflow.ellipsis)),
         const SizedBox(width: 16),
         Text(
@@ -1229,7 +1230,12 @@ class _LibraryPageState extends State<LibraryPage> {
           for (final library in _libraries)
             PopupMenuItem(
               value: library.id,
-              child: item(library.name, library.books, library.id == _library),
+              child: item(
+                library.name,
+                library.books,
+                library.id == _library,
+                library.cover,
+              ),
             ),
         ],
         child: Row(
@@ -1798,4 +1804,40 @@ class _LibraryPageState extends State<LibraryPage> {
       ),
     );
   }
+}
+
+/// A library's own cover, beside its name in the menu of libraries.
+class _LibraryCover extends StatefulWidget {
+  const _LibraryCover(this.session, this.path);
+  final Session session;
+  final String path;
+
+  @override
+  State<_LibraryCover> createState() => _LibraryCoverState();
+}
+
+class _LibraryCoverState extends State<_LibraryCover> {
+  late final _file = widget.session.coverAt(widget.path);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsetsDirectional.only(end: 10),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(3),
+      child: SizedBox(
+        width: 24,
+        height: 34,
+        child: FutureBuilder(
+          future: _file,
+          builder: (context, snapshot) => snapshot.data == null
+              ? const SizedBox()
+              : Image.file(
+                  snapshot.data!,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, _, _) => const SizedBox(),
+                ),
+        ),
+      ),
+    ),
+  );
 }

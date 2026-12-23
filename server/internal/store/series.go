@@ -134,12 +134,14 @@ func indexTitle(ctx context.Context, tx *sql.Tx, id string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM books_fts WHERE book_id = ?`, id); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO books_fts (book_id, title, authors, series)
-		SELECT id, TRIM(title || ' ' || COALESCE(subtitle, '')),
-			COALESCE((SELECT group_concat(json_extract(value, '$.name'), ', ') FROM json_each(authors)), ''), COALESCE(series, '')
-		FROM books WHERE id = ?`, id)
+	_, err := tx.ExecContext(ctx, `INSERT INTO books_fts (book_id, title, authors, series) `+searchedBooks+` WHERE id = ?`, id)
 	return err
 }
+
+// searchedBooks reads what books_fts holds of each book.
+const searchedBooks = `SELECT id, TRIM(title || ' ' || COALESCE(subtitle, '')),
+	COALESCE((SELECT group_concat(json_extract(value, '$.name'), ', ') FROM json_each(authors)), ''), COALESCE(series, '')
+	FROM books`
 
 // TidySeries names each of a library's series as most of its books do, unless an admin
 // named it, and removes those left without books.

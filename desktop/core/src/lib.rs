@@ -4,6 +4,7 @@
 pub mod api;
 mod archive;
 mod browse;
+mod browser_sign_in;
 mod cache;
 mod calibre;
 mod catalog;

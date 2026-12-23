@@ -2429,6 +2429,7 @@ dependencies = [
  "dom_query",
  "encoding_rs",
  "flate2",
+ "getrandom 0.4.3",
  "image",
  "imagesize",
  "lzma-rust2",

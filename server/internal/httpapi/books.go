@@ -335,10 +335,12 @@ func (a *api) libraries(w http.ResponseWriter, r *http.Request) {
 		Kind  string `json:"kind"`
 		// OnHome is false for one kept off the home page's shelves.
 		OnHome bool `json:"onHome"`
+		// Cover is the library's own, or null.
+		Cover *coverURL `json:"cover"`
 	}
 	out := make([]lib, len(libs))
 	for i, l := range libs {
-		out[i] = lib{l.ID, l.Name, l.Books, l.Kind, l.OnHome}
+		out[i] = lib{l.ID, l.Name, l.Books, l.Kind, l.OnHome, libraryCoverURL(l)}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -677,6 +679,11 @@ func (a *api) cover(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	a.serveCover(w, r, b.ID, b.Fingerprint, time.Unix(b.UpdatedAt, 0))
+}
+
+// serveCover sends the cover kept under id, in the size asked for.
+func (a *api) serveCover(w http.ResponseWriter, r *http.Request, id, version string, changed time.Time) {
 	size := r.URL.Query().Get("size")
 	if size == "" {
 		size = "sm"
@@ -685,7 +692,7 @@ func (a *api) cover(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "size must be sm or md")
 		return
 	}
-	f, err := os.Open(library.CoverPath(a.DataDir, b.ID, size))
+	f, err := os.Open(library.CoverPath(a.DataDir, id, size))
 	if err != nil {
 		writeError(w, http.StatusNotFound, "no cover")
 		return
@@ -693,14 +700,28 @@ func (a *api) cover(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable") // URLs carry ?v=
-	w.Header().Set("ETag", `"`+b.Fingerprint+"-"+size+`"`)
-	http.ServeContent(w, r, "", time.Unix(b.UpdatedAt, 0), f)
+	w.Header().Set("ETag", `"`+version+"-"+size+`"`)
+	http.ServeContent(w, r, "", changed, f)
+}
+
+// mayDownload answers 403 when the signed-in user can only read online (B14.2).
+func (a *api) mayDownload(w http.ResponseWriter, r *http.Request) bool {
+	if !currentUser(r).CanDownload {
+		writeError(w, http.StatusForbidden, "your account can't download books")
+		return false
+	}
+	return true
 }
 
 // file streams the original book with Range support, so downloads can resume.
 func (a *api) file(w http.ResponseWriter, r *http.Request) {
 	b, ok := a.loadBook(w, r)
 	if !ok {
+		return
+	}
+	// The web and desktop read a PDF from its file, so that isn't refused.
+	reads := b.Format == "pdf" && r.URL.Query().Get("as") == "" && !strings.HasPrefix(r.URL.Path, "/opds/")
+	if !reads && !a.mayDownload(w, r) {
 		return
 	}
 	if r.URL.Query().Get("as") == "original" && convert.GroupOf(b.RelPath) != "" {

@@ -224,47 +224,6 @@ func (s *Store) PassageOf(ctx context.Context, bookID, href, text string) (p Pas
 	return p, err == nil, err
 }
 
-// SetInvite gives a user a new invite, by its digest. The last one stops working.
-func (s *Store) SetInvite(ctx context.Context, userID int64, hash string, expiresAt int64) error {
-	_, err := s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO invites (user_id, token_hash, expires_at) VALUES (?, ?, ?)`, userID, hash, expiresAt)
-	return err
-}
-
-// Invited returns the user an invite is for, or ErrNotFound when it isn't valid.
-func (s *Store) Invited(ctx context.Context, hash string) (*User, error) {
-	var id int64
-	err := s.DB.QueryRowContext(ctx, `SELECT i.user_id FROM invites i JOIN users u ON u.id = i.user_id
-		WHERE i.token_hash = ? AND i.expires_at > ? AND u.disabled = 0`, hash, s.nowUnix()).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	} else if err != nil {
-		return nil, err
-	}
-	return s.User(ctx, id)
-}
-
-// UseInvite spends an invite: its reader gets this password, and is signed out elsewhere.
-func (s *Store) UseInvite(ctx context.Context, hash, passwordHash string) (*User, error) {
-	var id int64
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `DELETE FROM invites WHERE token_hash = ? AND expires_at > ? RETURNING user_id`, hash, s.nowUnix()).Scan(&id)
-		if errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		} else if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ? WHERE id = ? AND disabled = 0`, passwordHash, id); err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, s.nowUnix(), id)
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	return s.User(ctx, id)
-}
-
 // FreeName is a username like name that nobody has, with characters usernames can't have
 // left out.
 func (s *Store) FreeName(ctx context.Context, name string, taken []string) (string, error) {

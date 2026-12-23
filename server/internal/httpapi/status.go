@@ -3,12 +3,11 @@ package httpapi
 import (
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"time"
 
 	"monterrey/server/internal/backup"
 	"monterrey/server/internal/datadir"
+	"monterrey/server/internal/store"
 )
 
 // lowOnSpace reports whether writing need more bytes under path would leave less than
@@ -61,6 +60,7 @@ type serverStatus struct {
 		Limit int64 `json:"limit"`
 	} `json:"pageCache"`
 	Backups  *backup.Status `json:"backups"` // null when the server has no backup scheduler
+	Totals   store.Totals   `json:"totals"`
 	Warnings []string       `json:"warnings"`
 }
 
@@ -72,11 +72,11 @@ func (a *api) adminStatus(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
-	for _, ext := range []string{"", "-wal"} {
-		if fi, err := os.Stat(filepath.Join(a.DataDir, "monterrey.db"+ext)); err == nil {
-			out.DatabaseSize += fi.Size()
-		}
+	if out.Totals, err = a.Store.Totals(r.Context()); err != nil {
+		a.internal(w, r, err)
+		return
 	}
+	out.DatabaseSize = a.databaseSize()
 
 	paths := []diskStatus{{Name: "Data", Path: a.DataDir}}
 	if a.Scanner != nil {

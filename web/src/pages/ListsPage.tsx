@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, detailHref, navigate, readerHref, type BookList, type BookSummary } from '../api'
+import { useMay } from '../access'
 import { BookArt } from '../components/BookArt'
 import { BookCover } from '../components/BookCover'
 import { Link } from '../components/Link'
@@ -82,8 +83,9 @@ function FixEntry({ name, choose, close }: { name: string; choose: (book: BookSu
   </div>
 }
 
-export function ListPage({ id, admin, downloadable }: { id: string; admin?: boolean
+export function ListPage({ id, downloadable }: { id: string
   /** The desktop has a server to download from. */ downloadable?: boolean }) {
+  const may = useMay()
   const [list, setList] = useState<ListDetail>()
   const [editing, setEditing] = useState(false)
   const [fixing, setFixing] = useState<number>()
@@ -126,7 +128,7 @@ export function ListPage({ id, admin, downloadable }: { id: string; admin?: bool
           {list.finished || list.continue.state.totalProgression > 0 ? 'Continue' : 'Start'} · {list.continue.title}</a>}
         {here.length > 0 && (desktop ? downloadable && <button type="button" className={styles.secondaryButton} disabled={busy}
           onClick={() => { void change(async () => { setNotice(await downloadBooks(here.map((b) => b.id))) }, undefined) }}>Download</button>
-          : here.length <= 300 && <a className={styles.secondaryButton} download href={`/api/books/zip?${new URLSearchParams(here.map((b) => ['book', b.id]))}`}>Download</a>)}
+          : may.download && here.length <= 300 && <a className={styles.secondaryButton} download href={`/api/books/zip?${new URLSearchParams(here.map((b) => ['book', b.id]))}`}>Download</a>)}
         {list.mine && <button type="button" className={styles.secondaryButton} aria-pressed={editing}
           onClick={() => { setEditing(!editing); setName(list.name); setDescription(list.description ?? '') }}>{editing ? 'Done' : 'Edit'}</button>}
       </div>
@@ -140,7 +142,7 @@ export function ListPage({ id, admin, downloadable }: { id: string; admin?: bool
       <div className={extra.form}>
         <label>Name<input required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label>Description<textarea rows={3} maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
-        {admin && !desktop && <label className={extra.checkLabel}><input type="checkbox" checked={list.shared} disabled={busy}
+        {may.admin && !desktop && <label className={extra.checkLabel}><input type="checkbox" checked={list.shared} disabled={busy}
           onChange={(e) => { const shared = e.target.checked; void change(() => api<ListDetail>('PATCH', listPath(id), { shared })) }} /> Share it with every reader on this server</label>}
         <div className={extra.actions}>
           <button type="submit" className={styles.primaryButton} disabled={busy || !name.trim()}>Save</button>

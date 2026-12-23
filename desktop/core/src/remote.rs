@@ -398,6 +398,17 @@ pub fn server_address(input: &str) -> Result<String, String> {
     })
 }
 
+/// Splits an invite link (B14.2) into the server's address, as it was written, and the
+/// secret after the #. None when it isn't one. Shared cases: design/invite-links.json.
+pub fn invite_link(link: &str) -> Option<(&str, &str)> {
+    let (page, invite) = link.trim().split_once('#')?;
+    let address = page.strip_suffix('/').unwrap_or(page).strip_suffix("/join")?;
+    let (scheme, host) = address.split_once("://").unwrap_or(("https", address));
+    let known = scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https");
+    let secret = invite.len() == 43 && invite.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    (known && secret && !host.is_empty() && !host.contains(['/', '?', '@', ' '])).then_some((address, invite))
+}
+
 /// Private, link-local, carrier-grade NAT (Tailscale) and loopback addresses,
 /// `.local` names and `localhost`.
 pub fn local_host(host: &str) -> bool {
@@ -443,6 +454,17 @@ pub fn platform() -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invite_links() {
+        let shared: serde_json::Value =
+            serde_json::from_str(include_str!("../../../design/invite-links.json")).unwrap();
+        for case in shared["cases"].as_array().unwrap() {
+            let found = invite_link(case["link"].as_str().unwrap());
+            assert_eq!(found.map(|f| f.0), case["address"].as_str(), "{case}");
+            assert_eq!(found.map(|f| f.1), case["invite"].as_str(), "{case}");
+        }
+    }
 
     #[test]
     fn addresses() {

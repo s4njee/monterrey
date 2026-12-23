@@ -424,7 +424,8 @@ class _ListPageState extends State<ListPage> {
                             ),
                           ),
                         ),
-                      if (books.any((book) => !session.downloaded(book)))
+                      if (session.mayDownload &&
+                          books.any((book) => !session.downloaded(book)))
                         PillButton.secondary(
                           label: 'Download all',
                           onPressed: () =>

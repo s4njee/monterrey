@@ -19,7 +19,12 @@ void main() {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   // The binding blocks the network; one test talks to its own local server.
   setUp(() => HttpOverrides.global = null);
-  const comics = LibrarySummary(id: 1, name: 'Comics', books: 12);
+  const comics = LibrarySummary(
+    id: 1,
+    name: 'Comics',
+    books: 12,
+    cover: '/api/libraries/1/cover?size=sm&v=a',
+  );
   const novels = LibrarySummary(id: 2, name: 'Novels', books: 40);
 
   test('the picker shows only when there is a library to choose', () {
@@ -42,6 +47,7 @@ void main() {
       (1, 'Comics', 12, 'books'),
       (2, 'Novels', 40, 'books'),
     ]);
+    expect(back.map((l) => l.cover), [comics.cover, null]);
   });
 
   test('a book knows its library, and an older download reads as 0', () {
@@ -166,7 +172,13 @@ class _FakeApi extends MonterreyApi {
 
   @override
   Future<List<LibrarySummary>> libraries() async => const [
-    LibrarySummary(id: 1, name: 'Comics', books: 1, kind: 'comics'),
+    LibrarySummary(
+      id: 1,
+      name: 'Comics',
+      books: 1,
+      kind: 'comics',
+      cover: '/api/libraries/1/cover?size=sm&v=a',
+    ),
     LibrarySummary(id: 2, name: 'Novels', books: 1),
   ];
 

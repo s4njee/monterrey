@@ -68,9 +68,18 @@ type Config struct {
 	// to tell clients apart for sign-in limits. Leave empty when clients connect directly.
 	TrustedProxies []netip.Prefix
 
+	// An OpenID Connect provider to sign in with, optional. It needs MONTERREY_PUBLIC_URL,
+	// where the provider sends people back to.
+	OIDCIssuer        string // MONTERREY_OIDC_ISSUER, e.g. https://auth.example.com/application/o/cafe/
+	OIDCClientID      string // MONTERREY_OIDC_CLIENT_ID
+	OIDCClientSecret  string // MONTERREY_OIDC_CLIENT_SECRET, unless the provider has it as a public client
+	OIDCName          string // MONTERREY_OIDC_NAME, default "single sign-on"; shown on the button
+	OIDCCreateReaders bool   // MONTERREY_OIDC_CREATE_READERS, default false; someone new there becomes a reader here
+
 	BackupInterval time.Duration // MONTERREY_BACKUP_INTERVAL, default 24h; 0 turns scheduled backups off
 	BackupKeep     int           // MONTERREY_BACKUP_KEEP, default 14 backups in DATA_DIR/backups
 	PageCache      int64         // MONTERREY_PAGE_CACHE, default 2GB of resized comic pages; 0 keeps none
+	MetricsToken   string        // MONTERREY_METRICS_TOKEN, optional; opens /metrics to whoever sends it
 	MinFree        int64         // MONTERREY_MIN_FREE, default 1GB; below it uploads stop and pages aren't cached
 	EbookConvert   string        // MONTERREY_EBOOK_CONVERT, Calibre's ebook-convert, for Kindle and FB2 books; default: the one installed
 	Tesseract      string        // MONTERREY_TESSERACT, the program that reads scans; default: tesseract, if it's in PATH
@@ -160,8 +169,26 @@ func Load(getenv func(string) string) (Config, error) {
 		c.PublicURL = u
 	}
 
+	c.OIDCIssuer, c.OIDCClientID = get("MONTERREY_OIDC_ISSUER", ""), get("MONTERREY_OIDC_CLIENT_ID", "")
+	c.OIDCClientSecret, c.OIDCName = get("MONTERREY_OIDC_CLIENT_SECRET", ""), get("MONTERREY_OIDC_NAME", "single sign-on")
+	if (c.OIDCIssuer == "") != (c.OIDCClientID == "") {
+		return c, &Error{"MONTERREY_OIDC_ISSUER", c.OIDCIssuer, "set MONTERREY_OIDC_ISSUER and MONTERREY_OIDC_CLIENT_ID together"}
+	}
+	if c.OIDCIssuer != "" {
+		if u, err := url.Parse(c.OIDCIssuer); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return c, &Error{"MONTERREY_OIDC_ISSUER", c.OIDCIssuer, "must be an absolute http(s) URL"}
+		}
+		if c.PublicURL == nil {
+			return c, &Error{"MONTERREY_OIDC_ISSUER", c.OIDCIssuer, "needs MONTERREY_PUBLIC_URL, where the provider sends people back to"}
+		}
+	}
+
 	c.EbookConvert = get("MONTERREY_EBOOK_CONVERT", "")
 	c.Tesseract = get("MONTERREY_TESSERACT", "")
+	c.MetricsToken = get("MONTERREY_METRICS_TOKEN", "")
+	if c.MetricsToken != "" && len(c.MetricsToken) < 16 {
+		return c, &Error{"MONTERREY_METRICS_TOKEN", "…", "must be at least 16 characters"}
+	}
 
 	if v := get("MONTERREY_TRUSTED_PROXIES", ""); v != "" {
 		proxies, err := parseProxies(v)
@@ -223,6 +250,7 @@ func Load(getenv func(string) string) (Config, error) {
 		{"MONTERREY_WATCH", "true", &c.Watch},
 		{"MONTERREY_ALLOW_REGISTRATION", "false", &c.AllowRegistration},
 		{"MONTERREY_DISCOVERY", "true", &c.Discovery},
+		{"MONTERREY_OIDC_CREATE_READERS", "false", &c.OIDCCreateReaders},
 	}
 	for _, b := range bools {
 		v := get(b.key, b.def)

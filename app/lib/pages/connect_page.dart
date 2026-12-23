@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/api.dart';
 import '../data/device_library.dart';
 import '../data/saved_server.dart';
 import '../data/server_discovery.dart';
@@ -11,6 +12,7 @@ import '../theme/paper_theme.dart';
 import '../ui/paper_widgets.dart';
 import 'common.dart';
 import 'device_shelf.dart';
+import 'join_page.dart';
 import 'open_books.dart';
 import 'servers_page.dart';
 
@@ -44,6 +46,13 @@ class _ConnectPageState extends State<ConnectPage> {
   );
   late final _username = TextEditingController(text: widget.session.username);
   final _password = TextEditingController();
+  final _code = TextEditingController();
+
+  /// The server asked for a code from an authenticator app too (B14.3).
+  bool _asksCode = false;
+
+  /// The server's single sign-on provider, such as Authentik, or empty.
+  String _provider = '';
   bool _busy = false;
   bool _obscure = true;
   late String? _error = widget.signIn ? widget.session.signedOutReason : null;
@@ -57,7 +66,14 @@ class _ConnectPageState extends State<ConnectPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.signIn) return;
+    if (widget.signIn) {
+      unawaited(
+        widget.session.provider().then((name) {
+          if (mounted) setState(() => _provider = name);
+        }, onError: (Object _) {}),
+      );
+      return;
+    }
     _discovering = (widget.discovery ?? BonsoirServerDiscovery())
         .servers()
         .listen(
@@ -81,6 +97,7 @@ class _ConnectPageState extends State<ConnectPage> {
     _away.dispose();
     _username.dispose();
     _password.dispose();
+    _code.dispose();
     super.dispose();
   }
 
@@ -102,13 +119,40 @@ class _ConnectPageState extends State<ConnectPage> {
     });
     try {
       if (widget.signIn) {
-        await widget.session.signIn(_username.text, _password.text);
+        await widget.session.signIn(
+          _username.text,
+          _password.text,
+          code: _asksCode ? _code.text : null,
+        );
       } else {
         await widget.session.connect(
           address ?? _address.text,
           awayInput: _away.text,
         );
       }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _code.clear();
+          if (error is AppError && error.status == MonterreyApi.codeNeeded) {
+            _asksCode = true;
+          } else {
+            _error = errorMessage(error, 'Could not continue. Try again.');
+          }
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _useProvider() async {
+    setState(() {
+      _error = null;
+      _busy = true;
+    });
+    try {
+      await widget.session.signInWithProvider();
     } catch (error) {
       if (mounted) {
         setState(
@@ -167,7 +211,24 @@ class _ConnectPageState extends State<ConnectPage> {
                     ),
                     const SizedBox(height: 24),
                   ],
-                  if (signIn) ...[
+                  if (_asksCode) ...[
+                    TextField(
+                      key: const ValueKey('code'),
+                      controller: _code,
+                      enabled: !_busy,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Code',
+                        helperText:
+                            'From your authenticator app, or a recovery code.',
+                        helperMaxLines: 2,
+                      ),
+                      autofillHints: const [AutofillHints.oneTimeCode],
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      onSubmitted: (_) => _submit(),
+                    ),
+                  ] else if (signIn) ...[
                     TextField(
                       controller: _username,
                       enabled: !_busy,
@@ -240,13 +301,43 @@ class _ConnectPageState extends State<ConnectPage> {
                             : (signIn ? 'Sign in' : 'Connect'),
                         onPressed: _busy ? null : _submit,
                       ),
-                      if (signIn)
+                      if (_asksCode)
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => setState(() {
+                                  _asksCode = false;
+                                  _error = null;
+                                  _password.clear();
+                                }),
+                          child: const Text('Start again'),
+                        )
+                      else if (signIn)
                         TextButton(
                           onPressed: _busy ? null : widget.session.changeServer,
                           child: const Text('Change server'),
+                        )
+                      else
+                        TextButton(
+                          onPressed: _busy
+                              ? null
+                              : () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) =>
+                                        JoinPage(session: widget.session),
+                                  ),
+                                ),
+                          child: const Text('I have an invite link'),
                         ),
                     ],
                   ),
+                  if (_provider.isNotEmpty && !_asksCode) ...[
+                    const SizedBox(height: 14),
+                    PillButton.secondary(
+                      label: 'Sign in with $_provider',
+                      onPressed: _busy ? null : _useProvider,
+                    ),
+                  ],
                   if (widget.session.others.isNotEmpty) ...[
                     const SizedBox(height: 32),
                     const Eyebrow('Your other servers'),

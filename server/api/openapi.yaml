@@ -28,6 +28,29 @@ paths:
       security: []
       responses:
         "200": { description: "`ok`", content: { text/plain: {} } }
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness probe
+      description: |
+        Whether the server can do its work: the database answers and the data folder can be
+        written to. An answer is kept for 5 seconds. The server's log says what's wrong in full.
+      security: []
+      responses:
+        "200": { description: "`ready`", content: { text/plain: {} } }
+        "503": { description: "What can't be used", content: { text/plain: {} } }
+  /metrics:
+    get:
+      operationId: metrics
+      summary: Totals, disk space and task runs for Prometheus
+      description: |
+        Off (404) unless MONTERREY_METRICS_TOKEN is set. Send that token as
+        `Authorization: Bearer <token>`; an account's own token doesn't work here.
+      security: []
+      responses:
+        "200": { description: "Metrics in Prometheus' text format", content: { text/plain: {} } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/info:
     get:
       operationId: getInfo
@@ -45,6 +68,7 @@ paths:
                   version: { type: string }
                   apiVersion: { type: integer }
                   allowRegistration: { type: boolean }
+                  singleSignOn: { type: string, description: "What the OpenID Connect provider to sign in with is called; empty when there is none" }
 
   /api/setup:
     get:
@@ -77,11 +101,16 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Login" }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error", description: The code is wrong or was used already }
+        "428": { $ref: "#/components/responses/Error", description: The password is right and the account asks for a code too. Send the same again with code }
         "429": { description: Too many attempts; see Retry-After, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/auth/join:
     post:
       operationId: join
       summary: Choose a password with an invite link, and sign in. Without a password it tells whose invite it is
+      description: >-
+        An invite for a new reader has no username: send the one they choose. When it's taken the
+        answer is 409, and the invite still works.
       security: []
       requestBody:
         required: true
@@ -91,15 +120,17 @@ paths:
               type: object
               required: [invite]
               properties:
-                invite: { type: string, description: What follows the # in the link }
+                invite: { type: string, description: "What follows the # in the link" }
+                username: { type: string, description: "The new reader's; left out when the invite is for a reader there is" }
                 password: { type: string, minLength: 10 }
                 client: { type: string, enum: [web, device] }
                 deviceName: { type: string }
                 platform: { type: string }
       responses:
-        "200": { description: "Signed in, as from login; or {username} when no password was sent", content: { application/json: { schema: { type: object } } } }
+        "200": { description: "Signed in, as from login; or, when no password was sent, {username, new}: new is true and username empty when they choose a name", content: { application/json: { schema: { type: object } } } }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error", description: The invite has expired or was used }
+        "409": { $ref: "#/components/responses/Error", description: "The username is taken, or the reader has since turned on two-factor sign-in" }
         "429": { $ref: "#/components/responses/Error" }
   /api/auth/register:
     post:
@@ -113,6 +144,54 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error", description: More than 5 accounts in an hour from one address }
         "503": { $ref: "#/components/responses/Error" }
+  /api/auth/oidc:
+    get:
+      operationId: startSingleSignOn
+      summary: Sends a browser to the OpenID Connect provider to sign in
+      description: >-
+        A browser that opens this is signed in when it comes back, and led to `/`. Apps open it in
+        the system's browser with a redirect and a challenge, and get a code there to trade at
+        `/api/auth/oidc/finish`. When a browser's sign-in fails it is led to `/?sso=`, with a code
+        that `finish` trades for the reason.
+      security: []
+      parameters:
+        - { name: redirect, in: query, schema: { type: string }, description: "`dev.monterrey.monterrey://signed-in`, or a path on `http://127.0.0.1` with a port" }
+        - { name: challenge, in: query, schema: { type: string }, description: "The SHA-256 of a secret the app keeps, in unpadded base64url" }
+      responses:
+        "302": { description: "To the provider, or first to MONTERREY_PUBLIC_URL" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error", description: The server has no provider }
+  /api/auth/oidc/callback:
+    get:
+      operationId: finishAtProvider
+      summary: Where the provider sends the browser back to
+      security: []
+      parameters:
+        - { name: code, in: query, schema: { type: string } }
+        - { name: state, in: query, schema: { type: string } }
+        - { name: error, in: query, schema: { type: string } }
+      responses:
+        "303": { description: "To the web app, or the app's redirect with `?code=`" }
+  /api/auth/oidc/finish:
+    post:
+      operationId: finishSingleSignOn
+      summary: Trades the code a sign-in ended with for a device token, or for why it failed. It works once, for 2 minutes
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string }
+                verifier: { type: string, description: The secret that the challenge was made from }
+                deviceName: { type: string }
+                platform: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/Login" }
+        "403": { $ref: "#/components/responses/Error", description: Why the sign-in failed, to show as it is }
   /api/auth/logout:
     post:
       operationId: logout
@@ -145,17 +224,108 @@ paths:
   /api/me/password:
     post:
       operationId: changePassword
-      summary: Change password (revokes all sessions and devices, including this one; sign in again with the new password)
+      summary: Change password. Revokes all sessions and devices, including this one
+      description: Sign in again with the new password, or ask with `stay` for a new session or token in this one's place.
+      parameters:
+        - { name: stay, in: query, allowEmptyValue: true, schema: { type: string } }
       requestBody:
         content:
           application/json:
             schema: { type: object, required: [current, new], properties: { current: { type: string }, new: { type: string, minLength: 10 } } }
       responses:
+        "200": { $ref: "#/components/responses/Login", description: Changed, with `stay` }
         "204": { description: Changed }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" } # the current password is wrong
         "429": { description: Too many wrong attempts; see Retry-After }
+  /api/me/sign-in:
+    get:
+      operationId: getSignInOptions
+      summary: How the user can sign in
+      responses:
+        "200":
+          description: Options
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  password: { type: boolean, description: "False for someone who only signs in with the provider" }
+                  twoFactor: { type: boolean }
+                  recoveryCodes: { type: integer, description: How many are left }
+                  singleSignOn: { type: string, description: "As in /api/info" }
+                  identities:
+                    type: array
+                    description: Accounts at the provider that sign in as the user
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        name: { type: string }
+                        createdAt: { type: integer }
+  /api/me/two-factor:
+    post:
+      operationId: setUpTwoFactor
+      summary: Set up codes from an authenticator app
+      description: >-
+        With only the password, answers a new secret. Sent again with that secret and a code from the
+        app, it turns two-factor sign-in on and answers ten recovery codes, which aren't shown again.
+      requestBody: { $ref: "#/components/requestBodies/Confirm" }
+      responses:
+        "200":
+          description: A secret, or the recovery codes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  secret: { type: string }
+                  uri: { type: string, description: "otpauth://, what the QR code holds" }
+                  qr: { type: string, description: "The QR code, as a data: PNG" }
+                  recoveryCodes: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/Error", description: The code is wrong }
+        "403": { $ref: "#/components/responses/Error", description: The password is wrong }
+        "409": { $ref: "#/components/responses/Error", description: "It's on already, or the account has no password" }
+  /api/me/two-factor/recovery-codes:
+    post:
+      operationId: replaceRecoveryCodes
+      summary: Replace the recovery codes. Needs the password and a code
+      requestBody: { $ref: "#/components/requestBodies/Confirm" }
+      responses:
+        "200": { description: The new codes, content: { application/json: { schema: { type: object, properties: { recoveryCodes: { type: array, items: { type: string } } } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "428": { $ref: "#/components/responses/Error", description: A code is needed }
+  /api/me/two-factor/off:
+    post:
+      operationId: turnOffTwoFactor
+      summary: Turn two-factor sign-in off. Needs the password and a code
+      requestBody: { $ref: "#/components/requestBodies/Confirm" }
+      responses:
+        "204": { description: "Off" }
+        "403": { $ref: "#/components/responses/Error" }
+        "428": { $ref: "#/components/responses/Error", description: A code is needed }
+  /api/me/identities:
+    post:
+      operationId: connectIdentity
+      summary: Start connecting the user's account at the provider
+      description: Needs the password, and a code with two-factor sign-in. Open the address in the same browser; it comes back to `/admin`.
+      requestBody: { $ref: "#/components/requestBodies/Confirm" }
+      responses:
+        "200": { description: Where to go, content: { application/json: { schema: { type: object, properties: { url: { type: string } } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error", description: This isn't the server's public address }
+        "428": { $ref: "#/components/responses/Error", description: A code is needed }
+        "502": { $ref: "#/components/responses/Error", description: The provider doesn't answer }
+  /api/me/identities/{id}:
+    delete:
+      operationId: disconnectIdentity
+      summary: Stop an account at the provider signing in as the user
+      parameters: [{ $ref: "#/components/parameters/IntID" }]
+      responses:
+        "204": { description: Disconnected }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error", description: The user has no password to sign in with instead }
   /api/me/devices:
     get:
       operationId: listDevices
@@ -487,7 +657,25 @@ paths:
                     books: { type: integer }
                     kind: { type: string, enum: [books, comics, manga], description: Sets reading defaults; a Manga library's comics read right to left }
                     onHome: { type: boolean, description: "Its books are on Home's shelf" }
+                    cover:
+                      description: "The library's own cover, or null"
+                      oneOf:
+                        - type: "null"
+                        - type: object
+                          properties:
+                            small: { type: string }
+                            medium: { type: string }
         "401": { $ref: "#/components/responses/Error" }
+  /api/libraries/{id}/cover:
+    get:
+      operationId: getLibraryCover
+      summary: A library's own cover (JPEG). 404 when it has none, or isn't one of the user's.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: size, in: query, schema: { type: string, enum: [sm, md], default: sm } }
+      responses:
+        "200": { description: Image, content: { image/jpeg: {} } }
+        "404": { $ref: "#/components/responses/Error" }
   /api/home:
     get:
       operationId: getHome
@@ -947,6 +1135,7 @@ paths:
           content: { application/epub+zip: {}, application/vnd.comicbook+zip: {}, application/vnd.comicbook-rar: {}, application/pdf: {} }
         "206": { description: Partial content }
         "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error", description: The account can't download books (canDownload) }
   /api/books/{id}/pages:
     get:
       operationId: listPages
@@ -1078,13 +1267,14 @@ paths:
         content:
           application/json:
             schema:
-              type: object
-              required: [username, password]
-              properties:
-                username: { type: string }
-                password: { type: string }
-                isAdmin: { type: boolean }
-                libraryIds: { type: array, items: { type: integer }, description: Libraries the user can see; empty or missing = all }
+              allOf:
+                - type: object
+                  required: [username, password]
+                  properties:
+                    username: { type: string }
+                    password: { type: string }
+                    isAdmin: { type: boolean }
+                - $ref: "#/components/schemas/Access"
       responses:
         "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -1092,17 +1282,19 @@ paths:
   /api/admin/users/{id}:
     patch:
       operationId: adminUpdateUser
-      summary: Update admin/disabled flags and library access (admin). Disabling revokes tokens.
+      summary: Update admin/disabled flags, and what a reader may do and see (admin). Disabling revokes tokens. What's left out stays.
       parameters: [{ $ref: "#/components/parameters/IntID" }]
       requestBody:
         content:
           application/json:
             schema:
-              type: object
-              properties:
-                isAdmin: { type: boolean }
-                disabled: { type: boolean }
-                libraryIds: { type: array, items: { type: integer }, description: Empty = all libraries }
+              allOf:
+                - type: object
+                  properties:
+                    isAdmin: { type: boolean }
+                    disabled: { type: boolean }
+                    twoFactor: { type: boolean, enum: [false], description: "Turns two-factor sign-in off, for someone who lost their phone" }
+                - $ref: "#/components/schemas/Access"
       responses:
         "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
         "409": { description: Would leave no admin }
@@ -1128,12 +1320,55 @@ paths:
   /api/admin/users/{id}/invite:
     post:
       operationId: adminInvite
-      summary: Make a link where a reader chooses their password. It works once, for 14 days, and replaces the last one
+      summary: Make a link where a reader chooses their password. It works once, and replaces the last one (admin)
       parameters: [{ $ref: "#/components/parameters/IntID" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { days: { type: integer, minimum: 1, maximum: 90, default: 14 } } }
       responses:
         "201":
           description: The link's path; add the server's address
           content: { application/json: { schema: { type: object, properties: { invite: { type: string }, expiresAt: { type: integer } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/invites:
+    get:
+      operationId: adminInvites
+      summary: Invites for new readers that nobody has used and haven't expired (admin)
+      responses:
+        "200": { description: Newest first, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Invite" } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: adminAddInvite
+      summary: Make a link where someone chooses a username and password and becomes a reader (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    note: { type: string, maxLength: 200, description: Who it's for; only admins see it }
+                    days: { type: integer, minimum: 1, maximum: 90, default: 14 }
+                - $ref: "#/components/schemas/Access"
+      responses:
+        "201":
+          description: The invite, and its link's path, which isn't given again. Add the server's address
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Invite"
+                  - { type: object, properties: { invite: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+  /api/admin/invites/{id}:
+    delete:
+      operationId: adminRemoveInvite
+      summary: Withdraw an invite for a new reader (admin)
+      parameters: [{ $ref: "#/components/parameters/IntID" }]
+      responses:
+        "204": { description: Withdrawn }
         "404": { $ref: "#/components/responses/Error" }
   /api/admin/kavita:
     post:
@@ -1221,6 +1456,7 @@ paths:
                     watch: { type: boolean, description: File changes start a scan; periodic scans run either way }
                     onHome: { type: boolean, description: "Its books are on Home's shelf" }
                     inSearch: { type: boolean, description: A search of every library looks in it }
+                    scanInterval: { $ref: "#/components/schemas/ScanInterval" }
                     scanStartedAt: { type: integer }
                     scanFinishedAt: { type: integer }
                     scanError: { type: string }
@@ -1264,6 +1500,7 @@ paths:
                 watch: { type: boolean, default: true, description: File changes start a scan; periodic scans run either way }
                 onHome: { type: boolean, default: true, description: "Its books are on Home's shelf" }
                 inSearch: { type: boolean, default: true, description: A search of every library looks in it }
+                scanInterval: { $ref: "#/components/schemas/ScanInterval" }
       responses:
         "201": { description: The library, without counts }
         "400": { $ref: "#/components/responses/Error" }
@@ -1294,6 +1531,7 @@ paths:
                 watch: { type: boolean }
                 onHome: { type: boolean }
                 inSearch: { type: boolean }
+                scanInterval: { $ref: "#/components/schemas/ScanInterval" }
       responses:
         "200": { description: The library, without counts }
         "400": { $ref: "#/components/responses/Error" }
@@ -1311,6 +1549,26 @@ paths:
         "204": { description: Removed }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /api/admin/libraries/{id}/cover:
+    put:
+      operationId: adminSetLibraryCover
+      summary: Make the picture in the body the library's cover (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody: { required: true, content: { application/octet-stream: {} } }
+      responses:
+        "200": { description: "The library, without counts; coverAt changes with its cover" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: adminRemoveLibraryCover
+      summary: Remove the library's own cover (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: "The library, without counts" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/admin/folders:
     get:
       operationId: adminListFolders
@@ -1449,7 +1707,7 @@ paths:
   /api/admin/uploads:
     post:
       operationId: adminUploadBook
-      summary: Upload and index an EPUB, CBZ or PDF (admin)
+      summary: Upload and index an EPUB, CBZ or PDF (canUpload)
       description: Accepts files up to 512 MiB. The new book is available when the request completes.
       parameters:
         - name: filename
@@ -1482,7 +1740,7 @@ paths:
         "507": { description: The server's disk is short of space (MONTERREY_MIN_FREE), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     get:
       operationId: adminListUploads
-      summary: Your unfinished uploads in parts (admin)
+      summary: Your unfinished uploads in parts (canUpload)
       description: Uploads that nobody continues for a week are removed.
       responses:
         "200":
@@ -1499,7 +1757,7 @@ paths:
   /api/admin/uploads/parts:
     post:
       operationId: adminStartUpload
-      summary: Start sending a book in parts, or go on with one (admin)
+      summary: Start sending a book in parts, or go on with one (canUpload)
       description: >-
         Then PATCH its parts in order and POST to finish it. Naming the same key, filename and size again returns the
         unfinished upload, so it goes on where it stopped.
@@ -1514,7 +1772,7 @@ paths:
                 filename: { type: string }
                 size: { type: integer, description: At most 8 GiB }
                 key: { type: string, description: Tells the sender's files apart }
-                replaces: { type: string, description: An uploaded book whose file this takes the place of }
+                replaces: { type: string, description: An uploaded book whose file this takes the place of (admin) }
       responses:
         "200": { $ref: "#/components/responses/Upload" }
         "400": { $ref: "#/components/responses/Error" }
@@ -1527,13 +1785,13 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
     get:
       operationId: adminGetUpload
-      summary: How much of an upload has arrived (admin)
+      summary: How much of an upload has arrived (canUpload)
       responses:
         "200": { $ref: "#/components/responses/Upload" }
         "404": { $ref: "#/components/responses/Error" }
     patch:
       operationId: adminUploadPart
-      summary: Send the next part (admin)
+      summary: Send the next part (canUpload)
       description: What arrives before a connection drops is kept.
       parameters:
         - { name: Upload-Offset, in: header, required: true, schema: { type: integer }, description: Where in the file the part starts }
@@ -1554,7 +1812,7 @@ paths:
         "507": { $ref: "#/components/responses/Error" }
     delete:
       operationId: adminCancelUpload
-      summary: Cancel an upload and remove what arrived (admin)
+      summary: Cancel an upload and remove what arrived (canUpload)
       responses:
         "204": { description: Removed }
         "404": { $ref: "#/components/responses/Error" }
@@ -1563,7 +1821,7 @@ paths:
       - { name: id, in: path, required: true, schema: { type: string } }
     post:
       operationId: adminFinishUpload
-      summary: Check a whole file and add it to Uploads (admin)
+      summary: Check a whole file and add it to Uploads (canUpload)
       description: Can be asked again, and answers the same.
       responses:
         "201":
@@ -1605,7 +1863,75 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { type: object, properties: { library: { type: string }, path: { type: string }, error: { type: string }, seenAt: { type: integer } } }
+                items: { type: object, properties: { libraryId: { type: integer }, library: { type: string }, path: { type: string }, error: { type: string }, seenAt: { type: integer } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/admin/errors/retry:
+    post:
+      operationId: adminRetryErrors
+      summary: Read unreadable files again (admin)
+      description: |
+        A file that couldn't be read is otherwise left alone until it changes. This starts a
+        scan of its library, and the file stays in the list until it's read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [libraryId]
+              properties:
+                libraryId: { type: integer }
+                path: { type: string, description: "The file, as listed; without it, all of the library's" }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { type: object, properties: { files: { type: integer } } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/tasks:
+    get:
+      operationId: adminTasks
+      summary: The server's housekeeping, with each task's last and next run (admin)
+      responses:
+        "200":
+          description: A scan for each library, then the backup, covers, search index and page cache
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Task" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/admin/tasks/{id}/start:
+    post:
+      operationId: adminStartTask
+      summary: Start a task now (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202": { description: Started }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/admin/logs:
+    get:
+      operationId: adminLogs
+      summary: The server's last 1,000 log lines (admin)
+      description: |
+        Oldest first, since the server started. Passwords, tokens, keys and what follows the
+        host in web addresses are removed.
+      parameters:
+        - { name: download, in: query, schema: { type: string }, description: Any value sends them as a file with a JSON object on each line }
+      responses:
+        "200":
+          description: The lines
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lines:
+                    type: array
+                    items:
+                      type: object
+                      properties: { time: { type: string, format: date-time }, level: { type: string }, msg: { type: string } }
+                      additionalProperties: true
+            application/x-ndjson: {}
         "401": { $ref: "#/components/responses/Error" }
   /api/admin/status:
     get:
@@ -1639,6 +1965,18 @@ paths:
                       last: { $ref: "#/components/schemas/Backup" }
                       lastError: { type: string }
                       stale: { type: boolean }
+                  totals:
+                    type: object
+                    properties:
+                      libraries: { type: integer }
+                      books: { type: integer, description: Present books, not counting duplicates }
+                      missing: { type: integer }
+                      unreadable: { type: integer }
+                      bytes: { type: integer, description: "Size of the present books' files" }
+                      readers: { type: integer, description: Accounts that can sign in }
+                      admins: { type: integer, description: Of the readers }
+                      devices: { type: integer, description: Signed-in apps and catalog tokens }
+                      browsers: { type: integer, description: Signed-in browsers }
                   warnings: { type: array, items: { type: string } }
         "401": { $ref: "#/components/responses/Error" }
   /api/admin/backups:
@@ -1941,7 +2279,7 @@ paths:
   /api/admin/books:
     patch:
       operationId: adminEditBooks
-      summary: "Edit the details of books or a whole series, and lock what was edited against scans"
+      summary: "Edit the details of books or a whole series, and lock what was edited against scans (canEdit)"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BookEdit" } } } }
       responses:
         "200": { description: "How many were changed", content: { application/json: { schema: { type: object, properties: { books: { type: integer } } } } } }
@@ -1981,7 +2319,7 @@ paths:
   /api/admin/books/{id}:
     get:
       operationId: adminBookDetails
-      summary: "What can be edited about a book, and what is locked"
+      summary: "What can be edited about a book, and what is locked (canEdit). path and uploaded are for admins"
       parameters:
         - { $ref: "#/components/parameters/BookID" }
       responses:
@@ -2014,7 +2352,7 @@ paths:
   /api/admin/books/{id}/cover:
     put:
       operationId: adminSetCover
-      summary: "Choose a cover: a comic's page, a source's cover, or the picture in the body"
+      summary: "Choose a cover: a comic's page, a source's cover, or the picture in the body (canEdit)"
       parameters:
         - { $ref: "#/components/parameters/BookID" }
         - { name: page, in: query, schema: { type: integer }, description: "A page of the comic, from 1" }
@@ -2035,7 +2373,7 @@ paths:
   /api/admin/series/{id}:
     patch:
       operationId: adminEditSeries
-      summary: "Edit a series' record; taking another series' name puts the two together"
+      summary: "Edit a series' record (canEdit); taking another series' name puts the two together"
       parameters:
         - { $ref: "#/components/parameters/BookID" }
       requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { name: { type: string }, description: { type: string }, direction: { type: string, enum: [ltr, rtl, ""] }, cover: { type: string, description: A book of the series } } } } } }
@@ -2052,7 +2390,7 @@ paths:
   /api/admin/sources:
     get:
       operationId: adminSources
-      summary: "Online sources of books' details, and what each is sent"
+      summary: "Online sources of books' details, and what each is sent (canEdit)"
       responses:
         "200": { description: "Sources", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Source" } } } } }
   /api/admin/sources/{name}:
@@ -2069,7 +2407,7 @@ paths:
   /api/admin/sources/{name}/search:
     get:
       operationId: adminSearchSource
-      summary: "Look for a book in a source"
+      summary: "Look for a book in a source (canEdit)"
       parameters:
         - { name: name, in: path, required: true, schema: { type: string } }
         - { name: q, in: query, schema: { type: string } }
@@ -2082,7 +2420,7 @@ paths:
   /api/admin/sources/{name}/matches/{id}:
     get:
       operationId: adminSourceMatch
-      summary: "All a source knows about a match"
+      summary: "All a source knows about a match (canEdit)"
       parameters:
         - { name: name, in: path, required: true, schema: { type: string } }
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2094,7 +2432,7 @@ paths:
   /api/admin/sources/{name}/matches/{id}/cover:
     get:
       operationId: adminSourceCover
-      summary: "A match's cover, fetched by the server"
+      summary: "A match's cover, fetched by the server (canEdit)"
       parameters:
         - { name: name, in: path, required: true, schema: { type: string } }
         - { name: id, in: path, required: true, schema: { type: string } }
@@ -2176,6 +2514,17 @@ components:
               client: { type: string, enum: [web, device], default: web }
               deviceName: { type: string }
               platform: { type: string }
+              code: { type: string, description: "From an authenticator app, or a recovery code, once sign-in answered 428" }
+    Confirm:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              password: { type: string, description: "The user's, unless they have none" }
+              code: { type: string, description: "From an authenticator app, or a recovery code" }
+              secret: { type: string, description: "Only to set up: the one answered before" }
   responses:
     Recognition:
       description: Text recognition on a PDF
@@ -2319,6 +2668,36 @@ components:
       type: array
       items: { type: string, enum: [epub, pdf, cbz, cbr, cb7, cbt, images, kindle, text] }
       description: The formats the library lists; empty, or all of them, lists every format
+    ScanInterval:
+      type: integer
+      default: -1
+      description: |
+        Seconds between scans of the library, from 300 (5 minutes) to 2592000 (30 days); -1
+        follows MONTERREY_SCAN_INTERVAL, and 0 never scans by itself on a schedule.
+    Task:
+      type: object
+      required: [id, kind, every]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [scan, backup, covers, search, cache] }
+        libraryId: { type: integer, description: "A scan's library" }
+        library: { type: string }
+        every: { type: integer, description: Seconds between runs; 0 runs only when started }
+        watch: { type: boolean, description: File changes start this scan too }
+        last:
+          type: object
+          description: The last finished run
+          properties:
+            startedAt: { type: integer }
+            tookMs: { type: integer, description: Missing when it isn't known }
+            error: { type: string }
+        next: { type: integer, description: When it runs by itself next }
+        running:
+          type: object
+          properties:
+            startedAt: { type: integer }
+            done: { type: integer }
+            total: { type: integer, description: 0 when it can't say }
     LibraryExclude:
       type: array
       maxItems: 64
@@ -2337,16 +2716,42 @@ components:
     Error:
       type: object
       properties: { error: { type: string } }
-    User:
+    Access:
       type: object
+      description: What a reader may do and see. An admin may do everything, and has no age limit
       properties:
-        id: { type: integer }
-        username: { type: string }
-        isAdmin: { type: boolean }
-        disabled: { type: boolean }
-        createdAt: { type: integer }
-        libraryIds: { type: array, items: { type: integer } }
-        invited: { type: boolean, description: They haven't chosen a password yet }
+        libraryIds: { type: array, items: { type: integer }, description: Libraries they can see; empty = all }
+        canDownload:
+          type: boolean
+          default: true
+          description: >-
+            Take a book's file. Without it files answer 403, except a PDF's at
+            /api/books/{id}/file, which readers draw its pages from
+        canUpload: { type: boolean, default: false, description: Add books to Uploads }
+        canEdit: { type: boolean, default: false, description: "Edit the details and covers of books and series, and look them up in sources" }
+        maxAge: { type: integer, nullable: true, minimum: 0, maximum: 21, description: Books rated for older readers than this are hidden; null = no limit }
+        hideUnrated: { type: boolean, default: true, description: "With maxAge, also hide books that have no age rating, or one that isn't understood" }
+    Invite:
+      allOf:
+        - type: object
+          properties:
+            id: { type: integer }
+            note: { type: string }
+            createdAt: { type: integer }
+            expiresAt: { type: integer }
+        - $ref: "#/components/schemas/Access"
+    User:
+      allOf:
+        - type: object
+          properties:
+            id: { type: integer }
+            username: { type: string }
+            isAdmin: { type: boolean }
+            disabled: { type: boolean }
+            createdAt: { type: integer }
+            invited: { type: boolean, description: They haven't chosen a password yet }
+            twoFactor: { type: boolean, description: Signing in asks for a code from an authenticator app }
+        - $ref: "#/components/schemas/Access"
     KavitaReaderTo:
       type: object
       description: One of these

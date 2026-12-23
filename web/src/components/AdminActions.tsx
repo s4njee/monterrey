@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { uploadBook } from '../uploadParts'
 import { api, type BookDetail, type SeriesDetail } from '../api'
 import { adminBook, type AdminBook, type Source } from '../details'
+import { useMay } from '../access'
 import { ReaderDialog } from '../reader/ReaderDialog'
 import { EditDetails, EditSeries } from './EditDetails'
 import { SourceMatch } from './SourceMatch'
@@ -17,7 +18,7 @@ function useSources() {
   return sources
 }
 
-/** What an admin can do with a book: edit it, look it up, hide it, replace its file or delete it (B10.4, B10.10, B10.12). */
+/** Editing a book and looking it up, for whoever may; and hiding it, replacing its file or deleting it, for admins (B10.4, B10.10, B10.12, B14.2). */
 export function AdminBookActions({ book, changed, gone }: { book: BookDetail; changed: (message: string) => void; gone: () => void }) {
   const [panel, setPanel] = useState<'edit' | 'match' | 'delete' | 'replace'>()
   const [details, setDetails] = useState<AdminBook>()
@@ -25,8 +26,9 @@ export function AdminBookActions({ book, changed, gone }: { book: BookDetail; ch
   const [error, setError] = useState('')
   const [sent, setSent] = useState(0)
   const sources = useSources()
+  const { admin } = useMay()
   const file = useRef<HTMLInputElement>(null)
-  useEffect(() => { api<AdminBook>('GET', adminBook(book.id)).then(setDetails).catch(() => {}) }, [book.id])
+  useEffect(() => { if (admin) api<AdminBook>('GET', adminBook(book.id)).then(setDetails).catch(() => {}) }, [admin, book.id])
   async function run(work: () => Promise<unknown>, done: () => void) {
     setBusy(true)
     setError('')
@@ -37,11 +39,11 @@ export function AdminBookActions({ book, changed, gone }: { book: BookDetail; ch
   return <>
     <button type="button" onClick={() => setPanel('edit')}>Edit details…</button>
     {sources.length > 0 && <button type="button" onClick={() => setPanel('match')}>Look up details online…</button>}
-    <button type="button" disabled={busy} onClick={() => {
+    {admin && <button type="button" disabled={busy} onClick={() => {
       if (confirm(`Hide “${book.title}” from everyone's library? Its file stays, and you can show it again in Admin.`)) {
         void run(() => api('POST', '/api/admin/books/hide', { books: [book.id], hidden: true }), gone)
       }
-    }}>Hide from the library</button>
+    }}>Hide from the library</button>}
     {details?.uploaded && <>
       <button type="button" onClick={() => setPanel('replace')}>Replace the file…</button>
       <button type="button" onClick={() => setPanel('delete')}>Delete…</button>

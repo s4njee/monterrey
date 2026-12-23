@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Kinds of library (SRV-8).
@@ -42,12 +43,18 @@ type LibraryOptions struct {
 	OnHome bool `json:"onHome"`
 	// InSearch has a search across every library look in this one.
 	InSearch bool `json:"inSearch"`
+	// ScanInterval is the seconds between scans: ScanDefault follows the server's setting
+	// (MONTERREY_SCAN_INTERVAL), and 0 is never.
+	ScanInterval int64 `json:"scanInterval"`
 }
+
+// ScanDefault has a library scanned as often as the server's setting says.
+const ScanDefault = -1
 
 // DefaultLibraryOptions lists every format, skips nothing, watches for changes, and
 // shows the library on Home and in search.
 func DefaultLibraryOptions() LibraryOptions {
-	return LibraryOptions{Formats: []string{}, Exclude: []string{}, Watch: true, OnHome: true, InSearch: true}
+	return LibraryOptions{Formats: []string{}, Exclude: []string{}, Watch: true, OnHome: true, InSearch: true, ScanInterval: ScanDefault}
 }
 
 type Library struct {
@@ -59,6 +66,8 @@ type Library struct {
 	// Folders are the library's folders: Root split at each ";".
 	Folders []string `json:"folders"`
 	LibraryOptions
+	// CoverAt is when its own cover was last set; 0 without one.
+	CoverAt        int64  `json:"coverAt,omitempty"`
 	ScanStartedAt  *int64 `json:"scanStartedAt,omitempty"`
 	ScanFinishedAt *int64 `json:"scanFinishedAt,omitempty"`
 	ScanError      string `json:"scanError,omitempty"`
@@ -107,14 +116,14 @@ func (s *Store) SyncLibraries(ctx context.Context, libs []EnvLibrary) (map[strin
 }
 
 // libraryColumns are read by scanLibrary.
-const libraryColumns = `l.id, l.name, l.root, l.source, l.kind, l.formats, l.exclude, l.watch, l.on_home, l.in_search`
+const libraryColumns = `l.id, l.name, l.root, l.source, l.kind, l.formats, l.exclude, l.watch, l.on_home, l.in_search, l.scan_interval, l.cover_at`
 
 type rowScanner interface{ Scan(...any) error }
 
 // scanLibrary reads libraryColumns, then extra.
 func scanLibrary(row rowScanner, l *Library, extra ...any) error {
 	var formats, exclude string
-	dest := append([]any{&l.ID, &l.Name, &l.Root, &l.Source, &l.Kind, &formats, &exclude, &l.Watch, &l.OnHome, &l.InSearch}, extra...)
+	dest := append([]any{&l.ID, &l.Name, &l.Root, &l.Source, &l.Kind, &formats, &exclude, &l.Watch, &l.OnHome, &l.InSearch, &l.ScanInterval, &l.CoverAt}, extra...)
 	if err := row.Scan(dest...); err != nil {
 		return err
 	}
@@ -208,16 +217,16 @@ func (s *Store) CreateLibrary(ctx context.Context, name, root, kind string, o Li
 		err = tx.QueryRowContext(ctx, `SELECT id FROM libraries WHERE root = ? AND removed_at IS NOT NULL ORDER BY removed_at DESC LIMIT 1`, root).Scan(&id)
 		if err == nil {
 			_, err = tx.ExecContext(ctx, `UPDATE libraries SET name = ?, kind = ?, source = 'web', removed_at = NULL,
-				formats = ?, exclude = ?, watch = ?, on_home = ?, in_search = ? WHERE id = ?`,
-				name, kind, formats, exclude, o.Watch, o.OnHome, o.InSearch, id)
+				formats = ?, exclude = ?, watch = ?, on_home = ?, in_search = ?, scan_interval = ? WHERE id = ?`,
+				name, kind, formats, exclude, o.Watch, o.OnHome, o.InSearch, o.ScanInterval, id)
 			return err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		return tx.QueryRowContext(ctx, `INSERT INTO libraries (name, root, source, kind, formats, exclude, watch, on_home, in_search)
-			VALUES (?, ?, 'web', ?, ?, ?, ?, ?, ?) RETURNING id`,
-			name, root, kind, formats, exclude, o.Watch, o.OnHome, o.InSearch).Scan(&id)
+		return tx.QueryRowContext(ctx, `INSERT INTO libraries (name, root, source, kind, formats, exclude, watch, on_home, in_search, scan_interval)
+			VALUES (?, ?, 'web', ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+			name, root, kind, formats, exclude, o.Watch, o.OnHome, o.InSearch, o.ScanInterval).Scan(&id)
 	})
 	if err != nil {
 		return nil, err
@@ -255,14 +264,16 @@ func (s *Store) UpdateLibrary(ctx context.Context, id int64, u LibraryUpdate) er
 		}
 		var formats, exclude *string
 		var watch, onHome, inSearch *bool
+		var every *int64
 		if o := u.Options; o != nil {
 			f, e := strings.Join(o.Formats, ","), strings.Join(o.Exclude, "\n")
-			formats, exclude, watch, onHome, inSearch = &f, &e, &o.Watch, &o.OnHome, &o.InSearch
+			formats, exclude, watch, onHome, inSearch, every = &f, &e, &o.Watch, &o.OnHome, &o.InSearch, &o.ScanInterval
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE libraries SET name = COALESCE(?, name), kind = COALESCE(?, kind),
 			root = COALESCE(?, root), formats = COALESCE(?, formats), exclude = COALESCE(?, exclude),
-			watch = COALESCE(?, watch), on_home = COALESCE(?, on_home), in_search = COALESCE(?, in_search)
-			WHERE id = ? AND removed_at IS NULL`, u.Name, u.Kind, u.Root, formats, exclude, watch, onHome, inSearch, id)
+			watch = COALESCE(?, watch), on_home = COALESCE(?, on_home), in_search = COALESCE(?, in_search),
+			scan_interval = COALESCE(?, scan_interval)
+			WHERE id = ? AND removed_at IS NULL`, u.Name, u.Kind, u.Root, formats, exclude, watch, onHome, inSearch, every, id)
 		if err != nil {
 			return err
 		}
@@ -318,6 +329,22 @@ func rebase(ctx context.Context, tx *sql.Tx, id int64, from, to string) error {
 	return nil
 }
 
+// SetLibraryCover records that a library's own cover was set just now, or removed.
+func (s *Store) SetLibraryCover(ctx context.Context, id int64, has bool) error {
+	at := int64(0)
+	if has {
+		at = time.Now().UnixMilli() // covers replaced within a second need different addresses
+	}
+	res, err := s.DB.ExecContext(ctx, `UPDATE libraries SET cover_at = ? WHERE id = ? AND removed_at IS NULL`, at, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // RemoveLibrary hides a library. Its books are marked missing, not deleted, so adding the
 // same folder again (CreateLibrary) brings them back with everyone's reading history.
 func (s *Store) RemoveLibrary(ctx context.Context, id int64) error {
@@ -353,8 +380,12 @@ func (s *Store) ScanFinished(ctx context.Context, id int64, scanErr error) error
 // Libraries lists libraries with book, missing and error counts. If userID is
 // non-zero, only libraries that user can access are returned.
 func (s *Store) Libraries(ctx context.Context, userID int64) ([]Library, error) {
+	visible := ""
+	if userID != 0 {
+		visible = " AND " + visibleTo(userID)
+	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+libraryColumns+`, l.scan_started_at, l.scan_finished_at, COALESCE(l.scan_error, ''),
-		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NULL AND duplicate_of IS NULL),
+		(SELECT COUNT(*) FROM books b WHERE library_id = l.id AND missing_since IS NULL AND duplicate_of IS NULL`+visible+`),
 		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND missing_since IS NOT NULL),
 		(SELECT COUNT(*) FROM scan_errors WHERE library_id = l.id),
 		(SELECT COUNT(*) FROM books WHERE library_id = l.id AND format IN ('cbz', 'cbr', 'cb7', 'cbt', 'images') AND missing_since IS NULL AND duplicate_of IS NULL AND year IS NULL),

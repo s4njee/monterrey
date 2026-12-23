@@ -113,7 +113,23 @@ export function uploadFile<T>(path: string, file: Blob, onProgress: (p: UploadPr
   })
 }
 
-export type User = {
+/** What a reader may do and see (B14.2). An admin may do everything. */
+export type Access = {
+  /** Libraries they can see; empty for all. */
+  libraryIds: number[]
+  canDownload: boolean
+  canUpload: boolean
+  canEdit: boolean
+  /** Books rated for older readers are hidden; null for no limit. */
+  maxAge: number | null
+  /** With maxAge, books without a rating are hidden too. */
+  hideUnrated: boolean
+}
+
+/** A link for a new reader that nobody has used yet. The link itself is only given once, as `invite`. */
+export type Invite = Access & { id: number; note: string; createdAt: number; expiresAt: number; invite?: string }
+
+export type User = Partial<Access> & {
   id: number
   username: string
   isAdmin: boolean
@@ -122,6 +138,19 @@ export type User = {
   libraryIds: number[]
   /** They haven't chosen a password yet (B11.7). */
   invited?: boolean
+  /** Signing in asks for a code from an authenticator app (B14.3). */
+  twoFactor?: boolean
+}
+
+/** How the user signs in (B14.3). */
+export type SignInOptions = {
+  /** Whether they have a password: someone who only uses single sign-on doesn't. */
+  password: boolean
+  twoFactor: boolean
+  recoveryCodes: number
+  /** The provider's name, or "" when the server has none. */
+  singleSignOn: string
+  identities: { id: number; name: string; createdAt: number }[]
 }
 
 export type BookSummary = {
@@ -255,7 +284,14 @@ export type SeriesDetail = SeriesSummary & {
 export type SeriesList = { items: SeriesSummary[]; total: number; others?: number; nextCursor: string }
 export type CollectionSummary = { name: string; books: number }
 /** GET /api/libraries: the libraries the signed-in reader can see. */
-export type LibrarySummary = { id: number; name: string; books: number; kind: LibraryKind }
+export type LibrarySummary = {
+  id: number
+  name: string
+  books: number
+  kind: LibraryKind
+  /** The library's own cover, if an admin gave it one. */
+  cover?: { small: string; medium: string } | null
+}
 
 /** How many comics a listing holds in each decade (1960 = 1960–1969), and how many are undated. */
 export type Decades = { decades: { decade: number; count: number }[]; undated: number }
@@ -329,6 +365,8 @@ export type LibrarySettings = {
   onHome: boolean
   /** A search of every library looks in it. */
   inSearch: boolean
+  /** Seconds between scans; -1 follows the server's setting, 0 never. */
+  scanInterval: number
 }
 
 export type AdminLibrary = LibrarySettings & {
@@ -340,6 +378,8 @@ export type AdminLibrary = LibrarySettings & {
   /** env: set in MONTERREY_LIBRARIES, so its name and folders can't change here; web: added in Admin. */
   source: 'env' | 'web'
   kind: LibraryKind
+  /** When its own cover was last set; absent without one. */
+  coverAt?: number
   scanStartedAt?: number
   scanFinishedAt?: number
   scanError?: string
@@ -373,7 +413,7 @@ export type ScanProgress = { phase: 'finding' | 'reading'; found: number; read: 
 /** GET /api/admin/libraries/{id}/undated */
 export type UndatedComic = { id: string; title: string; path: string; part?: string }
 
-export type ScanError = { library: string; path: string; error: string; seenAt: number }
+export type ScanError = { libraryId: number; library: string; path: string; error: string; seenAt: number }
 
 export type BackupInfo = { name: string; size: number; createdAt: number }
 
@@ -397,8 +437,35 @@ export type ServerStatus = {
     lastError?: string
     stale: boolean
   } | null
+  totals: {
+    libraries: number
+    books: number
+    missing: number
+    unreadable: number
+    bytes: number
+    readers: number
+    admins: number
+    devices: number
+    browsers: number
+  }
   warnings: string[]
 }
+
+/** GET /api/admin/tasks: the server's housekeeping (B14.1). */
+export type ServerTask = {
+  id: string
+  kind: 'scan' | 'backup' | 'covers' | 'search' | 'cache'
+  library?: string
+  /** Seconds between runs; 0 runs only when it's started. */
+  every: number
+  watch?: boolean
+  last?: { startedAt: number; tookMs?: number; error?: string }
+  next?: number
+  running?: { startedAt: number; done: number; total: number }
+}
+
+/** A line of the server's log; what else it holds depends on the message. */
+export type LogLine = { time?: string; level?: string; msg?: string; [field: string]: unknown }
 
 export type Device = {
   id: number
