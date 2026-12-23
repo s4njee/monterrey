@@ -10,6 +10,7 @@ import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/bookmark_picture.dart';
 import '../ui/highlight_style.dart';
+import '../ui/quote_drag.dart';
 import 'common.dart';
 import 'highlight_editor.dart';
 import 'reader_side_panel.dart';
@@ -512,59 +513,65 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
     ),
   );
 
-  Widget _passage(NoteEntry entry, bool noteOnly) => ListTile(
-    leading: CircleAvatar(
-      backgroundColor: highlightTint(context.colors, entry.color),
-      foregroundColor: context.colors.ink,
-      child: Icon(noteOnly ? Icons.sticky_note_2_outlined : Icons.format_quote),
+  Widget _passage(NoteEntry entry, bool noteOnly) => QuoteDrag(
+    quote: entry.quote,
+    book: _book,
+    child: ListTile(
+      leading: CircleAvatar(
+        backgroundColor: highlightTint(context.colors, entry.color),
+        foregroundColor: context.colors.ink,
+        child: Icon(
+          noteOnly ? Icons.sticky_note_2_outlined : Icons.format_quote,
+        ),
+      ),
+      title: Text(
+        noteOnly ? entry.note : '“${entry.quote}”',
+        maxLines: 5,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (noteOnly)
+            Text(
+              '“${entry.quote}”',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          Text(markLocationLabel(_book, entry.locator)),
+        ],
+      ),
+      onTap: _busy ? null : () => widget.onOpen(entry.locator),
+      trailing: noteOnly
+          ? IconButton(
+              tooltip: 'Edit note',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: _busy
+                  ? null
+                  : () => _editQuote(entry.record, noteOnly: true),
+            )
+          : PopupMenuButton<bool>(
+              tooltip: 'Quote actions',
+              enabled: !_busy,
+              onSelected: (edit) {
+                if (edit) {
+                  _editQuote(entry.record, noteOnly: false);
+                } else {
+                  _change(() async {
+                    await Clipboard.setData(ClipboardData(text: entry.quote));
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Quote copied.')),
+                      );
+                    }
+                  }, error: 'Could not copy this quote.');
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: false, child: Text('Copy quote')),
+                PopupMenuItem(value: true, child: Text('Edit quote')),
+              ],
+            ),
     ),
-    title: Text(
-      noteOnly ? entry.note : '“${entry.quote}”',
-      maxLines: 5,
-      overflow: TextOverflow.ellipsis,
-    ),
-    subtitle: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (noteOnly)
-          Text(
-            '“${entry.quote}”',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        Text(markLocationLabel(_book, entry.locator)),
-      ],
-    ),
-    onTap: _busy ? null : () => widget.onOpen(entry.locator),
-    trailing: noteOnly
-        ? IconButton(
-            tooltip: 'Edit note',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: _busy
-                ? null
-                : () => _editQuote(entry.record, noteOnly: true),
-          )
-        : PopupMenuButton<bool>(
-            tooltip: 'Quote actions',
-            enabled: !_busy,
-            onSelected: (edit) {
-              if (edit) {
-                _editQuote(entry.record, noteOnly: false);
-              } else {
-                _change(() async {
-                  await Clipboard.setData(ClipboardData(text: entry.quote));
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Quote copied.')),
-                    );
-                  }
-                }, error: 'Could not copy this quote.');
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: false, child: Text('Copy quote')),
-              PopupMenuItem(value: true, child: Text('Edit quote')),
-            ],
-          ),
   );
 }

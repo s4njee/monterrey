@@ -86,7 +86,11 @@ fn a_folder_lists_kindle_books_but_not_notes_or_copies() {
         };
         script("echo working; echo 'ValueError: no' >&2; exit 1");
         assert!(failed(&store.scan_folder(&books))[2].1.ends_with("ValueError: no"));
-        script(&format!("cp '{}' \"$2\"", sample.display()));
+        // Calibre 7.6 on Python 3.12 (Ubuntu 24.04) fails at EPUB 3, whatever the book.
+        script(&format!(
+            "case \"$*\" in *--epub-version=3*) echo upgrade_to_epub3; exit 1;; esac\ncp '{}' \"$2\"",
+            sample.display()
+        ));
         // The same process doesn't try a book again that Calibre refused; a new one does.
         assert!(failed(&store.scan_folder(&books))[2].1.ends_with("ValueError: no"));
         let store = Store::open(dir.path().join("profile"), dir.path().join("cache"));

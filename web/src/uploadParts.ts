@@ -39,18 +39,27 @@ const SMALLEST = 512 * 1024
 export const passing = (error: unknown) =>
   error instanceof ApiError && (error.status === 0 || error.status === 408 || error.status === 429 || (error.status >= 500 && error.status !== 507))
 
-/** Sends the rest of an upload and has it added to the library. Returns the book's id. */
-export async function sendParts(upload: ServerUpload, file: Blob, onProgress: OnUpload, signal?: AbortSignal, t: Transport = browser): Promise<string> {
+/** Waits after a failure that may pass: longer each time, up to half a minute. */
+const patience = (t: Transport, signal?: AbortSignal) => {
+  let failures = 0
+  return {
+    recover: async (error: unknown, waiting: () => void) => {
+      if (!passing(error)) throw error
+      waiting()
+      await t.wait(Math.min(30_000, 1000 * 2 ** Math.min(failures++, 5)), signal)
+    },
+    reset: () => { failures = 0 },
+  }
+}
+
+/** Sends the rest of an upload, and leaves what is done with it to the caller. */
+export async function sendBytes(upload: ServerUpload, file: Blob, onProgress: OnUpload, signal?: AbortSignal, t: Transport = browser): Promise<void> {
   let at = upload.received
   let size = upload.partSize || 8 << 20
-  let failures = 0
+  const waits = patience(t, signal)
+  const recover = (error: unknown) => waits.recover(error, () => onProgress(at, 'waiting'))
   onProgress(at, 'sending')
-  /** Waits longer each time, up to half a minute, then asks how much arrived. */
-  const recover = async (error: unknown) => {
-    if (!passing(error)) throw error
-    onProgress(at, 'waiting')
-    await t.wait(Math.min(30_000, 1000 * 2 ** Math.min(failures++, 5)), signal)
-  }
+  /** Asks how much arrived. */
   const resync = async () => {
     for (;;) {
       try {
@@ -66,7 +75,7 @@ export async function sendParts(upload: ServerUpload, file: Blob, onProgress: On
       const res = await t.send(upload.id, from, file.slice(from, from + size), (loaded) => onProgress(from + Math.min(loaded, size, file.size - from), 'sending'), signal)
       if (res.status >= 200 && res.status < 300 && res.received !== undefined) {
         at = res.received
-        failures = 0
+        waits.reset()
       } else if (res.status === 409 && res.received !== undefined) {
         at = res.received
       } else if (res.status === 413 && size > SMALLEST) {
@@ -81,13 +90,19 @@ export async function sendParts(upload: ServerUpload, file: Blob, onProgress: On
       onProgress(at, 'sending')
     }
   }
+}
+
+/** Sends the rest of an upload and has it added to the library. Returns the book's id. */
+export async function sendParts(upload: ServerUpload, file: Blob, onProgress: OnUpload, signal?: AbortSignal, t: Transport = browser): Promise<string> {
+  await sendBytes(upload, file, onProgress, signal, t)
+  const waits = patience(t, signal)
   for (;;) {
     if (signal?.aborted) throw aborted()
     onProgress(file.size, 'adding')
     try {
       const { id } = await t.finish(upload.id, signal)
       if (id) return id
-    } catch (error) { await recover(error) }
+    } catch (error) { await waits.recover(error, () => onProgress(file.size, 'waiting')) }
   }
 }
 

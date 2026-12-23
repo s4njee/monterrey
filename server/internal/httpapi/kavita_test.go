@@ -155,8 +155,8 @@ func TestMoveFromKavita(t *testing.T) {
 
 	var books struct {
 		Items []struct {
-			ID, Title, Status string
-			Progression       float64
+			ID, Title string
+			State     struct{ Status string }
 		}
 	}
 	admin.json("GET", "/api/books", nil, 200, &books)
@@ -164,7 +164,7 @@ func TestMoveFromKavita(t *testing.T) {
 	status := map[string]string{}
 	for _, b := range books.Items {
 		word, _, _ := strings.Cut(b.Title, " ")
-		ids[word], status[word] = b.ID, b.Status
+		ids[word], status[word] = b.ID, b.State.Status
 	}
 	if status["Persuasion"] != "reading" || status["Sample"] != "finished" || status["Middlemarch"] != "want" {
 		t.Fatalf("states: %+v", books.Items)
@@ -218,8 +218,8 @@ func TestMoveFromKavita(t *testing.T) {
 				t.Errorf("%s: %d %s the second time", r.Name, n, what)
 			}
 		}
-		if r.To.User == 0 && !r.To.Skip && r.Name == "Ada" {
-			t.Errorf("%+v", r)
+		if r.To.User == 0 {
+			t.Errorf("%s isn't found again: %+v", r.Name, r)
 		}
 	}
 	if admin.json("GET", "/api/admin/users", nil, 200, &users); len(users) != 2 {

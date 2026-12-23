@@ -87,6 +87,8 @@ export type User = {
   disabled: boolean
   createdAt: number
   libraryIds: number[]
+  /** They haven't chosen a password yet (B11.7). */
+  invited?: boolean
 }
 
 export type BookSummary = {

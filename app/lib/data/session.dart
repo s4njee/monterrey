@@ -4,7 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show protected, setEquals;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -186,7 +186,7 @@ class Session extends ChangeNotifier {
         _deviceId = saved['deviceId'] as int?;
         deviceName = saved['deviceName'] as String?;
         if (_token != null && _userId != null) {
-          await _loadAccount();
+          await loadAccount();
           _setApi();
         }
       }
@@ -380,7 +380,7 @@ class Session extends ChangeNotifier {
       _token = result['token'] as String;
       _deviceId = (result['device'] as Json?)?['id'] as int?;
       deviceName = (result['device'] as Json?)?['name'] as String? ?? model;
-      await _loadAccount();
+      await loadAccount();
       await _persist();
       _setApi();
       notifyListeners();
@@ -518,7 +518,9 @@ class Session extends ChangeNotifier {
     if (api == client) await _expire();
   }
 
-  Future<void> _loadAccount() async {
+  /// Reads what this device keeps for [account].
+  @protected
+  Future<void> loadAccount() async {
     final key = account;
     _states = await local.states(key);
     await _refreshSync(key);
@@ -775,6 +777,65 @@ class Session extends ChangeNotifier {
     });
     await local.cacheBook(key, record);
     return record;
+  }
+
+  /// Takes in a book uploaded from this device as [id] (B11.3): what was read
+  /// and noted before it had a server goes with it, and [file] becomes its
+  /// download when the server's is the same.
+  Future<Book> adoptUpload(
+    String id,
+    File file, {
+    List<SyncRecord> notes = const [],
+    Json state = const {},
+    Map<String, String> settings = const {},
+  }) async {
+    final key = account;
+    final client = api;
+    if (client == null) throw const AppError('Sign in again.', status: 401);
+    final detail = await client.detail(id);
+    final before = await local.cachedBook(key, id);
+    final record = await _prepareDownload(detail, client);
+    final copy = local.download(key, record);
+    if (!downloads.has(key, record) && record.size == await file.length()) {
+      await copy.parent.create(recursive: true);
+      final temporary = await file.copy('${copy.path}.tmp');
+      await temporary.rename(copy.path);
+    }
+    if (downloads.has(key, record)) {
+      _downloaded.add(id);
+    } else if (before == null) {
+      // A record alone isn't a download.
+      await local.forgetDownload(key, record);
+    }
+    await local.transaction(() async {
+      for (final note in notes) {
+        await journal.enqueue(
+          key,
+          SyncRecord(note.kind, id, note.id, note.updatedAt, note.value),
+        );
+      }
+      // Unless this account has read it here since.
+      final read = state['progressUpdatedAt'] as int? ?? 0;
+      if (state['locator'] case final Json locator
+          when read > (_states[id]?['progressUpdatedAt'] as int? ?? 0)) {
+        await local.savePosition(
+          key,
+          id,
+          locator,
+          (state['totalProgression'] as num?)?.toDouble() ?? 0,
+          updatedAt: read,
+        );
+      }
+      for (final MapEntry(key: name, :value) in settings.entries) {
+        if (await local.setting(key, name) == null) {
+          await local.setSetting(key, name, value);
+        }
+      }
+    });
+    if (account == key) _states = await local.states(key);
+    await _queued(key);
+    notifyListeners();
+    return withLocalState(detail);
   }
 
   /// Downloads [book] and waits for it (the reader opens it once it's here).

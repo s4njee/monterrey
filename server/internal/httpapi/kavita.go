@@ -50,6 +50,8 @@ type movedReader struct {
 	Problem string `json:"problem,omitempty"`
 	// Invite is the path of the link where a new reader chooses a password.
 	Invite string `json:"invite,omitempty"`
+
+	user int64 // who they became
 }
 
 func (a *api) adminKavita(w http.ResponseWriter, r *http.Request) {
@@ -99,6 +101,13 @@ func (a *api) adminKavita(w http.ResponseWriter, r *http.Request) {
 		if err := m.move(ctx, data.Readers[i], out, req.Write); err != nil {
 			a.internal(w, r, err)
 			return
+		}
+		if req.Write {
+			// One at a time: if a later one fails, trying again finds this one.
+			if err := m.rememberMoved(ctx, out.Name, out.user); err != nil {
+				a.internal(w, r, err)
+				return
+			}
 		}
 	}
 	if req.Write {
@@ -152,12 +161,68 @@ func (a *api) newMove(ctx context.Context, data *kavita.Data) (*move, error) {
 	return m, nil
 }
 
-// readers says where each of Kavita's readers goes: where the admin chose, else to the
-// reader here of the same name, else to a new one.
+// movedKey is the setting that keeps who Kavita's readers became, by their names there in
+// lower case. A name can change on the way ("ben quill" is benquill here), and moving
+// again must find the same people.
+const movedKey = "kavita.readers"
+
+// movedTo is one of them. The time tells a deleted reader from a later one with their id.
+type movedTo struct {
+	User    int64 `json:"user"`
+	Created int64 `json:"created"`
+}
+
+func (m *move) moved(ctx context.Context) (map[string]movedTo, error) {
+	before := map[string]movedTo{}
+	saved, err := m.Store.Setting(ctx, movedKey)
+	if err != nil || saved == "" {
+		return before, err
+	}
+	return before, json.Unmarshal([]byte(saved), &before)
+}
+
+func (m *move) rememberMoved(ctx context.Context, name string, id int64) error {
+	before, err := m.moved(ctx)
+	if err != nil {
+		return err
+	}
+	users, err := m.Store.Users(ctx)
+	if err != nil {
+		return err
+	}
+	for _, u := range users {
+		if u.ID == id {
+			before[strings.ToLower(name)] = movedTo{u.ID, u.CreatedAt}
+		}
+	}
+	data, err := json.Marshal(before)
+	if err != nil {
+		return err
+	}
+	return m.Store.SetSettings(ctx, map[string]string{movedKey: string(data)})
+}
+
+// readers says where each of Kavita's readers goes: where the admin chose, else where they
+// went before, else to the reader here of the same name, else to a new one.
 func (m *move) readers(ctx context.Context, chosen map[string]moveReader) ([]*movedReader, error) {
 	users, err := m.Store.Users(ctx)
 	if err != nil {
 		return nil, err
+	}
+	before, err := m.moved(ctx)
+	if err != nil {
+		return nil, err
+	}
+	here := func(id int64) bool {
+		return slices.ContainsFunc(users, func(u store.User) bool { return u.ID == id })
+	}
+	went := map[string]int64{} // theirs already, whoever else has the name now
+	theirs := map[int64]bool{}
+	for _, k := range m.data.Readers {
+		b := before[strings.ToLower(k.Name)]
+		if slices.ContainsFunc(users, func(u store.User) bool { return u.ID == b.User && u.CreatedAt == b.Created }) {
+			went[k.Name], theirs[b.User] = b.User, true
+		}
 	}
 	out := []*movedReader{}
 	taken := []string{}
@@ -165,8 +230,9 @@ func (m *move) readers(ctx context.Context, chosen map[string]moveReader) ([]*mo
 	for _, k := range m.data.Readers {
 		to, ok := chosen[strconv.Itoa(k.ID)]
 		if !ok {
+			to.User = went[k.Name]
 			for _, u := range users {
-				if strings.EqualFold(u.Username, k.Name) {
+				if to.User == 0 && !theirs[u.ID] && strings.EqualFold(u.Username, k.Name) {
 					to.User = u.ID
 				}
 			}
@@ -182,7 +248,7 @@ func (m *move) readers(ctx context.Context, chosen map[string]moveReader) ([]*mo
 		case to.Skip:
 			continue
 		case to.User != 0:
-			if !slices.ContainsFunc(users, func(u store.User) bool { return u.ID == to.User }) {
+			if !here(to.User) {
 				r.Problem = "that reader is no longer here"
 			} else if other := used[to.User]; other != "" {
 				r.Problem = "two readers can't move to one; " + other + " goes there too"
@@ -250,6 +316,7 @@ func (m *move) move(ctx context.Context, k *kavita.Reader, out *movedReader, wri
 			return err
 		}
 	}
+	out.user = to
 	out.Adds, err = m.Store.ImportReading(ctx, to, *x, write)
 	return err
 }
@@ -559,7 +626,7 @@ func (a *api) join(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.ipLimit.Fail(ip)
-		writeError(w, http.StatusNotFound, "this invite has expired or was used already; ask for another")
+		writeError(w, http.StatusNotFound, "This invite has expired or was used already. Ask for another.")
 	}
 	hash := auth.HashSecret(req.Invite)
 	u, err := a.Store.Invited(r.Context(), hash)

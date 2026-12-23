@@ -35,6 +35,9 @@ is ignored, including audiobooks and CB7 comics. Since PDF support (backlog F1.1
 scores and other PDFs in these folders are indexed as books too. A book that is in both
 folders appears twice, once in each library.
 
+Plain text, Markdown and web pages are listed too, as books with chapters. So are MOBI, AZW3 and FB2
+books, when the server has Calibre: see [Kindle and FB2 books](#kindle-and-fb2-books).
+
 ## Server
 
 ### One-time setup
@@ -210,6 +213,28 @@ and VPS scripts build with English only.
 Without Docker, install Tesseract yourself. It's found in `PATH`, or set `MONTERREY_TESSERACT` to
 the program.
 
+### Kindle and FB2 books
+
+The server turns MOBI, AZW, AZW3, PRC and FB2 books into EPUBs with Calibre's `ebook-convert`. The
+original is never changed; the EPUBs are kept in `converted` in the data folder. Without Calibre, or
+when a book is protected by DRM, **Admin → Libraries** lists the book with the reason.
+
+The Docker image doesn't include Calibre, which is many times its size, and has no package manager
+to add it with. Convert those books yourself and keep the EPUB beside the original, or run the server
+without Docker on a machine with Calibre installed. It's found in `PATH`, or set
+`MONTERREY_EBOOK_CONVERT` to the program.
+
+### Moving from Kavita
+
+1. Add the folders Kavita uses as libraries here, and let them finish scanning. Books are matched by
+   their file paths.
+2. Stop Kavita and copy `kavita.db` from its config folder, so that the copy is complete.
+3. In **Admin → Move from Kavita**, choose the copy. It shows what matches, and where each reader
+   goes, before anything is written.
+4. Send each new reader their invite link. It works once, for 14 days; passwords can't be moved.
+
+Doing it again adds only what is new.
+
 ### Backups
 
 Everything worth keeping is in `./data/monterrey.db` (users, reading positions,
@@ -355,9 +380,9 @@ tools/deploy-pi.sh tunnel-logs   # cloudflared log
   `PI_DIR/tunnel.env` on the Pi, both readable only by their owner.
 
 **Limits of the free Cloudflare plan**
-- **Uploads:** one upload can be at most 100 MB. Larger web uploads (Admin → Upload) fail
-  with a message saying so. Copy big files onto the Pi instead, with `tools/deploy-pi.sh books`
-  or any file copy.
+- **Uploads:** one request can be at most 100 MB. Uploads go in smaller parts, so bigger books work,
+  up to the server's own limit of 512 MiB. For many big files, `tools/deploy-pi.sh books` or any file
+  copy onto the Pi is quicker.
 - **Reading and downloads:** these aren't affected. The reader fetches one comic page at a
   time, and downloads have no size limit.
 - **Cloudflare's terms:** they don't want the free plan used mainly for serving large amounts

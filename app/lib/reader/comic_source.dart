@@ -42,7 +42,7 @@ class ComicArchive {
       for (final entry in directory.fileHeaders) {
         final name = entry.filename.replaceAll('\\', '/');
         final type = ((entry.externalFileAttributes ?? 0) >> 16) & 0xf000;
-        if (_imageEntry(name) &&
+        if (isComicPage(name) &&
             (entry.versionMadeBy >> 8 != 3 || type == 0 || type == 0x8000)) {
           images[name] = entry;
         }
@@ -110,7 +110,9 @@ final _extension = RegExp(
   r'\.(jpe?g|png|gif|webp|avif|bmp)$',
   caseSensitive: false,
 );
-bool _imageEntry(String name) =>
+
+/// Whether an entry of an archive is a page, not a stray thumbnail.
+bool isComicPage(String name) =>
     _extension.hasMatch(name) &&
     !name.split('/').any((part) => part == '__MACOSX' || part.startsWith('.'));
 

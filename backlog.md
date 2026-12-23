@@ -38,8 +38,9 @@ account on someone else's server.
 |---|:---:|:---:|:---:|---|
 | EPUB, fixed-layout EPUB, PDF, CBZ, CBR | ✅ | ✅ | ✅ | |
 | CB7, CBT, folders of images | ✅ | ✅ | ✅ | |
-| MOBI, AZW3, FB2, TXT, Markdown | — | — | — | B11.4, B11.5 |
-| Open a file without a server | — | — | ✅ | B11.3 |
+| TXT, Markdown, web pages | ✅ through a server | ✅ | ✅ | |
+| MOBI, AZW3, FB2 | ◐ through a server with Calibre | ◐ needs Calibre, which the Docker image lacks | ✅ with Calibre | |
+| Open a file without a server | ✅ real devices not checked | — | ✅ | |
 | Themes, warmth, fonts, margins, spacing, presets | ✅ | ✅ | ✅ | B3.1 |
 | Custom page colours, theme by time of day | ✅ | ✅ | — | Desktop not checked (B3.8) |
 | Fonts an admin uploads for everyone | ◐ Android 11 and later; iOS not checked | ✅ | — | B3.9 |
@@ -64,7 +65,8 @@ account on someone else's server.
 | Free comics to keep, links to free manga | ✅ | ✅ | ◐ not seen in its window | B9.5, B9.7 |
 | Series pages, home shelves, filters | ✅ | ✅ | ✅ | |
 | Reading lists | ◐ no CBL import | ✅ | ✅ | |
-| Ratings, diary, statistics | ✅ | ✅ | ✅ | B11.8 |
+| Ratings, diary, statistics | ✅ | ✅ | ✅ | |
+| Reading history as a CSV | — | ✅ | ✅ | |
 | Editing metadata | — | ✅ admins | ◐ local books, one at a time | |
 | Read aloud | — | — | — | B15.5 |
 | Offline reading | ✅ | — | ✅ | B12.1 |
@@ -72,8 +74,8 @@ account on someone else's server.
 | OPDS catalogs from other servers | — | — | ✅ | B13.3 |
 
 **The server** has accounts, per-library access, sync, full-text search, OPDS, nightly backups,
-disk limits and, in uncommitted work, libraries set up in the browser and a published image
-workflow. It has no invites, single sign-on or resumable uploads.
+disk limits, uploads that resume, invites for readers moving from Kavita, libraries set up in the
+browser and a published image workflow. It has no single sign-on, and no invites for other readers.
 
 **Releases:** there is no release of any part yet. The public repository's last CI run
 (9 December) failed.
@@ -1177,42 +1179,70 @@ Uploaded books can only be deleted on the server's disk.
 **B11.1 — Uploads that resume (P0, M)** · was V1.5
 An upload is one request, so a dropped connection starts over and Cloudflare's 100 MB limit stops
 large comics.
-- [ ] Uploads go in parts, show overall progress, and continue after a dropped connection or a page
+- [x] Uploads go in parts, show overall progress, and continue after a dropped connection or a page
   reload. A finished file is checked and published as it is now.
+  *22 December 2026:* web and app. In Chromium, a 49 MB comic carried on after a dropped connection
+  and, by itself, after a page reload (`TestUploadInParts`). Not checked through a real tunnel.
 
 **B11.2 — Share to Cafe (P1, S)** · was F8.2, PR-20, TAB-20 · after B11.1
 - [ ] On iOS and Android, sharing or dropping an EPUB, PDF or comic uploads it and can download it
   at once. *(Admins only, until roles exist: B14.2.)*
+  *22 December 2026:* written, and covered by the app's tests. In an Android 16 emulator without a
+  server, a shared EPUB opened. Left: adding shared and dropped books to the library as an admin, on
+  an iPhone or iPad and an Android device.
 - [ ] A selected quote can be dragged into another app with its title and author.
+  *22 December 2026:* written, from the Quotes and Notes lists. Text selected on the page itself can't
+  be dragged. Left: dragging one on an iPad and an Android tablet.
 
 **B11.3 — Open a file in the app without a server (P1, L)** · New
 The app needs a server before it can show a book. The desktop doesn't.
-- [ ] **Open with Cafe** works for EPUB, PDF, CBZ and CBR from Files, email and browsers. First run
+- [x] **Open with Cafe** works for EPUB, PDF, CBZ and CBR from Files, email and browsers. First run
   offers **Open a book** beside connecting to a server.
-- [ ] These books keep their place, highlights and notes on the device, in their own shelf.
-- [ ] Signing in later offers to upload them and carries their notes over.
+  *22 December 2026:* in an Android 16 emulator, an EPUB and a CBR opened from Files, and were on the
+  shelf at their places after a restart. In an iPhone simulator, an EPUB handed to Cafe opened. Not
+  checked: email and browsers, a real device, and Android 7, for which it only builds.
+- [x] These books keep their place, highlights and notes on the device, in their own shelf.
+  *22 December 2026:* the app (`device_library_test.dart`). Pages, chapters and word counts match the
+  server's for the same books. A CBR is kept as a CBZ. Searching inside a PDF needs a server.
+- [x] Signing in later offers to upload them and carries their notes over.
+  *22 December 2026:* the app's own code sent two EPUBs, a CBR and a PDF to a temporary server, and the
+  place, highlight, bookmark and rating followed. Admins only.
 
 **B11.4 — MOBI, AZW3 and FB2 (P2, M)** · was F1.3, desktop CNV-2
-- [ ] With Calibre's `ebook-convert` installed, the server and the desktop turn them into EPUB and
+- [x] With Calibre's `ebook-convert` installed, the server and the desktop turn them into EPUB and
   keep the original. Without it, they explain the option. DRM-protected files are refused
   clearly.
+  *22 December 2026:* server and desktop, each with a real MOBI, AZW3 and FB2 and Calibre 7.6
+  (`TestOlderCalibreMakesEPUB2`, `converted.rs`). Ubuntu 24.04's Calibre can't make an EPUB 3, so it
+  makes an EPUB 2 there. The Docker image has no Calibre. Not tried with a DRM-protected book someone
+  bought.
 
 **B11.5 — Plain text, Markdown and web pages (P2, M)** · was desktop FMT-1
-- [ ] `.txt`, `.md` and `.html` files open as books with chapters, a place and the usual type
+- [x] `.txt`, `.md` and `.html` files open as books with chapters, a place and the usual type
   settings.
+  *22 December 2026:* server and desktop, from the same cases. One of each was uploaded and opened in
+  Chromium. The app reads them from a server.
 
 **B11.6 — Move from Calibre (P2, M)** · was F5.4, desktop MIG-1
-- [ ] A Calibre library's series, tags, ratings and covers come across on the first scan, on the
+- [x] A Calibre library's series, tags, ratings and covers come across on the first scan, on the
   server and the desktop.
+  *22 December 2026:* server and desktop, from the same cases
+  ([design/calibre-metadata.json](design/calibre-metadata.json)), and seen in Chromium. They're read
+  from each book's `metadata.opf`. Only made-up libraries were tried, not a real one.
 
 **B11.7 — Move from Kavita (P1, L)** · was SRV-28
-- [ ] Import readers, progress, Want to Read, collections, lists, ratings and notes, matched by
+- [x] Import readers, progress, Want to Read, collections, lists, ratings and notes, matched by
   file path, from Kavita's API or a copy of its database.
-- [ ] A dry run shows what matches before anything is written. Running it twice changes nothing
+  *22 December 2026:* from a copy of its database, in Admin (`TestMoveFromKavita`). The test's database
+  is made up from Kavita's schema; no real Kavita's was tried.
+- [x] A dry run shows what matches before anything is written. Running it twice changes nothing
   more. Readers get invite links, because passwords can't move.
+  *22 December 2026:* in Chromium, from the dry run to a reader joining by link. A used link is refused.
 
 **B11.8 — Your reading history (P2, S)** · New · after B10.8
-- [ ] Import and export finished books, ratings and dates as a Goodreads-style CSV.
+- [x] Import and export finished books, ratings and dates as a Goodreads-style CSV.
+  *22 December 2026:* web and desktop, under **Your reading** (`history.test.ts`). Tried in Chromium with
+  Cafe's own file; a Goodreads file is in the tests. The app has no import or export.
 
 ---
 

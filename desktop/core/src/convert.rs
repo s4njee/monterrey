@@ -166,13 +166,32 @@ fn text(path: &Path, fingerprint: &str, made: &Path) -> Result<(), String> {
 }
 
 fn calibre(program: &Path, path: &Path, tmp: &Path, made: &Path) -> Result<(), String> {
+    let (mut done, mut said) = run(program, path, tmp, made, &["--epub-version=3"])?;
+    if !done && said.contains("upgrade_to_epub3") {
+        // The last step fails for every book in Calibre 7.6 on Python 3.12, which is
+        // what Ubuntu 24.04 has. An EPUB 2 reads as well.
+        (done, said) = run(program, path, tmp, made, &[])?;
+    }
+    if done {
+        return Ok(());
+    }
+    if said.contains("DRMError") {
+        return Err(PROTECTED.into());
+    }
+    let last = said.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("it gave no reason");
+    Err(format!("Calibre couldn’t convert the book: {last}"))
+}
+
+/// Runs Calibre once: whether it made the book, and what it said.
+fn run(program: &Path, path: &Path, tmp: &Path, made: &Path, options: &[&str]) -> Result<(bool, String), String> {
     let log = tmp.join("log");
     let said = File::create(&log).map_err(|e| e.to_string())?;
     let mut command = Command::new(program);
     command
         .arg(path) // absolute, so it can't be taken for an option
         .arg(made)
-        .args(["--epub-version=3", "--no-default-epub-cover"])
+        .arg("--no-default-epub-cover")
+        .args(options)
         .current_dir(tmp)
         .env("CALIBRE_CONFIG_DIRECTORY", tmp.join("config"))
         .env("CALIBRE_TEMP_DIR", tmp)
@@ -198,15 +217,9 @@ fn calibre(program: &Path, path: &Path, tmp: &Path, made: &Path) -> Result<(), S
             Err(e) => return Err(e.to_string()),
         }
     };
-    if status.success() && fs::metadata(made).is_ok_and(|m| m.len() > 0) {
-        return Ok(());
-    }
+    let made = status.success() && fs::metadata(made).is_ok_and(|m| m.len() > 0);
     let said = fs::read(&log).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-    if said.contains("DRMError") {
-        return Err(PROTECTED.into());
-    }
-    let last = said.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("it gave no reason");
-    Err(format!("Calibre couldn’t convert the book: {last}"))
+    Ok((made, said))
 }
 
 /// Refuses a Kindle or FB2 file that can't be converted, without running anything.

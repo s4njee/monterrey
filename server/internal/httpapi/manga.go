@@ -208,8 +208,12 @@ func (a *api) freeComics(w http.ResponseWriter, r *http.Request) {
 			out.Followed, seen = true, follows[i].Seen
 		}
 		files := []string{}
-		for _, item := range items {
+		// How the downloads stand is read before the books are: one that ends in between
+		// shows as its book, not as a comic nobody asked for.
+		states := make([]comicState, len(items))
+		for i, item := range items {
 			files = append(files, item.File)
+			states[i].state, states[i].problem = a.fetches.state(item.ID)
 		}
 		var have map[string]string
 		if writable {
@@ -218,13 +222,13 @@ func (a *api) freeComics(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		for _, item := range items {
+		for i, item := range items {
 			c := freeComic{
 				ID: item.ID, Title: item.Title, Author: item.Author, Year: item.Year, Number: item.Number, Page: item.Page,
 				Size: item.Size, BookID: have[item.File],
 			}
 			if c.BookID == "" {
-				c.State, c.Error = a.fetches.state(item.ID)
+				c.State, c.Error = states[i].state, states[i].problem
 				c.New = out.Followed && item.Number > seen
 			}
 			out.Items = append(out.Items, c)
@@ -279,6 +283,8 @@ type comicFetches struct {
 }
 
 const maxComicFetches = 3
+
+type comicState struct{ state, problem string }
 
 func (f *comicFetches) state(id string) (state, problem string) {
 	f.mu.Lock()
