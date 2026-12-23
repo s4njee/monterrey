@@ -246,7 +246,12 @@ impl FreeComics {
     }
 
     pub(crate) fn listing(&self, store: &Store) -> Response {
-        let arrived = std::mem::take(&mut lock(&self.jobs).arrived);
+        // One look at the jobs: a download that ends after it shows as downloading until the
+        // next listing, not as a comic that was never asked for.
+        let (arrived, running, failed) = {
+            let mut jobs = lock(&self.jobs);
+            (std::mem::take(&mut jobs.arrived), jobs.running.clone(), jobs.failed.clone())
+        };
         for path in arrived {
             let _ = register(store, &path);
         }
@@ -262,7 +267,6 @@ impl FreeComics {
             .iter()
             .map(|shelf| {
                 let (items, unavailable) = self.items(shelf);
-                let jobs = lock(&self.jobs);
                 let seen = follows.iter().find(|f| f.id == shelf.id).map(|f| f.seen);
                 let mut items: Vec<Value> = items
                     .iter()
@@ -281,9 +285,9 @@ impl FreeComics {
                         }
                         if let Some(id) = book {
                             card["bookId"] = json!(id);
-                        } else if jobs.running.contains(&item.id) {
+                        } else if running.contains(&item.id) {
                             card["state"] = json!("downloading");
-                        } else if let Some(error) = jobs.failed.get(&item.id) {
+                        } else if let Some(error) = failed.get(&item.id) {
                             card["state"] = json!("failed");
                             card["error"] = json!(error);
                         }
@@ -666,6 +670,26 @@ mod tests {
         let shelves = body(&down.listing(&store))["shelves"].clone();
         assert_eq!((&shelves[0]["unavailable"], &shelves[0]["followed"]), (&json!(true), &json!(true)));
         assert!(!shelves[1]["items"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_download_that_ends_during_a_listing_still_shows_as_downloading() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = Store::open(tmp.path().join("data"), tmp.path().join("cache"));
+        let files = Files::default();
+        index(&files, 1);
+        let jobs: Arc<Mutex<Jobs>> = Arc::default();
+        let (site, during) = (site(&files).fetch, jobs.clone());
+        let mut comics = FreeComics::with(Arc::new(move |url: &str| {
+            // The listing asks for the episodes after it has looked for arrived files.
+            lock(&during).running.clear();
+            site(url)
+        }));
+        comics.jobs = jobs;
+        lock(&comics.jobs).running.insert("pepper-and-carrot-1".into());
+        let card = body(&comics.listing(&store))["shelves"][0]["items"][0].clone();
+        assert_eq!(card["state"], "downloading", "{card}");
+        assert!(lock(&comics.jobs).running.is_empty(), "it ended during the listing");
     }
 
     #[test]
