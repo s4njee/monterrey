@@ -1443,7 +1443,10 @@ against the vulnerability database, which cloud threads can't reach. npm's audit
 
 **B14.10 — Private shelves (P2, S)** · New
 - [ ] The app can ask for Face ID, a fingerprint or a PIN to open.
-- [ ] A reader can hide books or a library from home, search and history until unlocked.
+  - 2026-12-23: built, under **Settings → Privacy**, with the device's own passcode as the PIN. Still
+    to do: trying it on a real iPhone or iPad and an Android device.
+- [x] A reader can hide books or a library from home, search and history until unlocked (2026-12-23),
+  with a PIN that works on the web, the desktop and the app. Script tokens and OPDS never list them.
 
 **B14.11 — Libraries set up like Kavita's (P1, M)** · New
 - [x] An admin adds as many libraries as they like, each with a name, a kind and one or more

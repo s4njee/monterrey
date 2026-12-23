@@ -9,10 +9,12 @@ import 'package:material_ui/material_ui.dart';
 import 'data/device_library.dart';
 import 'data/incoming_files.dart';
 import 'data/local_library.dart';
+import 'data/device_lock.dart';
 import 'data/session.dart';
 import 'pages/common.dart';
 import 'pages/connect_page.dart';
 import 'pages/library_page.dart';
+import 'pages/lock_screen.dart';
 import 'pages/open_books.dart';
 import 'theme/accent.dart';
 import 'theme/paper_theme.dart';
@@ -27,9 +29,10 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // The unrar package names UnRAR's licence without including it.
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(const [
-      'UnRAR',
-    ], await rootBundle.loadString('vendor/unrar/third_party/unrar/license.txt'));
+    yield LicenseEntryWithLineBreaks(
+      const ['UnRAR'],
+      await rootBundle.loadString('vendor/unrar/third_party/unrar/license.txt'),
+    );
   });
   runApp(const ProviderScope(child: _Launch()));
 }
@@ -138,6 +141,7 @@ class _MonterreyAppState extends State<_MonterreyApp>
   }
 
   Future<void> _start() async {
+    await _session.appLock.load();
     await _session.initialize();
     if (!mounted) return;
     await _files.listen((files) {
@@ -159,8 +163,22 @@ class _MonterreyAppState extends State<_MonterreyApp>
     await takeIncoming(navigator.context, _device, _session, files);
   }
 
+  /// When the app went out of sight, by a clock that nobody can set back.
+  final _away = Stopwatch();
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _away
+        ..reset()
+        ..start();
+    } else if (state == AppLifecycleState.resumed && _away.isRunning) {
+      _away.stop();
+      if (_away.elapsed >= lockAfter) {
+        _session.appLock.lock();
+        unawaited(_session.private.lock());
+      }
+    }
     if (state == AppLifecycleState.resumed ||
         state == AppLifecycleState.paused) {
       unawaited(_session.syncNow());
@@ -206,6 +224,7 @@ class _MonterreyAppState extends State<_MonterreyApp>
           ? Duration.zero
           : PaperMotion.themeCrossfade,
       routerConfig: _router,
+      builder: (_, child) => LockScreen(lock: _session.appLock, child: child!),
     ),
   );
 }

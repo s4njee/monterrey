@@ -290,6 +290,9 @@ Every setting is an environment variable, described in [.env.example](.env.examp
 - **Signing in:** a password, with a code from an authenticator app if you like, or an OpenID Connect
   provider such as Authentik, Authelia, Keycloak or Pocket ID
   ([how](deploy.md#single-sign-on)).
+- **Private shelves:** any reader can choose a PIN and keep books or libraries out of home, search,
+  history and statistics on all their devices [until they unlock them](deploy.md#private-shelves). The
+  app can also ask for Face ID, a fingerprint or the device's passcode before it opens.
 - **Uploads:** set `MONTERREY_UPLOADS_DIR=/data/uploads` to drop EPUB, PDF and comic files into
   Admin, or into **Account** for readers who may add books, up to 512 MiB each. They go in parts, and carry on after a dropped connection or a page
   reload. Duplicates are refused by fingerprint.

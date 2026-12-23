@@ -12,6 +12,7 @@ import 'choose_books.dart';
 import 'common.dart';
 import 'download_widgets.dart';
 import 'manga_page.dart';
+import 'private_page.dart';
 import 'words_page.dart';
 import '../build_info.dart';
 
@@ -50,15 +51,21 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _error;
   bool _busy = false;
 
+  /// Private books, whose titles aren't shown in the queue while locked.
+  Set<String> _hidden = const {};
+
   @override
   void initState() {
     super.initState();
+    unawaited(_findHidden());
     widget.session.downloads.completed.addListener(_refreshDownloads);
+    widget.session.private.addListener(_refreshDownloads);
   }
 
   @override
   void dispose() {
     widget.session.downloads.completed.removeListener(_refreshDownloads);
+    widget.session.private.removeListener(_refreshDownloads);
     super.dispose();
   }
 
@@ -165,7 +172,13 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _findHidden() async {
+    final hidden = await widget.session.hiddenIds();
+    if (mounted) setState(() => _hidden = hidden);
+  }
+
   void _refreshDownloads() {
+    unawaited(_findHidden());
     final books = widget.session.offlineBooks();
     setState(() {
       _books = books;
@@ -324,6 +337,17 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.visibility_off_outlined),
+              title: const Text('Privacy'),
+              subtitle: const Text('Private shelves, and locking the app'),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => PrivatePage(session: session),
+                ),
+              ),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
               title: const Text('Appearance'),
               trailing: DropdownButton<ThemeMode>(
                 value: session.theme,
@@ -445,14 +469,15 @@ class _SettingsPageState extends State<SettingsPage> {
                             for (final item in session.downloads.items(
                               session.account,
                             ))
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: DownloadControls(
-                                  session: session,
-                                  item: item,
-                                  showTitle: true,
+                              if (!_hidden.contains(item.bookId))
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: DownloadControls(
+                                    session: session,
+                                    item: item,
+                                    showTitle: true,
+                                  ),
                                 ),
-                              ),
                           ],
                         ),
                       ),
