@@ -19,6 +19,8 @@ import 'device_name.dart';
 import 'dictionaries.dart';
 import 'download_policy.dart';
 import 'downloads.dart';
+import 'filters.dart';
+import 'keep_ready.dart';
 import 'local_library.dart';
 import 'models.dart';
 import 'personal.dart';
@@ -412,7 +414,15 @@ class Session extends ChangeNotifier {
       api: client,
       journal: journal,
       deviceId: _deviceId,
-      onChanged: () => _refreshSync(key),
+      onChanged: () async {
+        await _refreshSync(key);
+        // New volumes, and books finished on another device.
+        final last = _readyAt;
+        if (last == null ||
+            clock().difference(last).abs() >= const Duration(minutes: 15)) {
+          unawaited(keepReady());
+        }
+      },
     )..schedule(Duration.zero);
     unawaited(syncReading());
     unawaited(ServerFonts.instance.sync(client));
@@ -585,6 +595,14 @@ class Session extends ChangeNotifier {
         TapZones.sides;
     keepWords = await local.setting(key, 'keepWords') == 'true';
     downloadsNext = await local.setting(key, 'downloadsNext') != 'false';
+    _ready = {
+      for (final json in await _savedList(key, 'keepReady'))
+        ?ReadySource.fromJson(json as Json),
+    };
+    _notReady = {
+      for (final id in await _savedList(key, 'keepReady.not')) id as String,
+    };
+    _readyAt = null;
     final order = await local.setting(key, 'collectionOrder');
     collectionOrder = order == null
         ? const []
@@ -611,6 +629,7 @@ class Session extends ChangeNotifier {
               notifyListeners();
               // A new download may take the total over the storage limit.
               if (more) unawaited(keepUnderLimit().catchError((Object _) => 0));
+              unawaited(keepReady());
             }
           })
           .catchError((Object _) {}),
@@ -887,6 +906,7 @@ class Session extends ChangeNotifier {
     final key = account;
     final client = api;
     if (client == null) throw const AppError('Sign in to download this book.');
+    if (!wifiOnly && _notReady.remove(book.id)) await _saveNotReady(key);
     if (downloads.has(key, book)) return;
     final record = await _prepareDownload(book, client);
     await downloads.queue(
@@ -987,6 +1007,173 @@ class Session extends ChangeNotifier {
     await queueDownload(next, wifiOnly: true);
   }
 
+  Set<ReadySource> _ready = {};
+
+  /// Books taken off this device by hand: they aren't brought back by themselves.
+  Set<String> _notReady = {};
+  DateTime? _readyAt;
+  Future<void>? _readying;
+  bool _readyAgain = false;
+
+  /// What has its next few books kept ready on this device (B12.4).
+  List<ReadySource> get readySources => [..._ready];
+  bool keepsReady(ReadySource source) => _ready.contains(source);
+
+  Future<void> setKeepsReady(ReadySource source, bool keep) async {
+    final key = account;
+    if (keep) {
+      _ready.add(source);
+      // Asked for anew, so books removed before may come back.
+      _notReady.clear();
+      await _saveNotReady(key);
+    } else {
+      _ready.remove(source);
+    }
+    notifyListeners();
+    await _saveReady(key);
+    if (keep) await keepReady();
+  }
+
+  Future<List<dynamic>> _savedList(String key, String name) async {
+    try {
+      return jsonDecode(await local.setting(key, name) ?? '[]') as List;
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  Future<void> _saveReady(String key) => local.setSetting(
+    key,
+    'keepReady',
+    jsonEncode([for (final source in _ready) source.json]),
+  );
+
+  Future<void> _saveNotReady(String key) =>
+      local.setSetting(key, 'keepReady.not', jsonEncode([..._notReady]));
+
+  Future<void> _notReadyAgain(String bookId) async {
+    if (_ready.isNotEmpty && _notReady.add(bookId)) {
+      await _saveNotReady(account);
+    }
+  }
+
+  /// Queues the next few books of everything kept ready, to come down on Wi-Fi
+  /// (B12.4). What doesn't fit the storage limit waits until there's room.
+  Future<void> keepReady() {
+    if (_ready.isEmpty || api == null) return Future.value();
+    if (_readying case final running?) {
+      _readyAgain = true;
+      return running;
+    }
+    return _readying = () async {
+      do {
+        _readyAgain = false;
+        await _keepReady();
+      } while (_readyAgain);
+    }().whenComplete(() => _readying = null);
+  }
+
+  Future<void> _keepReady() async {
+    final client = api;
+    final key = account;
+    if (client == null) return;
+    bool current() => api == client && account == key;
+    try {
+      // Finished downloads make room by themselves, so only the rest count.
+      var used = 0;
+      final counted = <String>{};
+      void count(Book book) {
+        if (counted.add(book.id)) used += book.size;
+      }
+
+      for (final book in await offlineBooks()) {
+        if (book.status != 'finished') count(book);
+      }
+      for (final item in downloads.items(key)) {
+        final queued = await local.cachedBook(key, item.bookId);
+        if (queued != null) count(queued);
+      }
+      for (final source in [..._ready]) {
+        final List<Book> books;
+        try {
+          books = await _readyBooks(source, client);
+        } on AppError catch (error) {
+          if (error.status != 404) rethrow;
+          // The series or list has gone.
+          if (!current()) return;
+          _ready.remove(source);
+          await _saveReady(key);
+          notifyListeners();
+          continue;
+        }
+        for (final book in booksToKeepReady(books, source.kind)) {
+          if (!current()) return;
+          if (!_ready.contains(source)) break;
+          if (downloaded(book) ||
+              _notReady.contains(book.id) ||
+              downloads.item(key, book) != null) {
+            continue;
+          }
+          final detail = book.size > 0 ? book : await client.detail(book.id);
+          if (storageLimit > 0 && used + detail.size > storageLimit) break;
+          await queueDownload(detail, wifiOnly: true);
+          count(detail);
+        }
+      }
+      if (current()) _readyAt = clock();
+    } on AppError {
+      // Without the server, the next sync tries again.
+      if (current()) _readyAt = null;
+    }
+  }
+
+  /// [source]'s books in the order they're read, as they stand here.
+  Future<List<Book>> _readyBooks(
+    ReadySource source,
+    MonterreyApi client,
+  ) async {
+    final books = switch (source.kind) {
+      ReadyKind.series => (await client.seriesDetail(source.id)).items,
+      ReadyKind.list => [
+        for (final entry in (await client.list(source.id)).items) ?entry.book,
+      ],
+      ReadyKind.collection => [...?collections()[source.id]]..sort(bySeries),
+      ReadyKind.shelf => await _shelfBooks(source.id, client),
+    };
+    return [for (final book in books) withLocalState(book)];
+  }
+
+  /// A shelf's books, series by series unless it has an order of its own that
+  /// doesn't change as books are read.
+  Future<List<Book>> _shelfBooks(String query, MonterreyApi client) async {
+    final shelf = ShelfChoice.fromQuery(query);
+    final books = <Book>[];
+    String? cursor;
+    for (var page = 0; page < 5; page++) {
+      final response = await client.books(
+        filters: shelf.filters,
+        status: shelf.status.isEmpty ? null : shelf.status,
+        library: shelf.library,
+        query: shelf.search.isEmpty ? null : shelf.search,
+        decade: shelf.decade,
+        year: shelf.year,
+        sort: switch (shelf.sort) {
+          final sort? when {'title', 'author', 'published'}.contains(sort) =>
+            sort,
+          _ => 'grouped',
+        },
+        cursor: cursor,
+      );
+      books.addAll([
+        for (final json in (response['items'] as List? ?? []).cast<Json>())
+          Book(json),
+      ]);
+      cursor = response['nextCursor'] as String?;
+      if (cursor == null || cursor.isEmpty) break;
+    }
+    return books;
+  }
+
   /// A reading list, kept for reading offline.
   Future<ReadingList> readingList(String id) async {
     final key = account;
@@ -1052,8 +1239,10 @@ class Session extends ChangeNotifier {
     return downloads.resume(item.taskId, client);
   }
 
-  Future<void> cancelDownload(DownloadItem item) =>
-      downloads.cancel(item.taskId);
+  Future<void> cancelDownload(DownloadItem item) async {
+    await _notReadyAgain(item.bookId);
+    await downloads.cancel(item.taskId);
+  }
 
   /// "Download next 3 in series": queues the next books after [book] in its
   /// series that aren't finished or here already. Returns how many were queued.
@@ -1189,6 +1378,7 @@ class Session extends ChangeNotifier {
     await local.setSetting(account, 'storageLimit', '$bytes');
     notifyListeners();
     await keepUnderLimit();
+    unawaited(keepReady());
   }
 
   /// Deletes downloaded finished books, oldest finished first, until the
@@ -1211,6 +1401,9 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> removeDownload(Book book) async {
+    if (withLocalState(book).status != 'finished') {
+      await _notReadyAgain(book.id);
+    }
     await downloads.remove(account, book);
     _downloaded.remove(book.id);
     notifyListeners();
@@ -1318,6 +1511,7 @@ class Session extends ChangeNotifier {
       _updateLocalState(key, book.id, {'status': status});
     }
     await _queued(key);
+    unawaited(keepReady());
   }
 
   /// The reader's rating (0 for none) and private review of a book (B10.8).
@@ -1782,11 +1976,19 @@ class Session extends ChangeNotifier {
   /// Renames a collection; one called [to] already takes its books in.
   Future<void> renameCollection(String name, String to) async {
     await _online((client) => client.renameCollection(name, to));
+    final kept = ReadySource(ReadyKind.collection, name, name);
+    if (_ready.remove(kept)) {
+      _ready.add(ReadySource(ReadyKind.collection, to, to));
+      await _saveReady(account);
+    }
     await refreshCollectionOrder();
   }
 
   Future<void> deleteCollection(String name) async {
     await _online((client) => client.deleteCollection(name));
+    if (_ready.remove(ReadySource(ReadyKind.collection, name, name))) {
+      await _saveReady(account);
+    }
     await refreshCollectionOrder();
   }
 

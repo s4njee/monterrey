@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
+import '../data/keep_ready.dart';
 import '../data/models.dart';
 import '../data/personal.dart';
 import '../data/session.dart';
@@ -13,6 +14,7 @@ import '../ui/paper_widgets.dart';
 import 'book_page.dart';
 import 'choose_books.dart';
 import 'common.dart';
+import 'download_widgets.dart';
 import 'reader_page.dart';
 
 /// The order a list's books are read in, for what comes after one (B10.2).
@@ -427,6 +429,15 @@ class _ListPageState extends State<ListPage> {
                           label: 'Download all',
                           onPressed: () =>
                               unawaited(downloadBooks(context, session, books)),
+                        ),
+                      if (session.authenticated && books.isNotEmpty)
+                        KeepReadyChip(
+                          session: session,
+                          source: ReadySource(
+                            ReadyKind.list,
+                            list.id,
+                            list.name,
+                          ),
                         ),
                     ],
                   ),

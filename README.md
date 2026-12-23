@@ -158,7 +158,8 @@ you leave home and back when you return.
 
 Downloads queue with progress, pause and resume, carry on in the background, and pick up after a
 restart. Set a storage limit: finished books go first, and books you're still reading are never
-removed.
+removed. In the app, **Keep the next few ready** on a series, reading list, collection or shelf
+downloads its next three unread books on Wi-Fi as you finish others.
 
 ### Open a book without a server
 

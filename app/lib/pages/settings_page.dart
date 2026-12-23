@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/keep_ready.dart';
 import '../data/models.dart';
 import '../data/session.dart';
 import '../theme/accent.dart';
@@ -433,6 +434,26 @@ class _SettingsPageState extends State<SettingsPage> {
                         onChanged: (value) =>
                             unawaited(session.setDownloadsNext(value)),
                       ),
+                      if (session.readySources.isNotEmpty)
+                        const ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('Kept ready'),
+                          subtitle: Text(
+                            'Their next $readyCount unread books come down on '
+                            'Wi-Fi as you finish others.',
+                          ),
+                        ),
+                      for (final source in session.readySources)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(source.name),
+                          trailing: IconButton(
+                            tooltip: 'Stop keeping ${source.name} ready',
+                            icon: const Icon(Icons.close),
+                            onPressed: () =>
+                                unawaited(session.setKeepsReady(source, false)),
+                          ),
+                        ),
                       ListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Storage limit'),

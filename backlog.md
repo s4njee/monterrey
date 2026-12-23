@@ -1293,8 +1293,11 @@ The app needs a server before it can show a book. The desktop doesn't.
 
 **B12.4 — Books that download themselves (P1, S)** · New
 The app can download the next three in a series when asked.
-- [ ] **Keep the next few ready** downloads unread volumes of a series, list or shelf on Wi-Fi as
+- [x] **Keep the next few ready** downloads unread volumes of a series, list or shelf on Wi-Fi as
   you finish others, within the storage limit.
+  *23 December 2026:* in the app, on a series, a reading list, a collection and an opened shelf, three
+  books each (`keep_ready_test.dart`). A book removed by hand stays off the device. Not tried on a phone
+  or tablet yet.
 
 **B12.5 — More than one server (P2, M)** · was F8.3
 - [ ] The app and desktop sign in to several servers. Each keeps its own downloads and unsent

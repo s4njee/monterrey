@@ -24,6 +24,9 @@ address and sign in. The Android emulator uses `10.0.2.2` for a server on the ho
   resume or cancel them in Book Detail or Settings. Book Detail also offers **Download next
   3 in series**; Settings has a storage limit (only finished books are removed, oldest first)
   and **Remove finished books**.
+- **Keep the next few ready** on a series, reading list, collection or opened shelf keeps its
+  next three unread books on the device. They wait for Wi-Fi and stop at the storage limit. A
+  book you remove yourself doesn't come back. Settings lists what's kept ready.
 - Tap the middle of a page to show the reader controls. Use the scrubber or Contents
   to jump, and **Aa** for appearance and text size. The comic settings also include
   page layout and reading direction.
