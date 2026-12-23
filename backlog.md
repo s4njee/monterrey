@@ -51,9 +51,9 @@ account on someone else's server.
 | PDF page fit, dark pages, cropped margins | ✅ | ✅ | ◐ not checked | B6.2 |
 | PDF as flowing text | ✅ | ✅ | ◐ not checked | |
 | Text from scanned PDFs | ✅ | ✅ an admin starts it | — | |
-| Bookmarks and page notes | ✅ synced | — | ◐ this device only | B4.2 |
-| Footnotes in place, Back after a jump, image viewer | ✅ | — | — | B4.1 |
-| Printed page numbers | ✅ | — | — | B4.1 |
+| Bookmarks and page notes, synced | ✅ | ✅ | ✅ | |
+| Footnotes in place, Back after a jump, image viewer | ✅ | ✅ | ✅ | |
+| Printed page numbers | ✅ | ✅ | ✅ | |
 | Installed dictionaries, translate, words you looked up | ✅ iOS menu not checked | ✅ | ◐ words stay on this computer | B4.6 |
 | Search in EPUBs and PDFs | ✅ | ✅ | ✅ | |
 | Notes from every book on one page | ✅ | — | — | B7.1 |
@@ -467,19 +467,40 @@ Slide and None work for comics and Android PDFs. EPUBs always turn at once in th
 
 **B4.1 — The app's reading tools on the web and desktop (P0, M)** · was SRV-14, R4.3, R4.4, A1.5, PAR-4
 The shared reader still jumps away for a footnote, with no way back.
-- [ ] Footnotes and endnotes open over the page, with **Go to note**.
-- [ ] After any jump, a Back pill returns to where you were, across several jumps.
-- [ ] Printed page numbers show for EPUBs and PDFs that have them, and Go to page uses them.
-- [ ] A click on a picture opens it full screen with zoom.
-- [ ] The rules run from test cases shared with the app, as spreads and look-up already do.
+- [x] Footnotes and endnotes open over the page, with **Go to note**.
+  *23 December 2026:* web and desktop. All of B4.1 was tried in Chromium against a temporary
+  server (`web/e2e/reading-tools.mjs`) and in the desktop's window on Linux (WebKitGTK), with test
+  books from `make_fixtures.py`. Firefox, Safari, macOS and Windows were not tried.
+- [x] After any jump, a Back pill returns to where you were, across several jumps.
+  *23 December 2026:* web and desktop; Backspace does the same.
+- [x] Printed page numbers show for EPUBs and PDFs that have them, and Go to page uses them.
+  *23 December 2026:* web and desktop. The desktop's own EPUB reader now reads page lists from
+  EPUB 3 and EPUB 2 files (`desktop/core/src/epub.rs`).
+- [x] A click on a picture opens it full screen with zoom.
+  *23 December 2026:* web and desktop. Wheel, pinch, double-click, drag and the keyboard zoom and
+  move it; pinch wasn't tried on a touch screen.
+- [x] The rules run from test cases shared with the app, as spreads and look-up already do.
+  *23 December 2026:* [design/reading-tools.json](design/reading-tools.json), run by
+  `readingTools.test.ts` and `reading_tools_test.dart`.
 
 **B4.2 — Bookmarks and page notes everywhere (P0, M)** · was V1.6, R4.5, PAR-4, A1.5
 The server and app sync them. The web shows none, and the desktop keeps its own on one computer.
-- [ ] The web reader and the desktop add, name, list and remove bookmarks and page notes in every
+- [x] The web reader and the desktop add, name, list and remove bookmarks and page notes in every
   format, through the server's existing endpoint.
-- [ ] A marked page shows a corner sign on every client.
-- [ ] The desktop sends its existing bookmarks the first time it syncs. Those on books that are
+  *23 December 2026:* tried with an EPUB, a PDF and a comic in Chromium and in the desktop's
+  window, also after a restart; a fixed-layout EPUB in Chromium only. A new `GET
+  /api/books/{id}/marks` lists a book's marks. The app can name bookmarks too (tests only). Notes on
+  selected text in the desktop still stay on that computer (B7.6).
+- [x] A marked page shows a corner sign on every client.
+  *23 December 2026:* a ribbon for a bookmark and a slip for a page note, wherever on the screen
+  the mark is. In the app a comic was tried in a widget test; the EPUB page reports how much of it is
+  shown through a new script (`app/assets/reader/screen-span.js`), which has tests but was not tried
+  on a phone or tablet.
+- [x] The desktop sends its existing bookmarks the first time it syncs. Those on books that are
   only on this computer stay here.
+  *23 December 2026:* its page notes too, from the profile and from older backups
+  (`restored_server.rs`, `notes.rs`, `catalog_stories.rs`). Signing in was tried against a temporary
+  server: a bookmark went up and one from the web came down.
 
 **B4.3 — Printed page numbers in the app's EPUBs (P1, S)** · was PR-5
 - [x] Go to page is in Contents as well as the footer.
@@ -508,12 +529,18 @@ The server and app sync them. The web shows none, and the desktop keeps its own 
 
 **B4.4 — Contents that shows where you are (P1, S)** · was R4.6
 The shared web contents already nests sections and marks the current one.
-- [ ] In the app, sections nest under their chapter and each shows its page number.
-- [ ] Each chapter shows its length or time to read on every client.
+- [x] In the app, sections nest under their chapter and each shows its page number.
+  *23 December 2026:* by the number a PDF prints; EPUB sections give the app's own page number.
+  Widget tests and their pictures only, not a device.
+- [x] Each chapter shows its length or time to read on every client.
+  *23 December 2026:* minutes at your reading speed, or pages in comics, PDFs and fixed layouts.
 
 **B4.5 — Choose what the footer says (P2, S)** · was R4.2, PR-17
-- [ ] A tap switches between page, minutes left in the chapter, time left in the book, percentage
+- [x] A tap switches between page, minutes left in the chapter, time left in the book, percentage
   and nothing. The choice is remembered.
+  *23 December 2026:* every client, each device keeping its own choice. The right of the footer
+  switches; the page number on the left still opens Go to page. Tried in Chromium; the app has a
+  widget test (`reader_page_test.dart`).
 
 **B4.6 — Dictionary and translation (P1, M)** · was R4.7, F6.2, PAR-5, desktop DICT-1 · partly new
 Without a dictionary installed, iOS shows its own, macOS opens Dictionary, and other devices open
