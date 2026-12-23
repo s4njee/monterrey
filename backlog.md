@@ -1524,6 +1524,8 @@ Covers are decoded at full size in the grid.
 **B16.8 — Settings feel instant (P1, S)** · was MINI-8, R8.2
 - [ ] Size, theme and margin changes show within 150 ms, even in a long novel. Slower ones show
   quiet progress.
+  *23 December 2026:* in the app, only the latest of several quick changes to an EPUB is laid out, and
+  one that takes over 300 ms shows a thin line at the top. Still to do: the 150 ms on a device.
 
 **B16.9 — Quiet while you read (P1, M)** · was MINI-13, MINI-14, MINI-15, R8.3
 Sync asks the server every 30 seconds.

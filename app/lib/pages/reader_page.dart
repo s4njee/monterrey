@@ -44,6 +44,7 @@ import '../reader/page_mouse.dart';
 import '../reader/tap_zones.dart';
 import '../theme/paper_theme.dart';
 import '../ui/mark_corner.dart';
+import '../ui/slow_work.dart';
 import 'common.dart';
 import 'book_search_sheet.dart';
 import 'highlight_editor.dart';
@@ -740,14 +741,21 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     unawaited(SystemChrome.setEnabledSystemUIMode(mode));
   }
 
+  /// A change of settings that a long chapter takes a while over (B16.8).
+  final _applying = SlowWork();
+
   void _applyPreferences() {
     _refreshHighlights();
     _appliedReading = session.readingNow;
     _appliedBold = _boldText;
     if (_engine case final EpubEngine engine) engine.boldText = _appliedBold!;
+    final engine = _engine;
+    if (engine == null) return;
     unawaited(
-      _engine
-          ?.preferences(_readerColors, session.readingNow, _textScale)
+      _applying
+          .watch(
+            engine.preferences(_readerColors, session.readingNow, _textScale),
+          )
           .catchError((Object _) {
             if (mounted) {
               setState(() => _notice = 'Could not apply the reading settings.');
@@ -1156,6 +1164,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     session.syncUpdates.removeListener(_refreshHighlights);
     session.readingMarksUpdates.removeListener(_refreshBookmarks);
     session.removeListener(_sessionChanged);
+    _applying.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _backTimer?.cancel();
     FocusManager.instance.removeListener(_listShortcuts);
@@ -2115,6 +2124,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         ),
                 ),
               ),
+            Positioned(
+              top: inset.top,
+              left: 0,
+              right: 0,
+              child: SlowWorkLine(work: _applying),
+            ),
             // Warmth: an amber wash over the page (pointer events pass through).
             if (here.isNotEmpty && engine != null && failure == null)
               Positioned(
