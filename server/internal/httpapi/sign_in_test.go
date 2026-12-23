@@ -189,7 +189,7 @@ func newFakeProvider(t *testing.T) *fakeProvider {
 		if q.Get("client_id") != "cafe" || q.Get("code_challenge_method") != "S256" || !strings.Contains(q.Get("scope"), "openid") {
 			t.Errorf("authorize: %v", q)
 		}
-		http.Redirect(w, r, q.Get("redirect_uri")+"?"+back.Encode(), 302)
+		http.Redirect(w, r, q.Get("redirect_uri")+"?"+back.Encode(), http.StatusFound)
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
 		id, secret, basic := r.BasicAuth()
