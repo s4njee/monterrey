@@ -154,7 +154,8 @@ choose what it says: pages left, time left in the chapter or the book, the perce
 Your place, shelves, highlights, notes and collections stay in step between devices. If another
 device has read further, Cafe asks whether to **jump there or stay**. At home, the app finds your
 server on the Wi-Fi by itself. Add an **away address** (Tailscale or a tunnel) and it switches when
-you leave home and back when you return.
+you leave home and back when you return. The app and the desktop can also be signed in to **several
+servers**, showing one library at a time.
 
 Downloads queue with progress, pause and resume, carry on in the background, and pick up after a
 restart. Set a storage limit: finished books go first, and books you're still reading are never

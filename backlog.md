@@ -1305,8 +1305,13 @@ The app can download the next three in a series when asked.
   or tablet yet.
 
 **B12.5 — More than one server (P2, M)** · was F8.3
-- [ ] The app and desktop sign in to several servers. Each keeps its own downloads and unsent
+- [x] The app and desktop sign in to several servers. Each keeps its own downloads and unsent
   changes.
+  *23 December 2026:* **Other servers** on the desktop's Server page, and **Servers** in the app's
+  Settings and on its sign-in screen. One library shows at a time. Changes for the others are sent when
+  they can be reached, without switching. Tried in the desktop's window with two servers
+  (`several_servers` in `server_sync.rs`); in the app with two test servers
+  (`several_servers_test.dart`), not on a device.
 
 **B12.6 — Your devices, in the app (P2, S)** · was PAR-2, PR-3
 - [x] The app lists signed-in devices and can sign one out. The web can rename them.

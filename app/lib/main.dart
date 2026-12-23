@@ -103,7 +103,15 @@ class _MonterreyAppState extends State<_MonterreyApp>
     routes: [
       GoRoute(
         path: '/',
-        builder: (_, _) => LibraryPage(session: _session, device: _device),
+        // Another server's library starts afresh.
+        builder: (_, _) => ListenableBuilder(
+          listenable: _session,
+          builder: (_, _) => LibraryPage(
+            key: ValueKey(_session.account),
+            session: _session,
+            device: _device,
+          ),
+        ),
       ),
       GoRoute(
         path: '/connect',

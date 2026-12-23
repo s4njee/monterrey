@@ -29,6 +29,7 @@ import 'reading_marks.dart';
 import 'reading_session.dart';
 import 'reading_settings.dart';
 import 'reading_sync.dart';
+import 'saved_server.dart';
 import 'series.dart';
 import 'server_fonts.dart';
 import 'sync_client.dart';
@@ -142,7 +143,12 @@ class Session extends ChangeNotifier {
   Set<String> _downloaded = {};
   Map<String, Json> _states = {};
 
-  String get account => storageKey('$server|$_userId');
+  String get account => accountKey(server, _userId);
+
+  /// The other servers signed in to (B12.5), the last one used first.
+  List<SavedServer> get others => List.unmodifiable(_others);
+  List<SavedServer> _others = const [];
+  Future<void>? _sendingOthers;
   bool get authenticated => api != null;
   bool downloaded(Book book) => _downloaded.contains(book.id);
   Book withLocalState(Book book) => book.withState(
@@ -154,6 +160,7 @@ class Session extends ChangeNotifier {
 
   Future<bool> syncNow({bool flushProgress = false}) async {
     unawaited(syncReading());
+    unawaited(_sendOthers());
     if (api case final client?) {
       unawaited(ServerFonts.instance.sync(client));
       unawaited(Dictionaries.instance.sync(client));
@@ -179,19 +186,11 @@ class Session extends ChangeNotifier {
       final raw = await _secure.read(key: _sessionKey);
       if (raw != null) {
         final saved = jsonDecode(raw) as Json;
-        server = serverAddress(saved['server'] as String);
-        final savedAway = saved['away'] as String?;
-        away = savedAway == null ? null : Uri.parse(savedAway);
-        active = server;
-        username = saved['username'] as String?;
-        _userId = saved['id'] as int?;
-        _token = saved['token'] as String?;
-        _deviceId = saved['deviceId'] as int?;
-        deviceName = saved['deviceName'] as String?;
-        if (_token != null && _userId != null) {
-          await loadAccount();
-          _setApi();
-        }
+        _others = [
+          for (final other in saved['others'] as List? ?? const [])
+            SavedServer.fromJson(other as Json),
+        ];
+        if (saved['server'] != null) await _use(SavedServer.fromJson(saved));
       }
       ready = true;
       _watchNetwork();
@@ -206,17 +205,128 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The server in use, as it's saved.
+  SavedServer? get current => switch (server) {
+    final server? => SavedServer(
+      server: server,
+      away: away,
+      id: _userId,
+      username: username,
+      token: _token,
+      deviceId: _deviceId,
+      deviceName: deviceName,
+    ),
+    null => null,
+  };
+
+  /// Takes up [saved] as the server in use; without a token, it asks to sign in.
+  Future<void> _use(SavedServer saved) async {
+    server = saved.server;
+    away = saved.away;
+    active = server;
+    _probedAt = null;
+    username = saved.username;
+    _userId = saved.id;
+    _token = saved.token;
+    _deviceId = saved.deviceId;
+    deviceName = saved.deviceName;
+    if (_token != null && _userId != null) {
+      await loadAccount();
+      _setApi();
+    }
+  }
+
+  /// Uses another of the servers signed in to. The one in use stays signed in,
+  /// with its downloads and unsent changes.
+  Future<void> switchTo(SavedServer other) async {
+    if (!_others.contains(other)) return;
+    _leave();
+    _others = [..._others]..remove(other);
+    await _use(other);
+    await _persist();
+    _watchNetwork();
+    notifyListeners();
+    unawaited(chooseAddress(force: true));
+    unawaited(_sendOthers());
+  }
+
+  /// Asks for another server to sign in to, beside the one in use.
+  Future<void> addServer() async {
+    _leave();
+    await _persist();
+    notifyListeners();
+    unawaited(_sendOthers());
+  }
+
+  /// Puts the server in use with the others, unless the person signed out of it,
+  /// and leaves none in use.
+  void _leave() {
+    if (current case final current?
+        when current.token != null || signedOutReason != null) {
+      _others = [current, ..._others];
+    }
+    _sync?.close();
+    _sync = null;
+    api?.close();
+    api = null;
+    _watch?.cancel();
+    _watch = null;
+    _speedSamples.clear();
+    signedOutReason = null;
+    server = away = active = null;
+    _userId = _deviceId = null;
+    username = _token = deviceName = null;
+  }
+
+  /// What [other] still has to send.
+  Future<int> pendingFor(SavedServer other) async =>
+      (await journal.pending(other.account)).length;
+
+  /// Sends what the other servers' books still have to send. One that can't be
+  /// reached keeps it for the next time.
+  Future<void> _sendOthers() => _sendingOthers ??= () async {
+    for (final other in others) {
+      final token = other.token;
+      if (token == null || await pendingFor(other) == 0) continue;
+      final address = await firstAnswering([
+        other.server,
+        ?other.away,
+      ], healthy);
+      if (address == null) continue;
+      final client = MonterreyApi(
+        address,
+        token: token,
+        onUnauthorized: () => unawaited(_signedOutElsewhere(other)),
+      );
+      final sync = SyncClient(
+        account: other.account,
+        api: client,
+        journal: journal,
+        deviceId: other.deviceId,
+        onChanged: () async {},
+      );
+      await sync.run(flushProgress: true);
+      sync.close();
+      client.close();
+    }
+  }().catchError((Object _) {}).whenComplete(() => _sendingOthers = null);
+
+  Future<void> _signedOutElsewhere(SavedServer other) async {
+    final at = _others.indexOf(other);
+    if (at < 0) return;
+    _others = [..._others]..[at] = other.signedOut();
+    await _persist().catchError((Object _) {});
+    notifyListeners();
+  }
+
   Future<void> _persist() {
-    final data = server == null
+    final current = this.current;
+    final data = current == null && _others.isEmpty
         ? null
         : jsonEncode({
-            'server': server.toString(),
-            if (away != null) 'away': away.toString(),
-            if (_userId != null) 'id': _userId,
-            if (username != null) 'username': username,
-            if (_token != null) 'token': _token,
-            if (_deviceId != null) 'deviceId': _deviceId,
-            if (deviceName != null) 'deviceName': deviceName,
+            ...?current?.toJson(),
+            if (_others.isNotEmpty)
+              'others': [for (final other in _others) other.toJson()],
           });
     final write = _writes.then(
       (_) => data == null
@@ -389,6 +499,11 @@ class Session extends ChangeNotifier {
       _deviceId = (result['device'] as Json?)?['id'] as int?;
       this.deviceName =
           (result['device'] as Json?)?['name'] as String? ?? model;
+      // Signed in to again from Add a server: one entry is enough.
+      _others = [
+        for (final other in _others)
+          if (other.account != account) other,
+      ];
       await loadAccount();
       await _persist();
       _setApi();

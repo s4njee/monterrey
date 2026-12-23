@@ -11,6 +11,7 @@ import 'common.dart';
 import 'devices_page.dart';
 import 'download_widgets.dart';
 import 'manga_page.dart';
+import 'servers_page.dart';
 import 'words_page.dart';
 import '../build_info.dart';
 
@@ -262,6 +263,22 @@ class _SettingsPageState extends State<SettingsPage> {
                     : 'Home: ${session.server}${session.usingAway ? '' : ' · in use'}',
               ),
               leading: const Icon(Icons.person_outline),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.dns_outlined),
+              title: const Text('Servers'),
+              subtitle: Text(
+                session.others.isEmpty
+                    ? 'Add another server beside this one'
+                    : 'Also ${session.others.map((o) => o.label).join(', ')}',
+              ),
+              enabled: !_busy,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ServersPage(session: session),
+                ),
+              ),
             ),
             ListTile(
               contentPadding: EdgeInsets.zero,
