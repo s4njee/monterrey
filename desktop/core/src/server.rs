@@ -97,10 +97,10 @@ pub struct RemoteBook {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Change {
-    /// progress, status, opened, highlight, collection, review, reading or session.
+    /// progress, status, opened, highlight, mark, collection, review, reading or session.
     pub kind: String,
     pub book_id: String,
-    /// The highlight, reading or session id, or collection name; empty for the others.
+    /// The highlight, mark, reading or session id, or collection name; empty for the others.
     #[serde(default)]
     pub id: String,
     pub updated_at: i64,
@@ -131,6 +131,10 @@ struct ServerFile {
     /// is restored from a backup.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     history: String,
+    /// Whether the bookmarks and page notes kept here and there have been put together once
+    /// (B4.2). Earlier versions kept them on this computer and didn't ask for the server's.
+    #[serde(default)]
+    marks: bool,
     #[serde(default)]
     synced_at: i64,
     #[serde(default)]
@@ -706,6 +710,7 @@ fn request_for(c: &Change, device_id: i64) -> (&'static str, String, Value) {
             ("PUT", format!("{book}/progress"), body)
         }
         "highlight" => ("PUT", format!("{book}/highlights/{}", c.id), body),
+        "mark" => ("PUT", format!("{book}/marks/{}", c.id), body),
         "collection" => (
             "PUT",
             format!("{book}/collection"),
@@ -969,22 +974,24 @@ impl Core {
 
     /// Applies the server's change feed. Returns whether anything changed here.
     fn pull(&self, c: &Client) -> Result<bool, Error> {
-        let (kept, known) = {
+        let (kept, known, marks) = {
             let file = lock(&self.server.file);
-            (file.cursor, file.history.clone())
+            (file.cursor, file.history.clone(), file.marks)
         };
         let mut cursor = kept;
         let mut changed = false;
         let (mut again, mut restored) = (false, false);
         loop {
-            let page = c.json("GET", &format!("/api/sync?since={cursor}&diary=1"), None)?;
+            let page = c.json("GET", &format!("/api/sync?since={cursor}&diary=1&marks=1"), None)?;
             let history = page["history"].as_str().unwrap_or("");
             let behind = page["nextCursor"].as_i64().is_some_and(|next| next < cursor);
-            if kept > 0 && !again && (behind || !history.is_empty() && history != known) {
+            let other = !history.is_empty() && history != known;
+            if kept > 0 && !again && (behind || other || !marks) {
                 // The cursor is from before the server was restored, or from a version that
-                // couldn't tell. Read everything, and keep the old cursor until that's done.
+                // couldn't tell or didn't ask for marks. Read everything, and keep the old
+                // cursor until that's done.
                 again = true;
-                restored = behind || !known.is_empty();
+                restored = behind || other && !known.is_empty();
                 if restored {
                     changed |= self.refresh_library(c)?;
                     // What the backup brought back stays back. Deletions still waiting to be
@@ -1006,6 +1013,10 @@ impl Core {
                 if restored {
                     // Send what this computer has that the backup didn't; the newest wins.
                     self.reconcile().map_err(local_write)?;
+                }
+                if !marks {
+                    self.queue_marks().map_err(local_write)?;
+                    self.server.update(|f| f.marks = true).map_err(local_write)?;
                 }
                 if again || !history.is_empty() && history != known {
                     let history = history.to_string();
@@ -1039,6 +1050,14 @@ impl Core {
                     return Ok(false);
                 }
                 self.store.put_highlight(book, id, at, value.clone())?;
+                Ok(true)
+            }
+            "mark" if !id.is_empty() => {
+                let had = self.store.state(book).marks.get(id).map(|m| m.updated_at);
+                if had.is_some_and(|had| had >= at) {
+                    return Ok(false);
+                }
+                self.store.put_mark(book, id, at, value.clone())?;
                 Ok(true)
             }
             "collection" if !id.is_empty() => {
@@ -1130,10 +1149,19 @@ impl Core {
         Ok(changed)
     }
 
+    /// Queues the bookmarks and page notes of books the server also has.
+    fn queue_marks(&self) -> Result<(), String> {
+        let marks = self.store.states().into_iter().flat_map(|(book, st)| {
+            st.marks.into_values().map(move |m| Change::new("mark", &book, &m.id, m.updated_at, m.value))
+        });
+        self.server.enqueue_all(marks.collect())
+    }
+
     /// After signing in: queue this computer's reading of books the server also
     /// has, so both sides end up with the newer values.
     fn reconcile(&self) -> Result<(), String> {
         let books = self.server.remote_books();
+        self.queue_marks()?;
         for (id, st) in self.store.states() {
             if !books.contains_key(&id) {
                 continue;
@@ -1962,6 +1990,7 @@ impl Core {
         if b.kind == Kind::Epub {
             d["minutesLeft"] = json!((words * (1.0 - done) / self.store.reading_speed()).ceil() as i64);
         }
+        d["wordsPerMinute"] = json!(self.store.reading_speed());
         d["highlights"] =
             json!(st.highlights.values().filter(|h| !h.value["deleted"].as_bool().unwrap_or(false)).count());
         let server = self.server.account().map(|a| a.name).unwrap_or_default();

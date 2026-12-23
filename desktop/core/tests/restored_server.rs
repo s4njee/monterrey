@@ -149,3 +149,58 @@ fn the_numbers_having_caught_up_makes_no_difference() {
 fn a_backup_put_back_by_hand_is_noticed_by_its_lower_cursor() {
     restored("one", false);
 }
+
+/// A desktop that kept its bookmarks to itself (before B4.2) reads the feed once more for the
+/// server's, and sends its own of the books that are there.
+#[test]
+fn an_older_desktop_sends_its_bookmarks_and_gets_the_servers_once() {
+    let mark = |page: i64| {
+        json!({"kind": "bookmark", "deleted": false, "note": "", "createdAt": 5,
+        "locator": {"href": "c.xhtml", "type": "application/xhtml+xml", "locations": {"position": page}}})
+    };
+    let feed = Arc::new(Mutex::new(Feed {
+        history: "one".into(),
+        changes: vec![
+            change(3, "mark", "a", "from-app", 30, mark(3)),
+            change(4, "mark", "a", "newer-there", 40, mark(4)),
+            change(5, "book", "b", "", 50, place(50, 50)),
+        ],
+        ..Feed::default()
+    }));
+    let address = serve(feed.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir(&data).unwrap();
+    let account = json!({"url": address, "name": "Fixture", "username": "fixture", "userId": 1, "deviceId": 2,
+        "deviceName": "desktop"});
+    let server = json!({"schemaVersion": 1, "account": account, "cursor": 5, "history": "one"});
+    std::fs::write(data.join("server.json"), server.to_string()).unwrap();
+    let kept = |id: &str, at: i64| json!({"id": id, "createdAt": at, "locator": mark(9)["locator"]});
+    let state = json!({"schemaVersion": 1, "books": {
+        "a": {"bookmarks": {"here": kept("here", 20), "newer-there": kept("newer-there", 10)}},
+        "only-here": {"bookmarks": {"private": kept("private", 20)}},
+    }});
+    std::fs::write(data.join("state.json"), state.to_string()).unwrap();
+    let secrets = MemorySecrets::default();
+    secrets.set(&format!("fixture@{address}"), "synthetic-credential").unwrap();
+    let core = Core::with_secrets(Store::open(data.clone(), dir.path().join("cache")), Box::new(secrets));
+    core.sync_now(true).unwrap();
+    core.sync_now(true).unwrap();
+    {
+        let feed = feed.lock().unwrap();
+        assert_eq!(feed.asked, [5, 0, 5], "everything is read again once");
+        assert_eq!(feed.sent, ["a/marks/here 20", "a/marks/from-app 30", "a/marks/newer-there 40"]);
+    }
+    let marks: Vec<_> = core
+        .store
+        .marks("a")
+        .iter()
+        .map(|m| (m.id.clone(), m.value["locator"]["locations"]["position"].clone()))
+        .collect();
+    assert_eq!(
+        marks,
+        [("from-app".into(), json!(3)), ("here".into(), json!(9)), ("newer-there".into(), json!(4))]
+            .map(|(id, page): (String, Value)| (id, page))
+    );
+    assert_eq!(core.store.marks("only-here").len(), 1, "a book only on this computer keeps its bookmark here");
+}

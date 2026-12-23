@@ -18,7 +18,7 @@
   const add = () => [...pane()?.querySelectorAll('button:enabled') ?? []].find((el) => el.textContent === 'Add bookmark')
   const current = () => Number(document.querySelector('input[aria-label="Go to page"]')?.value)
   const item = (page) => [...pane()?.querySelectorAll('button[title="Go to bookmark"]') ?? []]
-    .find((control) => control.textContent.endsWith('Page ' + page))
+    .find((control) => new RegExp(`Page ${page}\\b`).test(control.textContent))
   const surfaceReady = () => document.querySelector('input[aria-label="Go to page"]:enabled')
   const press = (key, target) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
   async function openWithShortcut() {
@@ -32,8 +32,8 @@
     await until(surfaceReady, 'The book did not open')
     const kind = app().querySelector('iframe') ? 'EPUB'
       : app().querySelector('[aria-label="PDF pages"]') ? 'PDF' : 'COMIC'
-    const path = '/api/local/books/' + location.pathname.split('/').at(-1) + '/bookmarks'
-    const saved = async () => (await fetch(path)).json()
+    const path = '/api/books/' + location.pathname.split('/').at(-1) + '/marks'
+    const saved = async () => (await (await fetch(path)).json()).filter(({ value }) => !value.deleted)
     await openWithShortcut()
     assert([...sidebar().querySelectorAll('[role=tab]')].map((tab) => tab.textContent.trim()).join(',') === 'Pages,Quotes,Notes,Bookmarks',
       'The bookmarks tab did not appear alongside the other tabs')
@@ -45,7 +45,7 @@
       item(2).click()
       await until(() => current() === 2, 'The second bookmark did not restore page 2')
       const remove = [...pane().querySelectorAll('button[aria-label^="Remove bookmark:"]')]
-        .find((control) => control.getAttribute('aria-label').endsWith('Page 2'))
+        .find((control) => /Page 2\b/.test(control.getAttribute('aria-label')))
       remove.click()
       await until(async () => (await saved()).length === 1 && item(1) && !item(2), 'Removing one bookmark did not keep the other')
     } else {

@@ -144,7 +144,8 @@ fn backup_restores_overlays_and_merges_older_archives_without_server_data() {
     let id = core.store.add_file(&book, None).unwrap();
     edit(&core, &id, "Backup Title", true);
     progress(&core, &id, 100, 3);
-    let bookmark = core.store.add_bookmark(&id, json!({"href":"ch2.xhtml","locations":{"position":9}})).unwrap();
+    let place = json!({"kind":"bookmark","locator":{"href":"ch2.xhtml","locations":{"position":9}},"createdAt":50});
+    core.store.put_mark(&id, "m1", 50, place).unwrap();
     fs::write(src.join("data/server.json"), r#"{"token":"never-export-this-test-token"}"#).unwrap();
     let v2 = tmp.path().join("current.zip");
     core.store.export_backup(File::create(&v2).unwrap()).unwrap();
@@ -167,6 +168,8 @@ fn backup_restores_overlays_and_merges_older_archives_without_server_data() {
     let cover = call(&restored, "GET", &format!("/api/books/{id}/cover?size=sm"), Value::Null);
     assert_eq!(cover.status, 200);
 
+    assert_eq!(restored.store.marks(&id)[0].value["locator"]["locations"]["position"], 9);
+
     let v1 = tmp.path().join("legacy.zip");
     let mut old = zip::ZipWriter::new(File::create(&v1).unwrap());
     for name in ["manifest.json", "library.json", "state.json"] {
@@ -180,7 +183,13 @@ fn backup_restores_overlays_and_merges_older_archives_without_server_data() {
                     value.as_object_mut().unwrap().remove(field);
                 }
             }
-            _ => {}
+            // Bookmarks before they synced (B4.2).
+            _ => {
+                let book = value["books"][&id].as_object_mut().unwrap();
+                let place = book.remove("marks").unwrap()["m1"]["value"]["locator"].take();
+                book.insert("bookmarks".into(), json!({"m1": {"id": "m1", "locator": place, "createdAt": 50}}));
+                book.insert("bookmarkDeletions".into(), json!({"m0": 40}));
+            }
         }
         old.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
         old.write_all(&serde_json::to_vec(&value).unwrap()).unwrap();
@@ -190,12 +199,17 @@ fn backup_restores_overlays_and_merges_older_archives_without_server_data() {
     legacy.store.import_backup(&v1).unwrap();
     assert_eq!(legacy.store.state(&id).progress.unwrap().locator["locations"]["position"], 3);
 
+    let marks = legacy.store.marks(&id);
+    assert_eq!((marks[0].id.as_str(), &marks[0].value["deleted"]), ("m0", &json!(true)));
+    assert_eq!((marks[1].updated_at, &marks[1].value["locator"]["href"]), (50, &json!("ch2.xhtml")));
+
     progress(&restored, &id, 300, 8);
-    restored.store.remove_bookmark(&id, &bookmark.id).unwrap();
+    restored.store.put_mark(&id, "m1", 60, json!({"kind":"bookmark","deleted":true})).unwrap();
     assert_eq!(call(&restored, "DELETE", &format!("/api/local/books/{id}/metadata"), Value::Null).status, 204);
     restored.store.import_backup(&v1).unwrap();
     restored.store.import_backup(&v2).unwrap();
-    assert!(restored.store.bookmarks(&id).is_empty(), "a newer deletion must keep the old bookmark removed");
+    let mark = restored.store.marks(&id).into_iter().find(|m| m.id == "m1").unwrap();
+    assert_eq!(mark.value["deleted"], true, "a newer deletion must keep the old bookmark removed");
     let detail = get(&restored, &format!("/api/books/{id}"));
     assert_ne!(detail["title"], "Backup Title", "a newer metadata reset must win");
     assert_eq!(detail["state"]["locator"]["locations"]["position"], 8);
