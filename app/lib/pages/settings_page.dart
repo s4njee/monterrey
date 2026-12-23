@@ -235,8 +235,9 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       if (!log.on.value) {
         await log.start();
-        if (mounted)
+        if (mounted) {
           say(context, 'Logging frame times until you stop it here.');
+        }
         return;
       }
       final file = await log.stop();

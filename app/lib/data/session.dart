@@ -1679,6 +1679,62 @@ class Session extends ChangeNotifier {
     }
   }
 
+  static const _aboutBooks = 'aboutBooks';
+
+  /// Those of [ids] whose details are kept here: downloads, and books asked
+  /// about before for the Notes page.
+  Future<Map<String, Book>> keptBooks(Iterable<String> ids) async {
+    final wanted = ids.toSet();
+    final saved = await local.setting(account, _aboutBooks);
+    return {
+      if (saved != null && saved.isNotEmpty)
+        for (final json in (jsonDecode(saved) as List).cast<Json>())
+          if (Book(json) case final book when wanted.contains(book.id))
+            book.id: withLocalState(book),
+      for (final book in await local.downloadRecords(account))
+        if (wanted.contains(book.id)) book.id: withLocalState(book),
+    };
+  }
+
+  /// Asks the server about [ids], a few at a time, and keeps the answers. Books
+  /// it can't tell of are left out.
+  Future<Map<String, Book>> askBooks(List<String> ids) async {
+    final key = account;
+    final client = api;
+    final found = <String, Book>{};
+    if (client == null) return found;
+    final waiting = ids.iterator;
+    Future<void> ask() async {
+      while (waiting.moveNext()) {
+        final id = waiting.current;
+        try {
+          found[id] = await client.detail(id);
+        } on AppError catch (error) {
+          if (error.unreachable) return;
+        }
+      }
+    }
+
+    await Future.wait([for (var i = 0; i < 4; i++) ask()]);
+    if (found.isNotEmpty && account == key) {
+      final saved = await local.setting(key, _aboutBooks);
+      await local.setSetting(
+        key,
+        _aboutBooks,
+        jsonEncode([
+          if (saved != null && saved.isNotEmpty)
+            for (final json in (jsonDecode(saved) as List).cast<Json>())
+              if (!found.containsKey(json['id'])) json,
+          for (final book in found.values) book.json,
+        ]),
+      );
+    }
+    return {
+      for (final MapEntry(:key, :value) in found.entries)
+        key: withLocalState(value),
+    };
+  }
+
   Map<String, ReadingMark> _marks(String bookId) {
     final marks = <String, ReadingMark>{};
     for (final record

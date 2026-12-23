@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
@@ -25,14 +25,13 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
 
-  Future<void> open(WidgetTester tester, Session session) =>
-      tester.pumpWidget(
-        MaterialApp(
-          key: UniqueKey(),
-          theme: buildPaperTheme(PaperTheme.day),
-          home: LibraryPage(session: session),
-        ),
-      );
+  Future<void> open(WidgetTester tester, Session session) => tester.pumpWidget(
+    MaterialApp(
+      key: UniqueKey(),
+      theme: buildPaperTheme(PaperTheme.day),
+      home: LibraryPage(session: session),
+    ),
+  );
 
   ScrollPosition shelf(WidgetTester tester) => tester
       .stateList<ScrollableState>(find.byType(Scrollable))
@@ -112,7 +111,7 @@ void main() {
     expect(CoveringImage.target(1500, 1000, 100, 150), (225, 150));
     expect(CoveringImage.target(80, 120, 100, 150), (80, 120));
     // Sizes go up in steps, so the size slider doesn't decode at each point.
-    final image = MemoryImage(base64Decode(''));
+    final image = MemoryImage(Uint8List(0));
     expect(
       CoveringImage.at(image, const Size(100, 150), 2),
       CoveringImage.at(image, const Size(103, 154), 2),
@@ -153,8 +152,8 @@ class _FakeApi extends MonterreyApi {
   Future<void> _answer() async => waiting?.future;
 
   @override
-  Future<Json> detail(String id) async =>
-      book(int.parse(id.substring(1))) as dynamic;
+  Future<Book> detail(String id) async =>
+      Book(book(int.parse(id.substring(1))));
 
   @override
   Future<Json> home() async {

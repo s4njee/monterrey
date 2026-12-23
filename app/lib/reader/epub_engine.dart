@@ -978,9 +978,23 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     _layout.value = (_settings, _textScale, columns);
     if (!_ready) return;
     _holdPlace();
-    await _readium.setEPUBPreferences(_preferences);
+    // A slider moves faster than a long chapter is laid out: while one change
+    // is made, only the latest waits (B16.8).
+    if (_changing != null) return _changing;
+    return _changing = () async {
+      try {
+        EPUBPreferences? sent;
+        while (!_closed && !identical(sent, _preferences)) {
+          sent = _preferences;
+          await _readium.setEPUBPreferences(sent);
+        }
+      } finally {
+        _changing = null;
+      }
+    }();
   }
 
+  Future<void>? _changing;
   bool _closed = false;
 
   @override
