@@ -466,7 +466,7 @@ Slide and None work for comics and Android PDFs. EPUBs always turn at once in th
 ## Epic 4 — Finding your way in a book
 
 **B4.1 — The app's reading tools on the web and desktop (P0, M)** · was SRV-14, R4.3, R4.4, A1.5, PAR-4
-The shared reader still jumps away for a footnote, with no way back.
+The shared reader jumped away for a footnote, with no way back.
 - [x] Footnotes and endnotes open over the page, with **Go to note**.
   *23 December 2026:* web and desktop. All of B4.1 was tried in Chromium against a temporary
   server (`web/e2e/reading-tools.mjs`) and in the desktop's window on Linux (WebKitGTK), with test
@@ -484,7 +484,7 @@ The shared reader still jumps away for a footnote, with no way back.
   `readingTools.test.ts` and `reading_tools_test.dart`.
 
 **B4.2 — Bookmarks and page notes everywhere (P0, M)** · was V1.6, R4.5, PAR-4, A1.5
-The server and app sync them. The web shows none, and the desktop keeps its own on one computer.
+Only the server and app synced them. The web showed none, and the desktop kept its own on one computer.
 - [x] The web reader and the desktop add, name, list and remove bookmarks and page notes in every
   format, through the server's existing endpoint.
   *23 December 2026:* tried with an EPUB, a PDF and a comic in Chromium and in the desktop's
