@@ -16,7 +16,7 @@ import (
 
 func TestHostLabel(t *testing.T) {
 	for in, want := range map[string]string{
-		"freya": "monterrey-freya", "Freya.lan": "monterrey-freya", "my_box 2": "monterrey-mybox2", "": "monterrey",
+		"attic": "monterrey-attic", "Attic.lan": "monterrey-attic", "my_box 2": "monterrey-mybox2", "": "monterrey",
 	} {
 		if got := HostLabel(in); got != want {
 			t.Errorf("HostLabel(%q) = %q, want %q", in, got, want)
@@ -49,12 +49,12 @@ func TestLAN(t *testing.T) {
 
 func TestAddresses(t *testing.T) {
 	var addrs []net.Addr
-	for _, cidr := range []string{"192.168.50.4/24", "127.0.0.1/8", "fe80::1/64", "fd00::4/64", "2001:db8::4/64"} {
+	for _, cidr := range []string{"192.168.1.10/24", "127.0.0.1/8", "fe80::1/64", "fd00::4/64", "2001:db8::4/64"} {
 		ip, n, _ := net.ParseCIDR(cidr)
 		addrs = append(addrs, &net.IPNet{IP: ip, Mask: n.Mask})
 	}
 	got := Addresses(addrs)
-	want := []string{"192.168.50.4", "fd00::4", "2001:db8::4"}
+	want := []string{"192.168.1.10", "fd00::4", "2001:db8::4"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("Addresses = %v, want %v", got, want)
 	}

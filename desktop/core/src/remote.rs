@@ -447,7 +447,7 @@ mod tests {
     #[test]
     fn addresses() {
         assert_eq!(server_address("192.168.1.10:8080").unwrap(), "http://192.168.1.10:8080");
-        assert_eq!(server_address(" freya.local:8080/ ").unwrap(), "http://freya.local:8080");
+        assert_eq!(server_address(" attic.local:8080/ ").unwrap(), "http://attic.local:8080");
         assert_eq!(server_address("localhost:8080").unwrap(), "http://localhost:8080");
         assert_eq!(server_address("http://127.0.0.1:8080").unwrap(), "http://127.0.0.1:8080");
         assert_eq!(server_address("books.example.com").unwrap(), "https://books.example.com");

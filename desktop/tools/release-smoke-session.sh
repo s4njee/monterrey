@@ -36,6 +36,9 @@ run() {
     local format=$1 phase=$2
     shift 2
     local profile=/test/$format
+    # Empty the log before the launch: the background process may not have done it yet when the
+    # loop below first looks, and the last phase's result would end the wait at once.
+    : >"$log"
     RELEASE_SMOKE_FORMAT=${format%%-*} RELEASE_SMOKE_PHASE=$phase \
         XDG_DATA_HOME=$profile/data XDG_CONFIG_HOME=$profile/config XDG_CACHE_HOME=$profile/cache \
         "${command[@]}" "$@" >"$log" 2>&1 &

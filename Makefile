@@ -28,8 +28,12 @@ sample-library: ## Download sample EPUBs and generate CBZ/EPUB fixtures
 
 # --- server (Go) ----------------------------------------------------------------
 .PHONY: server-dev server-test server-lint
-server-dev: ## Run the server on :8080 (serves web/dist if built)
-	cd server && MONTERREY_WEB_DIR=$(CURDIR)/web/dist $(GO) run ./cmd/monterrey
+# Its own data folder, not the ./data that Docker Compose uses.
+server-dev: export MONTERREY_DATA_DIR ?= $(CURDIR)/data-dev
+server-dev: export MONTERREY_LIBRARY_ROOT ?= $(CURDIR)/tools/sample-library/books
+server-dev: export MONTERREY_WEB_DIR ?= $(CURDIR)/web/dist
+server-dev: ## Run the server on :8080 (serves web/dist if built; Admin picks from the sample library)
+	cd server && $(GO) run ./cmd/monterrey
 
 server-test: ## Go unit tests
 	cd server && $(GO) test ./...

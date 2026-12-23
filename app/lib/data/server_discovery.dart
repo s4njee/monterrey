@@ -16,7 +16,7 @@ class DiscoveredServer {
     this.version,
   });
 
-  /// The server's name (MONTERREY_NAME), e.g. "Monterrey on freya".
+  /// The server's name (MONTERREY_NAME), e.g. "Monterrey on attic".
   final String name;
 
   /// Where to connect, already validated by [serverAddress].

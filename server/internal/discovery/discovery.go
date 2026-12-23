@@ -31,7 +31,7 @@ const ttl = 120
 
 // Options describes what to advertise.
 type Options struct {
-	Name    string // instance name shown in apps, e.g. "Monterrey on freya"
+	Name    string // instance name shown in apps, e.g. "Monterrey on attic"
 	Port    int
 	Version string
 	URL     string // optional public URL (MONTERREY_PUBLIC_URL); apps prefer it over the LAN address

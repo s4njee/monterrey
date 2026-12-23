@@ -9,6 +9,9 @@ name: Release
 # The release stays a draft: a person publishes it. If a platform fails, the draft says what is
 # missing and the run fails.
 #
+# Tags release only from s4njee/cafe. publish.sh also tags the development repository, which is
+# public too, and must not draft a second release or push a second image.
+#
 # Run it by hand (Actions ▸ Release ▸ Run workflow) to rehearse a version: everything is built
 # and collected into a workflow artifact, and nothing is pushed, attested or released.
 on:
@@ -30,6 +33,8 @@ concurrency:
 jobs:
   version:
     name: Version
+    # Every other job needs this one, so skipping it skips the whole release.
+    if: github.event_name != 'push' || github.repository == 's4njee/cafe'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.check.outputs.version }}

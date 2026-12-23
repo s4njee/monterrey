@@ -29,7 +29,7 @@ const (
 )
 
 var (
-	ErrNoCalibre = errors.New("Kindle and FB2 books need Calibre, which isn't installed on the server")
+	ErrNoCalibre = errors.New("converting Kindle and FB2 books needs Calibre, which isn't installed on the server")
 	ErrProtected = errors.New("the book is protected by DRM")
 	ErrNotBook   = errors.New("the file isn't a readable Kindle or FB2 book")
 	ErrFailed    = errors.New("Calibre couldn't convert the book")
