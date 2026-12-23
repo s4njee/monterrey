@@ -93,6 +93,8 @@ type Format struct {
 type Pages struct {
 	Href  string `json:"href"`
 	Count uint64 `json:"count"`
+	// LastRead is the last page read on that server, as it counts them.
+	LastRead *uint64 `json:"lastRead,omitempty"`
 }
 
 // Kinds are the files Cafe takes from a catalog, best first.
@@ -247,7 +249,7 @@ func (b *builder) link(base *url.URL, l rawLink) {
 			percent := int(min(*l.lastRead, *l.count) * 100 / *l.count)
 			b.entry.Progress = &percent
 		}
-		b.entry.Pages = &Pages{Href: braces.Replace(href), Count: *l.count}
+		b.entry.Pages = &Pages{Href: braces.Replace(href), Count: *l.count, LastRead: l.lastRead}
 	case l.is(relAcquire, relAcquire+"/open-access", relAcquire+"/sample", relAcquire+"/preview"):
 		kind := kindOf(l.mime, href)
 		if kind == "" {

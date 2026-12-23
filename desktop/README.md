@@ -204,6 +204,11 @@ library:
   `?token=`) are kept in the system keychain. Files, links, lists and backups have the host and a
   stand-in for the key. Without a keychain they last until you quit. An address counts as having a
   key when part of it isn't an ordinary catalog word (`desktop/core/src/opds/keys.rs`).
+- **Comics without downloading:** **Read** opens a comic whose catalog streams pages (Kavita, and
+  Komga's `/opds/v1.2/catalog`), from the page you'd reached there. Pages come as you turn, with
+  spreads, direction and zoom as for any comic. Your place is kept on this computer; it isn't sent
+  back, and Kavita is asked not to move its own. **Download to keep** adds the file to your library
+  and carries your place and view over. Bookmarks, notes and statistics need the downloaded copy.
 - **Filters and shelves:** a catalog's filters show as buttons above its books, and grouped shelves
   such as Komga's **Keep Reading** each get a heading. Shelves you've opened three times or more
   come first on the catalog's front page, remembered on this computer.
@@ -633,7 +638,7 @@ To smoke-test catalogs, prepend a `globalThis.catalog` line to a copy of
 `desktop/tools/catalogs-smoke.js` as its first lines describe, and start the app with that script, a
 scratch profile and an unlocked keychain. It adds the catalog (trying a wrong password first when
 there is one), opens the shelves you name, checks that the key never reaches the page, and
-downloads a book before printing `CATALOGS_PASS`.
+downloads a book, or reads a comic by its pages and then keeps it, before printing `CATALOGS_PASS`.
 
 To smoke-test Gutenberg, run the debug build with no arguments and the absolute path to
 `desktop/tools/gutenberg-smoke.js` as `MONTERREY_DEV_SCRIPT`. It searches the live catalog,

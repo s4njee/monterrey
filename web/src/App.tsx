@@ -141,7 +141,7 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
   </main>
 
   // Old bookmarks and direct reader URLs should still give useful book details.
-  return read && !book.readingUnavailable
+  return (read || book.stream) && !book.readingUnavailable
     ? <Suspense fallback={<p className={styles.shelfStatus} role="status">Opening book…</p>}>
         <BookReader book={book} user={user} appDark={appDark} />
       </Suspense>

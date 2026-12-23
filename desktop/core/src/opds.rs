@@ -8,6 +8,7 @@
 //!   never to another host a feed links or redirects to (`opds/auth.rs`).
 //! - An address with a key in it goes to the keychain too. Files, lists and links
 //!   have a stand-in for the key (`opds/keys.rs`).
+//! - A comic can be read a page at a time without downloading it (`opds/stream.rs`).
 //! - Nothing is fetched until the reader opens a catalog. The last copy of each
 //!   page is kept, so a catalog opened offline shows what was last loaded.
 
@@ -38,10 +39,12 @@ use crate::util::{attrs, entity, now_ms, plain_text};
 
 mod auth;
 mod keys;
+mod stream;
 
 pub(crate) use auth::Ask;
 use auth::{Auth, Challenge, Credentials, Grant, Scheme};
 use keys::Keys;
+pub(crate) use stream::{Stream, is_stream};
 
 const FEED_LIMIT: u64 = 8 << 20;
 const IMAGE_LIMIT: u64 = 4 << 20;
@@ -236,6 +239,9 @@ pub(crate) struct Format {
 pub(crate) struct Pages {
     pub href: String,
     pub count: u64,
+    /// The last page read on that server, as it counts them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_read: Option<u64>,
 }
 
 // ---- Catalogs -----------------------------------------------------------------------------------
@@ -252,6 +258,10 @@ pub(crate) struct Opds {
     /// Search templates read from OpenSearch descriptions, by description URL.
     templates: Mutex<HashMap<String, String>>,
     downloading: Mutex<HashSet<String>>,
+    /// Streamed pages being fetched, by cache key.
+    streaming: Mutex<HashMap<u64, Arc<Mutex<()>>>>,
+    /// The sizes of the pages of the comics streamed in this run.
+    sizes: Mutex<HashMap<String, stream::Sizes>>,
 }
 
 /// A catalog ready to be asked: its full address, the keys to hide, and its sign-in.
@@ -315,6 +325,8 @@ impl Opds {
             covers: Covers::new("opds-covers"),
             templates: Mutex::default(),
             downloading: Mutex::default(),
+            streaming: Mutex::default(),
+            sizes: Mutex::default(),
         }
     }
 
@@ -612,6 +624,7 @@ impl Opds {
         if let Err(error) = store.update_catalogs(|list| list.retain(|c| c.id != id)) {
             return Response::error(500, &error).no_store();
         }
+        let _ = store.update_streams(|list| list.retain(|s| s.catalog != id));
         self.forget(&catalog.id);
         let _ = fs::remove_dir_all(pages_dir(store).join(&catalog.id));
         self.listing(store)
@@ -1500,7 +1513,8 @@ impl Builder {
                 if let Some(page) = link.last_read {
                     self.entry.progress = Some((page.min(count) * 100 / count) as u8);
                 }
-                self.entry.pages = Some(Pages { href: resolved.replace("%7B", "{").replace("%7D", "}"), count });
+                let href = resolved.replace("%7B", "{").replace("%7D", "}");
+                self.entry.pages = Some(Pages { href, count, last_read: link.last_read });
             }
         } else if link.rel.iter().any(|r| acquisition(r)) {
             let sample =
@@ -1588,8 +1602,7 @@ fn one_line(text: &str) -> String {
 }
 
 fn tidy(text: &str) -> String {
-    let lines: Vec<String> =
-        text.lines().map(one_line).filter(|l| !l.is_empty()).collect();
+    let lines: Vec<String> = text.lines().map(one_line).filter(|l| !l.is_empty()).collect();
     let joined = lines.join("\n");
     if joined.chars().count() > 2000 { joined.chars().take(2000).collect::<String>() + "…" } else { joined }
 }
@@ -1904,8 +1917,7 @@ fn parse_json(text: &str, url: &Url) -> Result<Feed, String> {
     }
     json_section(&value, &base, &mut feed.navigation, &mut feed.entries);
     for value in value["groups"].as_array().into_iter().flatten() {
-        let href =
-            json_links(value).find(|l| l.rel.iter().any(|r| r == "self")).and_then(|l| resolve(&base, &l.href));
+        let href = json_links(value).find(|l| l.rel.iter().any(|r| r == "self")).and_then(|l| resolve(&base, &l.href));
         let mut group = Group { title: one_line(&localized(&value["metadata"]["title"])), href, ..Group::default() };
         json_section(value, &base, &mut group.navigation, &mut group.entries);
         if !group.navigation.is_empty() || !group.entries.is_empty() {

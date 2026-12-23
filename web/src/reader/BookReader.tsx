@@ -67,7 +67,7 @@ function ActiveReader({ book, user, appDark }: Props) {
   const [state, setState] = useState<{ progress: BrowserProgress; resume: Resume }>()
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
-  const back = detailHref(book.id, openedIn())
+  const back = book.stream?.back ?? detailHref(book.id, openedIn())
   const { settings, update, reset, isDefault, chosen } = useReadingPreferences()
   const pageTheme = usePageThemeOverride(book.id)
   const presentation = usePresentation()
@@ -134,7 +134,7 @@ function ActiveReader({ book, user, appDark }: Props) {
   }, [book.id, book.pageCount, revision, start, user.id])
 
   if (error || !state) return <main className={styles.readerOpening}>
-    <a href={back}>‹ Book details</a>
+    <a href={back}>‹ {book.stream?.name ?? 'Book details'}</a>
     {error ? <>
       <p role="alert">{error}</p>
       <button type="button" className={styles.control} onClick={() => {

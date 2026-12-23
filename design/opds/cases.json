@@ -106,7 +106,8 @@
             "id": "2",
             "pages": {
               "count": 8,
-              "href": "http://kavita.local:5000/api/opds/example-key/image?libraryId=2&seriesId=2&volumeId=2&chapterId=2&pageNumber={pageNumber}"
+              "href": "http://kavita.local:5000/api/opds/example-key/image?libraryId=2&seriesId=2&volumeId=2&chapterId=2&pageNumber={pageNumber}",
+              "lastRead": 4
             },
             "progress": 50,
             "resume": true,
@@ -128,7 +129,8 @@
             "id": "2",
             "pages": {
               "count": 8,
-              "href": "http://kavita.local:5000/api/opds/example-key/image?libraryId=2&seriesId=2&volumeId=2&chapterId=2&pageNumber={pageNumber}"
+              "href": "http://kavita.local:5000/api/opds/example-key/image?libraryId=2&seriesId=2&volumeId=2&chapterId=2&pageNumber={pageNumber}",
+              "lastRead": 4
             },
             "progress": 50,
             "summary": "File Type: x-cbz - 197.15 KB Summary: A generated comic used to test the CBZ pipeline.",
@@ -475,7 +477,8 @@
             "id": "0SMB9YCW3M2RF",
             "pages": {
               "count": 8,
-              "href": "http://komga.local:25600/opds/v1.2/books/0SMB9YCW3M2RF/pages/{pageNumber}?convert=jpeg"
+              "href": "http://komga.local:25600/opds/v1.2/books/0SMB9YCW3M2RF/pages/{pageNumber}?convert=jpeg",
+              "lastRead": 3
             },
             "progress": 37,
             "summary": "cbz - 197.2 KiB\nA generated comic used to test the CBZ pipeline.",

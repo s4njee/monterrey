@@ -25,6 +25,8 @@ type Format = { kind: string; href: string; label: string; size?: number }
 type Entry = {
   id: string; title: string; authors: string[]; summary?: string; cover?: string; open?: string
   formats: Format[]; otherFormats?: string[]; related?: Link[]; progress?: number; resume?: boolean
+  /** Pages to read without downloading the comic (B13.4). */
+  pages?: { href: string; count: number; lastRead?: number }
 }
 type Group = { title: string; href?: string; navigation: Link[]; entries: Entry[] }
 type Page = {
@@ -305,7 +307,7 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
   const [retry, setRetry] = useState(0)
   const [input, setInput] = useState(q)
   const [reading, setReading] = useState<{ entry: Entry; format: Format }>()
-  const [readError, setReadError] = useState<{ entry: Entry; format: Format; message: string; ask?: Ask }>()
+  const [readError, setReadError] = useState<{ entry: Entry; format?: Format; message: string; ask?: Ask }>()
   const [notice, setNotice] = useState('')
   const search = useRef<HTMLInputElement>(null)
   const request = useRef<AbortController>(null)
@@ -351,6 +353,24 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
   function go(href: string, title?: string) {
     if (title) opened(catalog, { href, title })
     onNavigate(catalogHref(catalog, { url: href }))
+  }
+
+  /** Opens a comic without downloading it: its pages come as they're read (B13.4). */
+  async function stream(entry: Entry) {
+    if (request.current) return
+    const controller = request.current = new AbortController()
+    setReadError(undefined)
+    try {
+      const { id } = await api<{ id: string }>('POST', `${base}/stream`, {
+        title: entry.title, authors: entry.authors, cover: entry.cover, pages: entry.pages,
+        format: entry.formats.find((format) => format.kind !== 'epub'), back: location.pathname + location.search,
+      }, { signal: controller.signal })
+      if (!controller.signal.aborted) onRead(readerHref(id))
+    } catch (failure) {
+      if (!controller.signal.aborted) setReadError({ entry, message: `${entry.title} couldn’t be opened. ${(failure as Error).message}` })
+    } finally {
+      if (!controller.signal.aborted) request.current = null
+    }
   }
 
   async function read(entry: Entry, format: Format) {
@@ -417,13 +437,15 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
           {entry.progress === 100 ? 'Finished' : `${entry.progress}% read`}
         </p> : null}
         {entry.summary && !detail && <p className={styles.summary} dir="auto">{entry.summary}</p>}
-        {entry.formats.length === 0 && entry.otherFormats?.length
+        {entry.formats.length === 0 && !(desktop && entry.pages) && entry.otherFormats?.length
           ? <p>Not in a format Monterrey reads ({entry.otherFormats.join(', ')}).</p> : null}
       </div>
       <div className={styles.actions}>
+        {desktop && entry.pages && <button type="button" className={shared.secondaryButton}
+          aria-label={`Read ${entry.title}`} onClick={() => { void stream(entry) }}>Read</button>}
         {entry.formats[0] && canKeep && <button type="button" className={shared.secondaryButton} aria-disabled={Boolean(reading)}
-          aria-label={`Read ${entry.title}`} onClick={() => { void read(entry, entry.formats[0]!) }}>
-          {reading?.entry === entry ? 'Downloading…' : 'Read'}
+          aria-label={`${desktop && entry.pages ? 'Download' : 'Read'} ${entry.title}`} onClick={() => { void read(entry, entry.formats[0]!) }}>
+          {reading?.entry === entry ? 'Downloading…' : desktop && entry.pages ? 'Download' : 'Read'}
         </button>}
         {entry.formats[0] && !desktop && <a className={shared.secondaryButton} download
           href={fileHref(entry, entry.formats[0])} aria-label={`Download ${entry.title} to this device`}>Download</a>}
@@ -503,7 +525,7 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
       </div>)}
 
     {readError?.ask && <CatalogSignIn endpoint={base} user={saved?.user ?? ''} message={readError.message} ask={readError.ask}
-      onDone={(warning) => { setNotice(warning ?? ''); void read(readError.entry, readError.format) }} />}
+      onDone={(warning) => { setNotice(warning ?? ''); if (readError.format) void read(readError.entry, readError.format) }} />}
 
     {page?.offline && <p className={gallery.notice} role="status">
       You’re offline, or {name} can’t be reached. This is the copy from {page.savedAt ? new Date(page.savedAt).toLocaleString() : 'earlier'}.
