@@ -57,6 +57,22 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+        widget = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.monterrey/widget").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "ready" -> {
+                        widgetReady = true
+                        result.success(tapped)
+                        tapped = null
+                    }
+                    "show" -> {
+                        ContinueWidget.show(applicationContext, call.arguments())
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.monterrey/lookup")
             .setMethodCallHandler { call, result ->
                 val text = call.argument<String>("text").orEmpty()
@@ -188,18 +204,33 @@ class MainActivity : FlutterFragmentActivity() {
         super.onCreate(savedInstanceState)
         // Not the same files again when Android brings the app back.
         val again = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        if (savedInstanceState == null && !again) takeFiles(intent)
+        if (savedInstanceState == null && !again) {
+            takeFiles(intent)
+            takeBook(intent)
+        }
         findViewById<View>(android.R.id.content).setOnDragListener(::filesDragged)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         takeFiles(intent)
+        takeBook(intent)
     }
 
     override fun onDestroy() {
         copying.shutdown()
         super.onDestroy()
+    }
+
+    /** The Continue reading widget (B12.7), and a book tapped on it before the app was ready. */
+    private var widget: MethodChannel? = null
+    private var widgetReady = false
+    private var tapped: String? = null
+
+    private fun takeBook(intent: Intent) {
+        if (intent.action != ContinueWidget.READ) return
+        val book = intent.getStringExtra(ContinueWidget.BOOK) ?: return
+        if (widgetReady) widget?.invokeMethod("open", book) else tapped = book
     }
 
     /** Books from other apps (B11.2, B11.3): lib/data/incoming_files.dart takes them. */

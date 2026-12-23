@@ -1,0 +1,94 @@
+<?xml version='1.0' encoding='utf-8'?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:opds="http://opds-spec.org/2010/catalog">
+  <title>calibre Library :: By Title</title>
+  <author>
+    <name>calibre</name>
+    <uri>https://calibre-ebook.com</uri>
+  </author>
+  <id>calibre-all:title</id>
+  <icon>/favicon.png</icon>
+  <updated>2026-12-23T17:58:29+00:00</updated>
+  <link type="application/atom+xml" rel="search" title="Search" href="/opds/search/{searchTerms}?library_id=calib"/>
+  <link type="application/atom+xml;type=feed;profile=opds-catalog" rel="start" href="/opds?library_id=calib"/>
+  <link type="application/atom+xml;type=feed;profile=opds-catalog" rel="up" href="/opds?library_id=calib"/>
+  <link type="application/atom+xml;type=feed;profile=opds-catalog" rel="first" href="/opds/navcatalog/4f7469746c65?library_id=calib"/>
+  <link type="application/atom+xml;type=feed;profile=opds-catalog" rel="last" href="/opds/navcatalog/4f7469746c65?library_id=calib&amp;offset=0"/>
+  <entry>
+    <title>An EPUB 2 Fixture</title>
+    <author>
+      <name>Ada Fixture</name>
+    </author>
+    <id>urn:uuid:89f6059f-a096-4f4f-9854-addb033a89ff</id>
+    <updated>2026-12-23T17:58:28+00:00</updated>
+    <published>2026-12-23T17:58:28+00:00</published>
+    <dc:date>1899-12-15T00:00:00+00:00</dc:date>
+    <content type="xhtml">
+      <div xmlns="http://www.w3.org/1999/xhtml">SERIES: Fixtures [2]<br/>
+<p class="description">An EPUB 2 book whose only table of contents is an NCX file.</p></div>
+    </content>
+    <link type="application/epub+zip" href="/get/epub/2/calib" rel="http://opds-spec.org/acquisition" length="2748" mtime="2026-12-23T17:58:28.516683+00:00"/>
+    <link type="image/jpeg" href="/get/cover/2/calib" rel="http://opds-spec.org/cover"/>
+    <link type="image/jpeg" href="/get/thumb/2/calib" rel="http://opds-spec.org/thumbnail"/>
+    <link type="image/jpeg" href="/get/cover/2/calib" rel="http://opds-spec.org/image"/>
+    <link type="image/jpeg" href="/get/thumb/2/calib" rel="http://opds-spec.org/image/thumbnail"/>
+  </entry>
+  <entry>
+    <title>Sample Series 001</title>
+    <author>
+      <name>Unknown</name>
+    </author>
+    <id>urn:uuid:0228ccee-db39-4170-96a3-8db1103c8c66</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <published>2026-12-23T17:58:29+00:00</published>
+    <link type="application/x-cbz" href="/get/cbz/5/calib" rel="http://opds-spec.org/acquisition" length="201882" mtime="2026-12-23T17:58:29.353940+00:00"/>
+    <link type="image/jpeg" href="/get/cover/5/calib" rel="http://opds-spec.org/cover"/>
+    <link type="image/jpeg" href="/get/thumb/5/calib" rel="http://opds-spec.org/thumbnail"/>
+    <link type="image/jpeg" href="/get/cover/5/calib" rel="http://opds-spec.org/image"/>
+    <link type="image/jpeg" href="/get/thumb/5/calib" rel="http://opds-spec.org/image/thumbnail"/>
+  </entry>
+  <entry>
+    <title>A Small Field Guide</title>
+    <author>
+      <name>Ada Fixture</name>
+    </author>
+    <id>urn:uuid:4fccc72c-73fd-4558-bfb3-88edb31acc26</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <published>2026-12-23T17:58:29+00:00</published>
+    <content type="xhtml">
+      <div xmlns="http://www.w3.org/1999/xhtml">TAGS: A twelve-page PDF for the scanner and readers.<br/></div>
+    </content>
+    <link type="application/pdf" href="/get/pdf/4/calib" rel="http://opds-spec.org/acquisition" length="23785" mtime="2026-12-23T17:58:29.308583+00:00"/>
+    <link type="image/jpeg" href="/get/cover/4/calib" rel="http://opds-spec.org/cover"/>
+    <link type="image/jpeg" href="/get/thumb/4/calib" rel="http://opds-spec.org/thumbnail"/>
+    <link type="image/jpeg" href="/get/cover/4/calib" rel="http://opds-spec.org/image"/>
+    <link type="image/jpeg" href="/get/thumb/4/calib" rel="http://opds-spec.org/image/thumbnail"/>
+  </entry>
+  <entry>
+    <title>Textbook Features</title>
+    <author>
+      <name>Ada Fixture</name>
+    </author>
+    <id>urn:uuid:cf6aa8a2-7f22-46a0-93df-0aca5a62dd63</id>
+    <updated>2026-12-23T17:58:28+00:00</updated>
+    <published>2026-12-23T17:58:28+00:00</published>
+    <link type="application/epub+zip" href="/get/epub/3/calib" rel="http://opds-spec.org/acquisition" length="10891" mtime="2026-12-23T17:58:28.956609+00:00"/>
+    <link type="image/jpeg" href="/get/cover/3/calib" rel="http://opds-spec.org/cover"/>
+    <link type="image/jpeg" href="/get/thumb/3/calib" rel="http://opds-spec.org/thumbnail"/>
+    <link type="image/jpeg" href="/get/cover/3/calib" rel="http://opds-spec.org/image"/>
+    <link type="image/jpeg" href="/get/thumb/3/calib" rel="http://opds-spec.org/image/thumbnail"/>
+  </entry>
+  <entry>
+    <title>كتاب تجريبي: A Generated Fixture</title>
+    <author>
+      <name>مؤلف تجريبي</name>
+    </author>
+    <id>urn:uuid:004d9201-3997-4bdf-b083-57fedfd7b9e2</id>
+    <updated>2026-12-23T17:58:28+00:00</updated>
+    <published>2026-12-23T17:58:28+00:00</published>
+    <link type="application/epub+zip" href="/get/epub/1/calib" rel="http://opds-spec.org/acquisition" length="2688" mtime="2026-12-23T17:58:28.072829+00:00"/>
+    <link type="image/jpeg" href="/get/cover/1/calib" rel="http://opds-spec.org/cover"/>
+    <link type="image/jpeg" href="/get/thumb/1/calib" rel="http://opds-spec.org/thumbnail"/>
+    <link type="image/jpeg" href="/get/cover/1/calib" rel="http://opds-spec.org/image"/>
+    <link type="image/jpeg" href="/get/thumb/1/calib" rel="http://opds-spec.org/image/thumbnail"/>
+  </entry>
+</feed>

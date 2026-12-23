@@ -1,0 +1,37 @@
+<?xml version='1.0' encoding='utf-8'?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:opds="http://opds-spec.org/2010/catalog">
+  <title>calibre Library :: By Authors</title>
+  <author>
+    <name>calibre</name>
+    <uri>https://calibre-ebook.com</uri>
+  </author>
+  <id>calibre-category-feed:authors</id>
+  <icon>/favicon.png</icon>
+  <updated>2026-12-23T17:58:29+00:00</updated>
+  <link type="application/atom+xml" rel="search" title="Search" href="/opds/search/{searchTerms}?library_id=calib"/>
+  <link type="application/atom+xml;type=feed;profile=opds-catalog" rel="start" href="/opds?library_id=calib"/>
+  <link type="application/atom+xml;type=feed;profile=opds-catalog" rel="up" href="/opds?library_id=calib"/>
+  <link type="application/atom+xml;type=feed;profile=opds-catalog" rel="first" href="/opds/navcatalog/4e617574686f7273?library_id=calib"/>
+  <link type="application/atom+xml;type=feed;profile=opds-catalog" rel="last" href="/opds/navcatalog/4e617574686f7273?library_id=calib&amp;offset=0"/>
+  <entry>
+    <title>Ada Fixture</title>
+    <id>calibre:category:Ada Fixture</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <content type="text">3 books</content>
+    <link type="application/atom+xml;type=feed;profile=opds-catalog" href="/opds/category/617574686f7273/49323a617574686f7273?library_id=calib"/>
+  </entry>
+  <entry>
+    <title>Unknown</title>
+    <id>calibre:category:Unknown</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <content type="text">one book</content>
+    <link type="application/atom+xml;type=feed;profile=opds-catalog" href="/opds/category/617574686f7273/49333a617574686f7273?library_id=calib"/>
+  </entry>
+  <entry>
+    <title>مؤلف تجريبي</title>
+    <id>calibre:category:مؤلف تجريبي</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <content type="text">one book</content>
+    <link type="application/atom+xml;type=feed;profile=opds-catalog" href="/opds/category/617574686f7273/49313a617574686f7273?library_id=calib"/>
+  </entry>
+</feed>

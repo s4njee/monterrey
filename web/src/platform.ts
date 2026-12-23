@@ -171,6 +171,8 @@ export type ServerAccount = {
 export type ServerStatus = {
   state: 'signed-out' | 'connecting' | 'online' | 'offline' | 'expired'
   account: ServerAccount | null
+  /** The other accounts signed in to (B12.5), the last one used first. */
+  others: { key: string; label: string; name: string; username: string; pending: number }[]
   lastSyncedAt: number
   pending: number
   books: number
@@ -192,6 +194,8 @@ export const browserSignIn = (body: { address: string; away?: string; name?: str
   api<ServerStatus>('POST', '/api/local/server/browser-sign-in', body)
 export const stopBrowserSignIn = () => api('DELETE', '/api/local/server/browser-sign-in')
 export const signOut = () => api<ServerStatus>('POST', '/api/local/server/sign-out')
+/** Uses another of the accounts signed in to. */
+export const switchServer = (key: string) => api<ServerStatus>('POST', '/api/local/server/switch', { key })
 export const syncNow = () => api<ServerStatus>('POST', '/api/local/server/sync')
 /** Whose invite a link is (B14.2): `new` when the person chooses a username too. */
 export const readInvite = (link: string) =>
@@ -203,6 +207,8 @@ export const joinServer = (body: { link: string; username: string; password: str
 export const changeServerPassword = (current: string, next: string) =>
   api<ServerStatus>('POST', '/api/local/server/password', { current, new: next })
 export const serverDevices = () => api<Device[]>('GET', '/api/local/server/devices')
+/** Renames one of the account's devices, and returns the list. */
+export const renameDevice = (id: number, name: string) => api<Device[]>('PATCH', `/api/local/server/devices/${id}`, { name })
 /** Signs one of the account's other devices out, and returns the list left. */
 export const signOutDevice = (id: number) => api<Device[]>('DELETE', `/api/local/server/devices/${id}`)
 /** Sets or clears the away address; the desktop then picks whichever answers. */

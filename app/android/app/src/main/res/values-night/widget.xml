@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- design/tokens.json's paperNight. -->
+<resources>
+    <color name="widget_paper">#110C09</color>
+    <color name="widget_ink">#ECDCC0</color>
+    <color name="widget_secondary">#A08A6C</color>
+    <color name="widget_accent">#E0A04A</color>
+    <color name="widget_track">#2E2319</color>
+</resources>

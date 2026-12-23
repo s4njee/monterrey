@@ -8,6 +8,8 @@ import { listsPage } from './personal'
 import type { StartupNotice } from './components/DesktopProfile'
 import { parts } from './desktopParts'
 import { LibraryPage } from './pages/LibraryPage'
+import { KeepForOffline } from './components/KeepForOffline'
+import { backOnline, kept, offlinePage, removeAllKept, sendChanges, unsent, useKept } from './offline/kept'
 import styles from './pages/pages.module.css'
 import { browsePage, catalogsPage, desktop, downloadBooks, folderHref, gutenbergPage, joinPage, mangaPage, statsPage, useLocalFolders, useServerStatus, wordsPage } from './platform'
 import { OpenResultsContext, useOpenResults, type OpenBatch } from './desktopOpen'
@@ -30,15 +32,15 @@ const JoinPage = lazy(() => import('./pages/JoinPage').then((m) => ({ default: m
 const ListPage = lazy(() => import('./pages/ListsPage').then((m) => ({ default: m.ListPage })))
 const ListsPage = lazy(() => import('./pages/ListsPage').then((m) => ({ default: m.ListsPage })))
 const MangaPage = lazy(() => import('./pages/MangaPage').then((m) => ({ default: m.MangaPage })))
+const OfflinePage = lazy(() => import('./pages/OfflinePage').then((m) => ({ default: m.OfflinePage })))
 const SeriesPage = lazy(() => import('./pages/SeriesPage').then((m) => ({ default: m.SeriesPage })))
 const ServerPage = lazy(() => import('./pages/ServerPage').then((m) => ({ default: m.ServerPage })))
 const StatsPage = lazy(() => import('./pages/StatsPage').then((m) => ({ default: m.StatsPage })))
 const TasksPage = lazy(() => import('./pages/TasksPage').then((m) => ({ default: m.TasksPage })))
 const WordsPage = lazy(() => import('./pages/WordsPage').then((m) => ({ default: m.WordsPage })))
 
-
 type Phase = { kind: 'loading' } | { kind: 'setup' } | { kind: 'signin' } |
-  { kind: 'ready'; user: User } | { kind: 'offline'; error: string }
+  { kind: 'ready'; user: User; /** The server can't be reached: only kept books open (B12.1). */ away?: boolean } | { kind: 'offline'; error: string }
 
 function DesktopLink({ href, children }: { href: string; children: string }) {
   return <a href={href} className={styles.secondaryButton} onClick={(event) => {
@@ -153,7 +155,7 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
           notice={notice}
           actions={desktop
           ? <parts.DesktopBookActions book={book} onChange={() => setRevision((n) => n + 1)} />
-          : undefined} />
+          : <KeepForOffline book={book} user={user} />} />
       </main>
 }
 
@@ -199,6 +201,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   const [signOutError, setSignOutError] = useState('')
   const [server, setServer] = useServerStatus()
   const folders = useLocalFolders(path === '/')
+  const keptBooks = useKept()
 
   useEffect(() => {
     // The page that's open stays until the next one's script has come.
@@ -215,30 +218,54 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   useEffect(() => {
     const controller = new AbortController()
     const options = { signal: controller.signal }
+    // With books to go on with, a server that doesn't answer isn't waited for.
+    const had = kept()
+    const away = had?.books.some((b) => !b.partial) ? had.user : undefined
+    let gaveUp = false
+    const slow = away && setTimeout(() => { gaveUp = true; controller.abort() }, 6000)
     ;(async () => {
       try {
         const { needsSetup } = await api<{ needsSetup: boolean }>('GET', '/api/setup', undefined, options)
         if (needsSetup) return setPhase({ kind: 'setup' })
         const { user } = await api<{ user: User }>('GET', '/api/me', undefined, options)
-        setPhase({ kind: 'ready', user })
+        clearTimeout(slow)
+        await backOnline(user)
+        if (!controller.signal.aborted) setPhase({ kind: 'ready', user })
       } catch (e) {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted && !gaveUp) return
         if (e instanceof ApiError && e.status === 401) setPhase({ kind: 'signin' })
+        else if (away) setPhase({ kind: 'ready', user: away, away: true })
         else setPhase({ kind: 'offline', error: (e as Error).message })
       }
     })()
-    return () => controller.abort()
+    return () => { clearTimeout(slow); controller.abort() }
   }, [retry])
 
+  // Back on the network: who's signed in is asked again, without leaving the page.
+  const isAway = phase.kind === 'ready' && Boolean(phase.away)
+  useEffect(() => {
+    if (desktop) return
+    const again = () => { if (isAway) setRetry((n) => n + 1); else void sendChanges() }
+    addEventListener('online', again)
+    const timer = setInterval(() => { if (!document.hidden && (isAway || unsent() > 0)) again() }, 30_000)
+    return () => { removeEventListener('online', again); clearInterval(timer) }
+  }, [isAway])
+
   async function signOut() {
+    if (keptBooks.length && !confirm(`Sign out? The ${keptBooks.length === 1 ? 'book' : `${keptBooks.length} books`} kept for offline will be removed from this browser.`)) return
     setSigningOut(true)
     setSignOutError('')
     try {
+      await sendChanges()
+      if (unsent() > 0) return setSignOutError('Some of your places or notes haven’t reached the server yet. Try again when it can be reached.')
       await api('POST', '/api/auth/logout')
+      await removeAllKept()
       setPhase({ kind: 'signin' })
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) setPhase({ kind: 'signin' })
-      else setSignOutError('Could not sign out. Try again when the server is reachable.')
+      if (error instanceof ApiError && error.status === 401) {
+        await removeAllKept()
+        setPhase({ kind: 'signin' })
+      } else setSignOutError('Could not sign out. Try again when the server is reachable.')
     } finally {
       setSigningOut(false)
     }
@@ -258,7 +285,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     </div>
   </main>
   if (phase.kind === 'setup' || phase.kind === 'signin')
-    return <AuthPage mode={phase.kind} onDone={(user) => setPhase({ kind: 'ready', user })} />
+    return <AuthPage mode={phase.kind} onDone={(user) => { void backOnline(user).then(() => setPhase({ kind: 'ready', user })) }} />
 
   const { user } = phase
   const route = /^\/(books|read)\/([a-zA-Z0-9_-]+)$/.exec(path)
@@ -330,6 +357,9 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   }
 
   if (book) return <Me value={user}>{book}</Me>
+  if (phase.away || path === offlinePage) return <main className={styles.page}>
+    <OfflinePage away={isAway} onRetry={() => setRetry((n) => n + 1)} />
+  </main>
   if (inSeries) return <Me value={user}><main className={styles.page}>
     <SeriesPage key={path} id={inSeries[1]} back={libraryHref()} actions={(series) => mayDo(user).download &&
       <a className={styles.secondaryButton} href={`${seriesPath(series.id)}/file`} download>Download</a>} />
@@ -351,6 +381,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     {link(statsPage, 'Statistics')}
     {link(wordsPage, 'Words')}
     {link(mangaPage, 'Manga')}
+    {keptBooks.length > 0 && link(offlinePage, 'Offline')}
     {link('/admin', user.isAdmin ? 'Admin' : 'Account', onAdmin)}
     {themeButton}
     <button className={`${styles.avatar} t-avatar`} type="button" disabled={signingOut}

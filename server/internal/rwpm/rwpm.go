@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/readium/go-toolkit/pkg/archive"
 	"github.com/readium/go-toolkit/pkg/asset"
 	"github.com/readium/go-toolkit/pkg/manifest"
 	"github.com/readium/go-toolkit/pkg/mediatype"
@@ -150,6 +151,7 @@ func Open(ctx context.Context, file string) (p *pub.Publication, err error) {
 		Parsers:              []parser.PublicationParser{epub.NewParser(nil)},
 		AddServiceLinks:      true, // exposes /~readium/positions for the web navigator
 		InferPageCount:       true,
+		ArchiveFactory:       utf8Archives{archive.NewArchiveFactory()},
 	})
 	return s.Open(ctx, asset.File(u), "")
 }

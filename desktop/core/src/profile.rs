@@ -23,6 +23,8 @@ pub enum ProfileFile {
     Reading,
     #[serde(rename = "server.json")]
     Server,
+    #[serde(rename = "servers.json")]
+    Servers,
     #[serde(rename = "windows.json")]
     Windows,
 }
@@ -33,6 +35,7 @@ impl ProfileFile {
             Self::Library => "library.json",
             Self::Reading => "state.json",
             Self::Server => "server.json",
+            Self::Servers => "servers.json",
             Self::Windows => "windows.json",
         }
     }
@@ -174,6 +177,23 @@ impl Profile {
                 Err(message)
             }
         }
+    }
+
+    /// Makes the backup the same as the saved file, when the earlier copy has something
+    /// in it that shouldn't stay on disk.
+    pub fn forget_previous(&self, file: ProfileFile) -> Result<(), String> {
+        let path = self.path(file);
+        let status = self.status.lock().unwrap();
+        if !status.recovery.is_empty() {
+            return Err(BLOCKED.into());
+        }
+        let forget = || -> io::Result<()> {
+            let dir = Directory::open(&self.dir)?;
+            let current = fs::read(&path)?;
+            stage(&self.dir, &current)?.persist(path.with_extension("json.bak")).map_err(|e| e.error)?;
+            dir.sync()
+        };
+        forget().map_err(|e| format!("Could not replace the backup of {}. {e}", file.name()))
     }
 
     /// Restore only a validated backup, and never overwrite a profile from a

@@ -2,6 +2,9 @@ package library
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -55,5 +58,38 @@ func TestScanListsBrokenFiles(t *testing.T) {
 	}
 	if _, ok := books["Broken/drm-protected.epub"]; ok {
 		t.Error("the DRM-protected book was listed")
+	}
+}
+
+// EPUBs refused before Cafe read older encodings are tried again, though the files haven't
+// changed. Other broken files still wait until they do.
+func TestScanRetriesOlderEncodings(t *testing.T) {
+	f := newFixture(t, map[string]string{
+		"older.epub": "Books/Fixtures/epub2-ncx-only.epub",
+		"other.epub": "Books/Fixtures/no-cover.epub",
+	})
+	ctx := context.Background()
+	refused := func(name, detail string) {
+		t.Helper()
+		st, err := os.Stat(filepath.Join(f.libDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.st.RecordScanError(ctx, f.libID, name, st.Size(), st.ModTime().UnixNano(), scanReason("epub", errors.New(detail))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused("older.epub", `failed parsing asset: resource: error 500: xml: encoding "iso-8859-1" declared but Decoder.CharsetReader is nil`)
+	refused("other.epub", "failed parsing asset")
+	stats, err := f.sc.Scan(ctx, f.libID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Saved != 1 || stats.Unchanged != 1 {
+		t.Errorf("stats = %+v", stats)
+	}
+	errs, _ := f.st.ScanErrors(ctx)
+	if len(errs) != 1 || errs[0].Path != "other.epub" {
+		t.Errorf("scan errors = %v", errs)
 	}
 }
