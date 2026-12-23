@@ -1492,7 +1492,10 @@ Targets are for release builds. The iPad mini 6 is the reference tablet: 4 GB of
 It waits for sync today.
 - [ ] The saved shelf shows within 300 ms of closing a book, and updates in place without jumping.
   *23 December 2026:* the library opens on the saved shelf and never waits for sync, and changes take
-  their place without a spinner (`library_at_once_test.dart`). Still to do: the 300 ms on a device.
+  their place without a spinner (`library_at_once_test.dart`). Every library, tab,
+  opened listing and series is kept on the device, the 40 used last. With 1,250 comics on a test
+  server that took 1.5 seconds an answer, a shelf seen before showed in under 0.1 seconds (it took
+  1.7). Still to do: the 300 ms on a device.
 
 **B16.4 — Covers at the size shown (P0, S)** · was MINI-5
 Covers are decoded at full size in the grid.

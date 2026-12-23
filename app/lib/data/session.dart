@@ -30,6 +30,7 @@ import 'reading_settings.dart';
 import 'reading_sync.dart';
 import 'series.dart';
 import 'server_fonts.dart';
+import 'saved_listings.dart';
 import 'sync_client.dart';
 import 'sync_journal.dart';
 import 'words.dart';
@@ -1046,11 +1047,27 @@ class Session extends ChangeNotifier {
   }
 
   /// A series with what's read here, sent or not. Offline, its downloads.
+  /// What the server last listed, to show before it answers again.
+  late final listings = SavedListings(local, () => account);
+
+  static String _seriesKey(String id) => 'series $id';
+
+  /// The series as last seen here, with what's been read since.
+  Future<SeriesDetail?> savedSeries(String id) async {
+    final saved = await listings.find(_seriesKey(id));
+    if (saved == null) return null;
+    final series = SeriesDetail(saved);
+    return series.withBooks([
+      for (final book in series.items) withLocalState(book),
+    ]);
+  }
+
   Future<SeriesDetail> seriesDetail(String id) async {
     try {
       final client = api;
       if (client == null) throw const AppError('Sign in again.', status: 401);
       final series = await client.seriesDetail(id);
+      listings.save(_seriesKey(id), series.json);
       return series.withBooks([
         for (final book in series.items) withLocalState(book),
       ]);

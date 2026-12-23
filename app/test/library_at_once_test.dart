@@ -12,10 +12,13 @@ import 'package:monterrey/data/filters.dart';
 import 'package:monterrey/data/local_library.dart';
 import 'package:monterrey/data/models.dart';
 import 'package:monterrey/data/personal.dart';
+import 'package:monterrey/data/saved_listings.dart';
+import 'package:monterrey/data/series.dart';
 import 'package:monterrey/data/session.dart';
 import 'package:monterrey/pages/book_page.dart';
 import 'package:monterrey/pages/library_page.dart';
 import 'package:monterrey/pages/reader_page.dart';
+import 'package:monterrey/pages/series_page.dart';
 import 'package:monterrey/theme/paper_theme.dart';
 import 'package:monterrey/ui/sized_image.dart';
 
@@ -90,6 +93,107 @@ void main() {
     expect(shelf(tester).pixels, 400);
   });
 
+  testWidgets('each library and tab shows as it was last seen, after a start '
+      'too', (tester) async {
+    final session = _FakeSession();
+    await session.local.setSetting(session.account, 'libraryTab', '-1');
+    final api = session.api! as _FakeApi;
+    Finder cover(String title) =>
+        find.bySemanticsLabel(RegExp('Cover of $title'));
+    Future<void> choose(String name) async {
+      await tester.tap(find.byTooltip('Choose a library'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(name).last);
+      // Not settled: the server hasn't answered yet.
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await open(tester, session);
+    await tester.pumpAndSettle();
+    await choose('Manga');
+    await tester.pumpAndSettle();
+    expect(cover('Library 2 book 0'), findsWidgets);
+    await tester.tap(find.text('Reading'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    await session.listings.settled();
+
+    for (final restarted in [false, true]) {
+      if (restarted) session.restart();
+      final answer = api.waiting = Completer<void>();
+      if (restarted) await open(tester, session);
+      await tester.pump(const Duration(milliseconds: 50));
+      await choose('All libraries');
+      expect(cover('Book 0'), findsWidgets, reason: 'restarted: $restarted');
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      await choose('Manga');
+      expect(cover('Library 2 book 0'), findsWidgets);
+      expect(cover('Book 0'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      // A shelf never looked at still says that it's loading.
+      await tester.tap(find.text('Finished'));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(cover('Library 2 book 0'), findsNothing);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      await tester.tap(find.text('All'));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(cover('Library 2 book 0'), findsWidgets);
+      api.waiting = null;
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(cover('Library 2 book 0'), findsWidgets);
+    }
+  });
+
+  testWidgets('a series shows as it was last seen', (tester) async {
+    final session = _FakeSession();
+    final api = session.api! as _FakeApi;
+    Future<void> openSeries() => tester.pumpWidget(
+      MaterialApp(
+        key: UniqueKey(),
+        theme: buildPaperTheme(PaperTheme.day),
+        home: SeriesPage(session: session, id: 's1'),
+      ),
+    );
+    await openSeries();
+    await tester.pumpAndSettle();
+    expect(find.text('Tintin'), findsWidgets);
+    await session.listings.settled();
+    session.restart();
+    final answer = api.waiting = Completer<void>();
+    await openSeries();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Tintin'), findsWidgets);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    answer.complete();
+    await tester.pumpAndSettle();
+  });
+
+  test('the listings used last are kept, by account', () async {
+    final local = LocalLibrary(Directory.systemTemp, NativeDatabase.memory());
+    var account = 'ada';
+    final listings = SavedListings(local, () => account);
+    listings.save('first', {'n': -1});
+    for (var i = 0; i < SavedListings.most; i++) {
+      listings.save('shelf $i', {'n': i});
+      if (i == 5) listings.save('shelf 0', {'n': 100});
+    }
+    await listings.settled();
+    expect(listings.now('first'), isNull);
+    final later = SavedListings(local, () => account);
+    expect(await later.find('first'), isNull);
+    expect(await later.find('shelf 0'), {'n': 100});
+    expect(await later.find('shelf 1'), {'n': 1});
+    account = 'ben';
+    expect(later.now('shelf 0'), isNull);
+    expect(await later.find('shelf 0'), isNull);
+    await local.close();
+  });
+
   testWidgets('a book left open when the system closed the app opens again, '
       'once', (tester) async {
     final session = _FakeSession();
@@ -126,6 +230,15 @@ class _FakeSession extends Session {
   }
 
   Future<bool> syncing = Future.value(true);
+
+  SavedListings? _listings;
+
+  @override
+  SavedListings get listings =>
+      _listings ??= SavedListings(local, () => account);
+
+  /// Forgets what's only in memory, as a new start does.
+  void restart() => _listings = null;
 
   @override
   Future<bool> syncNow({bool flushProgress = false}) => syncing;
@@ -168,7 +281,22 @@ class _FakeApi extends MonterreyApi {
   }
 
   @override
-  Future<List<LibrarySummary>> libraries() async => const [];
+  Future<List<LibrarySummary>> libraries() async => [
+    LibrarySummary.fromJson({'id': 1, 'name': 'Novels', 'kind': 'books'}),
+    LibrarySummary.fromJson({'id': 2, 'name': 'Manga', 'kind': 'books'}),
+  ];
+
+  @override
+  Future<SeriesDetail> seriesDetail(String id) async {
+    await _answer();
+    return SeriesDetail({
+      'id': id,
+      'name': 'Tintin',
+      'kind': 'books',
+      'books': 2,
+      'items': [book(1), book(2)],
+    });
+  }
 
   @override
   Future<Decades> decades({
@@ -192,7 +320,15 @@ class _FakeApi extends MonterreyApi {
     await _answer();
     return {
       'items': [
-        for (var i = 0; i < 60; i++) book(i, title: i == 0 ? first : null),
+        for (var i = 0; i < 60; i++)
+          book(
+            i,
+            title: i == 0 && first != null
+                ? first
+                : library == null
+                ? null
+                : 'Library $library book $i',
+          ),
       ],
     };
   }

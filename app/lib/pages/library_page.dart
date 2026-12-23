@@ -207,71 +207,95 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  /// The shelf as the server last gave it, kept so that a start shows it at
+  /// Which shelf this is, among those kept on this device so that each shows at
   /// once and the answer from the server changes it in place (B16.3).
-  static const _savedShelf = 'savedShelf';
-  String? _savedNow;
-
-  /// What a saved shelf has to be of, to be the one on show.
   String get _shelfKey => jsonEncode([
-    _tab,
-    _library,
-    _order,
+    _wantsHome,
     _showSeries,
-    _decade.decade,
-    _decade.year,
+    _listing(_filters, _status ?? '', sort: _order),
   ]);
 
-  bool get _savesShelf =>
-      !_opened && !_searching && !_showCollections && _unfiltered;
+  bool get _savesShelf => !_searching && !_showCollections;
 
+  /// Shows a shelf chosen here: as it was last seen, while the server is asked.
+  Future<void> _show() async {
+    final generation = ++_generation;
+    if (_savesShelf) {
+      if (session.listings.now(_shelfKey) case final saved?) {
+        setState(() => _fill(saved));
+      } else {
+        setState(() => _loading = true);
+        try {
+          final saved = await session.listings.find(_shelfKey);
+          if (!mounted || generation != _generation) return;
+          if (saved != null) setState(() => _fill(saved));
+        } catch (_) {
+          // The server's answer will do.
+        }
+        if (!mounted || generation != _generation) return;
+      }
+      return _load(showLoading: _loading);
+    }
+    if (_showCollections) {
+      // Kept here already: only their order comes from the server.
+      setState(() {
+        _shelves = null;
+        _series = null;
+        _cursor = null;
+        _collections = session.collections();
+        _books = _collected();
+        _decades = Decades.none;
+        _loading = false;
+        _error = null;
+      });
+      return _load(showLoading: false);
+    }
+    return _load();
+  }
+
+  /// The shelf as it was left, when the app starts.
   Future<void> _showSaved() async {
     if (!_savesShelf) return;
     final (saved, downloads) = await (
-      session.local.setting(session.account, _savedShelf),
+      session.listings.find(_shelfKey),
       session.offlineBooks(),
     ).wait;
     if (!mounted || saved == null) return;
-    final json = jsonDecode(saved) as Json;
-    if (json['key'] != _shelfKey) return;
     setState(() {
-      if (json['shelves'] case final List shelves) {
-        _shelves = [for (final s in shelves.cast<Json>()) HomeShelf(s)];
-      }
-      if (json['shelf'] case final Json shelf) {
-        _cursor = shelf['nextCursor'] as String?;
-        if (_showSeries) {
-          _series = _seriesFrom(shelf);
-          _others = shelf['others'] as int? ?? 0;
-        } else {
-          _books = _fromShelf(shelf);
-        }
-      }
-      if (json['decades'] case final Json decades) {
-        _decades = Decades.fromJson(decades);
-      }
-      _resumeFrom(json['home'] as Json?, downloads);
-      _loading = false;
-      _savedNow = saved;
+      _fill(saved);
+      _resumeFrom(saved['home'] as Json?, downloads);
     });
+  }
+
+  void _fill(Json saved) {
+    final shelf = saved['shelf'] as Json?;
+    _shelves = switch (saved['shelves']) {
+      final List shelves => [
+        for (final s in shelves.cast<Json>()) HomeShelf(s),
+      ],
+      _ => null,
+    };
+    _cursor = shelf?['nextCursor'] as String?;
+    _series = !_showSeries ? null : [if (shelf != null) ..._seriesFrom(shelf)];
+    _others = shelf?['others'] as int? ?? 0;
+    _books = _showSeries || shelf == null ? [] : _fromShelf(shelf);
+    _decades = switch (saved['decades']) {
+      final Json decades => Decades.fromJson(decades),
+      _ => Decades.none,
+    };
+    _loading = false;
+    _loadingMore = false;
+    _error = null;
   }
 
   void _saveShelf(Json home, List<HomeShelf>? shelves, Json? shelf) {
     if (!_savesShelf) return;
-    final now = jsonEncode({
-      'key': _shelfKey,
+    session.listings.save(_shelfKey, {
       'home': home,
       'shelves': ?shelves?.map((s) => s.json).toList(),
       'shelf': ?shelf,
       'decades': _decades.json,
     });
-    if (now == _savedNow) return;
-    _savedNow = now;
-    unawaited(
-      session.local
-          .setSetting(session.account, _savedShelf, now)
-          .catchError((Object _) {}),
-    );
   }
 
   /// The book on the Continue card: the last one opened that isn't finished,
@@ -421,7 +445,7 @@ class _LibraryPageState extends State<LibraryPage> {
       _view = view;
     });
     unawaited(view.save(session, _library));
-    if (_showSeries != before) unawaited(_load());
+    if (_showSeries != before) unawaited(_show());
   }
 
   /// What's listed, as a saved filter or the reader's next book asks for it.
@@ -462,7 +486,7 @@ class _LibraryPageState extends State<LibraryPage> {
       _chosen = null;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    unawaited(_load());
+    unawaited(_show());
   }
 
   /// Whether [book] has the status on show, by what's read on this device.
@@ -482,7 +506,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final before = _showSeries;
     setState(() => _chosen = chosen);
     if (reload || _showSeries != before) {
-      unawaited(_load(showLoading: _showSeries != before));
+      unawaited(_showSeries != before ? _show() : _load(showLoading: false));
     }
   }
 
@@ -550,7 +574,7 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
       );
     }
-    unawaited(_load());
+    unawaited(_show());
   }
 
   void _chooseOrder(bool bySeries) {
@@ -562,7 +586,7 @@ class _LibraryPageState extends State<LibraryPage> {
         bySeries ? 'series' : 'published',
       ),
     );
-    unawaited(_load());
+    unawaited(_show());
   }
 
   Future<void> _chooseLibrary(int? id) async {
@@ -586,7 +610,7 @@ class _LibraryPageState extends State<LibraryPage> {
       ),
     );
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    unawaited(_load());
+    unawaited(_show());
   }
 
   /// A download started from the pane beside the shelf finishes while the
@@ -753,13 +777,7 @@ class _LibraryPageState extends State<LibraryPage> {
       }
 
       if (_showCollections) {
-        final members = collections[_collection] ?? [];
-        _books = _sortLocal(
-          members
-              .where((book) => !_offline || session.downloaded(book))
-              .where(_inLibrary)
-              .map(session.withLocalState),
-        );
+        _books = _collected();
       } else if (shelf != null) {
         final next = shelf['nextCursor'] as String?;
         final page = asSeries ? const <Book>[] : _fromShelf(shelf);
@@ -832,6 +850,14 @@ class _LibraryPageState extends State<LibraryPage> {
       }
     }
   }
+
+  /// The books of the collection that's open.
+  List<Book> _collected() => _sortLocal(
+    (_collections[_collection] ?? const <Book>[])
+        .where((book) => !_offline || session.downloaded(book))
+        .where(_inLibrary)
+        .map(session.withLocalState),
+  );
 
   List<Book> _fromShelf(Json response) => (response['items'] as List? ?? [])
       .cast<Json>()
@@ -955,7 +981,7 @@ class _LibraryPageState extends State<LibraryPage> {
     }
     unawaited(session.local.setSetting(session.account, 'libraryTab', '$tab'));
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    unawaited(_load());
+    unawaited(_show());
   }
 
   Future<void> _open(Widget page) async {
@@ -1084,7 +1110,7 @@ class _LibraryPageState extends State<LibraryPage> {
         case 'down':
           await session.orderCollections(movedItem(names, at, at + 1));
       }
-      if (mounted) await _load();
+      if (mounted) await _show();
     } catch (error) {
       if (mounted) {
         say(context, errorMessage(error, 'Could not change this collection.'));
@@ -1224,7 +1250,7 @@ class _LibraryPageState extends State<LibraryPage> {
         builder: (_) => ArrangeShelves(session: session, shelves: _shelves!),
       ),
     );
-    if (saved == true && mounted) await _load();
+    if (saved == true && mounted) await _show();
   }
 
   Widget _resume(Book book) => FutureBuilder(
@@ -1249,7 +1275,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   void _menu(Book book, Offset at) => unawaited(
     showBookMenu(context, session, book, at, () {
-      if (mounted) unawaited(_load());
+      if (mounted) unawaited(_show());
     }),
   );
 
@@ -1532,7 +1558,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             if (!_searching) {
                               _search.clear();
                               _debounce?.cancel();
-                              unawaited(_load());
+                              unawaited(_show());
                             }
                           },
                         ),
@@ -1694,7 +1720,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                       ),
                                     );
                                   }
-                                  unawaited(_load());
+                                  unawaited(_show());
                                 },
                                 itemBuilder: (context) => [
                                   for (final entry in _sorts.entries)
@@ -1737,7 +1763,7 @@ class _LibraryPageState extends State<LibraryPage> {
                               trailing: '${_collections[name]!.length}',
                               onTap: () {
                                 setState(() => _collection = name);
-                                unawaited(_load());
+                                unawaited(_show());
                               },
                             ),
                           ),
@@ -1753,7 +1779,7 @@ class _LibraryPageState extends State<LibraryPage> {
                             _collection = null;
                             _chosen = null;
                           });
-                          unawaited(_load());
+                          unawaited(_show());
                         },
                         child: const Text('All collections'),
                       ),
