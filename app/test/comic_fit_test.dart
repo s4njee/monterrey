@@ -153,6 +153,13 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: engine.view())));
     await tester.pump();
     await tester.pump();
+    // The pages are decoded, which a test's own clock doesn't wait for.
+    for (var i = 0; i < 4; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
     double x() => tester
         .widget<InteractiveViewer>(find.byType(InteractiveViewer).first)
         .transformationController!

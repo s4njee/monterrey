@@ -27,9 +27,10 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   // The unrar package names UnRAR's licence without including it.
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(const [
-      'UnRAR',
-    ], await rootBundle.loadString('vendor/unrar/third_party/unrar/license.txt'));
+    yield LicenseEntryWithLineBreaks(
+      const ['UnRAR'],
+      await rootBundle.loadString('vendor/unrar/third_party/unrar/license.txt'),
+    );
   });
   runApp(const ProviderScope(child: _Launch()));
 }

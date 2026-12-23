@@ -110,7 +110,7 @@ void main() {
         account: 'account',
         api: api,
         journal: journal,
-        onChanged: () async {},
+        onChanged: (_) async {},
       );
       addTearDown(coordinator.close);
       await journal.enqueue(

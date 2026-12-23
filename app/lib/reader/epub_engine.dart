@@ -474,6 +474,13 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   bool get tapTurns => book.fixed || _settings.layout == ReadingLayout.paged;
 
   @override
+  bool get turning => false;
+
+  /// Readium keeps its own pages.
+  @override
+  void freeMemory() {}
+
+  @override
   bool get wheelTurns => tapTurns;
 
   @override

@@ -15,6 +15,7 @@ import '../theme/accent.dart';
 import 'addresses.dart';
 import 'api.dart';
 import 'decades.dart';
+import 'device_power.dart';
 import 'device_name.dart';
 import 'dictionaries.dart';
 import 'download_policy.dart';
@@ -48,7 +49,7 @@ class Session extends ChangeNotifier {
   final Downloads downloads;
   final SyncJournal journal;
   SyncClient? _sync;
-  SyncSnapshot _snapshot = SyncSnapshot([], []);
+  SyncSnapshot _snapshot = SyncSnapshot({}, []);
   int _snapshotRequest = 0;
   int _issuedAt = 0;
   int? _deviceId;
@@ -57,7 +58,11 @@ class Session extends ChangeNotifier {
   String? deviceName;
   int? lastSyncedAt;
   int get pendingChanges => _snapshot.pending.length;
+
+  /// Counts the times something the reader keeps changed, here or by sync, and
+  /// the syncs that finished, changed or not.
   final syncUpdates = ValueNotifier(0);
+  final syncsDone = ValueNotifier(0);
   final readingMarksUpdates = ValueNotifier(0);
   final FlutterSecureStorage _secure;
   static const _sessionKey = 'monterrey.session';
@@ -166,6 +171,7 @@ class Session extends ChangeNotifier {
     _sync?.close();
     api?.close();
     syncUpdates.dispose();
+    syncsDone.dispose();
     readingMarksUpdates.dispose();
     downloads.dispose();
     super.dispose();
@@ -412,12 +418,36 @@ class Session extends ChangeNotifier {
       api: client,
       journal: journal,
       deviceId: _deviceId,
-      onChanged: () => _refreshSync(key),
+      quiet: _booksOpen > 0,
+      saving: _savingPower,
+      onChanged: (changed) => _synced(key, changed),
     )..schedule(Duration.zero);
     unawaited(syncReading());
     unawaited(ServerFonts.instance.sync(client));
     unawaited(Dictionaries.instance.sync(client));
     unawaited(_nameDevice(client));
+  }
+
+  /// Books open: the next one opens before the last one has closed.
+  int _booksOpen = 0;
+  bool get bookOpen => _booksOpen > 0;
+  bool _savingPower = false;
+
+  /// A book opened or closed: with one open, the server is asked less often
+  /// (B16.9).
+  void readingBook(bool open) {
+    _booksOpen += open ? 1 : -1;
+    _sync?.quiet = _booksOpen > 0;
+    if (!open) {
+      _sync?.schedule(_sync!.interval);
+      return;
+    }
+    unawaited(
+      savingPower().then((saving) {
+        _savingPower = saving;
+        _sync?.saving = saving;
+      }),
+    );
   }
 
   /// Devices signed in before PR-3 are all "Monterrey on Android" or "on iOS":
@@ -1216,6 +1246,16 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A sync that brought nothing leaves what's on the screen alone (B16.9).
+  Future<void> _synced(String key, bool changed) async {
+    if (changed) {
+      await _refreshSync(key);
+    } else if (account == key) {
+      lastSyncedAt = SyncClient.now();
+    }
+    if (account == key) syncsDone.value++;
+  }
+
   Future<void> _refreshSync(String key) async {
     final request = ++_snapshotRequest;
     final snapshot = await journal.snapshot(key);
@@ -1228,7 +1268,21 @@ class Session extends ChangeNotifier {
     readingMarksUpdates.value++;
   }
 
+  /// Where to open [book] by what's known here, or null if it hasn't been
+  /// read here.
+  ReadingResume? resumeHere(Book book) {
+    final here = _states[book.id];
+    return here?['locator'] is Map
+        ? chooseReadingResume(
+            here!,
+            _snapshot.remoteBook(book.id),
+            book.pageCount,
+          )
+        : null;
+  }
+
   Future<ReadingResume> readingResume(Book book) async {
+    final here = {...?_states[book.id]};
     final fallback = _snapshot.remoteBook(book.id);
     var remote = fallback;
     final client = api;
@@ -1247,8 +1301,39 @@ class Session extends ChangeNotifier {
         // Begin reading while the network request finishes.
       }
     }
-    final here = _states[book.id] ?? {};
     return chooseReadingResume(here, remote, book.pageCount);
+  }
+
+  /// The book being read, kept so that an app the system closed opens on the
+  /// same page (B16.6); null once it's left.
+  Future<void> keepOpen(
+    String key,
+    Book? book, {
+    String order = '',
+    bool stream = false,
+  }) => local.setSetting(
+    key,
+    'openBook',
+    book == null
+        ? ''
+        : jsonEncode({'id': book.id, 'order': order, 'stream': stream}),
+  );
+
+  /// Takes the book left open, once: one that can't be opened again must not
+  /// stop the app from starting.
+  Future<({Book book, String order, bool stream})?> takeOpen() async {
+    final key = account;
+    final saved = await local.setting(key, 'openBook');
+    if (saved == null || saved.isEmpty) return null;
+    await keepOpen(key, null);
+    final json = jsonDecode(saved) as Json;
+    final book = await bookById(json['id'] as String);
+    if (book == null) return null;
+    return (
+      book: book,
+      order: json['order'] as String? ?? '',
+      stream: json['stream'] == true,
+    );
   }
 
   Future<void> rememberRemote(String key, String id, Json progress) async {

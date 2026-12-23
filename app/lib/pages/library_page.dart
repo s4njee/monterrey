@@ -7,6 +7,7 @@ import '../data/api.dart';
 import '../data/decades.dart';
 import '../data/device_library.dart';
 import '../data/filters.dart';
+import '../data/frame_log.dart';
 import '../data/models.dart';
 import '../data/personal.dart';
 import '../data/series.dart';
@@ -152,6 +153,7 @@ class _LibraryPageState extends State<LibraryPage> {
     super.initState();
     _scroll.addListener(_scrolled);
     session.syncUpdates.addListener(_syncChanged);
+    session.syncsDone.addListener(_syncChanged);
     session.downloads.addListener(_downloadsChanged);
     unawaited(_initialize());
   }
@@ -182,11 +184,131 @@ class _LibraryPageState extends State<LibraryPage> {
         );
         if (saved != null) _coverWidths[tablet] = saved.clamp(lo, hi);
       }
+      await _showSaved();
     } catch (_) {
       // Preferences can be retried when the shelf is refreshed.
     }
-    if (mounted) await _load();
+    if (!mounted) return;
+    if (!_opened) unawaited(_reopen().catchError((Object _) {}));
+    await _load(showLoading: _loading);
   }
+
+  /// The book that was open when the system closed the app (B16.6).
+  Future<void> _reopen() async {
+    final left = await session.takeOpen();
+    if (left == null || !mounted || _route?.isCurrent != true) return;
+    await _open(
+      ReaderPage(
+        session: session,
+        book: left.book,
+        order: left.order,
+        streamComic: left.stream && !session.downloaded(left.book),
+      ),
+    );
+  }
+
+  /// The shelf as the server last gave it, kept so that a start shows it at
+  /// once and the answer from the server changes it in place (B16.3).
+  static const _savedShelf = 'savedShelf';
+  String? _savedNow;
+
+  /// What a saved shelf has to be of, to be the one on show.
+  String get _shelfKey => jsonEncode([
+    _tab,
+    _library,
+    _order,
+    _showSeries,
+    _decade.decade,
+    _decade.year,
+  ]);
+
+  bool get _savesShelf =>
+      !_opened && !_searching && !_showCollections && _unfiltered;
+
+  Future<void> _showSaved() async {
+    if (!_savesShelf) return;
+    final (saved, downloads) = await (
+      session.local.setting(session.account, _savedShelf),
+      session.offlineBooks(),
+    ).wait;
+    if (!mounted || saved == null) return;
+    final json = jsonDecode(saved) as Json;
+    if (json['key'] != _shelfKey) return;
+    setState(() {
+      if (json['shelves'] case final List shelves) {
+        _shelves = [for (final s in shelves.cast<Json>()) HomeShelf(s)];
+      }
+      if (json['shelf'] case final Json shelf) {
+        _cursor = shelf['nextCursor'] as String?;
+        if (_showSeries) {
+          _series = _seriesFrom(shelf);
+          _others = shelf['others'] as int? ?? 0;
+        } else {
+          _books = _fromShelf(shelf);
+        }
+      }
+      if (json['decades'] case final Json decades) {
+        _decades = Decades.fromJson(decades);
+      }
+      _resumeFrom(json['home'] as Json?, downloads);
+      _loading = false;
+      _savedNow = saved;
+    });
+  }
+
+  void _saveShelf(Json home, List<HomeShelf>? shelves, Json? shelf) {
+    if (!_savesShelf) return;
+    final now = jsonEncode({
+      'key': _shelfKey,
+      'home': home,
+      'shelves': ?shelves?.map((s) => s.json).toList(),
+      'shelf': ?shelf,
+      'decades': _decades.json,
+    });
+    if (now == _savedNow) return;
+    _savedNow = now;
+    unawaited(
+      session.local
+          .setSetting(session.account, _savedShelf, now)
+          .catchError((Object _) {}),
+    );
+  }
+
+  /// The book on the Continue card: the last one opened that isn't finished,
+  /// here or by the server's account. Returns the server's.
+  Book? _resumeFrom(Json? home, List<Book> downloads) {
+    final fromHome = home?['continueReading'] as Json?;
+    final serverBook = fromHome == null
+        ? null
+        : session.withLocalState(Book(fromHome['book'] as Json));
+    _continue = _lastOpened([...downloads, ?serverBook]);
+    _continueMeta = _describeContinue(_continue, fromHome, serverBook);
+    return serverBook;
+  }
+
+  static Book? _lastOpened(Iterable<Book> books) =>
+      (books
+              .where((book) => book.opened > 0 && book.status != 'finished')
+              .toList()
+            ..sort((a, b) => b.opened.compareTo(a.opened)))
+          .firstOrNull;
+
+  /// Back from a book: its place shows at once, by what's known here, while
+  /// the shelf is asked for again.
+  void _showRead() => setState(() {
+    final before = _continue;
+    final now = _lastOpened(
+      [
+        // First, as it knows the book's contents.
+        ?before,
+        ..._books,
+        for (final shelf in _shelves ?? const <HomeShelf>[]) ...shelf.books,
+      ].map(session.withLocalState),
+    );
+    if (now == null) return;
+    _continue = now;
+    _continueMeta = _describeContinue(now, null, null);
+  });
 
   /// The shelf as it was left.
   Future<void> _restore() async {
@@ -251,6 +373,7 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   void dispose() {
     session.syncUpdates.removeListener(_syncChanged);
+    session.syncsDone.removeListener(_syncChanged);
     session.downloads.removeListener(_downloadsChanged);
     _debounce?.cancel();
     _scroll.dispose();
@@ -298,7 +421,7 @@ class _LibraryPageState extends State<LibraryPage> {
       _view = view;
     });
     unawaited(view.save(session, _library));
-    if (_showSeries != before) unawaited(_load(pullSync: false));
+    if (_showSeries != before) unawaited(_load());
   }
 
   /// What's listed, as a saved filter or the reader's next book asks for it.
@@ -339,7 +462,7 @@ class _LibraryPageState extends State<LibraryPage> {
       _chosen = null;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    unawaited(_load(pullSync: false));
+    unawaited(_load());
   }
 
   /// Whether [book] has the status on show, by what's read on this device.
@@ -359,7 +482,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final before = _showSeries;
     setState(() => _chosen = chosen);
     if (reload || _showSeries != before) {
-      unawaited(_load(pullSync: false, showLoading: _showSeries != before));
+      unawaited(_load(showLoading: _showSeries != before));
     }
   }
 
@@ -427,7 +550,7 @@ class _LibraryPageState extends State<LibraryPage> {
         ),
       );
     }
-    unawaited(_load(pullSync: false));
+    unawaited(_load());
   }
 
   void _chooseOrder(bool bySeries) {
@@ -439,7 +562,7 @@ class _LibraryPageState extends State<LibraryPage> {
         bySeries ? 'series' : 'published',
       ),
     );
-    unawaited(_load(pullSync: false));
+    unawaited(_load());
   }
 
   Future<void> _chooseLibrary(int? id) async {
@@ -463,7 +586,7 @@ class _LibraryPageState extends State<LibraryPage> {
       ),
     );
     if (_scroll.hasClients) _scroll.jumpTo(0);
-    unawaited(_load(pullSync: false));
+    unawaited(_load());
   }
 
   /// A download started from the pane beside the shelf finishes while the
@@ -472,10 +595,31 @@ class _LibraryPageState extends State<LibraryPage> {
     if (mounted && _pane != null) setState(() {});
   }
 
+  /// A change here, and a sync that ends just after it, ask for the shelf once.
+  bool _asking = false;
+
+  /// A sync ended while the shelf was still being asked for.
+  bool _again = false;
+
   void _syncChanged() {
-    if (!_loading && mounted && _route?.isCurrent == true) {
-      unawaited(_load(pullSync: false, showLoading: false));
-    }
+    if (_asking) return;
+    _asking = true;
+    Timer.run(() {
+      _asking = false;
+      if (!mounted || _route?.isCurrent != true) return;
+      if (_loading) {
+        _again = true;
+      } else {
+        unawaited(_load(showLoading: false));
+      }
+    });
+  }
+
+  /// Asked for by hand: what other devices sent comes first. What's on the
+  /// shelf stays meanwhile.
+  Future<void> _refresh() async {
+    await session.syncNow();
+    if (mounted) await _load(showLoading: false);
   }
 
   /// "Section · N min left in chapter" (or "Page N") for the Continue card.
@@ -498,7 +642,9 @@ class _LibraryPageState extends State<LibraryPage> {
     ].join(' · ');
   }
 
-  Future<void> _load({bool pullSync = true, bool showLoading = true}) async {
+  /// Asks the server for the shelf. It never waits for a sync: one that brings
+  /// a change asks again (B16.3).
+  Future<void> _load({bool showLoading = true}) async {
     final generation = ++_generation;
     // A refresh nobody asked for keeps the pages already loaded, so a shelf
     // scrolled a long way down stays where it is.
@@ -513,8 +659,6 @@ class _LibraryPageState extends State<LibraryPage> {
     try {
       final api = session.api;
       if (api == null) return;
-      if (pullSync) await session.syncNow();
-      if (!mounted || generation != _generation || session.api != api) return;
       if (_showCollections) await session.refreshCollectionOrder();
       final downloads = await session.offlineBooks();
       final collections = _showCollections
@@ -581,16 +725,7 @@ class _LibraryPageState extends State<LibraryPage> {
       _series = asSeries ? [] : null;
       _collections = collections;
       final fromHome = home?['continueReading'] as Json?;
-      final serverBook = fromHome == null
-          ? null
-          : session.withLocalState(Book(fromHome['book'] as Json));
-      final candidates =
-          [...downloads, ?serverBook]
-              .where((book) => book.opened > 0 && book.status != 'finished')
-              .toList()
-            ..sort((a, b) => b.opened.compareTo(a.opened));
-      _continue = candidates.firstOrNull;
-      _continueMeta = _describeContinue(_continue, fromHome, serverBook);
+      final serverBook = _resumeFrom(home, downloads);
       // A downloaded book's cached details can be older than the server's (for
       // example contents positions): refresh this one in the background.
       if (_continue case final Book book
@@ -681,13 +816,19 @@ class _LibraryPageState extends State<LibraryPage> {
         }
       }
       _decades = decades;
+      if (home != null) _saveShelf(home, shelves, shelf);
     } catch (error) {
       if (!mounted || generation != _generation) return;
       _error = errorMessage(error, 'Could not load your library.');
     } finally {
       if (mounted && generation == _generation) {
         setState(() => _loading = false);
-        if (keep) _continueLoading();
+        if (_again) {
+          _again = false;
+          unawaited(_load(showLoading: false));
+        } else if (keep) {
+          _continueLoading();
+        }
       }
     }
   }
@@ -818,9 +959,14 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Future<void> _open(Widget page) async {
+    final name = page is ReaderPage ? null : '${page.runtimeType}';
+    if (name != null) FrameLog.instance.entered(name);
     await Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => page));
-    if (mounted) await _load();
+    if (name != null) FrameLog.instance.left(name);
+    if (!mounted) return;
+    _showRead();
+    await _load(showLoading: false);
   }
 
   /// One-offs are in no series: a shelf of series says so, rather than hide
@@ -938,7 +1084,7 @@ class _LibraryPageState extends State<LibraryPage> {
         case 'down':
           await session.orderCollections(movedItem(names, at, at + 1));
       }
-      if (mounted) await _load(pullSync: false);
+      if (mounted) await _load();
     } catch (error) {
       if (mounted) {
         say(context, errorMessage(error, 'Could not change this collection.'));
@@ -1078,7 +1224,7 @@ class _LibraryPageState extends State<LibraryPage> {
         builder: (_) => ArrangeShelves(session: session, shelves: _shelves!),
       ),
     );
-    if (saved == true && mounted) await _load(pullSync: false);
+    if (saved == true && mounted) await _load();
   }
 
   Widget _resume(Book book) => FutureBuilder(
@@ -1349,7 +1495,7 @@ class _LibraryPageState extends State<LibraryPage> {
     final shelf = SafeArea(
       right: pane == null,
       child: RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: _refresh,
         child: CustomScrollView(
           controller: _scroll,
           physics: const AlwaysScrollableScrollPhysics(),
@@ -1761,8 +1907,7 @@ class _LibraryPageState extends State<LibraryPage> {
                   offline: _offline,
                   order: _readingOrder,
                   onClose: () => setState(() => _pane = null),
-                  onChanged: () =>
-                      unawaited(_load(pullSync: false, showLoading: false)),
+                  onChanged: () => unawaited(_load(showLoading: false)),
                 ),
               ),
           ],
