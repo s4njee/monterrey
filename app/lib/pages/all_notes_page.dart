@@ -17,8 +17,8 @@ import 'comic_bookmarks_page.dart';
 import 'reader_page.dart';
 import 'words_page.dart';
 
-/// Highlights and notes from every book on one page, with search, a filter by
-/// book, and an export of all of them as Markdown files in a zip (PR-12).
+/// Highlights and notes from every book on one page, with search, filters by book
+/// and colour, and an export of all of them as Markdown files in a zip (PR-12).
 class AllNotesPage extends StatefulWidget {
   const AllNotesPage({super.key, required this.session});
   final Session session;
@@ -47,6 +47,7 @@ class _AllNotesPageState extends State<AllNotesPage> {
   final _search = TextEditingController();
   String _query = '';
   String? _bookId;
+  String? _color;
   bool _exporting = false;
 
   Future<List<_BookNotes>> _load() async {
@@ -204,12 +205,25 @@ class _AllNotesPageState extends State<AllNotesPage> {
                           child: ListView(
                             scrollDirection: Axis.horizontal,
                             children: [
-                              _chip('All books', null),
+                              _bookChip('All books', null),
                               for (final n in notes)
-                                _chip('${n.title} · ${n.count}', n.id),
+                                _bookChip('${n.title} · ${n.count}', n.id),
                             ],
                           ),
                         ),
+                        if (_colorsIn(notes) case final colors
+                            when colors.length > 1 || _color != null) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _colorChip('Any colour', null),
+                              for (final color in colors)
+                                _colorChip(highlightColors[color]!, color),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 8),
                       ],
                     ],
@@ -238,7 +252,20 @@ class _AllNotesPageState extends State<AllNotesPage> {
     );
   }
 
-  Widget _chip(String label, String? id) => Padding(
+  /// The colours used in the listed books, and the chosen one.
+  List<String> _colorsIn(List<_BookNotes> notes) {
+    final used = {
+      ?_color,
+      for (final n in notes)
+        if (_bookId == null || n.id == _bookId)
+          for (final r in n.highlights)
+            if (r.value['deleted'] != true)
+              r.value['color'] as String? ?? 'paper',
+    };
+    return highlightColors.keys.where(used.contains).toList();
+  }
+
+  Widget _bookChip(String label, String? id) => Padding(
     padding: const EdgeInsetsDirectional.only(end: 8),
     child: ChoiceChip(
       label: Text(label, overflow: TextOverflow.ellipsis),
@@ -247,19 +274,29 @@ class _AllNotesPageState extends State<AllNotesPage> {
     ),
   );
 
+  Widget _colorChip(String label, String? color) => ChoiceChip(
+    avatar: color == null
+        ? null
+        : CircleAvatar(backgroundColor: highlightTint(context.colors, color)),
+    label: Text(label),
+    selected: _color == color,
+    onSelected: (_) => setState(() => _color = color),
+  );
+
   List<Widget> _books(List<_BookNotes> notes) {
     final c = context.colors;
-    final q = _query.trim().toLowerCase();
     final slivers = <Widget>[];
     for (final n in notes) {
       if (_bookId != null && n.id != _bookId) continue;
       final book = n.book;
       final groups = book == null
           ? const <(String, List<NoteEntry>)>[]
-          : groupNotes(book, n.highlights, query: q);
-      final pageNotes = n.pageNotes
-          .where((p) => q.isEmpty || p.note.toLowerCase().contains(q))
-          .toList();
+          : groupNotes(book, n.highlights, query: _query, color: _color);
+      final pageNotes = filterPageNotes(
+        n.pageNotes,
+        query: _query,
+        color: _color,
+      );
       if (groups.isEmpty && pageNotes.isEmpty) continue;
       slivers.add(
         SliverPadding(

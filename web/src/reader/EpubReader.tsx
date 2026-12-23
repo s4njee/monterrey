@@ -58,6 +58,8 @@ type PublicationPosition = { positions: unknown[] }
 type Place = { locator: Locator; printed?: string }
 type FrameNote = { text: string; target?: Locator }
 
+// Decorations have no `expand`: with it, Readium draws boxes of its own over the text, which WebKit on
+// Linux puts in the wrong place and above the words. Without it, the browser paints the words' background.
 const highlightGroup = 'monterrey-highlights'
 const noteJumpGroup = 'monterrey-note-jump'
 const searchGroup = 'monterrey-search'
@@ -132,7 +134,6 @@ function preferencesFor(
   })
 }
 
-const newNote = (locator: Locator) => newDraft(locator.serialize(), locator.text?.highlight ?? '')
 
 function normalizeHref(href: string) {
   try { return decodeURI(href).replace(/^\/+/, '') } catch { return href }
@@ -415,14 +416,23 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     else wordLookup.lookup(quote, sentenceAround(target.text?.before ?? '', quote, target.text?.after ?? ''))
   }
 
+  /** A selection's place, with the page being shown, which the navigator leaves out. */
+  function placed(target: Locator) {
+    const value = target.serialize() as ReadingLocator, here = stableLocator.current ?? locator
+    if (value.locations?.position !== undefined || !here || normalizeHref(here.href) !== normalizeHref(target.href)) return value
+    const { position, progression, totalProgression } = here.locations
+    return { ...value, locations: { position, progression, totalProgression, ...value.locations } }
+  }
+  const newNote = (target: Locator) => newDraft(placed(target), target.text?.highlight ?? '')
+
   async function saveQuote(target: Locator) {
-    if (await quotes.add(target.serialize() as ReadingLocator)) clearSelection()
+    if (await quotes.add(placed(target))) clearSelection()
   }
 
   function beginTextNote(target: Locator) {
     const text = target.text?.highlight?.trim() ? target.text.highlight : undefined
     if (!text) return
-    bookNotes.begin({ kind: 'text', text, locator: target.serialize() as ReadingLocator }, true)
+    bookNotes.begin({ kind: 'text', text, locator: placed(target) }, true)
     clearSelection()
   }
 
@@ -727,7 +737,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         id: record.id, locator: location,
         style: {
           type: DecorationStyleType.Highlight, enforceContrast: false,
-          tint: (tints[record.value.color ?? 'paper'] ?? tints.paper)[palette.isDark ? 1 : 0], expand: 2,
+          tint: (tints[record.value.color ?? 'paper'] ?? tints.paper)[palette.isDark ? 1 : 0],
         },
       }]
     }), highlightGroup)
@@ -911,7 +921,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
               setAnnotationError('')
               nav.current?.applyDecorations(target.kind === 'text' ? [{
                 id: 'note-location', locator: destination,
-                style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(100, 165, 213, 0.40)', expand: 2 },
+                style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(100, 165, 213, 0.40)' },
               }] : [], noteJumpGroup)
             })
           },
@@ -954,7 +964,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           // Mark the match until the next search (decorations re-anchor on the text context).
           if (ok) nav.current?.applyDecorations([{
             id: 'search-hit', locator: target,
-            style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(224, 160, 74, 0.55)', expand: 2 },
+            style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(224, 160, 74, 0.55)' },
           }], searchGroup)
         })
       }} /> : undefined}

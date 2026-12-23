@@ -197,6 +197,53 @@
     }
    ],
    "marks": []
+  },
+  {
+   "id": "w",
+   "title": "Without a page",
+   "authors": [],
+   "format": "epub",
+   "pageCount": 20,
+   "contents": [
+    {
+     "title": "Before",
+     "href": "OEBPS/a.xhtml",
+     "level": 0,
+     "startPosition": 1,
+     "pages": 7,
+     "state": "unread"
+    },
+    {
+     "title": "After",
+     "href": "OEBPS/b.xhtml#start",
+     "level": 0,
+     "startPosition": 8,
+     "pages": 13,
+     "state": "unread"
+    }
+   ],
+   "highlights": [
+    {
+     "id": "h",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": false,
+      "locator": {
+       "href": "OEBPS/b.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "fragments": []
+       },
+       "text": {
+        "highlight": "placed by its file"
+       }
+      },
+      "color": "lavender",
+      "note": ""
+     }
+    }
+   ],
+   "marks": []
   }
  ],
  "filters": {
@@ -211,7 +258,8 @@
      "n1",
      "n2",
      "n3",
-     "e"
+     "e",
+     "h"
     ]
    },
    {
@@ -271,6 +319,10 @@
   {
    "name": "Middlemarch - George Eliot (2).md",
    "text": "# Middlemarch\n\n*George Eliot*\n\n## Notes\n\n> another edition\n\nCompare BEAUTY here\n\n<sub>Page 3 · rose · 2026-11-23</sub>\n"
+  },
+  {
+   "name": "Without a page.md",
+   "text": "# Without a page\n\n## After\n\n> placed by its file\n\n<sub>Page 8 · lavender · 2026-11-23</sub>\n"
   }
  ]
 }

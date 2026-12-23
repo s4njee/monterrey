@@ -1,9 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monterrey/data/models.dart';
 import 'package:monterrey/data/notes_export.dart';
+import 'package:monterrey/data/reading_marks.dart';
 import 'package:monterrey/data/sync_journal.dart';
 
 SyncRecord note(
@@ -110,4 +112,65 @@ void main() {
     expect(first, contains('# Middlemarch'));
     expect(first, contains('> A quote'));
   });
+
+  group('the Notes page, as on the web and desktop (B7.1)', () {
+    final cases =
+        jsonDecode(File('../design/notes.json').readAsStringSync()) as Json;
+    final books = [
+      for (final value in (cases['books'] as List).cast<Json>())
+        (
+          Book(value),
+          [
+            for (final r in (value['highlights'] as List).cast<Json>())
+              _synced(SyncKind.highlight, value['id'] as String, r),
+          ],
+          [
+            for (final r in (value['marks'] as List).cast<Json>())
+              readingMarkFromSync(
+                _synced(SyncKind.mark, value['id'] as String, r),
+              )!,
+          ]..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+        ),
+    ];
+    for (final one
+        in ((cases['filters'] as Json)['cases'] as List).cast<Json>()) {
+      test('filters: ${one['name']}', () {
+        final query = one['query'] as String? ?? '';
+        final color = one['color'] as String?;
+        expect([
+          for (final (book, highlights, pageNotes) in books)
+            if (one['book'] == null || one['book'] == book.id) ...[
+              for (final (_, notes) in groupNotes(
+                book,
+                highlights,
+                query: query,
+                color: color,
+              ))
+                for (final n in notes) n.record.id,
+              for (final n in filterPageNotes(
+                pageNotes,
+                query: query,
+                color: color,
+              ))
+                n.id,
+            ],
+        ], one['ids']);
+      });
+    }
+    test('exports the same files', () {
+      final zip = ZipDecoder().decodeBytes(allNotesZip(books));
+      expect([
+        for (final f in zip.files)
+          {'name': f.name, 'text': utf8.decode(f.content as List<int>)},
+      ], cases['files']);
+    });
+  });
 }
+
+SyncRecord _synced(SyncKind kind, String bookId, Json record) => SyncRecord(
+  kind,
+  bookId,
+  record['id'] as String,
+  record['updatedAt'] as int,
+  record['value'] as Json,
+);

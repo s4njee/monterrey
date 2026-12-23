@@ -16,8 +16,17 @@ export type NoteRecord = {
 
 export const colorNames: Record<string, string> = { paper: 'Paper', rose: 'Rose', sage: 'Sage', lavender: 'Lavender' }
 
-type LocatorShape = { locations?: { position?: number; totalProgression?: number }; text?: { highlight?: string } }
+type LocatorShape = { href?: string; locations?: { position?: number; totalProgression?: number }; text?: { highlight?: string } }
 export type NoteEntry = { record: NoteRecord; position: number; quote: string; note: string; color: string }
+
+const file = (href = '') => href.split('#')[0]
+
+/** The page a highlight is on: its own, or else the start of its file, for one saved without a place in the book. */
+function pageOf({ href, locations }: LocatorShape, chapters: Chapter[], pageCount: number) {
+  if (locations?.position !== undefined) return locations.position
+  if (locations?.totalProgression !== undefined) return Math.round(locations.totalProgression * pageCount)
+  return (href && chapters.find((c) => c.pages > 0 && file(c.href) === file(href))?.startPosition) || 0
+}
 
 export function groupNotes(records: NoteRecord[], chapters: Chapter[], pageCount: number, query = '', color?: string) {
   const q = query.trim().toLowerCase()
@@ -25,10 +34,8 @@ export function groupNotes(records: NoteRecord[], chapters: Chapter[], pageCount
   for (const record of records) {
     if (record.value.deleted) continue
     const locator = record.value.locator as LocatorShape | undefined
-    const loc = locator?.locations
-    const position = loc?.position ?? Math.round((loc?.totalProgression ?? 0) * pageCount)
     const entry = {
-      record, position,
+      record, position: pageOf(locator ?? {}, chapters, pageCount),
       quote: locator?.text?.highlight ?? '',
       note: (record.value.note ?? '').trim(),
       color: record.value.color ?? 'paper',

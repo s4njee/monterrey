@@ -46,8 +46,8 @@ account on someone else's server.
 | Fonts an admin uploads for everyone | ◐ Android 11 and later; iOS not checked | ✅ | — | B3.9 |
 | Letter, word and paragraph spacing, presets, own fonts | — | — | ✅ | B3.2, B3.9 |
 | Two-page spreads | ✅ | ✅ | ✅ | B3.10 |
-| Highlights and notes in EPUBs | ✅ | ✅ | ◐ new ones stay on this device | B7.6 |
-| Highlights in PDFs | ◐ Android 15, or 12 and later with updates; iPad touch not checked | ✅ | ◐ local books on this device only | B6.6, B7.6 |
+| Highlights and notes in EPUBs | ✅ | ✅ | ✅ | |
+| Highlights in PDFs | ◐ Android 15, or 12 and later with updates; iPad touch not checked | ✅ | ✅ | B6.6 |
 | PDF page fit, dark pages, cropped margins | ✅ | ✅ | ◐ not checked | B6.2 |
 | PDF as flowing text | ✅ | ✅ | ◐ not checked | |
 | Text from scanned PDFs | ✅ | ✅ an admin starts it | — | |
@@ -56,7 +56,7 @@ account on someone else's server.
 | Printed page numbers | ✅ | ✅ | ✅ | |
 | Installed dictionaries, translate, words you looked up | ✅ iOS menu not checked | ✅ | ◐ words stay on this computer | B4.6 |
 | Search in EPUBs and PDFs | ✅ | ✅ | ✅ | |
-| Notes from every book on one page | ✅ | — | — | B7.1 |
+| Notes from every book on one page | ✅ | ✅ | ✅ | |
 | Comic fit choices, thumbnail grid | ✅ | ✅ | ✅ | |
 | Webtoons, backgrounds, picture adjustments, magnifier | ✅ | ✅ | ✅ | |
 | Panel by panel | ✅ | ✅ | ✅ | — |
@@ -490,7 +490,7 @@ Only the server and app synced them. The web showed none, and the desktop kept i
   *23 December 2026:* tried with an EPUB, a PDF and a comic in Chromium and in the desktop's
   window, also after a restart; a fixed-layout EPUB in Chromium only. A new `GET
   /api/books/{id}/marks` lists a book's marks. The app can name bookmarks too (tests only). Notes on
-  selected text in the desktop still stay on that computer (B7.6).
+  selected text in the desktop sync since B7.6.
 - [x] A marked page shows a corner sign on every client.
   *23 December 2026:* a ribbon for a bookmark and a slip for a page note, wherever on the screen
   the mark is. In the app a comic was tried in a widget test; the EPUB page reports how much of it is
@@ -773,8 +773,13 @@ The desktop has a Page text panel.
 
 **B7.1 — Notes from every book, everywhere (P1, S)** · was F6.4, F5.5, SRV-17, SA-4
 The app has this page and exports every book's notes as Markdown in a zip.
-- [ ] The same page on the web and desktop: search, filters by book and colour, and Export all.
-- [ ] The app's page also filters by colour.
+- [x] The same page on the web and desktop: search, filters by book and colour, and Export all.
+  *23 December 2026:* **Notes** in the header, from the new `GET /api/notes`. The filters and the
+  Markdown files are the app's, with the cases in `design/notes.json`. Tried in Chromium
+  (`web/e2e/notes.mjs`) and in the desktop's window on Linux, where the save dialog itself wasn't.
+- [x] The app's page also filters by colour.
+  *23 December 2026:* page notes have no colour, so a colour leaves them out. Tried in a widget test,
+  not on a device.
 
 **B7.2 — Longer notes (P2, S)** · was SRV-17
 - [ ] Notes keep line breaks, bold, italics, lists and links, shown the same on every client.
@@ -795,8 +800,12 @@ The app has this page and exports every book's notes as Markdown in a zip.
 **B7.6 — Desktop quotes and notes sync (P1, M)** · New
 Desktop quotes, and notes on PDF and comic pages, stay on one computer. Only EPUB notes made
 elsewhere sync.
-- [ ] Quotes and notes on books that also exist on the server sync like the app's highlights. Those
+- [x] Quotes and notes on books that also exist on the server sync like the app's highlights. Those
   on local-only books stay local, and each list says which is which.
+  *23 December 2026:* they are highlights now, and an older profile's or backup's become highlights
+  when it opens (`desktop/QUOTES.md`). A profile made by the version before was upgraded, signed in to
+  a temporary server and synced, with EPUB and PDF quotes. On Linux, highlights in an EPUB were drawn
+  over the words below them; they are drawn behind their own words now. Windows and macOS weren't tried.
 
 **B7.7 — Look back over your highlights (P2, S)** · New
 - [ ] A daily handful of past highlights, off by default, opens each one in its book.

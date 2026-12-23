@@ -89,8 +89,8 @@ export function useHighlights(id: string | undefined) {
   const records = state?.id === id ? state?.records : undefined
   return {
     records: records ?? none, live: useMemo(() => records?.filter((record) => !record.value.deleted) ?? none, [records]),
-    /** Whether they have been read. */
-    loaded: !!records,
+    /** Whether they have been read. A comic has none to read. */
+    loaded: !id || !!records,
     error, setError, saving, save, place,
   }
 }

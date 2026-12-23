@@ -22,6 +22,24 @@ class NoteEntry {
   DateTime get updated => DateTime.fromMillisecondsSinceEpoch(record.updatedAt);
 }
 
+/// The page a highlight is on: its own, or else the start of its file, for one
+/// saved without a place in the book.
+int _pageOf(Book book, Json? locator) {
+  final locations = locator?['locations'] as Json?;
+  if (locations?['position'] case final num position) return position.toInt();
+  if (locations?['totalProgression'] case final num through) {
+    return (through * book.pageCount).round();
+  }
+  String file(String href) => href.split('#').first;
+  final href = file(locator?['href'] as String? ?? '');
+  if (href.isEmpty) return 0;
+  return book.contents
+          .where((c) => c.pages > 0 && file(c.href) == href)
+          .firstOrNull
+          ?.start ??
+      0;
+}
+
 /// Groups a book's highlights by chapter, in reading order. [query] matches the
 /// quote or note (case-insensitive); [color] keeps one highlight colour.
 List<(String chapter, List<NoteEntry> notes)> groupNotes(
@@ -34,12 +52,7 @@ List<(String chapter, List<NoteEntry> notes)> groupNotes(
   final entries = <NoteEntry>[];
   for (final r in records) {
     if (r.value['deleted'] == true) continue;
-    final locations = (r.value['locator'] as Json?)?['locations'] as Json?;
-    final position =
-        (locations?['position'] as num?)?.toInt() ??
-        (((locations?['totalProgression'] as num?) ?? 0) * book.pageCount)
-            .round();
-    final entry = NoteEntry(r, position);
+    final entry = NoteEntry(r, _pageOf(book, r.value['locator'] as Json?));
     if (color != null && entry.color != color) continue;
     if (q.isNotEmpty &&
         !entry.quote.toLowerCase().contains(q) &&
@@ -56,6 +69,22 @@ List<(String chapter, List<NoteEntry> notes)> groupNotes(
     groups.last.$2.add(e);
   }
   return groups;
+}
+
+/// The page notes to list under a filter: a colour leaves them out, as they have
+/// none. The Notes page's rules are the web's too (web/src/reader/notes.ts); the
+/// cases are in design/notes.json.
+List<ReadingMark> filterPageNotes(
+  List<ReadingMark> pageNotes, {
+  String query = '',
+  String? color,
+}) {
+  final q = query.trim().toLowerCase();
+  if (color != null) return const [];
+  return [
+    for (final note in pageNotes)
+      if (note.note.toLowerCase().contains(q)) note,
+  ];
 }
 
 /// Markdown for a book's notes (plan S5.3.2): chapter headings, each passage as
