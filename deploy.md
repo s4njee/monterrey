@@ -387,7 +387,8 @@ docker start monterrey
 has to reach them. In Docker, `localhost` is the container itself: use the other machine's name or
 address, or its service name on a shared Docker network. A catalog may be on your own network, but
 its pages can't send the server to any other private address. Covers are kept in
-`./data/cache/catalog-covers`, up to 200 MB.
+`./data/cache/catalog-covers`, up to 200 MB, and comic pages read without downloading them in
+`./data/cache/catalog-pages`, up to 500 MB.
 
 **Disk space.** Resized comic pages are cached in `./data/cache/pages`, up to
 `MONTERREY_PAGE_CACHE` (2 GB). When a disk has less than `MONTERREY_MIN_FREE` (1 GB) free,

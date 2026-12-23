@@ -18,6 +18,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -30,6 +31,7 @@ import (
 const (
 	maxFeed     = 8 << 20
 	maxImage    = 4 << 20
+	maxPage     = 64 << 20
 	maxDocument = 64 << 10
 	// MaxBook is the largest file taken from a catalog: comics can be large.
 	MaxBook = 1 << 30
@@ -279,6 +281,7 @@ func hide(c *store.Catalog, f *Feed) {
 				words(&e.OtherFormats[j])
 			}
 			if e.Pages != nil {
+				e.Pages.At = e.Pages.resume()
 				link(&e.Pages.Href)
 			}
 		}
@@ -402,6 +405,43 @@ func (cl *Client) Image(ctx context.Context, c *store.Catalog, link string) (dat
 	}
 	err = cl.signedIn(ctx, c, func(s *signer) error {
 		data, _, err = cl.read(ctx, c, u, s, "image/*", maxImage)
+		return err
+	})
+	return data, err
+}
+
+// resume is the page a comic started elsewhere goes on from. The desktop has the same rule
+// (desktop/core/src/opds/stream.rs).
+func (p *Pages) resume() *uint64 {
+	if p.LastRead == nil || *p.LastRead == 0 || *p.LastRead >= p.Count {
+		return nil
+	}
+	at := *p.LastRead
+	if !strings.Contains(p.Href, "chapterId=") {
+		at-- // Kavita counts pages read; others say which page, from 1
+	}
+	return &at
+}
+
+// PageImage loads one page of a comic, counted from 0, by the sealed link to its pages.
+func (cl *Client) PageImage(ctx context.Context, c *store.Catalog, link string, n int) (data []byte, err error) {
+	template, err := unseal(c, link)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.Contains(template, "{pageNumber}") {
+		return nil, ErrLink
+	}
+	u, err := url.Parse(strings.NewReplacer("{pageNumber}", strconv.Itoa(n), "{maxWidth}", "2400").Replace(template))
+	if err != nil {
+		return nil, ErrLink
+	}
+	// Kavita moves the reader's place with every page it sends, also the ones fetched ahead.
+	if u.Query().Has("chapterId") {
+		u.RawQuery += "&saveProgress=false"
+	}
+	err = cl.signedIn(ctx, c, func(s *signer) error {
+		data, _, err = cl.read(ctx, c, u, s, "image/*", maxPage)
 		return err
 	})
 	return data, err

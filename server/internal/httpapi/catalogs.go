@@ -228,6 +228,65 @@ func (a *api) catalogCover(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
+// catalogComicPage passes on one page of a catalog's comic (B13.4), for reading it without
+// downloading it. Pages are kept for a while, as they came.
+func (a *api) catalogComicPage(w http.ResponseWriter, r *http.Request) {
+	c, ok := a.catalog(w, r)
+	if !ok {
+		return
+	}
+	query := r.URL.Query()
+	n, err := strconv.Atoi(r.PathValue("n"))
+	width, badWidth := 0, error(nil)
+	if v := query.Get("w"); v != "" {
+		width, badWidth = strconv.Atoi(v)
+	}
+	if err != nil || n < 0 || badWidth != nil || width < 0 {
+		writeError(w, http.StatusBadRequest, "choose a page and a width")
+		return
+	}
+	link := query.Get("url")
+	folder := c.ID + "-" + digest(link)
+	name := strconv.Itoa(n)
+	data, err := os.ReadFile(a.catalogPages.File(folder, name))
+	if err == nil {
+		a.catalogPages.Touch(folder)
+	} else {
+		if data, err = a.catalogs.PageImage(r.Context(), c, link, n); err != nil {
+			a.catalogFailed(w, r, c, err)
+			return
+		}
+		if !strings.HasPrefix(http.DetectContentType(data), "image/") {
+			writeError(w, http.StatusBadGateway, c.Name+" didn't send a picture for this page")
+			return
+		}
+		if err := a.catalogPages.Put(folder, name, data); err != nil {
+			a.log.Warn("catalog page not kept", "err", err) // it still shows
+		}
+		if a.catalogPagesPut.Add(1)%50 == 0 {
+			if _, _, err := a.catalogPages.Trim(); err != nil {
+				a.log.Warn("catalog pages not trimmed", "err", err)
+			}
+		}
+	}
+	mimeType := http.DetectContentType(data)
+	if width > 0 {
+		width = min((width+pageWidthStep-1)/pageWidthStep*pageWidthStep, 4096)
+		if img, err := comics.Decode(bytes.NewReader(data)); err == nil && img.Bounds().Dx() > width {
+			var small bytes.Buffer
+			if err := jpeg.Encode(&small, library.ResizeTo(img, width), &jpeg.Options{Quality: 85}); err != nil {
+				a.internal(w, r, err)
+				return
+			}
+			data, mimeType = small.Bytes(), "image/jpeg"
+		}
+	}
+	w.Header().Set("Content-Type", mimeType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	_, _ = w.Write(data)
+}
+
 func digest(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\n")))
 	return hex.EncodeToString(sum[:12])

@@ -46,7 +46,8 @@ void main() {
     expect(find.text('New this week'), findsOneWidget);
     expect(find.text('Saga'), findsWidgets);
     expect(find.text('37% read'), findsOneWidget);
-    expect(find.text('Read on this device'), findsOneWidget);
+    expect(find.text('Read'), findsOneWidget); // without downloading it (B13.4)
+    expect(find.text('Download'), findsOneWidget);
     expect(find.text('Add to library'), findsNothing);
     expect(find.text('Not in a format Cafe reads (Kindle).'), findsOneWidget);
 
@@ -217,6 +218,7 @@ Json _page(bool admin) => {
           'formats': [
             <String, dynamic>{'kind': 'cbz', 'href': 'saga', 'label': 'CBZ'},
           ],
+          'pages': <String, dynamic>{'href': 'pages', 'count': 20},
         },
         <String, dynamic>{
           'id': '2',

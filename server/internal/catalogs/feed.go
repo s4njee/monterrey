@@ -95,6 +95,9 @@ type Pages struct {
 	Count uint64 `json:"count"`
 	// LastRead is the last page read on that server, as it counts them.
 	LastRead *uint64 `json:"lastRead,omitempty"`
+	// At is the page to go on from, counted from 0. The server works it out for its readers,
+	// who can't see whose link it is.
+	At *uint64 `json:"at,omitempty"`
 }
 
 // Kinds are the files Cafe takes from a catalog, best first.

@@ -81,6 +81,11 @@ class CatalogEntry {
       summary = json['summary'] as String? ?? '',
       cover = json['cover'] as String?,
       open = json['open'] as String?,
+      pages = switch (json['pages']) {
+        {'href': final String href, 'count': final int count} when count > 0 =>
+          (href: href, count: count, at: json['pages']['at'] as int?),
+        _ => null,
+      },
       progress = json['progress'] as int?,
       resume = json['resume'] == true,
       otherFormats = (json['otherFormats'] as List? ?? const []).cast<String>(),
@@ -101,6 +106,10 @@ class CatalogEntry {
 
   /// A page about it: a series' issues, or a book's formats.
   final String? open;
+
+  /// A comic's pages, to read without downloading it (B13.4), and the page to
+  /// go on from, counted from 0, when it was started on the catalog's server.
+  final ({String href, int count, int? at})? pages;
 
   /// Percent read on the catalog's own server.
   final int? progress;
@@ -290,6 +299,10 @@ extension CatalogApi on MonterreyApi {
 
   String catalogCover(String id, String link) =>
       '${_at(id)}/cover${_query({'url': link})}';
+
+  /// The address of one page of a comic, at most [width] pixels wide.
+  String catalogComicPage(String id, String link, int page, int width) =>
+      '${_at(id)}/pages/$page${_query({'url': link, 'w': '$width'})}';
 
   /// Starts adding a book to the server's library; [catalogDownload] says how it goes.
   Future<CatalogDownload> keepCatalogBook(

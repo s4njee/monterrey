@@ -760,6 +760,21 @@ paths:
         "200": { description: The cover, content: { image/jpeg: {} } }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/catalogs/{id}/pages/{n}:
+    parameters: [{ $ref: "#/components/parameters/CatalogID" }, { name: n, in: path, required: true, description: "The page, from 0", schema: { type: integer } }]
+    get:
+      operationId: catalogComicPage
+      summary: One page of a comic in a catalog, for reading it without downloading it
+      description: Doesn't change the place kept on the catalog's own server.
+      parameters:
+        - { $ref: "#/components/parameters/CatalogLink" }
+        - { name: w, in: query, description: "At most this wide, rounded up to 160 pixels", schema: { type: integer } }
+      responses:
+        "200": { description: The page, content: { image/*: {} } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/catalogs/{id}/file:
     parameters: [{ $ref: "#/components/parameters/CatalogID" }]
     get:
@@ -2857,7 +2872,7 @@ components:
           items: { type: object, properties: { kind: { type: string }, href: { type: string }, label: { type: string }, size: { type: integer } } }
         otherFormats: { type: array, items: { type: string } }
         related: { type: array, items: { $ref: "#/components/schemas/CatalogLinkTo" } }
-        pages: { type: object, description: Its pages can be read without downloading it, properties: { href: { type: string }, count: { type: integer } } }
+        pages: { type: object, description: Its pages can be read without downloading it, properties: { href: { type: string }, count: { type: integer }, lastRead: { type: integer, description: "The last page read there, as that server counts" }, at: { type: integer, description: "The page to go on from, from 0" } } }
         progress: { type: integer, description: "Percent read on the catalog's own server" }
         resume: { type: boolean, description: The one the catalog offers to go on with }
     CatalogPage:

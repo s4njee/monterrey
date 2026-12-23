@@ -123,6 +123,8 @@ type api struct {
 	catalogBooks     *catalogDownloads
 	catalogCovers    *pagecache.Cache
 	catalogCoversPut atomic.Int64
+	catalogPages     *pagecache.Cache
+	catalogPagesPut  atomic.Int64
 	sources          *sources.Client
 	notices          *notices.Sender
 	ready            readiness
@@ -199,6 +201,7 @@ var routes = []route{
 	{"GET", "/api/catalogs/{id}/page", user, (*api).catalogPage},
 	{"GET", "/api/catalogs/{id}/search", user, (*api).searchCatalog},
 	{"GET", "/api/catalogs/{id}/cover", user, (*api).catalogCover},
+	{"GET", "/api/catalogs/{id}/pages/{n}", user, (*api).catalogComicPage},
 	{"GET", "/api/catalogs/{id}/file", user, (*api).catalogFile},
 	{"POST", "/api/catalogs/{id}/read", admin, (*api).keepCatalogBook},
 	{"GET", "/api/catalog-downloads/{id}", admin, (*api).catalogDownload},
@@ -373,6 +376,7 @@ func New(opts Options) http.Handler {
 		catalogs:      catalogs.New(opts.Catalogs),
 		catalogBooks:  &catalogDownloads{},
 		catalogCovers: pagecache.New(filepath.Join(opts.DataDir, "cache", "catalog-covers"), 200_000_000),
+		catalogPages:  pagecache.New(filepath.Join(opts.DataDir, "cache", "catalog-pages"), 500_000_000),
 	}
 	a.notices = newNotices(a, opts.Online)
 	a.catalogs.SaveGrant = func(ctx context.Context, id, old, secret string) {

@@ -71,7 +71,7 @@ account on someone else's server.
 | Read aloud | — | — | — | B15.5 |
 | Offline reading | ✅ | — | ✅ | B12.1 |
 | Keyboard | ✅ | ✅ | ✅ | B5.1 |
-| OPDS catalogs from other servers | ◐ through a server; real devices not checked | ✅ | ✅ | B13.4 |
+| OPDS catalogs from other servers | ◐ through a server; real devices not checked | ✅ | ✅ | |
 
 **The server** has accounts, per-library access, sync, full-text search, OPDS, nightly backups,
 disk limits, uploads that resume, invites for readers moving from Kavita, libraries set up in the
@@ -1344,8 +1344,14 @@ Kavita, Komga and Calibre catalogs. Not checked: the page on a phone or tablet. 
 you open most".
 
 **B13.4 — Read a catalog's comic without downloading it (P1, L)** · was OPDS-6, SA-1
-- [ ] A streamed comic opens at once on the desktop, then in the app, with spreads, direction and
+- [x] A streamed comic opens at once on the desktop, then in the app, with spreads, direction and
   zoom. **Download to keep** carries your place over.
+
+*Done 23 December 2026:* for catalogs with OPDS page streaming: Kavita, and Komga's OPDS 1.2 feed. It
+opens at the page you'd reached there. Your place stays on the device until you keep the comic, and
+Kavita is asked not to move its own (B13.8). Tried in the Linux app with both, comics and a PDF; the
+app's code was run against a temporary server with Kavita. Not checked: a phone or tablet, or a slow
+connection. The web still downloads first, and Komga's OPDS 2.0 pages aren't used.
 
 **B13.5 — Checked with Kavita, Komga and Calibre (P1, M)** · was KAV-3, OPDS-1, OPDS-2 · after B13.1
 - [x] Browse, search, download and read from each on the desktop. Their feeds become test files with

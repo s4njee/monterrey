@@ -3,6 +3,7 @@ package httpapi
 import (
 	"archive/zip"
 	"bytes"
+	"image/jpeg"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -56,11 +57,21 @@ func TestOutsideCatalogs(t *testing.T) {
 			<link rel="search" type="application/atom+xml" href="/opds/`+key+`?q={searchTerms}"/>
 			<entry><id>1</id><title>Saga: One</title><link rel="http://opds-spec.org/image" href="cover" type="image/jpeg"/>
 			<link rel="http://opds-spec.org/acquisition" href="book" type="application/x-cbz"/>
+			<link rel="http://vaemendis.net/opds-pse/stream" href="image?chapterId=2&amp;pageNumber={pageNumber}" type="image/jpeg" xmlns:p="http://vaemendis.net/opds-pse/ns" p:count="8" p:lastRead="4"/>
 			<link rel="http://opds-spec.org/acquisition" href="broken" type="application/pdf"/></entry></feed>`)
 	})
 	other.HandleFunc("GET /opds/cover", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(jpegOf(t, 900, 1200, 9)) })
 	other.HandleFunc("GET /opds/book", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(smallComic(t, 40)) })
 	other.HandleFunc("GET /opds/broken", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html>Not a book") })
+	var pages []string
+	other.HandleFunc("GET /opds/image", func(w http.ResponseWriter, r *http.Request) {
+		pages = append(pages, r.URL.RawQuery)
+		if r.URL.Query().Get("pageNumber") == "7" {
+			_, _ = io.WriteString(w, "<html>Not a page")
+			return
+		}
+		_, _ = w.Write(jpegOf(t, 900, 1200, 9))
+	})
 	outside := httptest.NewServer(other)
 	defer outside.Close()
 
@@ -108,6 +119,25 @@ func TestOutsideCatalogs(t *testing.T) {
 			t.Errorf("cover: %d", res.StatusCode)
 		}
 	}
+	// A comic's pages, without downloading it (B13.4).
+	if entry.Pages == nil || entry.Pages.Count != 8 || entry.Pages.At == nil || *entry.Pages.At != 4 {
+		t.Fatalf("pages: %+v", entry.Pages)
+	}
+	page := func(n string) string { return at + "/pages/" + n + "?url=" + entry.Pages.Href }
+	for _, w := range []string{"", "", "&w=150"} {
+		res, body = reader.do("GET", page("3")+w, nil)
+		img, err := jpeg.DecodeConfig(bytes.NewReader(body))
+		if want := map[string]int{"": 900, "&w=150": 160}[w]; res.StatusCode != 200 || err != nil || img.Width != want {
+			t.Errorf("page 4%s: %d, %d wide, %v", w, res.StatusCode, img.Width, err)
+		}
+	}
+	if len(pages) != 1 || pages[0] != "chapterId=2&pageNumber=3&saveProgress=false" {
+		t.Errorf("asked for once, leaving Kavita's place alone: %q", pages)
+	}
+	reader.json("GET", page("7"), nil, 502, nil)
+	reader.json("GET", page("-1"), nil, 400, nil)
+	reader.json("GET", at+"/pages/0?url="+entry.Cover, nil, 404, nil)
+
 	pdf, cbz := entry.Formats[0], entry.Formats[1]
 	res, body = reader.do("GET", at+"/file?"+url.Values{"url": {cbz.Href}, "kind": {"cbz"}, "title": {entry.Title}}.Encode(), nil)
 	if res.StatusCode != 200 || !bytes.Equal(body, smallComic(t, 40)) || !strings.Contains(res.Header.Get("Content-Disposition"), `"Saga One.cbz"`) {

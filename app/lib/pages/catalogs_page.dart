@@ -11,12 +11,14 @@ import '../data/catalogs.dart';
 import '../data/device_library.dart';
 import '../data/incoming_files.dart';
 import '../data/session.dart';
+import '../data/streamed_comics.dart';
 import '../theme/paper_theme.dart';
 import '../ui/book_cover.dart';
 import '../ui/paper_widgets.dart';
 import 'book_page.dart';
 import 'common.dart';
 import 'open_books.dart';
+import 'reader_page.dart';
 
 /// Other servers' catalogs, read through this one (backlog B13.3). As on the web: an
 /// admin adds one, and everyone browses it without its address or key.
@@ -647,12 +649,6 @@ class _CatalogViewState extends State<CatalogView> {
     unawaited(_load());
   }
 
-  @override
-  void dispose() {
-    _words.dispose();
-    super.dispose();
-  }
-
   Future<void> _load() async {
     setState(() {
       _error = null;
@@ -772,11 +768,14 @@ class _CatalogViewState extends State<CatalogView> {
         );
       });
 
-  Future<void> _here(
+  /// Downloads a book to a folder of its own for [then], and clears it after.
+  Future<T> _download<T>(
+    MonterreyApi api,
     CatalogEntry entry,
     CatalogFormat format,
-    DeviceLibrary device,
-  ) => _fetch(entry, 'Downloading…', (api) async {
+    Future<T> Function(File file, String name) then, {
+    void Function(double done)? progress,
+  }) async {
     final folder = await (await getTemporaryDirectory()).createTemp('catalog');
     try {
       final file = File('${folder.path}/book.${format.kind}');
@@ -784,18 +783,13 @@ class _CatalogViewState extends State<CatalogView> {
         received,
         total,
       ) {
-        if (mounted && total > 0) {
-          setState(() => _done = received / total);
-        }
+        if (total > 0) progress?.call(received / total);
       });
-      if (!mounted) return;
       final name = entry.title.replaceAll(
         RegExp(r'[/\\:*?"<>|\x00-\x1f]'),
         ' ',
       );
-      await openFilesHere(context, device, widget.session, [
-        IncomingFile(file.path, '$name.${format.kind}'),
-      ]);
+      return await then(file, '$name.${format.kind}');
     } finally {
       try {
         await folder.delete(recursive: true);
@@ -803,7 +797,74 @@ class _CatalogViewState extends State<CatalogView> {
         // The system clears the cache in time.
       }
     }
-  });
+  }
+
+  Future<void> _here(
+    CatalogEntry entry,
+    CatalogFormat format,
+    DeviceLibrary device,
+  ) => _fetch(
+    entry,
+    'Downloading…',
+    (api) => _download(
+      api,
+      entry,
+      format,
+      (file, name) async {
+        if (!mounted) return;
+        await openFilesHere(context, device, widget.session, [
+          IncomingFile(file.path, name),
+        ]);
+      },
+      progress: (done) {
+        if (mounted) setState(() => _done = done);
+      },
+    ),
+  );
+
+  StreamedComics? _streams;
+
+  @override
+  void dispose() {
+    _words.dispose();
+    _streams?.dispose();
+    super.dispose();
+  }
+
+  /// Opens a comic without downloading it: its pages come as they're read (B13.4).
+  Future<void> _stream(CatalogEntry entry) =>
+      _fetch(entry, 'Opening…', (api) async {
+        final streams = _streams ??= StreamedComics(widget.session);
+        await streams.adoptLook(widget.session);
+        if (!mounted) return;
+        final pages = entry.pages!;
+        final device = widget.device;
+        final format = entry.formats
+            .where((format) => format.kind != 'epub')
+            .firstOrNull;
+        unawaited(
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ReaderPage(
+                session: streams,
+                book: streamedBook(widget.catalog.id, entry),
+                streamed: StreamedPages(
+                  api,
+                  widget.catalog.id,
+                  pages.href,
+                  pages.count,
+                ),
+                keep: device == null || format == null
+                    ? null
+                    : () => _download(api, entry, format, (file, name) async {
+                        await device.adoptLook(widget.session);
+                        return (device, await device.add(file.path, name));
+                      }),
+              ),
+            ),
+          ),
+        );
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -1007,7 +1068,9 @@ class _CatalogViewState extends State<CatalogView> {
                         ? null
                         : TextOverflow.ellipsis,
                   ),
-                if (entry.formats.isEmpty && entry.otherFormats.isNotEmpty)
+                if (entry.formats.isEmpty &&
+                    entry.pages == null &&
+                    entry.otherFormats.isNotEmpty)
                   Text(
                     'Not in a format Cafe reads '
                     '(${entry.otherFormats.join(', ')}).',
@@ -1025,6 +1088,14 @@ class _CatalogViewState extends State<CatalogView> {
                   Wrap(
                     spacing: 8,
                     children: [
+                      if (entry.pages != null)
+                        OutlinedButton(
+                          onPressed: unlessBusy(() => _stream(entry)),
+                          child: Text(
+                            'Read',
+                            semanticsLabel: 'Read ${entry.title}',
+                          ),
+                        ),
                       if (entry.formats.firstOrNull
                           case final CatalogFormat best) ...[
                         if (page.canKeep)
@@ -1042,9 +1113,12 @@ class _CatalogViewState extends State<CatalogView> {
                               () => _here(entry, best, device),
                             ),
                             child: Text(
-                              'Read on this device',
-                              semanticsLabel:
-                                  'Read ${entry.title} on this device',
+                              entry.pages != null
+                                  ? 'Download'
+                                  : 'Read on this device',
+                              semanticsLabel: entry.pages != null
+                                  ? 'Download ${entry.title} to this device'
+                                  : 'Read ${entry.title} on this device',
                             ),
                           ),
                       ],
