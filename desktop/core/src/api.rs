@@ -86,6 +86,9 @@ pub struct Core {
     manga: Manga,
     free_comics: FreeComics,
     pub(crate) opds: Opds,
+    /// Catalog addresses with keys in them just moved to the keychain (B13.1), so the
+    /// app forgets pages it saved with them.
+    pub addresses_moved: bool,
     epubs: Mutex<HashMap<String, Arc<Epub>>>,
     comics: Mutex<HashMap<String, Arc<Comic>>>,
     pub(crate) pdf_queue: Mutex<Queue>,
@@ -104,14 +107,17 @@ impl Core {
         if !store.profile().blocked() {
             store.cache.keep_remote(server.remote_ids());
         }
+        let opds = Opds::new(secrets);
+        let addresses_moved = !store.profile().blocked() && opds.hide_addresses(&store);
         Self {
+            addresses_moved,
             dictionaries: Dictionaries::new(store.data_dir()),
             store,
             server,
             gutenberg: Gutenberg::default(),
             manga: Manga::default(),
             free_comics: FreeComics::default(),
-            opds: Opds::new(secrets),
+            opds,
             epubs: Mutex::default(),
             comics: Mutex::default(),
             pdf_queue: Mutex::default(),
@@ -427,6 +433,7 @@ impl Core {
             ("POST", ["api", "local", "catalogs"]) => self.opds.add(&self.store, body()),
             ("DELETE", ["api", "local", "catalogs", id]) => self.opds.remove(&self.store, id),
             ("POST", ["api", "local", "catalogs", id, "sign-in"]) => self.opds.sign_in(&self.store, id, body()),
+            ("POST", ["api", "local", "catalogs", id, "address"]) => self.opds.move_to(&self.store, id, body()),
             ("GET", ["api", "local", "catalogs", id, "page"]) => {
                 self.opds.page(&self.store, id, q.get("url").map(String::as_str))
             }

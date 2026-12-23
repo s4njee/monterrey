@@ -1,0 +1,830 @@
+{
+  "about": "Pages of other servers' OPDS catalogs, and how Cafe reads them. The desktop (desktop/core/src/opds.rs) runs them. Captured on 23 December 2026 from servers with the generated sample library; keys and addresses are replaced. After a change on purpose: UPDATE_OPDS_CASES=1 cargo test -p monterrey-core real_catalogs, then read the difference.",
+  "cases": [
+    {
+      "feed": {
+        "entries": [],
+        "navigation": [
+          {
+            "about": "Browse On Deck",
+            "href": "http://kavita.local:5000/api/opds/example-key/on-deck",
+            "title": "On Deck"
+          },
+          {
+            "about": "Browse Recently Updated",
+            "href": "http://kavita.local:5000/api/opds/example-key/recently-updated",
+            "title": "Recently Updated"
+          },
+          {
+            "about": "Browse Recently Added",
+            "href": "http://kavita.local:5000/api/opds/example-key/recently-added",
+            "title": "Recently Added"
+          },
+          {
+            "about": "Browse by Reading Lists",
+            "href": "http://kavita.local:5000/api/opds/example-key/reading-list",
+            "title": "Reading Lists"
+          },
+          {
+            "about": "Browse Want to Read",
+            "href": "http://kavita.local:5000/api/opds/example-key/want-to-read",
+            "title": "Want to Read"
+          },
+          {
+            "about": "Browse by Libraries",
+            "href": "http://kavita.local:5000/api/opds/example-key/libraries",
+            "title": "All Libraries"
+          },
+          {
+            "about": "Browse by Collections",
+            "href": "http://kavita.local:5000/api/opds/example-key/collections",
+            "title": "All Collections"
+          }
+        ],
+        "search": "http://kavita.local:5000/api/opds/example-key/search",
+        "title": "Kavita",
+        "url": "http://kavita.local:5000/api/opds/example-key"
+      },
+      "file": "kavita-home.xml",
+      "name": "Kavita 0.9.2: the first page",
+      "type": "application/xml",
+      "url": "http://kavita.local:5000/api/opds/example-key"
+    },
+    {
+      "feed": {
+        "entries": [
+          {
+            "authors": [],
+            "cover": "http://kavita.local:5000/api/image/library-cover?libraryId=1&apiKey=example-key",
+            "formats": [],
+            "id": "1",
+            "open": "http://kavita.local:5000/api/opds/example-key/libraries/1",
+            "title": "Manga"
+          },
+          {
+            "authors": [],
+            "cover": "http://kavita.local:5000/api/image/library-cover?libraryId=2&apiKey=example-key",
+            "formats": [],
+            "id": "2",
+            "open": "http://kavita.local:5000/api/opds/example-key/libraries/2",
+            "title": "Comics"
+          },
+          {
+            "authors": [],
+            "cover": "http://kavita.local:5000/api/image/library-cover?libraryId=3&apiKey=example-key",
+            "formats": [],
+            "id": "3",
+            "open": "http://kavita.local:5000/api/opds/example-key/libraries/3",
+            "title": "Books"
+          }
+        ],
+        "navigation": [],
+        "search": "http://kavita.local:5000/api/opds/example-key/search",
+        "title": "All Libraries",
+        "url": "http://kavita.local:5000/api/opds/example-key/libraries"
+      },
+      "file": "kavita-libraries.xml",
+      "name": "Kavita 0.9.2: libraries, with covers",
+      "type": "application/xml",
+      "url": "http://kavita.local:5000/api/opds/example-key/libraries"
+    },
+    {
+      "feed": {
+        "entries": [
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/chapter-cover?chapterId=2&apiKey=example-key",
+            "formats": [
+              {
+                "href": "http://kavita.local:5000/api/opds/example-key/series/2/volume/2/chapter/2/download/Sample%20Series%20001.cbz",
+                "kind": "cbz",
+                "label": "Sample Series 001.cbz"
+              }
+            ],
+            "id": "2",
+            "pages": {
+              "count": 8,
+              "href": "http://kavita.local:5000/api/opds/example-key/image?libraryId=2&seriesId=2&volumeId=2&chapterId=2&pageNumber={pageNumber}"
+            },
+            "progress": 50,
+            "resume": true,
+            "summary": "File Type: x-cbz - 197.15 KB Summary: A generated comic used to test the CBZ pipeline.",
+            "title": "Sample Series - Issue #1 - The First One"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/chapter-cover?chapterId=2&apiKey=example-key",
+            "formats": [
+              {
+                "href": "http://kavita.local:5000/api/opds/example-key/series/2/volume/2/chapter/2/download/Sample%20Series%20001.cbz",
+                "kind": "cbz",
+                "label": "Sample Series 001.cbz"
+              }
+            ],
+            "id": "2",
+            "pages": {
+              "count": 8,
+              "href": "http://kavita.local:5000/api/opds/example-key/image?libraryId=2&seriesId=2&volumeId=2&chapterId=2&pageNumber={pageNumber}"
+            },
+            "progress": 50,
+            "summary": "File Type: x-cbz - 197.15 KB Summary: A generated comic used to test the CBZ pipeline.",
+            "title": "Sample Series - Issue #1 - The First One"
+          },
+          {
+            "authors": [],
+            "cover": "http://kavita.local:5000/api/image/chapter-cover?chapterId=3&apiKey=example-key",
+            "formats": [
+              {
+                "href": "http://kavita.local:5000/api/opds/example-key/series/2/volume/2/chapter/3/download/Sample%20Series%20002.cbz",
+                "kind": "cbz",
+                "label": "Sample Series 002.cbz"
+              }
+            ],
+            "id": "3",
+            "pages": {
+              "count": 5,
+              "href": "http://kavita.local:5000/api/opds/example-key/image?libraryId=2&seriesId=2&volumeId=2&chapterId=3&pageNumber={pageNumber}"
+            },
+            "progress": 0,
+            "summary": "File Type: x-cbz - 247.75 KB",
+            "title": "Sample Series - Issue #2"
+          }
+        ],
+        "navigation": [],
+        "search": "http://kavita.local:5000/api/opds/example-key/search",
+        "title": "Sample Series - Storyline",
+        "url": "http://kavita.local:5000/api/opds/example-key/series/2"
+      },
+      "file": "kavita-comics.xml",
+      "name": "Kavita 0.9.2: a comic series with one issue half read",
+      "type": "application/xml",
+      "url": "http://kavita.local:5000/api/opds/example-key/series/2"
+    },
+    {
+      "feed": {
+        "entries": [
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/volume-cover?volumeId=15&apiKey=example-key",
+            "formats": [
+              {
+                "href": "http://kavita.local:5000/api/opds/example-key/series/15/volume/15/chapter/16/download/notes-and-links.epub",
+                "kind": "epub",
+                "label": "notes-and-links.epub"
+              }
+            ],
+            "id": "16",
+            "progress": 0,
+            "summary": "File Type: epub+zip - 9.27 KB",
+            "title": "Notes and Links - Notes and Links"
+          }
+        ],
+        "navigation": [],
+        "search": "http://kavita.local:5000/api/opds/example-key/search",
+        "title": "Notes and Links - Storyline",
+        "url": "http://kavita.local:5000/api/opds/example-key/series/15"
+      },
+      "file": "kavita-epub.xml",
+      "name": "Kavita 0.9.2: an EPUB",
+      "type": "application/xml",
+      "url": "http://kavita.local:5000/api/opds/example-key/series/15"
+    },
+    {
+      "feed": {
+        "entries": [
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=15&apiKey=example-key",
+            "formats": [],
+            "id": "15",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/15",
+            "summary": "Format: Epub",
+            "title": "Notes and Links (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=14&apiKey=example-key",
+            "formats": [],
+            "id": "14",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/14",
+            "summary": "Format: Epub",
+            "title": "A Book Without a Cover (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=13&apiKey=example-key",
+            "formats": [],
+            "id": "13",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/13",
+            "summary": "Format: Epub",
+            "title": "Sections in One File (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=12&apiKey=example-key",
+            "formats": [],
+            "id": "12",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/12",
+            "summary": "Format: Epub",
+            "title": "A Fox in the Grass (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=11&apiKey=example-key",
+            "formats": [],
+            "id": "11",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/11",
+            "summary": "Format: Epub Summary: An EPUB 2 book whose only table of contents is an NCX file.",
+            "title": "Fixtures (1)"
+          },
+          {
+            "authors": [],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=10&apiKey=example-key",
+            "formats": [],
+            "id": "10",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/10",
+            "summary": "Format: Pdf",
+            "title": "Microsoft Word - draft3.docx (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=9&apiKey=example-key",
+            "formats": [],
+            "id": "9",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/9",
+            "summary": "Format: Pdf",
+            "title": "A Small Field Guide (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=8&apiKey=example-key",
+            "formats": [],
+            "id": "8",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/8",
+            "summary": "Format: Epub",
+            "title": "A Book With a Cover (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=7&apiKey=example-key",
+            "formats": [],
+            "id": "7",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/7",
+            "summary": "Format: Epub",
+            "title": "Printed Pages (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=6&apiKey=example-key",
+            "formats": [],
+            "id": "6",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/6",
+            "summary": "Format: Epub",
+            "title": "Textbook Features (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=5&apiKey=example-key",
+            "formats": [],
+            "id": "5",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/5",
+            "summary": "Format: Pdf",
+            "title": "Page Labels (1)"
+          },
+          {
+            "authors": [
+              "مؤلف تجريبي"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=4&apiKey=example-key",
+            "formats": [],
+            "id": "4",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/4",
+            "summary": "Format: Epub",
+            "title": "كتاب تجريبي (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=3&apiKey=example-key",
+            "formats": [],
+            "id": "3",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/3",
+            "summary": "Format: Epub",
+            "title": "Manga Fixture: Fixed Layout (1)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=2&apiKey=example-key",
+            "formats": [],
+            "id": "2",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/2",
+            "summary": "Format: Archive Summary: A generated comic used to test the CBZ pipeline.",
+            "title": "Sample Series (2)"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=1&apiKey=example-key",
+            "formats": [],
+            "id": "1",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/1",
+            "summary": "Format: Archive Summary: A generated comic used to test the CBZ pipeline.",
+            "title": "Manga Fixture (1)"
+          }
+        ],
+        "navigation": [],
+        "next": "http://kavita.local:5000/api/opds/example-key/recently-updated?pageNumber=2",
+        "search": "http://kavita.local:5000/api/opds/example-key/search",
+        "title": "Recently Updated",
+        "total": 30,
+        "url": "http://kavita.local:5000/api/opds/example-key/recently-updated"
+      },
+      "file": "kavita-more.xml",
+      "name": "Kavita 0.9.2: a list with a second page",
+      "type": "application/xml",
+      "url": "http://kavita.local:5000/api/opds/example-key/recently-updated"
+    },
+    {
+      "feed": {
+        "entries": [
+          {
+            "authors": [],
+            "cover": "http://kavita.local:5000/api/image/series-cover?seriesId=2&apiKey=example-key",
+            "formats": [],
+            "id": "2",
+            "open": "http://kavita.local:5000/api/opds/example-key/series/2",
+            "summary": "Format: Archive",
+            "title": "Sample Series"
+          }
+        ],
+        "navigation": [],
+        "search": "http://kavita.local:5000/api/opds/example-key/search",
+        "title": "sample",
+        "total": 1,
+        "url": "http://kavita.local:5000/api/opds/example-key/series?query=sample"
+      },
+      "file": "kavita-search.xml",
+      "name": "Kavita 0.9.2: search results",
+      "type": "application/xml",
+      "url": "http://kavita.local:5000/api/opds/example-key/series?query=sample"
+    },
+    {
+      "feed": {
+        "entries": [],
+        "navigation": [
+          {
+            "about": "Continue reading your in progress books",
+            "href": "http://komga.local:25600/opds/v1.2/keep-reading",
+            "title": "Keep Reading"
+          },
+          {
+            "about": "Browse what to read next",
+            "href": "http://komga.local:25600/opds/v1.2/ondeck",
+            "title": "On Deck"
+          },
+          {
+            "about": "Browse by series",
+            "href": "http://komga.local:25600/opds/v1.2/series",
+            "title": "All series"
+          },
+          {
+            "about": "Browse latest series",
+            "href": "http://komga.local:25600/opds/v1.2/series/latest",
+            "title": "Latest series"
+          },
+          {
+            "about": "Browse latest books",
+            "href": "http://komga.local:25600/opds/v1.2/books/latest",
+            "title": "Latest books"
+          },
+          {
+            "about": "Browse by library",
+            "href": "http://komga.local:25600/opds/v1.2/libraries",
+            "title": "All libraries"
+          },
+          {
+            "about": "Browse by collection",
+            "href": "http://komga.local:25600/opds/v1.2/collections",
+            "title": "All collections"
+          },
+          {
+            "about": "Browse by read lists",
+            "href": "http://komga.local:25600/opds/v1.2/readlists",
+            "title": "All read lists"
+          },
+          {
+            "about": "Browse by publishers",
+            "href": "http://komga.local:25600/opds/v1.2/publishers",
+            "title": "All publishers"
+          }
+        ],
+        "search": "http://komga.local:25600/opds/v1.2/search",
+        "title": "Komga OPDS catalog",
+        "url": "http://komga.local:25600/opds/v1.2/catalog"
+      },
+      "file": "komga-home.xml",
+      "name": "Komga: the first page, OPDS 1.2",
+      "type": "application/atom+xml;profile=opds-catalog",
+      "url": "http://komga.local:25600/opds/v1.2/catalog"
+    },
+    {
+      "feed": {
+        "entries": [
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://komga.local:25600/opds/v1.2/books/0SMB9YCW3M2RF/thumbnail",
+            "formats": [
+              {
+                "href": "http://komga.local:25600/opds/v1.2/books/0SMB9YCW3M2RF/file/Sample%20Series%20001.cbz",
+                "kind": "cbz",
+                "label": "CBZ"
+              }
+            ],
+            "id": "0SMB9YCW3M2RF",
+            "pages": {
+              "count": 8,
+              "href": "http://komga.local:25600/opds/v1.2/books/0SMB9YCW3M2RF/pages/{pageNumber}?convert=jpeg"
+            },
+            "progress": 37,
+            "summary": "cbz - 197.2 KiB\nA generated comic used to test the CBZ pipeline.",
+            "title": "The First One"
+          },
+          {
+            "authors": [],
+            "cover": "http://komga.local:25600/opds/v1.2/books/0SMB9YCW7M4NJ/thumbnail",
+            "formats": [
+              {
+                "href": "http://komga.local:25600/opds/v1.2/books/0SMB9YCW7M4NJ/file/Sample%20Series%20002.cbz",
+                "kind": "cbz",
+                "label": "CBZ"
+              }
+            ],
+            "id": "0SMB9YCW7M4NJ",
+            "pages": {
+              "count": 5,
+              "href": "http://komga.local:25600/opds/v1.2/books/0SMB9YCW7M4NJ/pages/{pageNumber}"
+            },
+            "summary": "cbz - 247.7 KiB",
+            "title": "Sample Series 002"
+          }
+        ],
+        "navigation": [],
+        "title": "Sample Series",
+        "url": "http://komga.local:25600/opds/v1.2/series/0SMB9YCW3M2RE"
+      },
+      "file": "komga-series.xml",
+      "name": "Komga: a comic series, OPDS 1.2",
+      "type": "application/atom+xml;profile=opds-catalog",
+      "url": "http://komga.local:25600/opds/v1.2/series/0SMB9YCW3M2RE"
+    },
+    {
+      "feed": {
+        "entries": [
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/thumbnail",
+            "formats": [
+              {
+                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/file",
+                "kind": "cbz",
+                "label": "CBZ"
+              }
+            ],
+            "id": "",
+            "summary": "A generated comic used to test the CBZ pipeline.",
+            "title": "The First One"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCVQM1P6/thumbnail",
+            "formats": [
+              {
+                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCVQM1P6/file",
+                "kind": "cbz",
+                "label": "CBZ"
+              }
+            ],
+            "id": "",
+            "summary": "A generated comic used to test the CBZ pipeline.",
+            "title": "Right to Left"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/thumbnail",
+            "formats": [
+              {
+                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/file",
+                "kind": "cbz",
+                "label": "CBZ"
+              }
+            ],
+            "id": "",
+            "summary": "A generated comic used to test the CBZ pipeline.",
+            "title": "The First One"
+          },
+          {
+            "authors": [],
+            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NJ/thumbnail",
+            "formats": [
+              {
+                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NJ/file",
+                "kind": "cbz",
+                "label": "CBZ"
+              }
+            ],
+            "id": "",
+            "title": "Sample Series 002"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NK/thumbnail",
+            "formats": [
+              {
+                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NK/file",
+                "kind": "cbz",
+                "label": "CBZ"
+              }
+            ],
+            "id": "",
+            "summary": "A generated comic used to test the CBZ pipeline.",
+            "title": "Right to Left"
+          },
+          {
+            "authors": [
+              "مؤلف تجريبي"
+            ],
+            "cover": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NP/thumbnail",
+            "formats": [
+              {
+                "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NP/file",
+                "kind": "epub",
+                "label": "EPUB"
+              }
+            ],
+            "id": "",
+            "title": "كتاب تجريبي"
+          }
+        ],
+        "navigation": [
+          {
+            "href": "http://komga.local:25600/opds/v2/libraries",
+            "title": "Recommended"
+          },
+          {
+            "href": "http://komga.local:25600/opds/v2/libraries/browse",
+            "title": "Browse"
+          },
+          {
+            "href": "http://komga.local:25600/opds/v2/libraries/0SMB9YCMFMF4A",
+            "title": "Everything"
+          },
+          {
+            "href": "http://komga.local:25600/opds/v2/libraries/keep-reading",
+            "title": "Keep Reading"
+          },
+          {
+            "href": "http://komga.local:25600/opds/v2/libraries/books/latest",
+            "title": "Latest Books"
+          },
+          {
+            "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW7M4NN",
+            "title": "Fixtures"
+          },
+          {
+            "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RD",
+            "title": "Manga Fixture"
+          },
+          {
+            "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RE",
+            "title": "Sample Series"
+          },
+          {
+            "href": "http://komga.local:25600/opds/v2/series/0SMB9YCVKMCR1",
+            "title": "Manga Fixture"
+          }
+        ],
+        "search": "http://komga.local:25600/opds/v2/search{?query}",
+        "title": "All libraries - Recommended",
+        "url": "http://komga.local:25600/opds/v2/catalog"
+      },
+      "file": "komga-home-2.json",
+      "name": "Komga: the first page, OPDS 2.0",
+      "type": "application/opds+json",
+      "url": "http://komga.local:25600/opds/v2/catalog"
+    },
+    {
+      "feed": {
+        "entries": [],
+        "navigation": [
+          {
+            "about": "Books sorted by Date",
+            "href": "http://calibre.local:8080/opds/navcatalog/4f6e6577657374?library_id=calib",
+            "title": "By Newest"
+          },
+          {
+            "about": "Books sorted by Title",
+            "href": "http://calibre.local:8080/opds/navcatalog/4f7469746c65?library_id=calib",
+            "title": "By Title"
+          },
+          {
+            "about": "Books sorted by Authors",
+            "href": "http://calibre.local:8080/opds/navcatalog/4e617574686f7273?library_id=calib",
+            "title": "By Authors"
+          },
+          {
+            "about": "Books sorted by Languages",
+            "href": "http://calibre.local:8080/opds/navcatalog/4e6c616e677561676573?library_id=calib",
+            "title": "By Languages"
+          },
+          {
+            "about": "Books sorted by Series",
+            "href": "http://calibre.local:8080/opds/navcatalog/4e736572696573?library_id=calib",
+            "title": "By Series"
+          },
+          {
+            "about": "Books sorted by Tags",
+            "href": "http://calibre.local:8080/opds/navcatalog/4e74616773?library_id=calib",
+            "title": "By Tags"
+          },
+          {
+            "about": "Change calibre library to: calib",
+            "href": "http://calibre.local:8080/opds?library_id=calib",
+            "title": "Library: calib"
+          }
+        ],
+        "search": "http://calibre.local:8080/opds/search/{searchTerms}?library_id=calib",
+        "title": "calibre Library",
+        "url": "http://calibre.local:8080/opds"
+      },
+      "file": "calibre-home.xml",
+      "name": "Calibre 7.6: the first page",
+      "type": "application/atom+xml; charset=UTF-8",
+      "url": "http://calibre.local:8080/opds"
+    },
+    {
+      "feed": {
+        "entries": [
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://calibre.local:8080/get/cover/2/calib",
+            "formats": [
+              {
+                "href": "http://calibre.local:8080/get/epub/2/calib",
+                "kind": "epub",
+                "label": "EPUB",
+                "size": 2748
+              }
+            ],
+            "id": "urn:uuid:89f6059f-a096-4f4f-9854-addb033a89ff",
+            "summary": "SERIES: Fixtures [2]\nAn EPUB 2 book whose only table of contents is an NCX file.",
+            "title": "An EPUB 2 Fixture"
+          },
+          {
+            "authors": [
+              "Unknown"
+            ],
+            "cover": "http://calibre.local:8080/get/cover/5/calib",
+            "formats": [
+              {
+                "href": "http://calibre.local:8080/get/cbz/5/calib",
+                "kind": "cbz",
+                "label": "CBZ",
+                "size": 201882
+              }
+            ],
+            "id": "urn:uuid:0228ccee-db39-4170-96a3-8db1103c8c66",
+            "title": "Sample Series 001"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://calibre.local:8080/get/cover/4/calib",
+            "formats": [
+              {
+                "href": "http://calibre.local:8080/get/pdf/4/calib",
+                "kind": "pdf",
+                "label": "PDF",
+                "size": 23785
+              }
+            ],
+            "id": "urn:uuid:4fccc72c-73fd-4558-bfb3-88edb31acc26",
+            "summary": "TAGS: A twelve-page PDF for the scanner and readers.",
+            "title": "A Small Field Guide"
+          },
+          {
+            "authors": [
+              "Ada Fixture"
+            ],
+            "cover": "http://calibre.local:8080/get/cover/3/calib",
+            "formats": [
+              {
+                "href": "http://calibre.local:8080/get/epub/3/calib",
+                "kind": "epub",
+                "label": "EPUB",
+                "size": 10891
+              }
+            ],
+            "id": "urn:uuid:cf6aa8a2-7f22-46a0-93df-0aca5a62dd63",
+            "title": "Textbook Features"
+          },
+          {
+            "authors": [
+              "مؤلف تجريبي"
+            ],
+            "cover": "http://calibre.local:8080/get/cover/1/calib",
+            "formats": [
+              {
+                "href": "http://calibre.local:8080/get/epub/1/calib",
+                "kind": "epub",
+                "label": "EPUB",
+                "size": 2688
+              }
+            ],
+            "id": "urn:uuid:004d9201-3997-4bdf-b083-57fedfd7b9e2",
+            "title": "كتاب تجريبي: A Generated Fixture"
+          }
+        ],
+        "navigation": [],
+        "search": "http://calibre.local:8080/opds/search/{searchTerms}?library_id=calib",
+        "title": "calibre Library :: By Title",
+        "url": "http://calibre.local:8080/opds/navcatalog/4f7469746c65?library_id=calib"
+      },
+      "file": "calibre-books.xml",
+      "name": "Calibre 7.6: books by title",
+      "type": "application/atom+xml; charset=UTF-8",
+      "url": "http://calibre.local:8080/opds/navcatalog/4f7469746c65?library_id=calib"
+    },
+    {
+      "feed": {
+        "entries": [],
+        "navigation": [
+          {
+            "about": "3 books",
+            "href": "http://calibre.local:8080/opds/category/617574686f7273/49323a617574686f7273?library_id=calib",
+            "title": "Ada Fixture"
+          },
+          {
+            "about": "one book",
+            "href": "http://calibre.local:8080/opds/category/617574686f7273/49333a617574686f7273?library_id=calib",
+            "title": "Unknown"
+          },
+          {
+            "about": "one book",
+            "href": "http://calibre.local:8080/opds/category/617574686f7273/49313a617574686f7273?library_id=calib",
+            "title": "مؤلف تجريبي"
+          }
+        ],
+        "search": "http://calibre.local:8080/opds/search/{searchTerms}?library_id=calib",
+        "title": "calibre Library :: By Authors",
+        "url": "http://calibre.local:8080/opds/navcatalog/4e617574686f7273?library_id=calib"
+      },
+      "file": "calibre-authors.xml",
+      "name": "Calibre 7.6: authors",
+      "type": "application/atom+xml; charset=UTF-8",
+      "url": "http://calibre.local:8080/opds/navcatalog/4e617574686f7273?library_id=calib"
+    }
+  ]
+}

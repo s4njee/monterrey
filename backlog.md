@@ -1317,9 +1317,15 @@ The app can download the next three in a series when asked.
 
 **B13.1 — Addresses that are secrets (P0, S)** · was OPDS-4
 Kavita puts each reader's key in the address, and the desktop saves addresses in a plain file.
-- [ ] The desktop keeps the address in the keychain, and only the host in its files, lists, logs
+- [x] The desktop keeps the address in the keychain, and only the host in its files, lists, logs
   and backups.
-- [ ] A new key keeps the catalog, its name and its downloads.
+- [x] A new key keeps the catalog, its name and its downloads.
+
+*Done 23 December 2026:* desktop. Links in saved pages keep their path, with a stand-in for the key.
+Addresses with nothing secret in them, such as Project Gutenberg's, stay in the profile. Checked in
+the Linux app with GNOME Keyring and a real Kavita, searching the profile, cache and WebKit's data
+for the key, and after a restart. Not checked: the keychains of macOS and Windows. Without a
+keychain, an address saved by an earlier version stays where it was.
 
 **B13.2 — Cafe's catalog in real reading apps (P1, M)** · was OPDS-10
 - [ ] Sign in, browse, search, download and stream from KOReader, Panels, Chunky, Moon+ Reader,
@@ -1337,13 +1343,22 @@ Kavita puts each reader's key in the address, and the desktop saves addresses in
   zoom. **Download to keep** carries your place over.
 
 **B13.5 — Checked with Kavita, Komga and Calibre (P1, M)** · was KAV-3, OPDS-1, OPDS-2 · after B13.1
-- [ ] Browse, search, download and read from each on the desktop. Their feeds become test files with
+- [x] Browse, search, download and read from each on the desktop. Their feeds become test files with
   the keys replaced. The README has a short table of what works.
-- [ ] Kavita's progress marks show as progress, not as signs in titles.
+- [x] Kavita's progress marks show as progress, not as signs in titles.
+
+*Done 23 December 2026:* desktop, with Kavita 0.9.2, Komga (its image of 23 November 2026) and
+Calibre 7.6 in temporary containers, on the generated sample library. The feeds are in
+[design/opds](design/opds/) and the table is in
+[desktop/README.md](desktop/README.md#catalogs-from-other-servers). Not checked: large libraries.
 
 **B13.6 — More ways to sign in to a catalog (P1, S)** · was OPDS-3
-- [ ] Digest (Calibre's default), bearer tokens and OPDS Authentication 1.0. A refused sign-in asks
+- [x] Digest (Calibre's default), bearer tokens and OPDS Authentication 1.0. A refused sign-in asks
   again without losing your place.
+
+*Done 23 December 2026:* desktop. Digest was checked with Calibre and the sign-in document with
+Komga. Tokens and OAuth passwords were checked only against test servers. Signing in on a
+catalog's web page (OAuth's implicit grant) isn't supported.
 
 **B13.7 — Kavita beside Cafe (P2, M)** · was KAV-1, KAV-2, KAV-4
 Lowered from P0: Cafe now aims to make Kavita unnecessary. It's still needed for B14.8's comparison
