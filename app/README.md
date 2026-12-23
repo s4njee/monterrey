@@ -40,6 +40,12 @@ address and sign in. The Android emulator uses `10.0.2.2` for a server on the ho
   EPUB quotes and selected-text notes use the existing highlight sync and can also
   be saved offline. Reading progress, shelf status, and collection membership sync
   across signed-in devices. Settings shows the last sync and any pending changes.
+- **E-ink screen** in Settings makes everything black on white with nothing moving, and redraws
+  the whole screen every few page turns to clear what's left of the last ones.
+- The **Continue reading** widget shows the book you're reading and how far you are; a tap opens
+  it there. Add it from the home screen, like any widget. On iOS it's an extension that shares the
+  app group `group.dev.monterrey.monterrey` with the app: to sign the app under another identifier,
+  change it in both `.entitlements` files, `SceneDelegate.swift` and `ContinueWidget.swift`.
 - When another device is more than a page ahead or behind, choose **Jump** to use its
   position or **Stay** to keep reading from your current page.
 

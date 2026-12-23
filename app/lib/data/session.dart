@@ -36,6 +36,17 @@ import 'sync_client.dart';
 import 'sync_journal.dart';
 import 'words.dart';
 
+/// The book to go on with. Tells its listeners each time it's set, also to
+/// null again: "nothing" is news to a widget that still shows a book.
+class ContinueReading extends ChangeNotifier {
+  Book? _book;
+  Book? get value => _book;
+  set value(Book? book) {
+    _book = book;
+    notifyListeners();
+  }
+}
+
 class Session extends ChangeNotifier {
   Session(
     this.local, {
@@ -152,6 +163,10 @@ class Session extends ChangeNotifier {
   Future<void>? _sendingOthers;
   bool get authenticated => api != null;
   bool downloaded(Book book) => _downloaded.contains(book.id);
+
+  /// The book the home screen's widget offers (B12.7); null when signed out.
+  final continueReading = ContinueReading();
+
   Book withLocalState(Book book) => book.withState(
     _snapshot.mergedBook(book.id, {...book.state, ...?_states[book.id]}),
   );
@@ -176,6 +191,7 @@ class Session extends ChangeNotifier {
     _sync?.close();
     api?.close();
     syncUpdates.dispose();
+    continueReading.dispose();
     readingMarksUpdates.dispose();
     downloads.dispose();
     super.dispose();
@@ -277,6 +293,7 @@ class Session extends ChangeNotifier {
     server = away = active = null;
     _userId = _deviceId = null;
     username = _token = deviceName = null;
+    continueReading.value = null;
   }
 
   /// What [other] still has to send.
@@ -656,6 +673,7 @@ class Session extends ChangeNotifier {
     _token = null;
     _deviceId = null;
     deviceName = null;
+    continueReading.value = null;
     notifyListeners();
     await _persist();
     await downloads.cancelAccount(key);
@@ -1663,6 +1681,7 @@ class Session extends ChangeNotifier {
       'lastOpenedAt': opened,
       'status': 'reading',
     });
+    if (account == key) continueReading.value = book;
     await _queued(key);
   }
 

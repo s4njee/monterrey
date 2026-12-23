@@ -611,6 +611,7 @@ class _LibraryPageState extends State<LibraryPage> {
               .toList()
             ..sort((a, b) => b.opened.compareTo(a.opened));
       _continue = candidates.firstOrNull;
+      session.continueReading.value = _continue;
       _continueMeta = _describeContinue(_continue, fromHome, serverBook);
       // A downloaded book's cached details can be older than the server's (for
       // example contents positions): refresh this one in the background.

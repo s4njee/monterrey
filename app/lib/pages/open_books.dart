@@ -33,6 +33,42 @@ Future<void> readBook(BuildContext context, Session session, Book book) =>
       ),
     );
 
+/// Opens the book with this [id], from this device or the server in use, at
+/// its place.
+Future<void> continueBook(
+  BuildContext context,
+  DeviceLibrary device,
+  Session session,
+  String id,
+) async {
+  await device.open();
+  final here = device.books.where((book) => book.id == id).firstOrNull;
+  final from = here == null ? session : device;
+  final book =
+      here ?? (session.authenticated ? await session.bookById(id) : null);
+  if (!context.mounted) return;
+  if (book == null) {
+    return _say(
+      context,
+      session.authenticated
+          ? 'This book could not be opened. It may have left the library, or '
+                'your server can’t be reached.'
+          : 'Sign in to go on reading this book.',
+    );
+  }
+  unawaited(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReaderPage(
+          session: from,
+          book: book,
+          streamComic: book.comic && !from.downloaded(book),
+        ),
+      ),
+    ),
+  );
+}
+
 /// Shows the file picker and opens what's chosen on this device.
 Future<void> chooseAndOpen(
   BuildContext context,

@@ -77,11 +77,15 @@ class ReaderPage extends StatefulWidget {
   final bool restart;
   final bool streamComic;
 
+  /// The book on the screen, if one is being read.
+  static Book? get reading => _ReaderPageState._reading?._book;
+
   @override
   State<ReaderPage> createState() => _ReaderPageState();
 }
 
 class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
+  static _ReaderPageState? _reading;
   final _controls = ValueNotifier(true);
   late final _account = session.account;
   late Book _book = widget.book;
@@ -209,6 +213,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _reading = this;
     WidgetsBinding.instance.addObserver(this);
     _controls.addListener(_updateSystemBars);
     session.syncUpdates.addListener(_refreshHighlights);
@@ -1073,6 +1078,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _closing = true;
+    if (_reading == this) _reading = null;
     _awake.close();
     _brightness.close();
     if (_heldApplied != null) unawaited(holdOrientation(null));

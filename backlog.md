@@ -1320,8 +1320,14 @@ The app can download the next three in a series when asked.
   desktop's own server. A name now survives a password change. Not tried in the app on a device.
 
 **B12.7 — E-ink and home screens (P2, M)** · was F8.4
-- [ ] An e-ink mode has no animation, pure black on white, and a full refresh every few turns.
+- [x] An e-ink mode has no animation, pure black on white, and a full refresh every few turns.
+  *23 December 2026:* **E-ink screen** in the app's Settings, the web's Account and the desktop's
+  Appearance, kept on that device, with a choice of how often the whole screen is redrawn.
+  Tried in Chromium; the app only by its tests (`e_ink_test.dart`). Not tried on an e-ink device.
 - [ ] A Continue reading widget on iOS and Android.
+  *23 December 2026:* written for both (`ContinueWidget.kt`, `app/ios/ContinueWidget`), with the
+  app's side tested (`home_widget_test.dart`). Left: seeing it on a real phone and tablet, and
+  signing the iOS app with its new app group.
 
 **B12.8 — Reading trackers (P2, M)** · New
 - [ ] Finished volumes can be sent to AniList or another tracker, per reader, off by default. It

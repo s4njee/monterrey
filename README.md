@@ -162,6 +162,10 @@ restart. Set a storage limit: finished books go first, and books you're still re
 removed. In the app, **Keep the next few ready** on a series, reading list, collection or shelf
 downloads its next three unread books on Wi-Fi as you finish others.
 
+On an e-ink reader, turn on **E-ink screen**: black on white, no animation, and the whole screen
+redrawn every few pages. The app has a **Continue reading** widget for the home screen of a phone or
+tablet.
+
 ### Open a book without a server
 
 The app opens EPUB, PDF, CBZ and CBR files by itself: choose **Open a book** on the first screen, or

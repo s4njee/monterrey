@@ -47,6 +47,10 @@ import WebKit
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MonterreyFiles") {
       IncomingFiles.shared.attach(registrar.messenger())
     }
+    // The Continue reading widget (B12.7).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MonterreyWidget") {
+      ContinueReading.shared.attach(registrar.messenger())
+    }
     // Look up (B4.6): the system's dictionary, one tap from the app's own.
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MonterreyLookup") {
       FlutterMethodChannel(name: "dev.monterrey/lookup", binaryMessenger: registrar.messenger())
