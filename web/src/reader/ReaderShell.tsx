@@ -6,16 +6,20 @@ import { ContentsList } from '../components/ContentsList'
 import { isSettingsShortcut, openDesktopSettings } from '../desktopSettings'
 import { OPENED_ANCHOR, OpenResultsContext } from '../desktopOpen'
 import { desktop, onCommand } from '../platform'
-import type { ReaderBookmarks } from './Bookmarks'
+import { MarkCorner } from './MarkCorner'
+import { Marks, type ReaderMarks } from './Marks'
 import { ReaderDialog } from './ReaderDialog'
-import { pageFromInput, pagedCommand } from './pagedShortcuts'
+import { pagedCommand } from './pagedShortcuts'
+import { findPage, pagesHint, type FoundPage, type PrintedPages } from './printedPages'
+import { footerShown, footerText, nextFooter, savedFooter, saveFooter, type PlaceBook } from './readingPlace'
 import { swipeStep } from './swipe'
 import { useMedia } from './useMedia'
 import styles from './reader.module.css'
 import { BookSidebar, type BookSidebarContent, type BookTab } from './BookSidebar'
 
-type Panel = 'contents' | 'settings' | 'notes' | 'search' | 'page' | 'text'
+type Panel = 'contents' | 'settings' | 'notes' | 'search' | 'page' | 'text' | 'marks'
 const chromeIdleMs = 2800
+const backShownMs = 8000 // the way back stays up for longer after a jump
 type Props = {
   title: string
   back: string
@@ -47,13 +51,23 @@ type Props = {
   seek: (page: number) => void
   /** Enables direct page keys in comics and PDFs without changing native window zoom. */
   pageZoom?: (step: -1 | 0 | 1) => void
-  bookmarks?: ReaderBookmarks
+  marks?: ReaderMarks
+  /** The way back after a jump (B4.1). */
+  jumpBack?: { label: string; go: () => void }
+  /** The printed page or pages being shown, such as "213–214". */
+  printed?: string
+  /** Any page's number as the book prints it. */
+  printedAt?: (page: number) => string | undefined
+  /** Printed numbers for Go to page. Without it, a page of the file. */
+  goTo?: { labels: readonly string[]; go: (index: number) => void }
+  /** What the footer's time and pages left are counted from (B4.5). */
+  place: PlaceBook
+  /** How far through the book the page is, from 0 to 1. */
+  progress: number
   /** Page palette, separate from the desktop chrome. */
   palette?: { bg: string; ink: string; isDark: boolean }
   /** Warmth wash over the page (CSS colour), if any. */
   warmth?: string
-  /** Right-hand footer status, e.g. "12 pages left". */
-  status?: ReactNode
   /** Remembers per book (this key) whether the settings sidebar was open. */
   rememberKey?: string
   bookSidebar?: BookSidebarContent
@@ -84,22 +98,25 @@ function textInput(target: EventTarget | null) {
   return Boolean(element?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable="plaintext-only"]'))
 }
 
-function GoToPage({ page, total, seek, close }: { page: number; total: number; seek: (page: number) => void; close: () => void }) {
-  const [value, setValue] = useState(String(page))
+function GoToPage({ current, pages, go, close }: {
+  current: string; pages: PrintedPages; go: (found: FoundPage) => void; close: () => void
+}) {
+  const [value, setValue] = useState(current)
   const [error, setError] = useState(false)
   const hint = useId()
+  const range = pagesHint(pages)
   return <ReaderDialog title="Go to page" initialFocus="input" close={close}>
     <form className={styles.pageJump} onSubmit={(event) => {
       event.preventDefault()
-      const target = pageFromInput(value, total)
-      if (target === undefined) { setError(true); return }
-      seek(target)
+      const found = findPage(pages, value)
+      if (!found) { setError(true); return }
+      go(found)
       close()
     }}>
-      <label>Page number <input type="text" inputMode="numeric" value={value} aria-describedby={hint}
+      <label>Page number <input type="text" inputMode={pages.labels.length ? 'text' : 'numeric'} value={value} aria-describedby={hint}
         aria-invalid={error || undefined} onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => { setValue(event.target.value); setError(false) }} /></label>
-      <p id={hint} role={error ? 'alert' : undefined}>{error ? `Enter a whole number from 1 to ${total}.` : `Pages 1–${total}.`}</p>
+      <p id={hint} role={error ? 'alert' : undefined}>{error ? `This book has pages ${range}.` : `Pages ${range}.`}</p>
       <button type="submit" className={styles.control}>Go</button>
     </form>
   </ReaderDialog>
@@ -144,7 +161,7 @@ export function ReaderShell(props: Props) {
     setBookView({ open: true, tab, seenQuote: quoteSaved, seenNote: noteRequested })
     requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('#book-sidebar [role=tab][aria-selected=true]')?.focus())
   }
-  function afterBookmark() {
+  function afterMark() {
     if (!matchMedia('(max-width: 820px)').matches) return
     setBookView({ open: false, tab: 'Bookmarks', seenQuote: quoteSaved, seenNote: noteRequested })
     bookSidebarButton.current?.focus({ preventScroll: true })
@@ -178,7 +195,7 @@ export function ReaderShell(props: Props) {
     settingsButton.current?.focus()
   }
 
-  function openReaderDialog(next: 'page' | 'search' | 'text' | 'notes', trigger = document.activeElement as HTMLElement | null) {
+  function openReaderDialog(next: 'page' | 'search' | 'text' | 'notes' | 'marks', trigger = document.activeElement as HTMLElement | null) {
     dialogTrigger.current = trigger
     setPanel(next)
   }
@@ -186,11 +203,18 @@ export function ReaderShell(props: Props) {
   function closeReaderDialog() { setPanel(undefined) }
 
   useEffect(() => {
-    if (panel === 'page' || panel === 'search' || panel === 'text' || panel === 'notes' || !dialogTrigger.current) return
+    if (panel === 'page' || panel === 'search' || panel === 'text' || panel === 'notes' || panel === 'marks' || !dialogTrigger.current) return
     dialogTrigger.current.focus({ preventScroll: true })
     dialogTrigger.current = null
   }, [panel])
 
+  function openMarks(trigger?: HTMLElement) {
+    if (bookSidebar) openBookTab('Bookmarks')
+    else openReaderDialog('marks', trigger)
+  }
+
+  const [footer, setFooter] = useState(savedFooter)
+  const holdChrome = useRef(0)
   const revealChrome = useEffectEvent(() => {
     if (!desktop) return
     window.clearTimeout(chromeTimer.current)
@@ -200,7 +224,7 @@ export function ReaderShell(props: Props) {
       if ((active !== heading.current && active?.closest('[data-reader-chrome]') && active.matches(':focus-visible')) ||
         root.current?.querySelector('[data-reader-chrome]:hover') || document.querySelector('dialog[open]')) return
       setChromeIdle(true)
-    }, chromeIdleMs)
+    }, Math.max(chromeIdleMs, holdChrome.current - performance.now()))
   })
 
   useEffect(() => {
@@ -210,6 +234,16 @@ export function ReaderShell(props: Props) {
       window.clearTimeout(chromeTimer.current)
     }
   }, [keepChrome])
+
+  const backTo = props.jumpBack?.label
+  useEffect(() => {
+    if (!backTo) return
+    const reveal = window.setTimeout(() => {
+      holdChrome.current = performance.now() + backShownMs
+      revealChrome()
+    }, 0)
+    return () => window.clearTimeout(reveal)
+  }, [backTo])
 
   // Focus moves into the sidebar when it opens.
   useEffect(() => {
@@ -271,8 +305,9 @@ export function ReaderShell(props: Props) {
     if (key.startsWith('arrow') && (event.target as Element | null)?.closest?.('[data-reader-pan]')) return
     if ((key.startsWith('arrow') || key === 'home' || key === 'end') &&
       (event.target as Element | null)?.closest?.('[role=radiogroup]')) return
-    const command = ready && props.pageZoom && pagedCommand(event.key, event.shiftKey)
-    if (command) {
+    const command = ready ? pagedCommand(event.key, event.shiftKey) : undefined
+    // Text that reflows has a text size instead of a zoom.
+    if (command && (props.pageZoom || command === 'go')) {
       if (command === 'first') props.seek(1)
       else if (command === 'last') props.seek(total)
       else if (command === 'go') { if (!event.repeat) openReaderDialog('page') }
@@ -282,10 +317,11 @@ export function ReaderShell(props: Props) {
       return
     }
     if (event.shiftKey && key !== ' ') return
-    if (key === 't' && hasContents && !event.repeat) changePanel('contents')
+    if (key === 'backspace' && props.jumpBack && !event.repeat) props.jumpBack.go()
+    else if (key === 't' && hasContents && !event.repeat) changePanel('contents')
     else if (key === 'n' && bookSidebar?.notes && !event.repeat) openBookTab('Notes')
     else if (key === 'n' && notes && !event.repeat) changePanel('notes')
-    else if (key === 'b' && bookSidebar && props.bookmarks && ready && !event.repeat) openBookTab('Bookmarks')
+    else if (key === 'b' && props.marks && ready && !event.repeat) openMarks()
     else if (key === 's' && props.pageText && !event.repeat) openReaderDialog('text')
     else if (key === 's' && props.selectPassage && !event.repeat) props.selectPassage()
     else if (key === 'a' && !event.repeat) { if (sidebar) closeSettings(); else changePanel('settings') }
@@ -415,6 +451,12 @@ export function ReaderShell(props: Props) {
     setScrub(undefined)
   }
 
+  const printed = scrub === undefined ? props.printed ?? props.printedAt?.(page) : props.printedAt?.(displayedPage)
+  const pageText = printed ? `Page ${printed} · ${displayedPage} of ${total}` : `Page ${displayedPage} of ${total}`
+  const footerKind = footerShown(props.place, displayedPage, footer)
+  const footerStatus = footerText(props.place, displayedPage, scrub === undefined ? props.progress : displayedPage / (total || 1), footer)
+  const marked = props.marks?.here.some((mark) => mark.kind === 'bookmark')
+
   const palette = props.palette
   const paletteStyle = (palette && (desktop
     ? { '--reader-view-bg': palette.bg, '--reader-view-ink': palette.ink }
@@ -449,11 +491,12 @@ export function ReaderShell(props: Props) {
         {props.pageText && <button type="button" className={styles.control} title="Page text (S)"
           aria-expanded={panel === 'text'} onClick={(event) => openReaderDialog('text', event.currentTarget)}>Page text</button>}
         {props.extraControls}
-        {bookSidebar && props.bookmarks && <button type="button" className={styles.control} aria-label="Bookmarks" title="Bookmarks (B)"
-          disabled={!ready} aria-expanded={bookSidebarOpen && bookTab === 'Bookmarks'} aria-controls={bookSidebarOpen ? 'book-sidebar' : undefined}
-          onClick={() => openBookTab('Bookmarks')}>
+        {props.marks && <button type="button" className={styles.control} aria-label="Bookmarks" title="Bookmarks (B)"
+          disabled={!ready} aria-expanded={bookSidebar ? bookSidebarOpen && bookTab === 'Bookmarks' : panel === 'marks'}
+          aria-controls={bookSidebar && bookSidebarOpen ? 'book-sidebar' : undefined}
+          onClick={(event) => openMarks(event.currentTarget)}>
           <svg className={styles.bookmarkIcon} width="15" height="16" viewBox="0 0 15 16" aria-hidden="true">
-            <path d="M3 2h9v12l-4.5-3-4.5 3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+            <path d="M3 2h9v12l-4.5-3-4.5 3z" fill={marked ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
           </svg>
         </button>}
         <button type="button" className={styles.control} aria-label="Reading settings" ref={settingsButton}
@@ -467,7 +510,7 @@ export function ReaderShell(props: Props) {
     <div className={styles.readingRow} data-book-sidebar-open={Boolean(bookSidebar && bookSidebarOpen) || undefined}>
     {bookSidebar && bookSidebarOpen && <BookSidebar content={bookSidebar} tab={bookTab} setTab={setBookTab}
       current={page} total={total} seek={props.seek} legacyNotes={notes ? () => openReaderDialog('notes') : undefined}
-      bookmarks={props.bookmarks} afterBookmark={afterBookmark} close={() => toggleBookSidebar(false)} />}
+      marks={props.marks} afterMark={afterMark} close={() => toggleBookSidebar(false)} />}
     <div className={styles.surface} ref={surface} data-reader-surface="">
       {children}
       {!desktop && props.warmth && <div className={styles.warmthWash} data-warmth="" style={{ background: props.warmth }} aria-hidden="true" />}
@@ -477,6 +520,7 @@ export function ReaderShell(props: Props) {
         <button type="button" className={`${styles.edge} ${styles.right}`}
           aria-label={rtl ? 'Previous page' : 'Next page'} onClick={() => props.turn(rtl ? -1 : 1)}>›</button>
       </>}
+      {ready && props.marks && <MarkCorner here={props.marks.here} open={() => openMarks()} />}
       {notice && <div className={styles.readerNotice}>{notice}</div>}
     </div>
     </div>
@@ -486,17 +530,26 @@ export function ReaderShell(props: Props) {
       {scrub !== undefined && props.seekPreview && <div className={styles.preview} aria-hidden="true">{props.seekPreview(displayedPage)}</div>}
       <input className={styles.scrubber} type="range" dir="ltr" min="1" max={total || 1}
         disabled={!ready || total <= 1} value={displayedPage} aria-label="Go to page"
-        aria-valuetext={`Page ${displayedPage} of ${total || 1}`}
+        aria-valuetext={ready ? pageText : undefined}
         style={{ '--seek-progress': `${total > 1 ? (displayedPage - 1) * 100 / (total - 1) : 0}%` } as CSSProperties}
         onChange={(event) => setScrub(Number(event.target.value))}
         onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek}
         onPointerCancel={() => setScrub(undefined)} />
       <div className={styles.pageNumber} aria-live="polite">
-        {ready && total > 0 && props.pageZoom
-          ? <button type="button" className={styles.pageJumpButton} title="Go to page (G)" onClick={(event) => openReaderDialog('page', event.currentTarget)}
-            aria-label={`Go to page, current page ${displayedPage} of ${total}`}>Page {displayedPage} of {total}</button>
-          : <span>{ready && total > 0 ? `Page ${displayedPage} of ${total}` : 'Opening book…'}</span>}
-        {ready && props.status && <span>{props.status}</span>}
+        {!ready || total <= 0 ? <span>Opening book…</span>
+          : footerKind !== 'none' ? <button type="button" className={styles.pageJumpButton} title="Go to page (G)"
+            onClick={(event) => openReaderDialog('page', event.currentTarget)}
+            aria-label={`Go to page, current page ${printed ? `${printed}, ` : ''}${displayedPage} of ${total}`}>{pageText}</button>
+            : <span />}
+        {ready && props.jumpBack && <button type="button" className={styles.jumpBack} title="Back (Backspace)"
+          onClick={props.jumpBack.go}>↩ {props.jumpBack.label}</button>}
+        {ready && total > 0 && <button type="button" className={styles.footerStatus} title="Change what this shows"
+          aria-label={footerStatus ? `${footerStatus}. Change what the footer shows` : 'Show the page and what is left'}
+          onClick={() => {
+            const next = nextFooter(props.place, displayedPage, footer)
+            setFooter(next)
+            saveFooter(next)
+          }}>{footerStatus}</button>}
         {hasOpenResults && <a href={`/#${OPENED_ANCHOR}`} className={styles.back}>Opened files</a>}
       </div>
     </footer>
@@ -509,9 +562,14 @@ export function ReaderShell(props: Props) {
       {quickSettings}
     </aside>}
     {panel === 'settings' && !wide && <ReaderDialog title="Reading settings" preview close={() => setPanel(undefined)}>{quickSettings}</ReaderDialog>}
-    {panel === 'page' && <GoToPage page={page} total={total} seek={props.seek} close={closeReaderDialog} />}
+    {panel === 'page' && <GoToPage current={props.goTo ? printed?.split('–')[0] ?? '' : String(page)}
+      pages={{ labels: props.goTo?.labels ?? [], pages: total }} close={closeReaderDialog}
+      go={(found) => { if ('page' in found) props.seek(found.page); else props.goTo?.go(found.index) }} />}
+    {panel === 'marks' && props.marks && <ReaderDialog title="Bookmarks and page notes" close={closeReaderDialog}>
+      <Marks marks={props.marks} notes afterJump={closeReaderDialog} />
+    </ReaderDialog>}
     {panel === 'contents' && hasContents && <ReaderDialog title="Contents" close={() => setPanel(undefined)}>
-      {props.contentsPanel ? props.contentsPanel(() => setPanel(undefined)) : contents && <ContentsList chapters={contents.chapters} page={page}
+      {props.contentsPanel ? props.contentsPanel(() => setPanel(undefined)) : contents && <ContentsList chapters={contents.chapters} page={page} book={props.place} printed={props.printedAt}
         render={(chapter) => <button type="button" onClick={() => {
           setPanel(undefined)
           contents.jump(chapter)

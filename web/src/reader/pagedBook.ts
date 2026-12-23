@@ -20,6 +20,8 @@ export type PagedBook = {
   locator: (page: ComicPage, index: number, total: number) => ReadingLocator
   /** The page index a saved position points at. */
   restore: (pages: ComicPage[], locator: ReadingLocator | undefined) => number
+  /** The page numbers a PDF gives its pages, when they aren't 1, 2, 3. */
+  pageLabels?: string[]
   outline?: () => Promise<PdfOutlineEntry[]>
   find?: PdfFind
   pageText?: (page: number) => Promise<string>

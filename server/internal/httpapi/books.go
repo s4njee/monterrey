@@ -100,11 +100,13 @@ type bookDetail struct {
 	PageLabels []string        `json:"pageLabels,omitempty"`
 	Contents   []contentsEntry `json:"contents"`
 	// Credits are a comic's people and tags from ComicInfo (B8.13).
-	Credits     *store.Credits    `json:"credits,omitempty"`
-	MinutesLeft int               `json:"minutesLeft"`
-	Highlights  int               `json:"highlights"`
-	File        fileInfo          `json:"file"`
-	Links       map[string]string `json:"links"`
+	Credits     *store.Credits `json:"credits,omitempty"`
+	MinutesLeft int            `json:"minutesLeft"`
+	// WordsPerMinute is the speed MinutesLeft is counted with, for a chapter's time to read (B4.4).
+	WordsPerMinute float64           `json:"wordsPerMinute"`
+	Highlights     int               `json:"highlights"`
+	File           fileInfo          `json:"file"`
+	Links          map[string]string `json:"links"`
 }
 
 type fileInfo struct {
@@ -587,10 +589,11 @@ func (a *api) bookDetail(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
+	speed := a.readingSpeed(r)
 	d := bookDetail{
 		bookSummary: summarize(b), Description: b.Description, Language: b.Language, Publisher: b.Publisher,
 		Identifiers: b.Identifiers, WordCount: b.WordCount, PrintPageCount: b.PrintPageCount,
-		Contents: contents(b), MinutesLeft: minutesLeft(b, a.readingSpeed(r)), Highlights: highlights,
+		Contents: contents(b), MinutesLeft: minutesLeft(b, speed), WordsPerMinute: math.Round(speed), Highlights: highlights,
 		File:  fileInfo{Name: fileName(b.Book), Size: fileSize(b.Book), Library: libName},
 		Links: map[string]string{"file": "/api/books/" + b.ID + "/file"},
 	}

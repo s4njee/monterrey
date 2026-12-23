@@ -1,0 +1,871 @@
+{
+ "description": "Rules for finding your way in a book (Epic 4), shared by the app (app/test/reading_tools_test.dart) and the web and desktop reader (web/src/reader/readingTools.test.ts).",
+ "footnotes": {
+  "description": "The text of the note a link points to, or null when the link is not a note.",
+  "cases": [
+   {
+    "name": "an EPUB 3 footnote in the same chapter",
+    "target": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><p>The ship sailed<a epub:type=\"noteref\" href=\"#fn1\">1</a> at dawn.</p>\n<aside epub:type=\"footnote\" id=\"fn1\"><p>1. In 1851, from Nantucket&nbsp;harbour.</p></aside></body></html>",
+    "targetHref": "OEBPS/ch1.xhtml#fn1",
+    "source": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><p>The ship sailed<a epub:type=\"noteref\" href=\"#fn1\">1</a> at dawn.</p>\n<aside epub:type=\"footnote\" id=\"fn1\"><p>1. In 1851, from Nantucket&nbsp;harbour.</p></aside></body></html>",
+    "note": "1. In 1851, from Nantucket harbour."
+   },
+   {
+    "name": "a Standard Ebooks endnote, without its backlink",
+    "target": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><section epub:type=\"endnotes\"><ol>\n<li id=\"note-1\" epub:type=\"endnote\"><p>A whale’s <i>spout</i> is mostly air.\n<a href=\"chapter-1.xhtml#noteref-1\" epub:type=\"backlink\">↩</a></p></li>\n</ol></section></body></html>",
+    "targetHref": "epub/text/endnotes.xhtml#note-1",
+    "note": "A whale’s spout is mostly air."
+   },
+   {
+    "name": "an EPUB 2 marker in superscript points at a short paragraph",
+    "target": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><h1>Notes</h1>\n<p><a id=\"n3\" href=\"chapter.xhtml#r3\">3</a> Measured at 25 degrees.</p>\n<p><a id=\"n4\" href=\"chapter.xhtml#r4\">4</a> Another.</p></body></html>",
+    "targetHref": "notes.xhtml#n3",
+    "source": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><p>As shown<sup><a href=\"notes.xhtml#n3\" id=\"r3\">3</a></sup>.</p></body></html>",
+    "note": "3 Measured at 25 degrees."
+   },
+   {
+    "name": "a role instead of a type, in two paragraphs",
+    "target": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><aside role=\"doc-footnote\" id=\"a\"><p>First paragraph.</p><p>Second<br/>line.</p></aside></body></html>",
+    "targetHref": "ch.xhtml#a",
+    "note": "First paragraph.\n\nSecond line."
+   },
+   {
+    "name": "a link to a figure is not a note",
+    "target": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><figure id=\"fig3-1\"><img src=\"a.png\"/><figcaption>Figure 3.1 The cycle.</figcaption></figure></body></html>",
+    "targetHref": "ch3.xhtml#fig3-1",
+    "source": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><p>See <a href=\"ch3.xhtml#fig3-1\">Figure 3.1</a> and <a href=\"ch4.xhtml#start\">Chapter 4</a>.</p></body></html>",
+    "note": null
+   },
+   {
+    "name": "a link to a chapter is not a note",
+    "target": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><section id=\"start\"><h1>Chapter 4</h1><p>Text.</p></section></body></html>",
+    "targetHref": "ch4.xhtml#start",
+    "source": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><p>See <a href=\"ch3.xhtml#fig3-1\">Figure 3.1</a> and <a href=\"ch4.xhtml#start\">Chapter 4</a>.</p></body></html>",
+    "note": null
+   },
+   {
+    "name": "the backlink from a note to the text is not a note",
+    "target": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><p>Text<a id=\"noteref-1\" epub:type=\"noteref\" href=\"endnotes.xhtml#note-1\">1</a> goes on for a while here.</p></body></html>",
+    "targetHref": "ch1.xhtml#noteref-1",
+    "source": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><li id=\"note-1\" epub:type=\"endnote\"><p>Note. <a href=\"ch1.xhtml#noteref-1\" epub:type=\"backlink\">↩</a></p></li></body></html>",
+    "note": null
+   },
+   {
+    "name": "a marker that points at long text is a link",
+    "target": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><p>Text<a href=\"#s\">*</a>.</p><p id=\"s\">* Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. </p></body></html>",
+    "targetHref": "ch.xhtml#s",
+    "source": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><p>Text<a href=\"#s\">*</a>.</p><p id=\"s\">* Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. Long words here. </p></body></html>",
+    "note": null
+   },
+   {
+    "name": "a note too long for a panel is a link",
+    "target": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><aside epub:type=\"footnote\" id=\"l\"><p>word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word </p></aside></body></html>",
+    "targetHref": "ch.xhtml#l",
+    "note": null
+   },
+   {
+    "name": "a link without an id",
+    "target": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\">\n<body><p>x</p></body></html>",
+    "targetHref": "a.xhtml",
+    "note": null
+   },
+   {
+    "name": "a broken document",
+    "target": "<p>unclosed",
+    "targetHref": "a.xhtml#x",
+    "note": null
+   }
+  ]
+ },
+ "jumpBack": {
+  "description": "Places to go back to after jumps, by page: left as a jump leaves one, arrived when a page shows, back takes the newest and target only looks at it.",
+  "limit": 20,
+  "cases": [
+   {
+    "name": "returns to each place in turn, newest first",
+    "steps": [
+     {
+      "left": 45
+     },
+     {
+      "left": 120
+     },
+     {
+      "back": 120
+     },
+     {
+      "back": 45
+     },
+     {
+      "back": null
+     }
+    ]
+   },
+   {
+    "name": "the same page twice is kept once",
+    "steps": [
+     {
+      "left": 45
+     },
+     {
+      "left": 45
+     },
+     {
+      "back": 45
+     },
+     {
+      "back": null
+     }
+    ]
+   },
+   {
+    "name": "coming back by turning pages drops it",
+    "steps": [
+     {
+      "left": 45
+     },
+     {
+      "arrived": 46
+     },
+     {
+      "target": 45
+     },
+     {
+      "arrived": 45
+     },
+     {
+      "back": null
+     }
+    ]
+   },
+   {
+    "name": "coming back past two places drops only the newest",
+    "steps": [
+     {
+      "left": 10
+     },
+     {
+      "left": 45
+     },
+     {
+      "arrived": 45
+     },
+     {
+      "target": 10
+     }
+    ]
+   },
+   {
+    "name": "keeps the newest places only",
+    "limit": 3,
+    "steps": [
+     {
+      "left": 1
+     },
+     {
+      "left": 2
+     },
+     {
+      "left": 3
+     },
+     {
+      "left": 4
+     },
+     {
+      "left": 5
+     },
+     {
+      "back": 5
+     },
+     {
+      "back": 4
+     },
+     {
+      "back": 3
+     },
+     {
+      "back": null
+     }
+    ]
+   }
+  ]
+ },
+ "printedPages": {
+  "description": "The print edition's page or pages on the screen. The report lists the ids that start on the screen in order, how many of them come before any other text (clear), and the nearest ids before the screen.",
+  "pages": [
+   [
+    "OEBPS/preface.xhtml#pxi",
+    "xi"
+   ],
+   [
+    "OEBPS/one.xhtml#p1",
+    "1"
+   ],
+   [
+    "OEBPS/one.xhtml#p2",
+    " 2 "
+   ],
+   [
+    "OEBPS/one.xhtml#p3",
+    "3"
+   ],
+   [
+    "OEBPS/two.xhtml#p4",
+    "4"
+   ],
+   [
+    "OEBPS/plate%201.xhtml",
+    "5"
+   ]
+  ],
+  "files": [
+   "OEBPS/cover.xhtml",
+   "OEBPS/preface.xhtml",
+   "OEBPS/one.xhtml",
+   "OEBPS/notes.xhtml",
+   "OEBPS/two.xhtml",
+   "OEBPS/plate%201.xhtml"
+  ],
+  "labels": [
+   "xi",
+   "1",
+   "2",
+   "3",
+   "4",
+   "5"
+  ],
+  "onScreen": [
+   {
+    "name": "no page starts on the screen: the one before it runs on",
+    "file": "one",
+    "report": {
+     "on": [],
+     "clear": 0,
+     "before": [
+      "fig2",
+      "p2",
+      "p1"
+     ],
+     "more": false
+    },
+    "label": "2"
+   },
+   {
+    "name": "other ids on the screen are not pages",
+    "file": "one",
+    "report": {
+     "on": [
+      "fig3"
+     ],
+     "clear": 0,
+     "before": [
+      "p2",
+      "p1"
+     ],
+     "more": false
+    },
+    "label": "2"
+   },
+   {
+    "name": "a page that starts on the screen is shown with the one before",
+    "file": "one",
+    "report": {
+     "on": [
+      "p2"
+     ],
+     "clear": 0,
+     "before": [
+      "p1"
+     ],
+     "more": false
+    },
+    "label": "1–2"
+   },
+   {
+    "name": "two pages start on the screen",
+    "file": "one",
+    "report": {
+     "on": [
+      "x",
+      "p2",
+      "p3"
+     ],
+     "clear": 0,
+     "before": [
+      "p1"
+     ],
+     "more": false
+    },
+    "label": "1–3"
+   },
+   {
+    "name": "a page at the top of the screen stands alone",
+    "file": "one",
+    "report": {
+     "on": [
+      "p2",
+      "x"
+     ],
+     "clear": 1,
+     "before": [
+      "p1"
+     ],
+     "more": false
+    },
+    "label": "2"
+   },
+   {
+    "name": "from a page at the top to a later one",
+    "file": "one",
+    "report": {
+     "on": [
+      "s",
+      "p2",
+      "p3"
+     ],
+     "clear": 2,
+     "before": [
+      "p1"
+     ],
+     "more": false
+    },
+    "label": "2–3"
+   },
+   {
+    "name": "a page runs on into the next file",
+    "file": "two",
+    "report": {
+     "on": [],
+     "clear": 0,
+     "before": [],
+     "more": false
+    },
+    "label": "3"
+   },
+   {
+    "name": "and ends there",
+    "file": "two",
+    "report": {
+     "on": [
+      "p4"
+     ],
+     "clear": 0,
+     "before": [],
+     "more": false
+    },
+    "label": "3–4"
+   },
+   {
+    "name": "a file with none of the pages needs no report",
+    "file": "notes",
+    "label": "3"
+   },
+   {
+    "name": "before the first printed page",
+    "file": "cover",
+    "label": null
+   },
+   {
+    "name": "a file whose first page has not started",
+    "file": "preface",
+    "report": {
+     "on": [],
+     "clear": 0,
+     "before": [],
+     "more": false
+    },
+    "label": null
+   },
+   {
+    "name": "the first page",
+    "file": "preface",
+    "report": {
+     "on": [
+      "pxi"
+     ],
+     "clear": 0,
+     "before": [],
+     "more": false
+    },
+    "label": "xi"
+   },
+   {
+    "name": "a file that is a page",
+    "file": "plate 1",
+    "label": "5"
+   },
+   {
+    "name": "the same file, encoded",
+    "file": "plate%201",
+    "label": "5"
+   },
+   {
+    "name": "no report",
+    "file": "one",
+    "label": null
+   },
+   {
+    "name": "more ids than the report has",
+    "file": "one",
+    "report": {
+     "on": [],
+     "clear": 0,
+     "before": [
+      "x"
+     ],
+     "more": true
+    },
+    "label": null
+   },
+   {
+    "name": "a file that is not in the book",
+    "file": "elsewhere",
+    "report": {
+     "on": [],
+     "clear": 0,
+     "before": [],
+     "more": false
+    },
+    "label": null
+   }
+  ],
+  "ofFile": [
+   {
+    "name": "a fixed-layout file with several pages",
+    "file": "one",
+    "label": "1–3"
+   },
+   {
+    "name": "a fixed-layout file that is a page",
+    "file": "plate%201",
+    "label": "5"
+   },
+   {
+    "name": "a fixed-layout file without one",
+    "file": "cover",
+    "label": null
+   }
+  ]
+ },
+ "goToPage": {
+  "description": "What a page number typed in Go to page finds: a place in the page list, or a page of the file.",
+  "cases": [
+   {
+    "name": "printed numbers, ignoring case and spaces",
+    "labels": [
+     "i",
+     "ii",
+     "iii",
+     "iv",
+     "1",
+     "2",
+     "A-1"
+    ],
+    "pages": 7,
+    "hint": "i to A-1, as printed",
+    "find": {
+     "IV": {
+      "index": 3
+     },
+     " 2 ": {
+      "index": 5
+     },
+     "a-1": {
+      "index": 6
+     },
+     "7": null,
+     "": null,
+     "v": null
+    }
+   },
+   {
+    "name": "no printed numbers: pages of the file",
+    "labels": [],
+    "pages": 25,
+    "hint": "1 to 25",
+    "find": {
+     "18": {
+      "page": 18
+     },
+     "0": null,
+     "26": null,
+     "iv": null
+    }
+   },
+   {
+    "name": "an EPUB’s page list names places, not every page",
+    "labels": [
+     "1",
+     "2",
+     "3"
+    ],
+    "pages": 493,
+    "hint": "1 to 3, as printed",
+    "find": {
+     "3": {
+      "index": 2
+     },
+     "40": null
+    }
+   }
+  ]
+ },
+ "marks": {
+  "description": "Whether a bookmark or page note is on the page being shown: page numbers for comics, PDFs and fixed layouts; otherwise a file and the part of it on the screen.",
+  "cases": [
+   {
+    "name": "a page of a comic or PDF",
+    "page": {
+     "positions": [
+      4
+     ]
+    },
+    "locator": {
+     "href": "publication.pdf",
+     "type": "application/pdf",
+     "locations": {
+      "position": 4
+     }
+    },
+    "shown": true
+   },
+   {
+    "name": "the other page of a spread",
+    "page": {
+     "positions": [
+      4,
+      5
+     ]
+    },
+    "locator": {
+     "href": "p5.jpg",
+     "type": "image/jpeg",
+     "locations": {
+      "position": 5
+     }
+    },
+    "shown": true
+   },
+   {
+    "name": "another page",
+    "page": {
+     "positions": [
+      4,
+      5
+     ]
+    },
+    "locator": {
+     "href": "p6.jpg",
+     "type": "image/jpeg",
+     "locations": {
+      "position": 6
+     }
+    },
+    "shown": false
+   },
+   {
+    "name": "text at the top of the screen",
+    "page": {
+     "href": "OEBPS/one.xhtml",
+     "start": 0.25,
+     "end": 0.5
+    },
+    "locator": {
+     "href": "OEBPS/one.xhtml",
+     "type": "application/xhtml+xml",
+     "locations": {
+      "progression": 0.25,
+      "position": 3
+     }
+    },
+    "shown": true
+   },
+   {
+    "name": "text on the screen, marked on a smaller one",
+    "page": {
+     "href": "OEBPS/one.xhtml",
+     "start": 0.25,
+     "end": 0.5
+    },
+    "locator": {
+     "href": "OEBPS/one.xhtml",
+     "type": "application/xhtml+xml",
+     "locations": {
+      "progression": 0.41,
+      "position": 4
+     }
+    },
+    "shown": true
+   },
+   {
+    "name": "text at the top of the next screen",
+    "page": {
+     "href": "OEBPS/one.xhtml",
+     "start": 0.25,
+     "end": 0.5
+    },
+    "locator": {
+     "href": "OEBPS/one.xhtml",
+     "type": "application/xhtml+xml",
+     "locations": {
+      "progression": 0.5,
+      "position": 5
+     }
+    },
+    "shown": false
+   },
+   {
+    "name": "a rounded place just before the screen",
+    "page": {
+     "href": "OEBPS/one.xhtml",
+     "start": 0.25,
+     "end": 0.5
+    },
+    "locator": {
+     "href": "OEBPS/one.xhtml",
+     "type": "application/xhtml+xml",
+     "locations": {
+      "progression": 0.24999,
+      "position": 3
+     }
+    },
+    "shown": true
+   },
+   {
+    "name": "another file",
+    "page": {
+     "href": "OEBPS/one.xhtml",
+     "start": 0.25,
+     "end": 0.5
+    },
+    "locator": {
+     "href": "OEBPS/two.xhtml",
+     "type": "application/xhtml+xml",
+     "locations": {
+      "progression": 0.3,
+      "position": 9
+     }
+    },
+    "shown": false
+   },
+   {
+    "name": "the same file, written another way",
+    "page": {
+     "href": "OEBPS/part 1.xhtml",
+     "start": 0,
+     "end": 1
+    },
+    "locator": {
+     "href": "/OEBPS/part%201.xhtml#s2",
+     "type": "application/xhtml+xml",
+     "locations": {
+      "progression": 0.3,
+      "position": 2
+     }
+    },
+    "shown": true
+   },
+   {
+    "name": "a place without its progress is the start of its file",
+    "page": {
+     "href": "OEBPS/one.xhtml",
+     "start": 0,
+     "end": 0.25
+    },
+    "locator": {
+     "href": "OEBPS/one.xhtml",
+     "type": "application/xhtml+xml",
+     "locations": {}
+    },
+    "shown": true
+   }
+  ]
+ },
+ "footer": {
+  "description": "What the footer says about the place in the book. The reader taps through what's offered; without a choice it's the minutes left in the chapter, or the pages left in books that count pages. A choice that can't be shown here reads as pages left.",
+  "books": {
+   "prose": {
+    "pageCount": 200,
+    "wordCount": 50000,
+    "wordsPerMinute": 250,
+    "countsPages": false,
+    "chapters": [
+     {
+      "start": 11,
+      "pages": 60,
+      "level": 0
+     },
+     {
+      "start": 11,
+      "pages": 20,
+      "level": 1
+     },
+     {
+      "start": 31,
+      "pages": 40,
+      "level": 1
+     },
+     {
+      "start": 71,
+      "pages": 130,
+      "level": 0
+     }
+    ]
+   },
+   "comic": {
+    "pageCount": 24,
+    "wordCount": 0,
+    "wordsPerMinute": 250,
+    "countsPages": true,
+    "chapters": []
+   }
+  },
+  "cases": [
+   {
+    "name": "nothing chosen yet",
+    "book": "prose",
+    "page": 31,
+    "progress": 0.15,
+    "text": "40 min left in chapter",
+    "offered": [
+     "pages",
+     "chapter",
+     "book",
+     "percent",
+     "none"
+    ]
+   },
+   {
+    "name": "the chapter, not the section in it",
+    "book": "prose",
+    "page": 71,
+    "progress": 0.35,
+    "choice": "chapter",
+    "text": "2 h 10 min left in chapter"
+   },
+   {
+    "name": "before the first chapter",
+    "book": "prose",
+    "page": 3,
+    "progress": 0.01,
+    "choice": "chapter",
+    "text": "197 pages left",
+    "offered": [
+     "pages",
+     "book",
+     "percent",
+     "none"
+    ]
+   },
+   {
+    "name": "time left in the book",
+    "book": "prose",
+    "page": 1,
+    "progress": 0,
+    "choice": "book",
+    "text": "3 h 20 min left in book"
+   },
+   {
+    "name": "the last page still has to be read",
+    "book": "prose",
+    "page": 200,
+    "progress": 1,
+    "choice": "book",
+    "text": "1 min left in book"
+   },
+   {
+    "name": "percentage",
+    "book": "prose",
+    "page": 100,
+    "progress": 0.496,
+    "choice": "percent",
+    "text": "50%"
+   },
+   {
+    "name": "nothing",
+    "book": "prose",
+    "page": 100,
+    "progress": 0.5,
+    "choice": "none",
+    "text": ""
+   },
+   {
+    "name": "one page left",
+    "book": "prose",
+    "page": 199,
+    "progress": 0.99,
+    "choice": "pages",
+    "text": "1 page left"
+   },
+   {
+    "name": "a comic counts pages",
+    "book": "comic",
+    "page": 4,
+    "progress": 0.13,
+    "text": "20 pages left",
+    "offered": [
+     "pages",
+     "percent",
+     "none"
+    ]
+   },
+   {
+    "name": "a comic has no reading time",
+    "book": "comic",
+    "page": 4,
+    "progress": 0.13,
+    "choice": "book",
+    "text": "20 pages left"
+   },
+   {
+    "name": "the end of a comic",
+    "book": "comic",
+    "page": 24,
+    "progress": 1,
+    "choice": "pages",
+    "text": "0 pages left"
+   }
+  ]
+ },
+ "chapterLength": {
+  "description": "How long a chapter in Contents is: its time to read, or its pages in books that count pages or have no words counted.",
+  "cases": [
+   {
+    "name": "minutes",
+    "book": "prose",
+    "pages": 20,
+    "text": "20 min"
+   },
+   {
+    "name": "hours",
+    "book": "prose",
+    "pages": 130,
+    "text": "2 h 10 min"
+   },
+   {
+    "name": "whole hours",
+    "book": "prose",
+    "pages": 60,
+    "text": "1 h"
+   },
+   {
+    "name": "shares its page with the next",
+    "book": "prose",
+    "pages": 0,
+    "text": ""
+   },
+   {
+    "name": "pages",
+    "book": "comic",
+    "pages": 12,
+    "text": "12 pp."
+   },
+   {
+    "name": "one page",
+    "book": "comic",
+    "pages": 1,
+    "text": "1 p."
+   }
+  ]
+ }
+}

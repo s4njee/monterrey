@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Quote } from './quotes'
 import { BookNotes, type ReaderNotes } from './BookNotes'
-import { Bookmarks, type ReaderBookmarks } from './Bookmarks'
+import { Marks, type ReaderMarks } from './Marks'
 import styles from './reader.module.css'
 
 const bookTabs = ['Pages', 'Quotes', 'Notes', 'Bookmarks'] as const
@@ -9,6 +9,8 @@ export type BookTab = typeof bookTabs[number]
 export type BookSidebarContent = {
   thumbnail?: (page: number) => ReactNode
   pageLabel?: (page: number) => ReactNode
+  /** The page's number as the book prints it. */
+  printed?: (page: number) => string | undefined
   reflow?: boolean
   quotesAvailable: boolean
   quotes?: Quote[]
@@ -20,15 +22,15 @@ export type BookSidebarContent = {
   notes?: ReaderNotes
 }
 
-export function BookSidebar({ content, tab, setTab, current, total, seek, legacyNotes, bookmarks, afterBookmark, close }: {
+export function BookSidebar({ content, tab, setTab, current, total, seek, legacyNotes, marks, afterMark, close }: {
   content: BookSidebarContent; tab: BookTab; setTab: (tab: BookTab) => void
   current: number; total: number; seek: (page: number) => void
   legacyNotes?: () => void; close: () => void
-  bookmarks?: ReaderBookmarks; afterBookmark: () => void
+  marks?: ReaderMarks; afterMark: () => void
 }) {
   const id = useId()
   const [confirm, setConfirm] = useState<Quote>()
-  const tabs = bookmarks ? bookTabs : bookTabs.slice(0, -1)
+  const tabs = marks ? bookTabs : bookTabs.slice(0, -1)
   return <aside id="book-sidebar" className={styles.bookSidebar} aria-label="Book sidebar" data-book-sidebar="">
     <div className={styles.bookTabs}>
       <div role="tablist" aria-label="Book sidebar views" onKeyDown={(event) => {
@@ -71,7 +73,7 @@ export function BookSidebar({ content, tab, setTab, current, total, seek, legacy
         </ul>}
       </>}
       {tab === 'Notes' && content.notes && <BookNotes notes={content.notes} current={current} total={total} legacy={legacyNotes} />}
-      {tab === 'Bookmarks' && bookmarks && <Bookmarks key={bookmarks.bookId} {...bookmarks} afterJump={afterBookmark} />}
+      {tab === 'Bookmarks' && marks && <Marks marks={marks} afterJump={afterMark} />}
     </div>
   </aside>
 }
@@ -109,9 +111,9 @@ function BookPages({ content, current, total, seek }: {
         {Array.from({ length: Math.max(0, end - start) }, (_, i) => start + i + 1).map((number) =>
           <li key={number} style={{ blockSize: height }}>
             <button type="button" aria-current={number === current ? 'page' : undefined}
-              aria-label={`Page ${number}`} onClick={() => seek(number)}>
+              aria-label={`Page ${content.printed?.(number) ?? number}`} onClick={() => seek(number)}>
               {content.thumbnail && <span className={styles.sidebarThumbnail} aria-hidden="true">{content.thumbnail(number)}</span>}
-              <span>Page {number}</span>
+              <span>Page {content.printed?.(number) ?? number}</span>
               {content.pageLabel && <small>{content.pageLabel(number)}</small>}
             </button>
           </li>)}

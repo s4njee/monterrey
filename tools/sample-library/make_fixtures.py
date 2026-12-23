@@ -34,6 +34,7 @@ Requires Pillow (`python3 -m pip install pillow`) to draw comic pages.
 """
 
 import io
+import itertools
 import os
 import shutil
 import sys
@@ -338,7 +339,13 @@ def printed_pages(dest):
 
     The parts that go wrong: a chapter wrapped in one section, a page that runs on from one
     file into the next, markers that are empty, hidden or plain anchors, and roman numerals."""
-    words = "The keeper wrote down the wind, the hour and the state of the sea before the lamp was lit. "
+    day = itertools.count(1)
+
+    def words(sentences):
+        # No two alike, as in a real book: a place is found again by its text.
+        return "".join(f"On day {next(day)} the keeper wrote down the wind, the hour and the state of the sea before the lamp was lit. "
+                       for _ in range(sentences))
+
     marker = {
         "empty": '<span epub:type="pagebreak" role="doc-pagebreak" id="pg{0}" aria-label="{0}"></span>',
         "hidden": '<span epub:type="pagebreak" id="pg{0}" title="{0}" style="display:none">{0}</span>',
@@ -361,13 +368,13 @@ def printed_pages(dest):
 
     files, pages = [], []
     for href, title, kind, numbers, runs_on in chapters:
-        body = f"<h1>{title}</h1>" + (f"<p>Still on the page before. {words * 5}</p>" * 2 if runs_on else "")
+        body = f"<h1>{title}</h1>" + (f"<p>Still on the page before. {words(5)}</p><p>{words(5)}</p>" if runs_on else "")
         for i, n in enumerate(numbers):
             mark = marker[kind].format(n)
             pages.append((f"{href}#pg{n}", n))
             # Every other page starts in the middle of a paragraph.
-            body += (f"{mark}<p>Printed page {n} starts here. " if i % 2 == 0 else f"<p>{words * 3}{mark}Printed page {n} starts here. ")
-            body += f"{words * 6}</p><p>{words * 8}</p>"
+            body += (f"{mark}<p>Printed page {n} starts here. " if i % 2 == 0 else f"<p>{words(3)}{mark}Printed page {n} starts here. ")
+            body += f"{words(6)}</p><p>{words(8)}</p>"
         files.append((f"OEBPS/{href}", page(title, f'<section epub:type="chapter" id="{href[:-6]}">{body}</section>')))
 
     items = "".join(f'<item id="c{i}" href="{c[0]}" media-type="application/xhtml+xml"/>' for i, c in enumerate(chapters))
@@ -385,6 +392,48 @@ def printed_pages(dest):
     )
     files = [("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf), ("OEBPS/nav.xhtml", page("Contents", nav))] + files
     _write_epub(os.path.join(dest, "printed-pages.epub"), files)
+
+
+def notes_and_links(dest):
+    """What a click in a book can lead to (B4.1): notes in the same file and at the back, marked as
+    notes or only by a number, links to other chapters and out of the book, and pictures."""
+    words = "The tide table hung by the door, and nobody had corrected it since the harbour silted up. "
+
+    def page(title, body):
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml" '
+            'xmlns:epub="http://www.idpf.org/2007/ops" lang="en"><head><title>' + title + "</title></head><body><h1>"
+            + title + "</h1>" + body + "</body></html>"
+        )
+
+    fill = f"<p>{words * 6}</p>"
+    chapters = [
+        ("one.xhtml", "1 Tides",
+         f'<p id="start">The first note is at the foot of this chapter<a epub:type="noteref" href="#fn1" id="r1">1</a>. {words}</p>'
+         f'<p>The second is at the back of the book<sup><a href="notes.xhtml#en1" id="r2">2</a></sup>. {words}</p>'
+         f'<p>For the lamp, <a href="two.xhtml#lamp">see the next chapter</a>, or '
+         f'<a href="https://example.org/tides">a page on the web</a>. {words}</p>'
+         '<figure><img src="images/chart.png" alt="A chart" style="width:60%"/><figcaption>Figure 1. The chart of the harbour.</figcaption></figure>'
+         + fill * 12 + '<aside epub:type="footnote" id="fn1"><p>The <em>old</em> harbour, that is. <a href="#r1" epub:type="backlink">↩</a></p></aside>'),
+        ("two.xhtml", "2 Lamps", fill * 10 + f'<h2 id="lamp">The lamp</h2><p>Here is the lamp. {words * 4}</p>' + fill * 8),
+        ("notes.xhtml", "Notes", f'<ol><li id="en1"><p>Rebuilt in 1874. <a href="one.xhtml#r2">↩</a></p></li>'
+         f'<li id="en2"><p>Never found.</p></li></ol>' + fill * 4),
+    ]
+    items = "".join(f'<item id="c{i}" href="{c[0]}" media-type="application/xhtml+xml"/>' for i, c in enumerate(chapters))
+    opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="id">urn:uuid:5d7c2f0e-9a51-4b1e-8f6a-0c0ffee70003</dc:identifier>
+<dc:title>Notes and Links</dc:title><dc:creator>Ada Fixture</dc:creator><dc:language>en</dc:language>
+<meta property="dcterms:modified">2026-12-23T00:00:00Z</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="img" href="images/chart.png" media-type="image/png"/>{items}</manifest>
+<spine>{"".join(f'<itemref idref="c{i}"/>' for i in range(len(chapters)))}</spine></package>"""
+    nav = '<nav epub:type="toc"><ol>' + "".join(f'<li><a href="{c[0]}">{c[1]}</a></li>' for c in chapters) + "</ol></nav>"
+    _write_epub(os.path.join(dest, "notes-and-links.epub"), [
+        ("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf), ("OEBPS/nav.xhtml", page("Contents", nav)),
+        ("OEBPS/images/chart.png", _figure_png()),
+    ] + [(f"OEBPS/{href}", page(title, body)) for href, title, body in chapters])
 
 
 def corrupt(dest):
@@ -593,9 +642,9 @@ def _pdf_text(s):
     return "(" + s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)") + ")"
 
 
-def _write_pdf(path, pages, *, info=None, outline=None):
+def _write_pdf(path, pages, *, info=None, outline=None, labels=None):
     """pages: list of (width, height, content stream str). outline: nested
-    [(title, page_index, children)]. Writes one Helvetica font for every page."""
+    [(title, page_index, children)]. labels: a /PageLabels number tree's body. Writes one Helvetica font for every page."""
     objects = []  # index i holds object i+1
 
     def add(body):
@@ -617,6 +666,8 @@ def _write_pdf(path, pages, *, info=None, outline=None):
     objects[pages_id - 1] = f"<< /Type /Pages /Kids [{' '.join(f'{p} 0 R' for p in page_ids)}] /Count {len(page_ids)} >>"
 
     extra = ""
+    if labels:
+        extra += f" /PageLabels << /Nums [{labels}] >>"
     if outline:
         root = reserve()
 
@@ -639,7 +690,7 @@ def _write_pdf(path, pages, *, info=None, outline=None):
 
         first, last, count = items(outline, root)
         objects[root - 1] = f"<< /Type /Outlines /First {first} 0 R /Last {last} 0 R /Count {count} >>"
-        extra = f" /Outlines {root} 0 R /PageMode /UseOutlines"
+        extra += f" /Outlines {root} 0 R /PageMode /UseOutlines"
     objects[catalog - 1] = f"<< /Type /Catalog /Pages {pages_id} 0 R{extra} >>"
     trailer_info = ""
     if info:
@@ -669,6 +720,17 @@ def _pdf_text_page(heading, number, width=432, height=648, lines=30):
     if heading:
         content = f"BT /F1 22 Tf 54 {height - 72} Td {_pdf_text(heading)} Tj ET\n" + content
     return width, height, content + f"\nBT /F1 9 Tf {width / 2 - 4} 30 Td ({number}) Tj ET"
+
+
+def pdf_page_labels(dest):
+    """A PDF whose front matter is numbered in roman numerals: i to iv, then 1 to 8."""
+    _write_pdf(
+        os.path.join(dest, "page-labels.pdf"),
+        [_pdf_text_page({0: "Preface", 4: "Chapter 1"}.get(i), n) for i, n in enumerate(["i", "ii", "iii", "iv", *range(1, 9)])],
+        info={"Title": "Page Labels", "Author": "Ada Fixture"},
+        outline=[("Preface", 0, []), ("Chapter 1", 4, [("Section 1.1", 6, [])])],
+        labels="0 << /S /r >> 4 << /S /D >>",
+    )
 
 
 def pdf_field_guide(dest):
@@ -735,6 +797,8 @@ def main():
     pdf_untitled(books)
     textbook_features(books)
     printed_pages(books)
+    notes_and_links(books)
+    pdf_page_labels(books)
 
     cbz_with_comicinfo(comics)
     cbz_nested_natural_sort(comics)

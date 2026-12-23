@@ -186,6 +186,7 @@ var routes = []route{
 	{"GET", "/api/books/{id}/highlights", user, (*api).highlights},
 	{"PUT", "/api/books/{id}/highlights/{highlightId}", user, (*api).putHighlight},
 	{"PUT", "/api/books/{id}/collection", user, (*api).setCollection},
+	{"GET", "/api/books/{id}/marks", user, (*api).marks},
 	{"PUT", "/api/books/{id}/marks/{markId}", user, (*api).putMark},
 	{"PUT", "/api/books/{id}/words/{wordId}", user, (*api).putWord},
 	{"GET", "/api/books/{id}/diary", user, (*api).diary},
