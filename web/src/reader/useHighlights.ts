@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { notesChanged } from '../notesFolder'
 import { api, bookPath } from '../api'
 import { typedTags, type NoteRecord } from './notes'
 
@@ -66,6 +67,7 @@ export function useHighlights(id: string | undefined) {
     const result = await api<NoteRecord>('PUT', `${bookPath(id)}/highlights/${encodeURIComponent(highlightId)}`, value)
     setState((old) => ({ id, records: mergeHighlights(old?.id === id ? old.records : [], [result]) }))
     try { localStorage.setItem(changedKey, `${id}:${Date.now()}`) } catch { /* this window has its own result */ }
+    dispatchEvent(new Event(notesChanged))
   }, [id])
 
   async function save(draft: HighlightDraft, deleted = false) {

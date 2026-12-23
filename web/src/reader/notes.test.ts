@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import shared from '../../../design/notes.json'
 import type { Chapter } from '../api'
-import { filterNotes, groupNotes, tagsIn, typedTags, notesFiles, notesMarkdown, type NoteRecord, type NotesBook } from './notes'
+import { filterNotes, groupNotes, readwiseCsv, tagsIn, typedTags, notesFiles, notesMarkdown, type NoteRecord, type NotesBook } from './notes'
 
 const at = new Date(2026, 10, 23, 12).getTime()
 const note = (id: string, position: number, quote: string, extra: Partial<NoteRecord['value']> = {}): NoteRecord =>
@@ -38,7 +38,8 @@ describe('notes', () => {
   })
 
   it('exports the same Markdown as the app', () => {
-    expect(notesFiles(books, shared.colorNames)).toEqual(shared.files)
+    expect(notesFiles(books, shared.colorNames).map(({ name, text }) => ({ name, text }))).toEqual(shared.files)
+    expect(readwiseCsv(books)).toBe(shared.readwise)
     expect(notesMarkdown({ title: 'New', authors: [], highlights: [], contents: [], pageCount: 1 }))
       .toBe('# New\n\nNo notes or highlights yet.\n')
   })

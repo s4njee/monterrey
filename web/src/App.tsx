@@ -27,6 +27,7 @@ import { ServerPage } from './pages/ServerPage'
 import { NotesPage } from './pages/NotesPage'
 import { WordsPage } from './pages/WordsPage'
 import styles from './pages/pages.module.css'
+import { useNotesFolder } from './notesFolder'
 import { catalogsPage, desktop, downloadBooks, folderHref, gutenbergPage, mangaPage, notesPage, useLocalFolders, useServerStatus, wordsPage } from './platform'
 import { OpenResultsContext, useOpenResults, type OpenBatch } from './desktopOpen'
 import { useAppAppearance } from './useAppAppearance'
@@ -176,6 +177,7 @@ export default function App() {
 }
 
 function DesktopRoutes({ startup }: { startup: StartupNotice | null }) {
+  useNotesFolder()
   const batches = useOpenResults()
   return <OpenResultsContext value={batches.length > 0}>
     <OpenFailureAnnouncement batches={batches} />

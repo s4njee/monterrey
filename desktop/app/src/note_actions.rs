@@ -229,16 +229,25 @@ pub(crate) fn export_all(app: &AppHandle, label: &str, zip: &[u8]) -> Response {
     save(app, label, "Save all notes", "Cafe notes.zip", ("Zip archive", "zip"), zip)
 }
 
+#[derive(Deserialize)]
+struct Csv {
+    csv: String,
+}
+
 /// Saves the kept words for Anki (B4.7).
 pub(crate) fn export_words(app: &AppHandle, label: &str, body: &[u8]) -> Response {
-    #[derive(Deserialize)]
-    struct Words {
-        csv: String,
-    }
-    let Ok(words) = serde_json::from_slice::<Words>(body) else {
+    let Ok(words) = serde_json::from_slice::<Csv>(body) else {
         return Response::error(400, "There are no words to export.");
     };
     save(app, label, "Save words for Anki", "Cafe words.csv", ("CSV", "csv"), words.csv.as_bytes())
+}
+
+/// Saves every book's highlights for Readwise (B7.4).
+pub(crate) fn export_csv(app: &AppHandle, label: &str, body: &[u8]) -> Response {
+    let Ok(notes) = serde_json::from_slice::<Csv>(body) else {
+        return Response::error(400, "There are no notes to export.");
+    };
+    save(app, label, "Save highlights for Readwise", "Cafe highlights.csv", ("CSV", "csv"), notes.csv.as_bytes())
 }
 
 /// Saves the reader's own statistics as CSV (B10.9).
@@ -312,7 +321,11 @@ pub(crate) fn write_export(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return std::fs::write(path, bytes);
     }
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    let mut builder = tempfile::Builder::new();
+    // As readable as any new file, not only by its owner: other programs sync these.
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let mut file = builder.tempfile_in(parent)?;
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
     file.persist(path)?;

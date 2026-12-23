@@ -156,6 +156,20 @@ export function saveNotesZip(zip: Blob) {
   return api<{ saved: boolean }>('POST', '/api/local/notes/export-all', zip)
 }
 
+/** Shows the native Save dialog for the highlights as Readwise takes them (B7.4). */
+export function saveNotesCsv(csv: string) {
+  return api<{ saved: boolean }>('POST', '/api/local/notes/export-csv', { csv })
+}
+
+/** The folder the desktop keeps every book's notes in (B7.4), or null. */
+export type NotesFolder = { folder: string | null }
+export const notesFolder = () => api<NotesFolder>('GET', '/api/local/notes/folder')
+/** Asks for a folder. Cancelling leaves the one there was. */
+export const pickNotesFolder = () => api<NotesFolder>('POST', '/api/local/notes/folder')
+export const stopNotesFolder = () => api<NotesFolder>('DELETE', '/api/local/notes/folder')
+export const updateNotesFolder = (files: { id: string; name: string; text: string }[]) =>
+  api<NotesFolder>('PUT', '/api/local/notes/folder', files)
+
 /** A menu command for the page (Find, Library, Server, Keyboard Shortcuts), sent by the shell. */
 export function onCommand(name: string, handler: () => void) {
   const listener = (e: Event) => { if ((e as CustomEvent<string>).detail === name) handler() }

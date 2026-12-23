@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -119,7 +120,11 @@ class _AllNotesPageState extends State<AllNotesPage> {
     }
   }
 
-  Future<void> _export(BuildContext button, List<_BookNotes> notes) async {
+  Future<void> _export(
+    BuildContext button,
+    List<_BookNotes> notes, {
+    required bool readwise,
+  }) async {
     setState(() => _exporting = true);
     try {
       final books = [
@@ -128,17 +133,25 @@ class _AllNotesPageState extends State<AllNotesPage> {
       ];
       final day = DateTime.now().toIso8601String().substring(0, 10);
       final dir = await getTemporaryDirectory();
-      final file = File('${dir.path}/Monterrey notes $day.zip');
+      final name = readwise ? 'Cafe highlights $day' : 'Cafe notes $day';
+      final file = File('${dir.path}/$name.${readwise ? 'csv' : 'zip'}');
       await file.writeAsBytes(
-        allNotesZip(books, colorNames: session.colorNames),
+        readwise
+            ? utf8.encode(readwiseCsv(books))
+            : allNotesZip(books, colorNames: session.colorNames),
         flush: true,
       );
       if (!mounted || !button.mounted) return;
       final box = button.findRenderObject();
       await SharePlus.instance.share(
         ShareParams(
-          files: [XFile(file.path, mimeType: 'application/zip')],
-          subject: 'Monterrey notes $day',
+          files: [
+            XFile(
+              file.path,
+              mimeType: readwise ? 'text/csv' : 'application/zip',
+            ),
+          ],
+          subject: name,
           sharePositionOrigin: box is RenderBox
               ? box.localToGlobal(Offset.zero) & box.size
               : null,
@@ -213,7 +226,24 @@ class _AllNotesPageState extends State<AllNotesPage> {
                                 label: const Text('Export all'),
                                 onPressed: _exporting
                                     ? null
-                                    : () => unawaited(_export(button, notes)),
+                                    : () => unawaited(
+                                        _export(button, notes, readwise: false),
+                                      ),
+                              ),
+                            ),
+                          if (notes != null && notes.isNotEmpty)
+                            Builder(
+                              builder: (button) => PopupMenuButton<void>(
+                                tooltip: 'More exports',
+                                enabled: !_exporting,
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    onTap: () => unawaited(
+                                      _export(button, notes, readwise: true),
+                                    ),
+                                    child: const Text('Export for Readwise'),
+                                  ),
+                                ],
                               ),
                             ),
                         ],

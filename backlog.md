@@ -797,9 +797,18 @@ The app has this page and exports every book's notes as Markdown in a zip.
   app's widget tests; the app's drawn underlines weren't tried on a device.
 
 **B7.4 — Notes in and out (P2, M)** · was F5.5, SA-5
-- [ ] Export to a Readwise CSV, or into an Obsidian folder kept up to date.
-- [ ] Import highlights from Kindle's `My Clippings.txt` and from KOReader, matched to your books,
+- [x] Export to a Readwise CSV, or into an Obsidian folder kept up to date.
+  *23 December 2026:* both. **Export for Readwise** is on the Notes page of every client. The desktop
+  keeps a Markdown file for each book in a folder you pick while it is open; what you write around the
+  notes in a file stays (`desktop/QUOTES.md`). The folder was tried in the desktop's window on Linux,
+  without its folder dialog. The CSV has the columns Readwise takes, but wasn't sent to Readwise.
+- [x] Import highlights from Kindle's `My Clippings.txt` and from KOReader, matched to your books,
   with a preview before anything is saved.
+  *23 December 2026:* **Import…** on the Notes page of the web and desktop, for EPUBs and PDFs. It
+  takes KOReader's JSON export and its `metadata.*.lua` files. Quotes that aren't in your copy are
+  listed and left out, and a file brought in twice adds nothing twice. Tried in Chromium with files
+  made for it (`web/e2e/notes-import.mjs`), not with ones from a real Kindle. In a PDF, an imported
+  quote opens its page but isn't drawn on it.
 
 **B7.5 — Highlight with a pencil (P1, L)** · was TAB-17
 - [x] Spike first: does the plugin tell a pencil from a finger?

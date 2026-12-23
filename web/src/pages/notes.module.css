@@ -1,6 +1,20 @@
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 20px 12px; }
 .tools input { flex: 1 1 200px; min-inline-size: 0; max-inline-size: 340px; padding: 9px 12px; }
 .tools select { min-inline-size: 0; max-inline-size: min(100%, 320px); padding: 9px 12px; }
+.files { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block-start: 20px; }
+.files p { margin: 0; overflow-wrap: anywhere; }
+.tools { margin-block-start: 14px; }
+.import { max-inline-size: 760px; margin-block-start: 20px; padding: 4px 20px 20px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); overflow-wrap: anywhere; }
+.import h2:focus { outline: none; }
+.import details { margin-block: 6px; }
+.import summary { cursor: pointer; font: 400 13px var(--font-sans); color: var(--color-text-secondary); }
+.import details ul { margin: 6px 0; padding-inline-start: 20px; max-block-size: 40vh; overflow: auto; }
+.import details li { margin-block: 6px; }
+.import details p { margin: 2px 0; color: var(--color-text-secondary); white-space: pre-line; }
+.importBooks { list-style: none; margin: 12px 0; padding: 0; }
+.importBooks > li { padding-block: 10px; border-block-end: 1px solid var(--color-line); }
+.importBooks label { display: flex; align-items: baseline; gap: 10px; }
+.importBooks small { display: block; color: var(--color-text-secondary); }
 .names { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; max-inline-size: 760px; margin-block-end: 16px; }
 .names label { display: grid; gap: 4px; padding-inline-start: 10px; border-inline-start: 4px solid var(--tint); font: 500 12px var(--font-sans); }
 .names input { min-inline-size: 0; padding: 8px 10px; }

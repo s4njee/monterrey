@@ -2,14 +2,16 @@
 // and an export of them all as Markdown. The rules are the app's too (design/notes.json).
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, detailHref, readerHref, type ReadingLocator } from '../api'
-import { desktop, downloadFile, saveNotesZip } from '../platform'
+import { writeNotesFolder } from '../notesFolder'
+import { desktop, downloadFile, downloadText, notesFolder, pickNotesFolder, saveNotesCsv, saveNotesZip, stopNotesFolder } from '../platform'
 import { markPlace } from '../reader/marks'
 import { highlightColors, nameColors, useColorNames } from '../reader/colorNames'
-import { filterNotes, notesFiles, tagsIn, type NotesBook } from '../reader/notes'
+import { filterNotes, notesFiles, readwiseCsv, tagsIn, type NotesBook } from '../reader/notes'
 import { radioKeys } from '../reader/radioKeys'
 import { zipFiles } from '../zip'
 import { NoteText } from '../components/NoteText'
 import { Tags } from '../components/Tags'
+import { NotesImport } from './NotesImport'
 import { Link } from '../components/Link'
 import styles from './notes.module.css'
 import pages from './pages.module.css'
@@ -35,6 +37,8 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
+  const [importing, setImporting] = useState<File>()
+  const [folder, setFolder] = useState<string | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -66,18 +70,52 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
   const about = (b: NotesBook) => [b.authors.join(', '), desktop && serverName && (b.synced ? `Syncs with ${serverName}` : 'Only on this computer')]
     .filter(Boolean).join(' · ')
 
-  async function exportAll() {
-    if (!books) return
+  useEffect(() => { if (desktop) void notesFolder().then((is) => setFolder(is.folder)).catch(() => {}) }, [])
+
+  async function act(work: () => Promise<string | false | void>) {
     setExporting(true)
     setMessage('')
     setError('')
     try {
-      const zip = new Blob([zipFiles(notesFiles(books, names))], { type: 'application/zip' })
-      if (!desktop) downloadFile(`Cafe notes ${new Date().toLocaleDateString('sv')}.zip`, zip)
-      else if ((await saveNotesZip(zip)).saved) setMessage('Notes saved.')
+      setMessage(await work() || '')
     } catch (e) { setError((e as Error).message) }
     finally { setExporting(false) }
   }
+  const day = () => new Date().toLocaleDateString('sv')
+  const exportAll = () => act(async () => {
+    const zip = new Blob([zipFiles(notesFiles(books!, names))], { type: 'application/zip' })
+    if (desktop) return (await saveNotesZip(zip)).saved && 'Notes saved.'
+    downloadFile(`Cafe notes ${day()}.zip`, zip)
+  })
+  const exportCsv = () => act(async () => {
+    const csv = readwiseCsv(books!)
+    if (desktop) return (await saveNotesCsv(csv)).saved && 'Highlights saved. Import the file on Readwise’s website.'
+    downloadText(`Cafe highlights ${day()}.csv`, csv, 'text/csv')
+  })
+  const keepInFolder = () => act(async () => {
+    const { folder: picked } = await pickNotesFolder()
+    setFolder(picked)
+    if (picked && picked !== folder) {
+      await writeNotesFolder()
+      return 'A file for each book is in the folder now, and changes as your notes do.'
+    }
+  })
+  const files = <div className={styles.files}>
+    {!!books?.length && <>
+      <button type="button" className={pages.secondaryButton} disabled={exporting} onClick={() => void exportAll()}>Export all</button>
+      <button type="button" className={pages.secondaryButton} disabled={exporting} onClick={() => void exportCsv()}>Export for Readwise</button>
+    </>}
+    <label className={pages.secondaryButton}>Import…<input type="file" hidden accept=".txt,.json,.lua" onChange={(e) => {
+      const file = e.target.files?.[0]
+      e.target.value = ''
+      setMessage('')
+      if (file) setImporting(file)
+    }} /></label>
+    {desktop && <button type="button" className={pages.secondaryButton} disabled={exporting}
+      onClick={() => void keepInFolder()}>{folder ? 'Change folder…' : 'Keep in a folder…'}</button>}
+    {folder && <p className="t-caption">Kept in {folder}. <button type="button" className={pages.linkButton}
+      onClick={() => void act(async () => { setFolder((await stopNotesFolder()).folder); return 'The files stay as they are now.' })}>Stop</button></p>}
+  </div>
 
   return <>
     <header className={pages.header}>
@@ -87,8 +125,17 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
     <div className={pages.rule} />
     {message && <p role="status" className="t-caption">{message}</p>}
     {error && <p role="alert" className={pages.error}>{error}</p>}
+    {importing && <NotesImport key={importing.name + importing.lastModified} file={importing} close={() => setImporting(undefined)} added={(done) => {
+      setImporting(undefined)
+      setMessage(done)
+      dispatchEvent(new Event('monterrey:library-changed'))
+    }} />}
     {!books ? !error && <p role="status">Loading notes…</p>
-      : !books.length ? <p className="t-body">Highlights and notes from every book show here.</p> : <>
+      : !books.length ? <>
+        <p className="t-body">Highlights and notes from every book show here. You can bring in those from a Kindle’s My Clippings.txt or from KOReader.</p>
+        {files}
+      </> : <>
+        {files}
         <div className={styles.tools}>
           <input type="search" aria-label="Search quotes and notes" placeholder="Search quotes and notes" value={query}
             onChange={(e) => setQuery(e.target.value)} />
@@ -101,7 +148,6 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
             {tags.map((name) => <option key={name}>{name}</option>)}
           </select>}
           {!!used.size && !naming && <button type="button" className={pages.secondaryButton} onClick={() => setNaming(true)}>Name colours</button>}
-          <button type="button" className={pages.secondaryButton} disabled={exporting} onClick={() => void exportAll()}>Export all</button>
         </div>
         {naming && <ColorNames given={given} close={() => setNaming(false)} />}
         {used.size > 1 && <div className={styles.colors} role="radiogroup" aria-label="Filter by colour" onKeyDown={radioKeys}>

@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'models.dart';
 import 'reading_marks.dart';
 import 'sync_journal.dart';
+import 'words.dart';
 
 /// The tags of a highlight's or a mark's [value] (B7.3).
 List<String> noteTags(Json value) => [
@@ -226,4 +227,61 @@ List<int> allNotesZip(
     );
   }
   return ZipEncoder().encode(archive)!;
+}
+
+/// Every highlight as a CSV file for Readwise's import (B7.4), which reads tags
+/// from the start of a note. A page note has no words of the book, so it goes
+/// in as a highlight of its own.
+String readwiseCsv(
+  List<(Book book, List<SyncRecord> highlights, List<ReadingMark> pageNotes)>
+  books,
+) {
+  final out = StringBuffer('Highlight,Title,Author,URL,Note,Location,Date\n');
+  void row(
+    Book book,
+    String quote,
+    String note,
+    List<String> tags,
+    int page,
+    int at,
+  ) {
+    final date = DateTime.fromMillisecondsSinceEpoch(
+      at,
+      isUtc: true,
+    ).toIso8601String().substring(0, 19).replaceFirst('T', ' ');
+    final marked = tags
+        .map((t) => '.${t.replaceAll(RegExp(r'\s+'), '-')}')
+        .join(' ');
+    out.writeln(
+      [
+        quote,
+        book.title,
+        book.author,
+        '',
+        [marked, note].where((part) => part.isNotEmpty).join('\n'),
+        page > 0 ? '$page' : '',
+        date,
+      ].map(csvField).join(','),
+    );
+  }
+
+  for (final (book, highlights, pageNotes) in books) {
+    for (final (_, notes) in groupNotes(book, highlights)) {
+      for (final n in notes) {
+        row(
+          book,
+          n.quote.trim(),
+          n.note,
+          n.tags,
+          n.position,
+          n.record.updatedAt,
+        );
+      }
+    }
+    for (final n in pageNotes) {
+      final page = locatorPosition(n.locator) ?? 0;
+      row(book, n.note, '', n.tags, page, n.updatedAt);
+    }
+  }
+  return out.toString();
 }

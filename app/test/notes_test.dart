@@ -175,6 +175,9 @@ void main() {
         expect(typedTags(one['text'] as String), one['tags']);
       }
     });
+    test('exports the same rows for Readwise', () {
+      expect(readwiseCsv(books), cases['readwise']);
+    });
     test('exports the same files', () {
       final zip = ZipDecoder().decodeBytes(
         allNotesZip(

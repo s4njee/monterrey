@@ -22,6 +22,7 @@ mod keychain;
 mod library_actions;
 mod menu;
 mod note_actions;
+mod notes_folder;
 mod open_events;
 mod palette_actions;
 #[cfg(feature = "pdf-spike")]
@@ -575,6 +576,7 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                 | "/api/local/translate"
                 | "/api/local/notes/export"
                 | "/api/local/notes/export-all"
+                | "/api/local/notes/export-csv"
                 | "/api/local/words/export"
                 | "/api/local/stats/export",
             ) => {
@@ -586,6 +588,8 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                     note_actions::translate(request.body())
                 } else if path == "/api/local/notes/export-all" {
                     note_actions::export_all(app, label, request.body())
+                } else if path == "/api/local/notes/export-csv" {
+                    note_actions::export_csv(app, label, request.body())
                 } else if path == "/api/local/stats/export" {
                     note_actions::export_stats(app, label, &core, request.body())
                 } else if path == "/api/local/words/export" {
@@ -594,6 +598,15 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                     note_actions::export(app, label, request.body())
                 }
             }
+            ("GET", "/api/local/notes/folder") => notes_folder::status(&core),
+            (_, "/api/local/notes/folder")
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") =>
+            {
+                Response::error(403, "Choose a folder from the Notes page.")
+            }
+            ("POST", "/api/local/notes/folder") => notes_folder::pick(app, label, &core),
+            ("PUT", "/api/local/notes/folder") => notes_folder::update(&core, request.body()),
+            ("DELETE", "/api/local/notes/folder") => notes_folder::stop(&core),
             ("POST", "/api/local/palettes/export") => {
                 if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
                     Response::error(403, "Export palettes from Monterrey Settings.")

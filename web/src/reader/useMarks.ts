@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { notesChanged } from '../notesFolder'
 import { api, bookPath, type ReadingLocator } from '../api'
 import { liveMarks, type Mark, type MarkKind, type MarkRecord } from './marks'
 import { mergeHighlights, newHighlightId } from './useHighlights'
@@ -48,6 +49,7 @@ export function useMarks(id: string | undefined) {
         { ...value, updatedAt: Math.max(Date.now(), after + 1) })
       setState((old) => ({ id, records: mergeHighlights(old?.id === id ? old.records : [], [result]) }))
       try { localStorage.setItem(changedKey, `${id}:${Date.now()}`) } catch { /* this window has its own result */ }
+      dispatchEvent(new Event(notesChanged))
       return true
     } catch (reason) {
       setFailure({ id, message: (reason as Error).message })

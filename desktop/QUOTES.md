@@ -52,3 +52,12 @@ highlights, navigation, and reopening for both supported text formats. The
 earlier versions, and book identity.
 The [Notes smoke](tools/book-notes-smoke.js) covers selection and page notes,
 navigation, editing, removal, and restart.
+
+## Notes in a folder
+
+**Notes → Keep in a folder…** writes a Markdown file for each book with notes into a folder you pick,
+such as one in an Obsidian vault, and updates it while the app is open as your notes change, here or
+on another device. The notes are between `%% cafe:… %%` and `%% cafe:end %%`, which Obsidian hides.
+You can write before and after them, and rename the file. A file without those lines is never
+changed, and no file is ever deleted: when a book's last note goes, its file stays as it was.
+**Stop** leaves the files as they are.

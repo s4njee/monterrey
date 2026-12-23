@@ -1,6 +1,7 @@
 // Grouping, filtering and Markdown export for notes. The rules are the app's too
 // (app/lib/data/notes_export.dart); the cases are in design/notes.json.
 import type { Chapter } from '../api'
+import { csvField } from '../words'
 import { liveMarks, markPlace, type Mark, type MarkRecord } from './marks'
 
 export type NoteRecord = {
@@ -149,5 +150,22 @@ export function notesFileName({ title, authors }: Pick<NotesBook, 'title' | 'aut
 /** Every book's notes, a file for each. */
 export function notesFiles(books: readonly NotesBook[], colorNames?: Record<string, string>) {
   const taken = new Set<string>()
-  return books.map((book) => ({ name: notesFileName(book, taken), text: notesMarkdown(book, colorNames) }))
+  return books.map((book) => ({ id: book.id, name: notesFileName(book, taken), text: notesMarkdown(book, colorNames) }))
+}
+
+/** Every highlight as a CSV file for Readwise's import (B7.4), which reads tags from the start of a note.
+ * A page note has no words of the book, so it goes in as a highlight of its own. */
+export function readwiseCsv(books: readonly NotesBook[]) {
+  const rows = books.flatMap(({ title, authors, highlights, marks, contents, pageCount }) => {
+    const row = (quote: string, note: string, tags: string[] = [], page: number, at: number) => [quote, title, authors.join(', '), '',
+      [tags.map((tag) => `.${tag.replace(/\s+/g, '-')}`).join(' '), note].filter(Boolean).join('\n'),
+      page ? String(page) : '', new Date(at).toISOString().slice(0, 19).replace('T', ' ')]
+    return [
+      ...groupNotes(highlights, contents, pageCount).flatMap(({ notes }) => notes)
+        .map(({ quote, note, position, record }) => row(quote.trim(), note, record.value.tags, position, record.updatedAt)),
+      ...pageNotesOf(marks).map(({ note, tags, locator, updatedAt }) => row(note, '', tags, locator.locations?.position ?? 0, updatedAt)),
+    ]
+  })
+  return [['Highlight', 'Title', 'Author', 'URL', 'Note', 'Location', 'Date'], ...rows]
+    .map((row) => row.map(csvField).join(',') + '\n').join('')
 }
