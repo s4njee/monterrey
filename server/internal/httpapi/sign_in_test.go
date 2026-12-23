@@ -1,11 +1,16 @@
 package httpapi
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/base32"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,15 +37,15 @@ type signInOptions struct {
 // totpNow is a code from an authenticator app, for the step this many after now's.
 func totpNow(t *testing.T, secret string, after time.Duration) string {
 	t.Helper()
-	// Any code can be found by trying them all: slow for a guesser, quick enough here.
-	for n := range 1_000_000 {
-		code := strings.Repeat("0", 6-len(itoa(n))) + itoa(n)
-		if step, ok := auth.CheckTOTP(secret, code, time.Now().Add(after)); ok && step == time.Now().Add(after).Unix()/30 {
-			return code
-		}
+	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(secret)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("no code")
-	return ""
+	// RFC 6238 as an authenticator app works it out.
+	mac := hmac.New(sha1.New, key)
+	_ = binary.Write(mac, binary.BigEndian, time.Now().Add(after).Unix()/30)
+	sum := mac.Sum(nil)
+	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(sum[sum[19]&15:])&0x7fffffff)%1_000_000)
 }
 
 func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }

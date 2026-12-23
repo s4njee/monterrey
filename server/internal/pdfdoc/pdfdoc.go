@@ -160,6 +160,9 @@ func ReadPage(ctx context.Context, file string, index int) (string, error) {
 	})
 }
 
+// stopWait is how long a call that was stopped may take to finish by itself.
+const stopWait = 5 * time.Second
+
 // withPDFium runs fn on a PDFium instance for file, within Timeout: a PDF that
 // makes PDFium loop is given up on and its instance thrown away.
 func withPDFium[T any](ctx context.Context, file string, fn func(pdfium.Pdfium, string) (T, error)) (T, error) {
@@ -196,9 +199,16 @@ func withPDFium[T any](ctx context.Context, file string, fn func(pdfium.Pdfium, 
 		_ = inst.Close()
 		return r.value, r.err
 	case <-ctx.Done():
-		_ = inst.Kill() // the worker may be stuck; don't give it back to the pool
-		return zero, fmt.Errorf("reading the PDF took too long: %w", ctx.Err())
 	}
+	// Killing a worker that's still reading pulls its files from under it, so one that
+	// was only told to stop gets a moment to finish. A stuck one isn't given back to the pool.
+	select {
+	case <-done:
+		_ = inst.Close()
+	case <-time.After(stopWait):
+		_ = inst.Kill()
+	}
+	return zero, fmt.Errorf("reading the PDF took too long: %w", ctx.Err())
 }
 
 func inspect(inst pdfium.Pdfium, file string, text bool) (*Info, error) {
