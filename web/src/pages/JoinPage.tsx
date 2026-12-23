@@ -2,7 +2,6 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type User } from '../api'
 import styles from './pages.module.css'
 
-export const joinPage = '/join'
 
 /** Where an invite link leads (B11.7, B14.2): choose a password, and a username if the invite has none, and you're signed in. */
 export function JoinPage({ onDone, signIn }: { onDone: (u: User) => void; signIn: () => void }) {

@@ -298,7 +298,8 @@ Every setting is an environment variable, described in [.env.example](.env.examp
   Kavita's database, and shows what matches first. **Your reading** saves and adds a reading history as
   a Goodreads-style CSV.
 - **Scanning:** file watching picks up changes within seconds, and a full rescan runs every
-  `MONTERREY_SCAN_INTERVAL` (6 hours) unless a library has its own interval. A missing file is kept for `MONTERREY_MISSING_GRACE`
+  `MONTERREY_SCAN_INTERVAL` (6 hours) unless a library has its own interval. A big library is listed
+  first, then its covers and searchable text fill in while you browse. A missing file is kept for `MONTERREY_MISSING_GRACE`
   (30 days).
 - **Discovery:** the server announces itself as `_monterrey._tcp` over mDNS when it uses the host's
   network. Otherwise, add it in the app by address, such as `192.168.1.10:8080`.

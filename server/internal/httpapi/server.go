@@ -385,7 +385,7 @@ func New(opts Options) http.Handler {
 		// No method in the pattern: "GET /" would conflict with the "/api/" catch-all.
 		mux.Handle("/", spaHandler(opts.Web))
 	}
-	return securityHeaders(logRequests(opts.Logger, mux))
+	return securityHeaders(logRequests(opts.Logger, compress(mux)))
 }
 
 func (a *api) healthz(w http.ResponseWriter, _ *http.Request) {

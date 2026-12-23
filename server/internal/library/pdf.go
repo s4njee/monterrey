@@ -21,8 +21,13 @@ import (
 // locator's position is its page number.
 const PDFHref = "publication.pdf"
 
-func extractPDF(ctx context.Context, file string) (*extracted, error) {
-	info, err := pdfdoc.InspectWithText(ctx, file)
+// extractPDF reads a PDF; quickly, it leaves out the cover and the text.
+func extractPDF(ctx context.Context, file string, quick bool) (*extracted, error) {
+	inspect := pdfdoc.InspectWithText
+	if quick {
+		inspect = pdfdoc.InspectQuickly
+	}
+	info, err := inspect(ctx, file)
 	if err != nil {
 		return nil, err
 	}

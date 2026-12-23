@@ -127,7 +127,17 @@ var ErrNoPages = errors.New("no images in archive")
 
 // Open reads the archive's directory, filters out junk, orders pages naturally,
 // reads each page's dimensions and parses ComicInfo.xml if present.
-func Open(file string) (*Archive, error) {
+func Open(file string) (*Archive, error) { return open(file, pageSize) }
+
+// OpenNames is Open without the pages' sizes, which take reading a little of every page.
+func OpenNames(file string) (*Archive, error) {
+	return open(file, func(io.Reader) (int, int) { return 0, 0 })
+}
+
+// sizer reads a page's width and height.
+type sizer func(io.Reader) (width, height int)
+
+func open(file string, size sizer) (*Archive, error) {
 	kind, err := Sniff(file)
 	if err != nil {
 		return nil, err
@@ -135,18 +145,18 @@ func Open(file string) (*Archive, error) {
 	var a *Archive
 	switch kind {
 	case RAR:
-		a, err = openRAR(file)
+		a, err = openRAR(file, size)
 	case SevenZip:
-		a, err = openSevenZip(file)
+		a, err = openSevenZip(file, size)
 	case TAR:
-		a, err = openTAR(file)
+		a, err = openTAR(file, size)
 	case Folder:
-		a, err = openFolder(file)
+		a, err = openFolder(file, size)
 	default:
 		if splitZIP(file) {
 			return nil, ErrMultiPart
 		}
-		a, err = openZIP(file)
+		a, err = openZIP(file, size)
 	}
 	if err != nil {
 		return nil, explain(err)
@@ -167,7 +177,7 @@ func Open(file string) (*Archive, error) {
 	return a, nil
 }
 
-func openZIP(file string) (*Archive, error) {
+func openZIP(file string, size sizer) (*Archive, error) {
 	zr, err := zip.OpenReader(file)
 	if err != nil {
 		return nil, err
@@ -195,7 +205,7 @@ func openZIP(file string) (*Archive, error) {
 	}
 	for i := range a.Pages {
 		if rc, err := src.open(a.Pages[i].Name); err == nil {
-			a.Pages[i].Width, a.Pages[i].Height = pageSize(rc)
+			a.Pages[i].Width, a.Pages[i].Height = size(rc)
 			rc.Close()
 		}
 	}
