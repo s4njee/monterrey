@@ -20,6 +20,7 @@ pub mod google_fonts;
 mod gutenberg;
 mod gutenberg_cover;
 pub mod images;
+mod koreader;
 pub mod manga;
 pub mod model;
 mod mounts;

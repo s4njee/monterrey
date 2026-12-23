@@ -15,6 +15,7 @@ import { changePresentation, resetPresentation, usePresentation } from '../reade
 import type { AppAppearance } from '../useAppAppearance'
 import { AppearanceSettings } from './AppearanceSettings'
 import { LibraryBackupControls } from './DesktopCatalog'
+import { KoreaderServer } from './KoreaderServer'
 import { LocalDictionaries } from './LocalDictionaries'
 import { LocalReadingFonts } from './LocalReadingFonts'
 import styles from './desktopSettings.module.css'
@@ -56,6 +57,7 @@ const entries: { category: Category; id: string; label: string; keywords?: strin
   { category: 'storage', id: 'backup', label: 'Export backup', keywords: 'save library copy zip' },
   { category: 'storage', id: 'restore', label: 'Import backup', keywords: 'restore library zip' },
   { category: 'storage', id: 'server', label: 'Server settings', keywords: 'sync account connect sign in offline' },
+  { category: 'storage', id: 'koreader', label: 'KOReader sync', keywords: 'e-reader kobo kindle progress place kosync' },
 ]
 
 function ReadingControls({ appDark, kind }: { appDark: boolean; kind: PresentationKind }) {
@@ -329,6 +331,7 @@ export function DesktopSettings({ appearance, coverWidth, setCoverWidth, openSer
                 close()
                 openServer()
               }}>Open Server settings</button>
+              <KoreaderServer />
             </>}
           </>}
         </section>

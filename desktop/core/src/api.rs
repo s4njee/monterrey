@@ -19,6 +19,7 @@ use crate::free_comics::FreeComics;
 use crate::gutenberg::Gutenberg;
 use crate::gutenberg_cover;
 use crate::images::{PAGE_WIDTH_STEP, resize_jpeg};
+use crate::koreader::Koreader;
 use crate::manga::Manga;
 use crate::model::{Book, Kind, TocEntry};
 use crate::opds::Opds;
@@ -86,6 +87,7 @@ pub struct Core {
     manga: Manga,
     free_comics: FreeComics,
     pub(crate) opds: Opds,
+    koreader: Koreader,
     epubs: Mutex<HashMap<String, Arc<Epub>>>,
     comics: Mutex<HashMap<String, Arc<Comic>>>,
     pub(crate) pdf_queue: Mutex<Queue>,
@@ -111,7 +113,8 @@ impl Core {
             gutenberg: Gutenberg::default(),
             manga: Manga::default(),
             free_comics: FreeComics::default(),
-            opds: Opds::new(secrets),
+            opds: Opds::new(secrets.clone()),
+            koreader: Koreader::new(secrets),
             epubs: Mutex::default(),
             comics: Mutex::default(),
             pdf_queue: Mutex::default(),
@@ -253,6 +256,22 @@ impl Core {
             ("PUT", ["api", "books", id, "state"]) => self.with_book(id, |b| self.set_state(b, body())),
             ("GET", ["api", "books", id, "progress"]) => self.with_book(id, |b| self.get_progress(b)),
             ("PUT", ["api", "books", id, "progress"]) => self.with_book(id, |b| self.set_progress(b, body())),
+            // The server matches its own books; a KOReader sync server chosen here, the rest.
+            ("GET", ["api", "books", id, "koreader"]) if self.server.on_server(id) => self.proxy(req.path, req.query),
+            (method @ ("GET" | "POST"), ["api", "books", id, "koreader"]) => self.with_book(id, |b| {
+                let epub = if b.kind == Kind::Epub { self.epub(b).ok() } else { None };
+                if b.kind == Kind::Epub && epub.is_none() {
+                    return Response::error(422, "This book can't be read.").no_store();
+                }
+                if method == "POST" {
+                    self.koreader.send_place(&self.store, b, epub.as_deref())
+                } else {
+                    self.koreader.place(&self.store, b, epub.as_deref())
+                }
+            }),
+            ("GET", ["api", "local", "koreader"]) => self.koreader.account(&self.store),
+            ("PUT", ["api", "local", "koreader"]) => self.koreader.sign_in(&self.store, &body()),
+            ("DELETE", ["api", "local", "koreader"]) => self.koreader.sign_out(&self.store),
             ("GET", ["api", "books", id, "marks"]) => self.with_book(id, |b| self.marks(b)),
             ("PUT", ["api", "books", id, "marks", mark]) => self.with_book(id, |b| {
                 if req.body.len() > 96 * 1024 {
