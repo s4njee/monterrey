@@ -182,7 +182,7 @@ class LocalLibrary extends GeneratedDatabase {
     String? id,
   }) {
     final note = text.trim();
-    if (!hasReadingAnchor(locator) || note.isEmpty || note.length > 3500) {
+    if (!hasReadingAnchor(locator) || note.isEmpty || note.length > 4000) {
       throw ArgumentError(
         'A page note needs a reading position and note text.',
       );

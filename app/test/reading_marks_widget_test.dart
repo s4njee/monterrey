@@ -40,11 +40,30 @@ class _Session extends Session {
   List<SyncRecord> highlights(String id) => [...passages];
 
   @override
+  Future<void> nameBookmark(
+    String accountKey,
+    String bookId,
+    ReadingMark mark,
+    String name,
+  ) async {
+    marks[marks.indexOf(mark)] = ReadingMark(
+      id: mark.id,
+      kind: mark.kind,
+      locator: mark.locator,
+      note: name,
+      createdAt: mark.createdAt,
+      updatedAt: mark.updatedAt + 1,
+    );
+    readingMarksUpdates.value++;
+  }
+
+  @override
   Future<bool> toggleBookmark(
     String accountKey,
     Book book,
-    Json locator,
-  ) async {
+    Json locator, {
+    ShownPage? page,
+  }) async {
     final id = bookmarkAnchor(book, locator);
     final old = marks.indexWhere(
       (m) => m.id == id && m.kind == ReadingMarkKind.bookmark,
@@ -203,6 +222,14 @@ void main() {
     expect(find.text('Remove current bookmark'), findsOneWidget);
     await tester.tap(find.text('Page 2'));
     expect(opened.single, _loc(2));
+    // A name, with its place under it (B4.2).
+    await tester.tap(find.byTooltip('Name bookmark'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'The ghost appears');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('The ghost appears'), findsOneWidget);
+    expect(find.text('Page 2'), findsOneWidget);
     await tester.tap(find.byTooltip('Remove bookmark'));
     await tester.pumpAndSettle();
     expect(session.marks, isEmpty);

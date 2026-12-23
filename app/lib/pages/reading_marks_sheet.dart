@@ -7,6 +7,7 @@ import '../data/notes_export.dart';
 import '../data/reading_marks.dart';
 import '../data/session.dart';
 import '../data/sync_journal.dart';
+import '../reader/reading_place.dart';
 import '../theme/paper_theme.dart';
 import '../ui/bookmark_picture.dart';
 import '../ui/highlight_style.dart';
@@ -24,6 +25,7 @@ class ReadingMarksSheet extends StatefulWidget {
     required this.book,
     required this.onOpen,
     this.current,
+    this.shown,
     this.onChapter,
     this.onGoToPage,
     this.printedPage,
@@ -34,6 +36,9 @@ class ReadingMarksSheet extends StatefulWidget {
   final Session session;
   final Book book;
   final Json? current;
+
+  /// The page being shown, to know which marks are on it (B4.2).
+  final ShownPage? shown;
   final ValueChanged<Json> onOpen;
   final ValueChanged<Chapter>? onChapter;
 
@@ -103,7 +108,17 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
   }
 
   void _toggleBookmark(Json locator) => _change(() async {
-    await _session.toggleBookmark(_account, _book, locator);
+    await _session.toggleBookmark(_account, _book, locator, page: widget.shown);
+  });
+
+  void _nameBookmark(ReadingMark mark) => _change(() async {
+    final name = await editBookmarkName(
+      context,
+      location: markLocationLabel(_book, mark.locator),
+      name: mark.note,
+    );
+    if (name == null || !mounted) return;
+    await _session.nameBookmark(_account, _book.id, mark, name);
   });
 
   void _editPage(Json locator, [ReadingMark? mark]) => _change(() async {
@@ -284,6 +299,10 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
                               ),
                             ChapterRows(
                               chapters: _book.contents,
+                              length: ReadingPlace(
+                                _book,
+                                _session.wordsPerMinute,
+                              ).chapterLength,
                               position: locatorPosition(widget.current) ?? 1,
                               pageLabels: _book.pageLabels,
                               printedPage: widget.printedPage,
@@ -348,8 +367,9 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
         current != null &&
         marks.any(
           (mark) =>
+              markShown(widget.shown, mark.locator) ||
               bookmarkAnchor(_book, mark.locator) ==
-              bookmarkAnchor(_book, current),
+                  bookmarkAnchor(_book, current),
         );
     return _list(ReadingMarksTab.bookmarks, [
       if (current != null && !loading)
@@ -376,16 +396,37 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
             ),
             _ => const Icon(Icons.bookmark_outline),
           },
-          title: Text(markLocationLabel(_book, mark.locator)),
+          title: Text(
+            mark.note.isEmpty
+                ? markLocationLabel(_book, mark.locator)
+                : mark.note,
+          ),
+          subtitle: mark.note.isEmpty
+              ? null
+              : Text(markLocationLabel(_book, mark.locator)),
           onTap: _busy ? null : () => widget.onOpen(mark.locator),
-          trailing: IconButton(
-            tooltip: 'Remove bookmark',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: _busy
-                ? null
-                : () => _change(
-                    () => _session.deleteReadingMark(_account, _book.id, mark),
-                  ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                tooltip: 'Name bookmark',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: _busy ? null : () => _nameBookmark(mark),
+              ),
+              IconButton(
+                tooltip: 'Remove bookmark',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: _busy
+                    ? null
+                    : () => _change(
+                        () => _session.deleteReadingMark(
+                          _account,
+                          _book.id,
+                          mark,
+                        ),
+                      ),
+              ),
+            ],
           ),
         ),
     ]);

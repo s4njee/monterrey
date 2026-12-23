@@ -60,6 +60,38 @@ Json readingMarkValue(
 bool hasReadingAnchor(Json? locator) =>
     (locator?['href'] as String?)?.trim().isNotEmpty == true;
 
+/// The page being shown: page numbers for comics, PDFs and fixed layouts;
+/// otherwise a file and how far through it the screen starts and ends. The end
+/// is null until the page has said how much of it is shown.
+class ShownPage {
+  const ShownPage.pages(this.positions) : href = '', start = 0, end = null;
+  const ShownPage.text(this.href, this.start, this.end) : positions = null;
+
+  final List<int>? positions;
+  final String href;
+  final double start;
+  final double? end;
+}
+
+/// Room for rounding in a place saved by another client.
+const _nearly = 0.0005;
+
+/// Whether a mark at [locator] is on the page being shown (B4.2). It's the web
+/// reader's rule too (web/src/reader/marks.ts); the cases are in
+/// design/reading-tools.json.
+bool markShown(ShownPage? page, Json locator) {
+  if (page == null) return false;
+  if (page.positions case final positions?) {
+    return positions.contains(locatorPosition(locator));
+  }
+  if (locatorHref(locator) != locatorHref({'href': page.href})) return false;
+  final at = ((locator['locations'] as Json?)?['progression'] as num? ?? 0)
+      .toDouble();
+  final end = page.end;
+  if (end == null) return (at - page.start).abs() <= _nearly;
+  return at >= page.start - _nearly && (at < end - _nearly || end >= 1);
+}
+
 /// The same place should toggle a single bookmark. Keep EPUB offsets distinct
 /// even when several screens share a Readium position after a font change.
 String bookmarkAnchor(Book book, Json locator) {

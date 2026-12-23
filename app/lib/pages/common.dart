@@ -116,13 +116,17 @@ class ChapterRows extends StatefulWidget {
     required this.chapters,
     required this.position,
     required this.onSelected,
+    this.length,
     this.pageLabels = const [],
     this.printedPage,
   });
   final List<Chapter> chapters;
   final int position;
 
-  /// A PDF's printed page numbers, so "now" reads as the book prints it.
+  /// How long a chapter of so many pages is, in words (B4.4).
+  final String Function(int pages)? length;
+
+  /// A PDF's printed page numbers, so pages read as the book prints them.
   final List<String> pageLabels;
 
   /// The printed page of an EPUB that's open at [position].
@@ -134,6 +138,9 @@ class ChapterRows extends StatefulWidget {
 }
 
 class _ChapterRowsState extends State<ChapterRows> {
+  Object _number(int page) =>
+      page <= widget.pageLabels.length ? widget.pageLabels[page - 1] : page;
+
   final _expanded = <int>{};
 
   @override
@@ -161,12 +168,15 @@ class _ChapterRowsState extends State<ChapterRows> {
               ? current == chapter.start
               : current < chapter.start + chapter.pages);
       final trailing = active
-          ? 'Page ${widget.printedPage ?? (current <= widget.pageLabels.length ? widget.pageLabels[current - 1] : current)} · now'
+          ? 'Page ${widget.printedPage ?? _number(current)} · now'
           : current > chapter.start && chapter.start > 0
           ? 'Read'
-          : chapter.pages > 0
-          ? '${chapter.pages} pp.'
           : null;
+      final length = widget.length?.call(chapter.pages) ?? '';
+      final detail = [
+        if (chapter.start > 0) 'Page ${_number(chapter.start)}',
+        if (length.isNotEmpty) length,
+      ].join(' · ');
       final rowIndex = i;
       rows.add(
         Padding(
@@ -176,6 +186,7 @@ class _ChapterRowsState extends State<ChapterRows> {
               Expanded(
                 child: PaperListRow(
                   title: chapter.title,
+                  detail: detail.isEmpty ? null : detail,
                   trailing: trailing,
                   onTap: () => widget.onSelected(chapter),
                 ),

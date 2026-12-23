@@ -6,6 +6,7 @@ import '../data/filters.dart';
 import '../data/models.dart';
 import '../data/series.dart';
 import '../data/session.dart';
+import '../reader/reading_place.dart';
 import '../theme/paper_theme.dart';
 import '../ui/book_cover.dart';
 import '../ui/paper_widgets.dart';
@@ -294,6 +295,10 @@ class _BookPageState extends State<BookPage> {
                           const SizedBox(height: 8),
                           ChapterRows(
                             chapters: book.contents,
+                            length: ReadingPlace(
+                              book,
+                              session.wordsPerMinute,
+                            ).chapterLength,
                             position: locatorPosition(book.locator) ?? 0,
                             pageLabels: book.pageLabels,
                             onSelected: (chapter) =>
