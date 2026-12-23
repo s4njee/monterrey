@@ -14,9 +14,11 @@ import { FontsSection } from './FontsSection'
 import { BookUploads } from './BookUploads'
 import { DevicesTable } from './DevicesTable'
 import { KavitaSection } from './KavitaSection'
+import { Link } from '../components/Link'
 import { InviteLink } from '../components/InviteLink'
 import { LibrariesSection } from './LibrariesSection'
 import { LibraryCare } from './LibraryCare'
+import { every } from './taskText'
 import { PasswordForm } from './PasswordForm'
 import styles from './pages.module.css'
 
@@ -105,11 +107,9 @@ function bytes(n: number) {
   return `${n} bytes`
 }
 
-/** "every day", "every 6 hours": a backup interval in seconds. */
-function every(seconds: number) {
-  if (seconds % 86400 === 0) return seconds === 86400 ? 'every day' : `every ${seconds / 86400} days`
-  if (seconds % 3600 === 0) return seconds === 3600 ? 'every hour' : `every ${seconds / 3600} hours`
-  return `every ${Math.round(seconds / 60)} minutes`
+/** "1 book", "1,204 books". */
+function count(n: number, one: string, many = `${one}s`) {
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`
 }
 
 /** "All libraries", or the names of the ones a reader is limited to. */
@@ -178,6 +178,15 @@ export function AdminPage({ me }: { me: User }) {
     }
   }
 
+  // Reads unreadable files again: one, or all of them.
+  function retry(libraryId?: number, path?: string) {
+    const libraries = libraryId === undefined ? [...new Set(errors.map((e) => e.libraryId))] : [libraryId]
+    void act(async () => {
+      await Promise.all(libraries.map((id) => api('POST', '/api/admin/errors/retry', { libraryId: id, path })))
+      setTimeout(reload, 1500)
+    }, `Reading ${path ?? 'them'} again. Anything that still can’t be read stays in the list.`)
+  }
+
   return (
     <div className={styles.admin}>
       {message && (
@@ -200,13 +209,16 @@ export function AdminPage({ me }: { me: User }) {
           {errors.length > 0 && (
             <details className={styles.details}>
               <summary className="t-label">{errors.length} file(s) could not be read</summary>
+              <p><button type="button" className={styles.secondaryButton} onClick={() => retry()}>Try them all again</button></p>
               <ul>
                 {errors.map((e) => (
                   <li key={e.library + e.path}>
                     <span className={styles.mono}>
                       {e.library}/{e.path}
                     </span>{' '}
-                    — {e.error}
+                    — {e.error}{' '}
+                    <button type="button" className={styles.linkButton} aria-label={`Try ${e.library}/${e.path} again`}
+                      onClick={() => retry(e.libraryId, e.path)}>Try again</button>
                   </li>
                 ))}
               </ul>
@@ -449,10 +461,13 @@ function LibraryAccessForm({ libs, initial, label, onSave, onCancel }: {
 function ServerSection({ status, onBackup }: { status: ServerStatus; onBackup: () => Promise<void> }) {
   const [busy, setBusy] = useState(false)
   const b = status.backups
+  const t = status.totals
   return (
     <section>
       <div className={styles.sectionHeader}>
         <h2 className="t-section-title">Server</h2>
+        <span className={styles.rowActions}>
+        <Link href="/admin/tasks" className={styles.secondaryButton}>Tasks and log</Link>
         {b && (
           <button
             className={styles.secondaryButton}
@@ -466,6 +481,7 @@ function ServerSection({ status, onBackup }: { status: ServerStatus; onBackup: (
             {busy ? 'Backing up…' : 'Back up now'}
           </button>
         )}
+        </span>
       </div>
       {status.warnings.map((w) => (
         <p key={w} className={styles.warning} role="alert">
@@ -477,6 +493,11 @@ function ServerSection({ status, onBackup }: { status: ServerStatus; onBackup: (
         <dd>
           {status.version}{status.commit && ` (${status.commit})`} · database {bytes(status.databaseSize)} (schema {status.schema}) · running since{' '}
           {when(status.startedAt)}
+        </dd>
+        <dt>Totals</dt>
+        <dd>
+          {[count(t.books, 'book'), bytes(t.bytes), count(t.libraries, 'library', 'libraries'), `${count(t.readers, 'reader')}${t.admins ? ` (${count(t.admins, 'admin')})` : ''}`,
+            count(t.devices, 'app or catalog token', 'apps and catalog tokens'), count(t.browsers, 'browser')].join(' · ')} signed in
         </dd>
         {status.disks.map((d) => (
           <Fragment key={d.name}>

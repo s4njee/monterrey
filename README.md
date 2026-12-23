@@ -274,10 +274,13 @@ Every setting is an environment variable, described in [.env.example](.env.examp
   Kavita's database, and shows what matches first. **Your reading** saves and adds a reading history as
   a Goodreads-style CSV.
 - **Scanning:** file watching picks up changes within seconds, and a full rescan runs every
-  `MONTERREY_SCAN_INTERVAL` (6 hours). A missing file is kept for `MONTERREY_MISSING_GRACE`
+  `MONTERREY_SCAN_INTERVAL` (6 hours) unless a library has its own interval. A missing file is kept for `MONTERREY_MISSING_GRACE`
   (30 days).
 - **Discovery:** the server announces itself as `_monterrey._tcp` over mDNS when it uses the host's
   network. Otherwise, add it in the app by address, such as `192.168.1.10:8080`.
+- **Upkeep:** **Admin → Tasks and log** shows each scan, backup and clean-up with its last and next
+  run, starts one now, and has the server's recent log. `/readyz` and an optional `/metrics` are for
+  [monitoring](deploy.md#watching-the-server).
 - **Backups:** `monterrey backup` and `monterrey restore` run from the same binary.
 - **Text from scans:** an admin can have a scanned PDF's text read, under **Page text** in the
   browser. The Docker image has [Tesseract](https://github.com/tesseract-ocr/tesseract) for this,

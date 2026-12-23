@@ -71,6 +71,7 @@ type Config struct {
 	BackupInterval time.Duration // MONTERREY_BACKUP_INTERVAL, default 24h; 0 turns scheduled backups off
 	BackupKeep     int           // MONTERREY_BACKUP_KEEP, default 14 backups in DATA_DIR/backups
 	PageCache      int64         // MONTERREY_PAGE_CACHE, default 2GB of resized comic pages; 0 keeps none
+	MetricsToken   string        // MONTERREY_METRICS_TOKEN, optional; opens /metrics to whoever sends it
 	MinFree        int64         // MONTERREY_MIN_FREE, default 1GB; below it uploads stop and pages aren't cached
 	EbookConvert   string        // MONTERREY_EBOOK_CONVERT, Calibre's ebook-convert, for Kindle and FB2 books; default: the one installed
 	Tesseract      string        // MONTERREY_TESSERACT, the program that reads scans; default: tesseract, if it's in PATH
@@ -162,6 +163,10 @@ func Load(getenv func(string) string) (Config, error) {
 
 	c.EbookConvert = get("MONTERREY_EBOOK_CONVERT", "")
 	c.Tesseract = get("MONTERREY_TESSERACT", "")
+	c.MetricsToken = get("MONTERREY_METRICS_TOKEN", "")
+	if c.MetricsToken != "" && len(c.MetricsToken) < 16 {
+		return c, &Error{"MONTERREY_METRICS_TOKEN", "…", "must be at least 16 characters"}
+	}
 
 	if v := get("MONTERREY_TRUSTED_PROXIES", ""); v != "" {
 		proxies, err := parseProxies(v)

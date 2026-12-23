@@ -168,8 +168,28 @@ make down                 # stop it (it otherwise restarts with Docker)
 ```
 
 New, changed and removed books are picked up within seconds, and a full rescan runs every
-`MONTERREY_SCAN_INTERVAL` (6 h). **Admin → Libraries** shows unreadable files and has
-**Rescan now**.
+`MONTERREY_SCAN_INTERVAL` (6 h), or as often as the library's own setting says (**Edit →
+Advanced**). **Admin** lists unreadable files, with **Try again** for each.
+
+**Admin → Tasks and log** shows when each scan, backup and clean-up last ran, how long it took and
+when it runs next, and starts one now. It can also make every cover again, and the search index. Below
+that are the last 1,000 lines of the server's log, to search or download. Passwords, tokens and keys
+are taken out, but file names, usernames and addresses aren't: look through it before sharing it.
+
+### Watching the server
+
+- `/healthz` answers `ok` while the server runs. Docker's health check asks it.
+- `/readyz` answers `ready` when the database can be read and the data folder written to, and 503
+  with the reason when not. Point an uptime monitor at this one.
+- `/metrics` has totals, free space and each task's last run in Prometheus' format. It's off until
+  `MONTERREY_METRICS_TOKEN` is set (16 characters or more), and wants that token:
+
+  ```yaml
+  scrape_configs:
+    - job_name: cafe
+      authorization: { credentials: "<the token>" }
+      static_configs: [{ targets: ["192.168.1.10:8080"] }]
+  ```
 
 ### Free comics and manga
 

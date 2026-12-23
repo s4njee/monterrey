@@ -79,6 +79,7 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 		ALTER TABLE libraries DROP COLUMN watch;
 		ALTER TABLE libraries DROP COLUMN on_home;
 		ALTER TABLE libraries DROP COLUMN in_search;
+		ALTER TABLE libraries DROP COLUMN scan_interval;
 		DROP TABLE book_passages;
 		DROP TABLE book_text_fts;
 		DROP TABLE fonts;
@@ -95,6 +96,7 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 		DROP TABLE reading_lists;
 		DROP TABLE series_seen;
 		DROP TABLE invites;
+		DROP TABLE task_runs;
 		DROP TABLE server_settings;
 		DROP TABLE series;
 		ALTER TABLE users DROP COLUMN manga_country;
@@ -302,5 +304,41 @@ func TestLibrariesDroppedFromConfigStay(t *testing.T) {
 	}
 	if web, _ := s.WebLibraries(ctx); len(web) != 1 || web[0].Name != "Books" {
 		t.Fatalf("web libraries after re-adding to config: %+v", web)
+	}
+}
+
+func TestRebuildSearch(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	libs, _ := s.SyncLibraries(ctx, []EnvLibrary{{Name: "Books", Root: "/books"}})
+	id, err := s.SaveIndexedBook(ctx, book(libs["Books"], "a.epub", "Middlemarch", "fp1"), []Passage{{Href: "one.xhtml", Body: "a tolerable prospect"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := func() (titles, passages int) {
+		t.Helper()
+		if err := s.DB.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM books_fts WHERE books_fts MATCH 'middlemarch' AND book_id = ?),
+			(SELECT COUNT(*) FROM book_text_fts WHERE book_text_fts MATCH 'tolerable')`, id).Scan(&titles, &passages); err != nil {
+			t.Fatal(err)
+		}
+		return titles, passages
+	}
+	if _, err := s.DB.ExecContext(ctx, `DELETE FROM books_fts; INSERT INTO book_text_fts(book_text_fts) VALUES ('delete-all')`); err != nil {
+		t.Fatal(err)
+	}
+	if titles, passages := found(); titles != 0 || passages != 0 {
+		t.Fatalf("the index wasn't lost: %d, %d", titles, passages)
+	}
+	for range 2 { // again changes nothing
+		if err := s.RebuildSearch(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if titles, passages := found(); titles != 1 || passages != 1 {
+			t.Errorf("found %d titles and %d passages, want 1 of each", titles, passages)
+		}
 	}
 }

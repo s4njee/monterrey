@@ -28,6 +28,29 @@ paths:
       security: []
       responses:
         "200": { description: "`ok`", content: { text/plain: {} } }
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness probe
+      description: |
+        Whether the server can do its work: the database answers and the data folder can be
+        written to. An answer is kept for 5 seconds. The server's log says what's wrong in full.
+      security: []
+      responses:
+        "200": { description: "`ready`", content: { text/plain: {} } }
+        "503": { description: "What can't be used", content: { text/plain: {} } }
+  /metrics:
+    get:
+      operationId: metrics
+      summary: Totals, disk space and task runs for Prometheus
+      description: |
+        Off (404) unless MONTERREY_METRICS_TOKEN is set. Send that token as
+        `Authorization: Bearer <token>`; an account's own token doesn't work here.
+      security: []
+      responses:
+        "200": { description: "Metrics in Prometheus' text format", content: { text/plain: {} } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/info:
     get:
       operationId: getInfo
@@ -91,7 +114,7 @@ paths:
               type: object
               required: [invite]
               properties:
-                invite: { type: string, description: What follows the # in the link }
+                invite: { type: string, description: "What follows the # in the link" }
                 password: { type: string, minLength: 10 }
                 client: { type: string, enum: [web, device] }
                 deviceName: { type: string }
@@ -1208,6 +1231,7 @@ paths:
                     watch: { type: boolean, description: File changes start a scan; periodic scans run either way }
                     onHome: { type: boolean, description: "Its books are on Home's shelf" }
                     inSearch: { type: boolean, description: A search of every library looks in it }
+                    scanInterval: { $ref: "#/components/schemas/ScanInterval" }
                     scanStartedAt: { type: integer }
                     scanFinishedAt: { type: integer }
                     scanError: { type: string }
@@ -1251,6 +1275,7 @@ paths:
                 watch: { type: boolean, default: true, description: File changes start a scan; periodic scans run either way }
                 onHome: { type: boolean, default: true, description: "Its books are on Home's shelf" }
                 inSearch: { type: boolean, default: true, description: A search of every library looks in it }
+                scanInterval: { $ref: "#/components/schemas/ScanInterval" }
       responses:
         "201": { description: The library, without counts }
         "400": { $ref: "#/components/responses/Error" }
@@ -1281,6 +1306,7 @@ paths:
                 watch: { type: boolean }
                 onHome: { type: boolean }
                 inSearch: { type: boolean }
+                scanInterval: { $ref: "#/components/schemas/ScanInterval" }
       responses:
         "200": { description: The library, without counts }
         "400": { $ref: "#/components/responses/Error" }
@@ -1592,7 +1618,75 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { type: object, properties: { library: { type: string }, path: { type: string }, error: { type: string }, seenAt: { type: integer } } }
+                items: { type: object, properties: { libraryId: { type: integer }, library: { type: string }, path: { type: string }, error: { type: string }, seenAt: { type: integer } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/admin/errors/retry:
+    post:
+      operationId: adminRetryErrors
+      summary: Read unreadable files again (admin)
+      description: |
+        A file that couldn't be read is otherwise left alone until it changes. This starts a
+        scan of its library, and the file stays in the list until it's read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [libraryId]
+              properties:
+                libraryId: { type: integer }
+                path: { type: string, description: "The file, as listed; without it, all of the library's" }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { type: object, properties: { files: { type: integer } } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/admin/tasks:
+    get:
+      operationId: adminTasks
+      summary: The server's housekeeping, with each task's last and next run (admin)
+      responses:
+        "200":
+          description: A scan for each library, then the backup, covers, search index and page cache
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Task" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/admin/tasks/{id}/start:
+    post:
+      operationId: adminStartTask
+      summary: Start a task now (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "202": { description: Started }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/admin/logs:
+    get:
+      operationId: adminLogs
+      summary: The server's last 1,000 log lines (admin)
+      description: |
+        Oldest first, since the server started. Passwords, tokens, keys and what follows the
+        host in web addresses are removed.
+      parameters:
+        - { name: download, in: query, schema: { type: string }, description: Any value sends them as a file with a JSON object on each line }
+      responses:
+        "200":
+          description: The lines
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  lines:
+                    type: array
+                    items:
+                      type: object
+                      properties: { time: { type: string, format: date-time }, level: { type: string }, msg: { type: string } }
+                      additionalProperties: true
+            application/x-ndjson: {}
         "401": { $ref: "#/components/responses/Error" }
   /api/admin/status:
     get:
@@ -1626,6 +1720,18 @@ paths:
                       last: { $ref: "#/components/schemas/Backup" }
                       lastError: { type: string }
                       stale: { type: boolean }
+                  totals:
+                    type: object
+                    properties:
+                      libraries: { type: integer }
+                      books: { type: integer, description: Present books, not counting duplicates }
+                      missing: { type: integer }
+                      unreadable: { type: integer }
+                      bytes: { type: integer, description: "Size of the present books' files" }
+                      readers: { type: integer, description: Accounts that can sign in }
+                      admins: { type: integer, description: Of the readers }
+                      devices: { type: integer, description: Signed-in apps and catalog tokens }
+                      browsers: { type: integer, description: Signed-in browsers }
                   warnings: { type: array, items: { type: string } }
         "401": { $ref: "#/components/responses/Error" }
   /api/admin/backups:
@@ -2306,6 +2412,36 @@ components:
       type: array
       items: { type: string, enum: [epub, pdf, cbz, cbr, cb7, cbt, images, kindle, text] }
       description: The formats the library lists; empty, or all of them, lists every format
+    ScanInterval:
+      type: integer
+      default: -1
+      description: |
+        Seconds between scans of the library, from 300 (5 minutes) to 2592000 (30 days); -1
+        follows MONTERREY_SCAN_INTERVAL, and 0 never scans by itself on a schedule.
+    Task:
+      type: object
+      required: [id, kind, every]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [scan, backup, covers, search, cache] }
+        libraryId: { type: integer, description: "A scan's library" }
+        library: { type: string }
+        every: { type: integer, description: Seconds between runs; 0 runs only when started }
+        watch: { type: boolean, description: File changes start this scan too }
+        last:
+          type: object
+          description: The last finished run
+          properties:
+            startedAt: { type: integer }
+            tookMs: { type: integer, description: Missing when it isn't known }
+            error: { type: string }
+        next: { type: integer, description: When it runs by itself next }
+        running:
+          type: object
+          properties:
+            startedAt: { type: integer }
+            done: { type: integer }
+            total: { type: integer, description: 0 when it can't say }
     LibraryExclude:
       type: array
       maxItems: 64

@@ -22,12 +22,14 @@ import (
 	"monterrey/server/internal/dictionary"
 	"monterrey/server/internal/freecomics"
 	"monterrey/server/internal/library"
+	"monterrey/server/internal/logbuf"
 	"monterrey/server/internal/notices"
 	"monterrey/server/internal/pagecache"
 	"monterrey/server/internal/recognize"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/sources"
 	"monterrey/server/internal/store"
+	"monterrey/server/internal/tasks"
 )
 
 // Version and Commit are set at build time with -ldflags "-X monterrey/server/internal/httpapi.Version=..."
@@ -66,6 +68,12 @@ type Options struct {
 	Recognizer *recognize.Recognizer
 	// Backups backs up the database; nil means "Back up now" and backup status are off.
 	Backups *backup.Scheduler
+	// Tasks remembers when the server's housekeeping ran; New makes one if nil.
+	Tasks *tasks.Runner
+	// Logs holds the last log lines, for Admin; nil means none are kept.
+	Logs *logbuf.Buffer
+	// MetricsToken opens /metrics; "" turns it off.
+	MetricsToken string
 	// MinFree is the disk space kept free: below it uploads are refused and pages
 	// aren't cached. 0 turns the check off.
 	MinFree int64
@@ -104,6 +112,7 @@ type api struct {
 	finishes     uploadFinishes
 	sources      *sources.Client
 	notices      *notices.Sender
+	ready        readiness
 }
 
 // access levels for routes
@@ -123,6 +132,8 @@ type route struct {
 // routes is the API surface. TestOpenAPICoversRoutes checks it against api/openapi.yaml.
 var routes = []route{
 	{"GET", "/healthz", public, (*api).healthz},
+	{"GET", "/readyz", public, (*api).readyz},
+	{"GET", "/metrics", public, (*api).metrics},
 	{"GET", "/api/info", public, (*api).info},
 	{"GET", "/api/setup", public, (*api).setupStatus},
 	{"POST", "/api/setup", public, (*api).setup},
@@ -255,6 +266,10 @@ var routes = []route{
 	{"DELETE", "/api/admin/dictionaries/{id}", admin, (*api).adminRemoveDictionary},
 	{"POST", "/api/admin/scan", admin, (*api).adminScan},
 	{"GET", "/api/admin/errors", admin, (*api).adminErrors},
+	{"POST", "/api/admin/errors/retry", admin, (*api).adminRetryErrors},
+	{"GET", "/api/admin/tasks", admin, (*api).adminTasks},
+	{"POST", "/api/admin/tasks/{id}/start", admin, (*api).adminStartTask},
+	{"GET", "/api/admin/logs", admin, (*api).adminLogs},
 	{"GET", "/api/admin/status", admin, (*api).adminStatus},
 	{"POST", "/api/admin/backups", admin, (*api).adminBackup},
 
@@ -277,8 +292,12 @@ func New(opts Options) http.Handler {
 	if opts.Background == nil {
 		opts.Background = context.Background()
 	}
+	if opts.Tasks == nil {
+		opts.Tasks = tasks.New(opts.Store, opts.Logger)
+	}
 	if opts.PageCache == nil {
 		opts.PageCache = pagecache.New(filepath.Join(opts.DataDir, "cache", "pages"), 2_000_000_000)
+		opts.PageCache.Tasks = opts.Tasks
 	}
 	if opts.Archives == nil {
 		opts.Archives = comics.NewArchives(8, 2*time.Minute)
@@ -443,7 +462,8 @@ func logRequests(log *slog.Logger, next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		if r.URL.Path == "/healthz" {
+		if p := r.URL.Path; p == "/healthz" || p == "/readyz" || p == "/metrics" ||
+			p == "/api/admin/tasks" && rec.status == http.StatusOK { // the Tasks page asks every few seconds
 			return
 		}
 		log.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status, "dur", time.Since(start))

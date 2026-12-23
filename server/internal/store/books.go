@@ -432,15 +432,26 @@ func (s *Store) ForgetScanErrors(ctx context.Context, libraryID int64, relPaths 
 	})
 }
 
+// RetryScanErrors has the next scan read a library's unreadable files again, or just the
+// one at relPath. They stay listed until they're read. It returns how many there are.
+func (s *Store) RetryScanErrors(ctx context.Context, libraryID int64, relPath string) (int64, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE scan_errors SET mtime = -1 WHERE library_id = ? AND (? = '' OR rel_path = ?)`, libraryID, relPath, relPath)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 type ScanError struct {
-	Library string `json:"library"`
-	Path    string `json:"path"`
-	Error   string `json:"error"`
-	SeenAt  int64  `json:"seenAt"`
+	LibraryID int64  `json:"libraryId"`
+	Library   string `json:"library"`
+	Path      string `json:"path"`
+	Error     string `json:"error"`
+	SeenAt    int64  `json:"seenAt"`
 }
 
 func (s *Store) ScanErrors(ctx context.Context) ([]ScanError, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT l.name, e.rel_path, e.error, e.seen_at FROM scan_errors e JOIN libraries l ON l.id = e.library_id ORDER BY l.name, e.rel_path`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT l.id, l.name, e.rel_path, e.error, e.seen_at FROM scan_errors e JOIN libraries l ON l.id = e.library_id WHERE l.removed_at IS NULL ORDER BY l.name, e.rel_path`)
 	if err != nil {
 		return nil, err
 	}
@@ -448,7 +459,7 @@ func (s *Store) ScanErrors(ctx context.Context) ([]ScanError, error) {
 	out := []ScanError{}
 	for rows.Next() {
 		var e ScanError
-		if err := rows.Scan(&e.Library, &e.Path, &e.Error, &e.SeenAt); err != nil {
+		if err := rows.Scan(&e.LibraryID, &e.Library, &e.Path, &e.Error, &e.SeenAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

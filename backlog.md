@@ -1344,12 +1344,16 @@ and for B13.5.
 
 **B14.1 — Run it without a terminal (P1, M)** · was V1.9, SRV-6, F7.3, F7.2, S6.5.1
 Admin shows the version, disks, backups, warnings and unreadable files.
-- [ ] A Tasks page shows each scan, backup, cover rebuild, index rebuild and cache clean-up: last
+- [x] A Tasks page shows each scan, backup, cover rebuild, index rebuild and cache clean-up: last
   run, how long it took, next run, and Start. Each library has its own scan interval.
-- [ ] `/readyz` fails when the database or disk can't be used.
-- [ ] The last 1,000 log lines can be read and downloaded with secrets removed. Unreadable files
+- [x] `/readyz` fails when the database or disk can't be used.
+- [x] The last 1,000 log lines can be read and downloaded with secrets removed. Unreadable files
   have Try again.
-- [ ] Library, reader and device totals show in Admin. `/metrics` is optional.
+- [x] Library, reader and device totals show in Admin. `/metrics` is optional.
+
+*Done 23 December 2026:* server and web; the app and desktop have no Admin. `/metrics` needs
+`MONTERREY_METRICS_TOKEN`. Checked in Chromium on a temporary server with the generated fixtures.
+Not checked: how long rebuilding covers or the search index takes in a big library.
 
 **B14.2 — Invites, roles and age ratings (P1, M)** · was V1.8, SRV-24, F4.3, PAR-2
 - [ ] An invite link expires, sets the libraries, and works in the web, app and desktop.
@@ -1407,7 +1411,8 @@ against the vulnerability database, which cloud threads can't reach. npm's audit
 - [x] The web Library page has a picker to browse one library or all of them.
 - [x] The app lists the libraries and browses one at a time: a menu on the Library title,
   remembered per account and kept for offline use.
-- [ ] A library's own cover, and its own scan interval (B14.1).
+- [x] A library's own scan interval (B14.1).
+- [ ] A library's own cover.
 
 ---
 

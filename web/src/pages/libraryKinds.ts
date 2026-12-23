@@ -1,3 +1,4 @@
+import { every } from './taskText'
 import type { LibraryFormat, LibraryKind, LibrarySettings } from '../api'
 
 /** What each kind of library sets (backlog-server.md SRV-8). */
@@ -46,6 +47,7 @@ export function settingsSummary(s: LibrarySettings) {
   } else if (s.formats.includes('text')) out.push('Lists text files')
   if (s.exclude.length > 0) out.push(`${s.exclude.length} exclude pattern${s.exclude.length === 1 ? '' : 's'}`)
   if (!s.watch) out.push('Not watched')
+  if (s.scanInterval >= 0) out.push(s.scanInterval ? `Scanned ${every(s.scanInterval)}` : 'No scheduled scans')
   if (!s.onHome) out.push('Not on Home')
   if (!s.inSearch) out.push('Not in search')
   return out.join(' · ')

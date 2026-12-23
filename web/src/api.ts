@@ -292,6 +292,8 @@ export type LibrarySettings = {
   onHome: boolean
   /** A search of every library looks in it. */
   inSearch: boolean
+  /** Seconds between scans; -1 follows the server's setting, 0 never. */
+  scanInterval: number
 }
 
 export type AdminLibrary = LibrarySettings & {
@@ -336,7 +338,7 @@ export type ScanProgress = { phase: 'finding' | 'reading'; found: number; read: 
 /** GET /api/admin/libraries/{id}/undated */
 export type UndatedComic = { id: string; title: string; path: string; part?: string }
 
-export type ScanError = { library: string; path: string; error: string; seenAt: number }
+export type ScanError = { libraryId: number; library: string; path: string; error: string; seenAt: number }
 
 export type BackupInfo = { name: string; size: number; createdAt: number }
 
@@ -360,8 +362,35 @@ export type ServerStatus = {
     lastError?: string
     stale: boolean
   } | null
+  totals: {
+    libraries: number
+    books: number
+    missing: number
+    unreadable: number
+    bytes: number
+    readers: number
+    admins: number
+    devices: number
+    browsers: number
+  }
   warnings: string[]
 }
+
+/** GET /api/admin/tasks: the server's housekeeping (B14.1). */
+export type ServerTask = {
+  id: string
+  kind: 'scan' | 'backup' | 'covers' | 'search' | 'cache'
+  library?: string
+  /** Seconds between runs; 0 runs only when it's started. */
+  every: number
+  watch?: boolean
+  last?: { startedAt: number; tookMs?: number; error?: string }
+  next?: number
+  running?: { startedAt: number; done: number; total: number }
+}
+
+/** A line of the server's log; what else it holds depends on the message. */
+export type LogLine = { time?: string; level?: string; msg?: string; [field: string]: unknown }
 
 export type Device = {
   id: number

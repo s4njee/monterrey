@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, type AdminLibrary, type FolderListing, type LibraryFormat, type LibraryKind } from '../api'
+import { scanIntervalLabel, scanIntervals } from './taskText'
 import { excludeLines, guessKind, libraryFormats, libraryKinds, overlaps, suggestedName, usualFormats } from './libraryKinds'
 import styles from './pages.module.css'
 
@@ -35,6 +36,7 @@ export function LibraryDialog({ lib, libs, onClose, onSaved }: {
   const [watch, setWatch] = useState(lib?.watch ?? true)
   const [onHome, setOnHome] = useState(lib?.onHome ?? true)
   const [inSearch, setInSearch] = useState(lib?.inSearch ?? true)
+  const [scanInterval, setScanInterval] = useState(lib?.scanInterval ?? -1)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   // A new library's name and kind come from its first folder, unless they were typed.
@@ -70,7 +72,7 @@ export function LibraryDialog({ lib, libs, onClose, onSaved }: {
     }
     setSaving(true)
     setError('')
-    const settings = { kind, formats, exclude: excludeLines(exclude), watch, onHome, inSearch }
+    const settings = { kind, formats, exclude: excludeLines(exclude), watch, onHome, inSearch, scanInterval }
     try {
       if (!lib) {
         const added = await api<AdminLibrary>('POST', '/api/admin/libraries', { name: trimmed, folders, ...settings })
@@ -158,6 +160,15 @@ export function LibraryDialog({ lib, libs, onClose, onSaved }: {
           <p className={styles.hint}>
             One pattern a line, case ignored. A name skips any folder or file called that; a pattern with a / matches
             the path from the library folder. * matches any characters, and **/ at the start matches at any depth.
+          </p>
+          <label className={styles.field}>
+            Scan for changes
+            <select value={scanInterval} onChange={(e) => setScanInterval(Number(e.target.value))}>
+              {scanIntervals(scanInterval).map((s) => <option key={s} value={s}>{scanIntervalLabel(s)}</option>)}
+            </select>
+          </label>
+          <p className={styles.hint}>
+            A scheduled scan finds changes that watching misses, as on network drives.
           </p>
           <fieldset className={styles.libraryOptions}>
             <legend className="t-label">Options</legend>

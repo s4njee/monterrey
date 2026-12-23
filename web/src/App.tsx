@@ -9,6 +9,7 @@ import { BrowsePage, browsePage } from './pages/BrowsePage'
 import { ListPage, ListsPage } from './pages/ListsPage'
 import { StatsPage, statsPage } from './pages/StatsPage'
 import { AdminPage } from './pages/AdminPage'
+import { TasksPage } from './pages/TasksPage'
 import { AuthPage } from './pages/AuthPage'
 import { JoinPage, joinPage } from './pages/JoinPage'
 import { DesktopActions, DesktopBookActions, DesktopChrome, DesktopWelcome, ServerLink } from './components/DesktopActions'
@@ -336,6 +337,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     {theme === 'system' ? '◐' : theme === 'paper' ? '☀' : '☾'}
   </button>
   const onAdmin = path === '/admin' || path.startsWith('/admin/')
+  const onTasks = path === '/admin/tasks' && user.isAdmin
   const onLibrary = path === '/'
   const link = (href: string, name: string, current = path === href || path.startsWith(`${href}/`)) =>
     <Link href={href} className={`t-tab ${styles.navLink} ${styles.accountLink}`} current={current}>{name}</Link>
@@ -359,13 +361,13 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     {signOutError && <p className={styles.error} role="alert">{signOutError}</p>}
     {onAdmin ? <>
       <header className={styles.header}>
-        <h1 className="t-screen-title">{user.isAdmin ? 'Admin' : 'Account'}</h1>
+        <h1 className="t-screen-title">{onTasks ? 'Tasks and log' : user.isAdmin ? 'Admin' : 'Account'}</h1>
         <nav className={styles.headerActions} aria-label="Account controls">
           {actions}
         </nav>
       </header>
       <div className={styles.rule} />
-      <AdminPage me={user} />
+      {onTasks ? <TasksPage /> : <AdminPage me={user} />}
     </> : path === wordsPage ? <WordsPage actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={user.id} admin={user.isAdmin} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
       emptyLibrary={<div className={styles.welcome}>
         <p className="t-card-title">No books yet</p>

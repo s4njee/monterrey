@@ -1187,3 +1187,45 @@ a.primaryButton {
   color: inherit;
   font: inherit;
 }
+
+.tasksTable {
+  margin-top: var(--space-s16);
+}
+.tasksTable td:nth-child(1) {
+  max-width: 420px;
+}
+@media (max-width: 600px) {
+  .tasksTable th:nth-child(2),
+  .tasksTable td:nth-child(2) {
+    display: table-cell;
+  }
+  .tasksTable th:nth-child(3),
+  .tasksTable td:nth-child(3) {
+    display: none;
+  }
+}
+a.secondaryButton {
+  text-decoration: none;
+}
+.log {
+  max-height: 60vh;
+  overflow: auto;
+  margin-top: var(--space-s10);
+  padding: var(--space-s10);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-control);
+  font: 400 12px/1.6 ui-monospace, monospace;
+}
+.log > div {
+  overflow-wrap: anywhere;
+}
+.log > [data-level='WARN'],
+.log > [data-level='ERROR'] {
+  color: var(--color-accent);
+}
+.logTime {
+  color: var(--color-text-tertiary);
+}
+.logFields {
+  color: var(--color-text-secondary);
+}
