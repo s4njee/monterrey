@@ -407,6 +407,62 @@ paths:
         "200": { $ref: "#/components/responses/Kindle" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/me/tracker:
+    get:
+      operationId: getTracker
+      summary: The user's AniList account, and the series whose finished volumes are sent there
+      responses:
+        "200": { $ref: "#/components/responses/Tracker" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: connectTracker
+      summary: Connect an AniList account with a token from it
+      description: The token is checked with AniList and never sent back. Connecting as someone else there forgets the series chosen.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties: { token: { type: string, maxLength: 4096 } }
+      responses:
+        "200": { $ref: "#/components/responses/Tracker" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: disconnectTracker
+      summary: Forget the AniList account and the series chosen; what was sent stays at AniList
+      responses:
+        "204": { description: Forgotten }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/me/tracker/search:
+    get:
+      operationId: searchTracker
+      summary: Find a manga or novel on AniList by name
+      parameters: [{ name: q, in: query, required: true, schema: { type: string, maxLength: 300 } }]
+      responses:
+        "200":
+          description: Matches
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, title, page]
+                  properties:
+                    id: { type: integer }
+                    title: { type: string }
+                    year: { type: integer }
+                    kind: { type: string, description: "AniList's format: MANGA, NOVEL or ONE_SHOT" }
+                    page: { type: string, format: uri }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/me/devices/{id}:
     patch:
       operationId: renameDevice
@@ -912,6 +968,36 @@ paths:
       responses:
         "200": { description: Detail, content: { application/json: { schema: { $ref: "#/components/schemas/SeriesDetail" } } } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/series/{id}/tracker:
+    put:
+      operationId: trackSeries
+      summary: Send the series' finished volumes to the user's AniList from now on, beginning with those finished already
+      description: >-
+        Sends the number of the last finished volume and chapter, and that the series is being read or completed.
+        A number on AniList is only ever raised. A finished book is sent after about a minute.
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mediaId]
+              properties: { mediaId: { type: integer, minimum: 1 } }
+      responses:
+        "200": { $ref: "#/components/responses/Tracker" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: untrackSeries
+      summary: Stop sending the series; what was sent stays at AniList
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Tracker" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/series/{id}/file:
     get:
       operationId: getSeriesFile
@@ -2530,6 +2616,28 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+  /api/admin/tracker:
+    get:
+      operationId: getTrackerClient
+      summary: The AniList client readers connect through
+      responses:
+        "200": { $ref: "#/components/responses/TrackerClient" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setTrackerClient
+      summary: Set the AniList client, or turn sending to AniList off with an empty one
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId]
+              properties: { clientId: { type: string, pattern: "^[0-9]{0,12}$" } }
+      responses:
+        "200": { $ref: "#/components/responses/TrackerClient" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/admin/mail:
     get:
       operationId: getMailServer
@@ -2710,6 +2818,44 @@ components:
             properties:
               from: { type: string, description: "To approve at Amazon. Empty when sending is off, or the user can't download" }
               address: { type: string }
+    TrackerClient:
+      description: The AniList client
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [clientId, redirect]
+            properties:
+              clientId: { type: string, description: Empty when sending to AniList is off }
+              redirect: { type: string, description: The redirect URL the client needs }
+    Tracker:
+      description: The user's AniList account and series
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [connectPage, name, expiresAt, refused, series]
+            properties:
+              connectPage: { type: string, description: Where the user gets a token. Empty until an admin sets AniList up }
+              name: { type: string, description: The user's name at AniList. Empty when not connected }
+              expiresAt: { type: integer, description: "When the token stops working, in Unix seconds, or 0 when unknown" }
+              refused: { type: boolean, description: AniList stopped taking the token; connect again }
+              series:
+                type: array
+                items:
+                  type: object
+                  required: [seriesId, series, mediaId, title, page, volumes, chapters, sentAt, due, error]
+                  properties:
+                    seriesId: { type: string }
+                    series: { type: string }
+                    mediaId: { type: integer }
+                    title: { type: string, description: At AniList }
+                    page: { type: string }
+                    volumes: { type: integer, description: The last volume sent }
+                    chapters: { type: integer, description: The last chapter sent }
+                    sentAt: { type: integer }
+                    due: { type: integer, description: "When it's sent next, or 0 when all is sent" }
+                    error: { type: string }
     MailServer:
       description: The mail server, without its password
       content:

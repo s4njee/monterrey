@@ -116,6 +116,7 @@ type api struct {
 	fetches      *comicFetches
 	finishes     uploadFinishes
 	sources      *sources.Client
+	tracking     *tracking
 	notices      *notices.Sender
 	mails        chan struct{} // books being sent by email
 	ready        readiness
@@ -169,6 +170,10 @@ var routes = []route{
 	{"DELETE", "/api/me/koreader", user, (*api).removeKoreaderKey},
 	{"GET", "/api/me/kindle", user, (*api).myKindle},
 	{"PUT", "/api/me/kindle", user, (*api).setMyKindle},
+	{"GET", "/api/me/tracker", user, (*api).myTracker},
+	{"PUT", "/api/me/tracker", user, (*api).connectTracker},
+	{"DELETE", "/api/me/tracker", user, (*api).disconnectTracker},
+	{"GET", "/api/me/tracker/search", user, (*api).searchTracker},
 	{"PATCH", "/api/me/devices/{id}", user, (*api).renameDevice},
 	{"DELETE", "/api/me/devices/{id}", user, (*api).revokeDevice},
 	{"GET", "/api/me/settings", user, (*api).getSettings},
@@ -214,6 +219,8 @@ var routes = []route{
 	{"GET", "/api/books/decades", user, (*api).decades},
 	{"GET", "/api/books/zip", user, (*api).booksFile},
 	{"GET", "/api/series", user, (*api).listSeries},
+	{"PUT", "/api/series/{id}/tracker", user, (*api).trackSeries},
+	{"DELETE", "/api/series/{id}/tracker", user, (*api).untrackSeries},
 	{"GET", "/api/series/{id}", user, (*api).seriesDetail},
 	{"GET", "/api/series/{id}/file", user, (*api).seriesFile},
 	{"PUT", "/api/series/{id}/state", user, (*api).setSeriesState},
@@ -282,6 +289,8 @@ var routes = []route{
 	{"GET", "/api/admin/sources/{name}/search", editor, (*api).adminSearchSource},
 	{"GET", "/api/admin/sources/{name}/matches/{id}", editor, (*api).adminSourceMatch},
 	{"GET", "/api/admin/sources/{name}/matches/{id}/cover", editor, (*api).adminSourceCover},
+	{"GET", "/api/admin/tracker", admin, (*api).adminTracker},
+	{"PUT", "/api/admin/tracker", admin, (*api).adminSetTracker},
 	{"GET", "/api/admin/mail", admin, (*api).adminMail},
 	{"PUT", "/api/admin/mail", admin, (*api).adminSetMail},
 	{"GET", "/api/admin/notices", admin, (*api).adminNotices},
@@ -332,6 +341,7 @@ func New(opts Options) http.Handler {
 	if opts.PublicURL == nil {
 		opts.SingleSignOn = nil // the provider has nowhere to send people back to
 	}
+	works := opts.Background != nil
 	if opts.Background == nil {
 		opts.Background = context.Background()
 	}
@@ -370,6 +380,10 @@ func New(opts Options) http.Handler {
 	}
 	a.notices = newNotices(a, opts.Online)
 	a.mails = make(chan struct{}, 3)
+	a.tracking = newTracking(opts.Store, opts.Online, opts.Logger)
+	if works {
+		go a.tracking.run(opts.Background)
+	}
 	if opts.Scanner != nil {
 		opts.Scanner.OnAdded(a.booksArrived)
 	}
