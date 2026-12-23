@@ -163,18 +163,19 @@ class _MonterreyAppState extends State<_MonterreyApp>
     await takeIncoming(navigator.context, _device, _session, files);
   }
 
-  /// When the app went out of sight, by a clock that nobody can set back.
-  final _away = Stopwatch();
+  /// When the app went out of sight. By the clock on the wall: a stopwatch
+  /// stands still while the device sleeps.
+  DateTime? _away;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
-      _away
-        ..reset()
-        ..start();
-    } else if (state == AppLifecycleState.resumed && _away.isRunning) {
-      _away.stop();
-      if (_away.elapsed >= lockAfter) {
+      _away = DateTime.now();
+    } else if (state == AppLifecycleState.resumed && _away != null) {
+      // A clock that was set back locks too.
+      final away = DateTime.now().difference(_away!);
+      _away = null;
+      if (away >= lockAfter || away.isNegative) {
         _session.appLock.lock();
         unawaited(_session.private.lock());
       }

@@ -211,7 +211,7 @@ fn response_message(r: &Response) -> String {
 pub(crate) struct Live {
     token: Option<String>,
     /// When unlocked private shelves were last used here.
-    pub(crate) unlocked: Option<Instant>,
+    pub(crate) unlocked: Option<std::time::SystemTime>,
     /// The server refused the token: sign in again.
     expired: bool,
     online: Option<bool>,

@@ -3,7 +3,7 @@
 //! this computer has its own copy of the library, so it hides them itself, offline too.
 
 use std::collections::BTreeSet;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -52,13 +52,15 @@ impl Server {
     }
 
     fn private_unlocked(&self) -> bool {
-        lock(&self.live).unlocked.is_some_and(|used| used.elapsed() < UNLOCKED_FOR)
+        // By the clock on the wall, since an Instant may stand still while the computer
+        // sleeps. One that was set back locks.
+        lock(&self.live).unlocked.is_some_and(|used| used.elapsed().is_ok_and(|unused| unused < UNLOCKED_FOR))
     }
 
     /// Notes that the app is in use, which keeps unlocked shelves so.
     pub(crate) fn keep_unlocked(&self) {
         if self.private_unlocked() {
-            lock(&self.live).unlocked = Some(Instant::now());
+            lock(&self.live).unlocked = Some(SystemTime::now());
         }
     }
 
@@ -109,7 +111,7 @@ impl Core {
         }
         // Marking a book private says nothing about whether this computer is unlocked.
         if method != "PATCH" {
-            lock(&self.server.live).unlocked = (answer["unlocked"] == true).then(Instant::now);
+            lock(&self.server.live).unlocked = (answer["unlocked"] == true).then(SystemTime::now);
         }
         self.private_state()
     }
