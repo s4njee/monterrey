@@ -15,6 +15,7 @@ export const gutenbergPage = '/gutenberg'
 export const mangaPage = '/manga'
 export const catalogsPage = '/catalogs'
 export const wordsPage = '/words'
+export const notesPage = '/notes'
 
 export type LocalFolder = { id: string; name: string; path: string; books: number; available: boolean; unavailableReason?: string | null
   /** What it holds, which sets whether its shelf shows series (B10.1). */
@@ -127,8 +128,12 @@ export function saveStatsCsv(of: 'days' | 'finished') {
 }
 
 /** Downloads a text made in the page. */
-export function downloadText(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }))
+export const downloadText = (name: string, text: string, type: string) =>
+  downloadFile(name, new Blob([text], { type: `${type};charset=utf-8` }))
+
+/** Downloads a file made in the page. */
+export function downloadFile(name: string, file: Blob) {
+  const url = URL.createObjectURL(file)
   const link = document.createElement('a')
   link.href = url
   link.download = name
@@ -144,6 +149,11 @@ export function saveHistoryCsv(csv: string) {
 /** Shows the native Save dialog. Cancellation is not an error. */
 export function saveNotesMarkdown(title: string, markdown: string) {
   return api<{ saved: boolean }>('POST', '/api/local/notes/export', { title, markdown })
+}
+
+/** Shows the native Save dialog for every book's notes, zipped (B7.1). */
+export function saveNotesZip(zip: Blob) {
+  return api<{ saved: boolean }>('POST', '/api/local/notes/export-all', zip)
 }
 
 /** A menu command for the page (Find, Library, Server, Keyboard Shortcuts), sent by the shell. */

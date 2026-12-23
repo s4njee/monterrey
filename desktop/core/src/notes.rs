@@ -1,15 +1,12 @@
-//! Desktop notes share the quotes database and its edition identity, while
-//! retaining their own anchors, revisions and deletion records.
-use std::collections::BTreeSet;
-
-use rusqlite::{OptionalExtension, params};
+//! Notes from before they synced. Those on a page are marks now (B4.2), and those on
+//! text are highlights (B7.6); see `Store::adopt_notes`.
+use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
     model::{Book, Kind},
-    quotes::{Anchor, Quotes, UNAVAILABLE, book_key, register},
-    util::now_ms,
+    quotes::{Anchor, Quotes, UNAVAILABLE, register},
 };
 
 pub(crate) const BODY_LIMIT: usize = 16_000;
@@ -115,97 +112,9 @@ pub(crate) fn valid_body(body: &str) -> bool {
 }
 
 impl Quotes {
-    pub fn list_notes(&self, book: &Book) -> Result<Vec<Note>, String> {
-        let slot = self.lock()?;
-        let mut statement = slot
-            .as_ref()
-            .unwrap()
-            .prepare(
-                "SELECT id,body,target,created_at,updated_at FROM notes
-             WHERE book_key=?1 AND deleted=0 ORDER BY updated_at DESC,id",
-            )
-            .map_err(|_| UNAVAILABLE)?;
-        statement
-            .query_map([book_key(book)], |row| read(row, 0))
-            .map_err(|_| UNAVAILABLE)?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|_| UNAVAILABLE.into())
-    }
-
-    pub fn add_note(&self, book: &Book, body: &str, target: Target) -> Result<Note, String> {
-        let key = book_key(book);
-        let json = serde_json::to_string(&target).map_err(|_| UNAVAILABLE)?;
-        let time = now_ms();
-        let mut slot = self.lock()?;
-        let tx = slot.as_mut().unwrap().transaction().map_err(|_| UNAVAILABLE)?;
-        register(&tx, &key, &book.title, book.kind.format()).map_err(|_| UNAVAILABLE)?;
-        let id: String = tx
-            .query_row(
-                "INSERT INTO notes(book_key,id,body,target,created_at,updated_at)
-            VALUES(?1,lower(hex(randomblob(16))),?2,?3,?4,?4) RETURNING id",
-                params![key, body, json, time],
-                |row| row.get(0),
-            )
-            .map_err(|_| UNAVAILABLE)?;
-        tx.commit().map_err(|_| UNAVAILABLE)?;
-        Ok(Note { id, body: body.into(), target, created_at: time, updated_at: time })
-    }
-
-    pub fn edit_note(&self, book: &Book, id: &str, body: &str) -> Result<Option<Note>, String> {
-        let slot = self.lock()?;
-        slot.as_ref()
-            .unwrap()
-            .query_row(
-                "UPDATE notes SET body=?3,updated_at=max(updated_at+1,?4)
-             WHERE book_key=?1 AND id=?2 AND deleted=0 RETURNING id,body,target,created_at,updated_at",
-                params![book_key(book), id, body, now_ms()],
-                |row| read(row, 0),
-            )
-            .optional()
-            .map_err(|_| UNAVAILABLE.into())
-    }
-
-    pub fn delete_note(&self, book: &Book, id: &str) -> Result<(), String> {
-        let slot = self.lock()?;
-        slot.as_ref()
-            .unwrap()
-            .execute(
-                "UPDATE notes SET deleted=1,updated_at=max(updated_at+1,?3) WHERE book_key=?1 AND id=?2 AND deleted=0",
-                params![book_key(book), id, now_ms()],
-            )
-            .map(|_| ())
-            .map_err(|_| UNAVAILABLE.into())
-    }
-
-    /// Every note on a page, with the key of its book. New ones are marks (B4.2).
-    pub fn page_notes(&self) -> Result<Vec<(String, Note)>, String> {
-        let slot = self.lock()?;
-        let mut statement = slot
-            .as_ref()
-            .unwrap()
-            .prepare("SELECT book_key,id,body,target,created_at,updated_at FROM notes WHERE deleted=0")
-            .map_err(|_| UNAVAILABLE)?;
-        let mut notes = statement
-            .query_map([], |row| Ok((row.get(0)?, read(row, 1)?)))
-            .map_err(|_| UNAVAILABLE)?
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|_| UNAVAILABLE)?;
-        notes.retain(|(_, note)| matches!(note.target, Target::Page { .. }));
-        Ok(notes)
-    }
-
-    pub fn remove_notes(&self, of: &BTreeSet<(String, String)>) -> Result<(), String> {
-        let slot = self.lock()?;
-        for (key, id) in of {
-            slot.as_ref()
-                .unwrap()
-                .execute(
-                    "UPDATE notes SET deleted=1,updated_at=max(updated_at+1,?3) WHERE book_key=?1 AND id=?2",
-                    params![key, id, now_ms()],
-                )
-                .map_err(|_| UNAVAILABLE)?;
-        }
-        Ok(())
+    /// Every saved note that wasn't removed, with the key of its book.
+    pub fn saved_notes(&self) -> Result<Vec<(String, Note)>, String> {
+        Ok(self.notes_snapshot()?.into_iter().filter(|row| !row.deleted).map(|row| (row.key, row.note)).collect())
     }
 
     pub fn notes_snapshot(&self) -> Result<Vec<NoteBackup>, String> {

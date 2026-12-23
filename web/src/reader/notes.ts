@@ -1,6 +1,7 @@
-// Grouping and Markdown export for notes. The Markdown matches
-// app/lib/data/notes_export.dart.
+// Grouping, filtering and Markdown export for notes. The rules are the app's too
+// (app/lib/data/notes_export.dart); the cases are in design/notes.json.
 import type { Chapter } from '../api'
+import { liveMarks, markPlace, type Mark, type MarkRecord } from './marks'
 
 export type NoteRecord = {
   id: string
@@ -39,7 +40,7 @@ export function groupNotes(records: NoteRecord[], chapters: Chapter[], pageCount
   entries.sort((a, b) => a.position - b.position)
   const groups: { chapter: string; notes: NoteEntry[] }[] = []
   for (const e of entries) {
-    const chapter = chapters.filter((c) => c.pages > 0 && c.startPosition <= e.position).at(-1)?.title ?? ''
+    const chapter = chapters.findLast((c) => c.pages > 0 && c.startPosition <= e.position)?.title ?? ''
     if (groups.at(-1)?.chapter !== chapter) groups.push({ chapter, notes: [] })
     groups.at(-1)!.notes.push(e)
   }
@@ -51,11 +52,38 @@ const isoDate = (ms: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-export function notesMarkdown(title: string, authors: string[], records: NoteRecord[], chapters: Chapter[], pageCount: number) {
+/** A book with what's been marked in it, from `GET /api/notes` (B7.1). */
+export type NotesBook = {
+  id: string; title: string; authors: string[]; format: string; pageCount: number; pageLabels?: string[]
+  contents: Chapter[]; highlights: NoteRecord[]; marks: MarkRecord[]
+  /** On the desktop, whether the book is on the server too, so its notes sync (B7.6). */
+  synced?: boolean
+}
+
+/** Page notes, the first written first. */
+export const pageNotesOf = (marks: readonly MarkRecord[]): Mark[] =>
+  liveMarks(marks).filter((mark) => mark.kind === 'pageNote').sort((a, b) => a.createdAt - b.createdAt)
+
+export type NotesFilter = { book?: string; color?: string; query?: string }
+
+/** The books with something to show, and what: a colour leaves page notes out, which have none. */
+export function filterNotes(books: readonly NotesBook[], { book, color, query = '' }: NotesFilter) {
+  const q = query.trim().toLowerCase()
+  return books.filter(({ id }) => !book || id === book).map((of) => ({
+    book: of,
+    groups: groupNotes(of.highlights, of.contents, of.pageCount, query, color),
+    pageNotes: color ? [] : pageNotesOf(of.marks).filter(({ note }) => note.toLowerCase().includes(q)),
+  })).filter(({ groups, pageNotes }) => groups.length || pageNotes.length)
+}
+
+export type MarkdownBook = Pick<NotesBook, 'title' | 'authors' | 'pageCount' | 'pageLabels' | 'contents' | 'highlights'> & { marks?: MarkRecord[] }
+
+export function notesMarkdown({ title, authors, highlights, contents, pageCount, pageLabels = [], marks = [] }: MarkdownBook) {
   let out = `# ${title}\n`
   if (authors.length) out += `\n*${authors.join(', ')}*\n`
-  const groups = groupNotes(records, chapters, pageCount)
-  if (!groups.length) out += '\nNo notes or highlights yet.\n'
+  const groups = groupNotes(highlights, contents, pageCount)
+  const pageNotes = pageNotesOf(marks)
+  if (!groups.length && !pageNotes.length) out += '\nNo notes or highlights yet.\n'
   for (const { chapter, notes } of groups) {
     out += `\n## ${chapter || 'Notes'}\n`
     for (const n of notes) {
@@ -64,6 +92,29 @@ export function notesMarkdown(title: string, authors: string[], records: NoteRec
       out += `\n<sub>Page ${n.position} · ${n.color} · ${isoDate(n.record.updatedAt)}</sub>\n`
     }
   }
+  if (pageNotes.length) {
+    out += '\n## Page notes\n'
+    for (const { note, locator, updatedAt } of pageNotes) {
+      out += `\n${note}\n\n<sub>${markPlace(locator, contents, pageLabels)} · ${isoDate(updatedAt)}</sub>\n`
+    }
+  }
   return out
 }
 
+/** A file name for a book's notes, without characters that Files, Windows or Obsidian refuse. */
+export function notesFileName({ title, authors }: Pick<NotesBook, 'title' | 'authors'>, taken: Set<string>) {
+  const base = [title, authors.join(', ')].filter(Boolean).join(' - ')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\\/:*?"<>|#^[\]\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim()
+  const short = base.slice(0, 120).trim() || 'Notes'
+  let name = `${short}.md`
+  for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${short} (${n}).md`
+  taken.add(name.toLowerCase())
+  return name
+}
+
+/** Every book's notes, a file for each. */
+export function notesFiles(books: readonly NotesBook[]) {
+  const taken = new Set<string>()
+  return books.map((book) => ({ name: notesFileName(book, taken), text: notesMarkdown(book) }))
+}

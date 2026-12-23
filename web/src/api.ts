@@ -258,13 +258,14 @@ export function navigate(path: string) {
   dispatchEvent(new PopStateEvent('popstate'))
 }
 
-export function readerHref(id: string, options?: { chapter?: Chapter; restart?: boolean; notes?: boolean; locator?: ReadingLocator; order?: string }) {
+export function readerHref(id: string, options?: { chapter?: Chapter; page?: number; restart?: boolean; notes?: boolean; locator?: ReadingLocator; order?: string }) {
   const query = new URLSearchParams()
   if (options?.order) query.set('in', options.order)
   if (options?.chapter) {
     query.set('chapter', options.chapter.href)
     if (options.chapter.startPosition > 0) query.set('page', String(options.chapter.startPosition))
   }
+  if (options?.page) query.set('page', String(options.page))
   if (options?.restart) query.set('restart', '1')
   if (options?.notes) query.set('notes', '1')
   const anchor = options?.locator ? `#${new URLSearchParams({ loc: JSON.stringify(options.locator) })}` : ''

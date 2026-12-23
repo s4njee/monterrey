@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -283,4 +284,54 @@ func TestMarksOfABook(t *testing.T) {
 		t.Fatalf("another reader sees %s", got)
 	}
 	web.json("GET", "/api/books/none/marks", nil, 404, nil)
+}
+
+// Every book's highlights and page notes on one page (B7.1).
+func TestNotesFromEveryBook(t *testing.T) {
+	app := newApp(t, false, nil)
+	web := app.setupAdmin()
+	root := app.sc.Roots()[0].Path
+	for _, name := range []string{"The Second", "First", "Unmarked"} {
+		catalogComic(t, filepath.Join(root, name+".cbz"), "", "", "")
+	}
+	app.rescan(t)
+	books := booksByTitle(web)
+	place := json.RawMessage(`{"href":"2.png","type":"image/png","locations":{"position":1}}`)
+	at := nowMs() - 1000
+	put := func(book, id, kind string) {
+		web.json("PUT", "/api/books/"+books[book]+"/marks/"+id,
+			map[string]any{"kind": kind, "locator": place, "note": id, "createdAt": at, "updatedAt": at}, 200, nil)
+	}
+	put("The Second", "s1", "pageNote")
+	put("The Second", "s2", "pageNote")
+	put("The Second", "saved", "bookmark")
+	put("First", "f1", "pageNote")
+	put("First", "gone", "pageNote")
+	web.json("PUT", "/api/books/"+books["First"]+"/marks/gone", map[string]any{"kind": "pageNote", "deleted": true, "updatedAt": at + 1}, 200, nil)
+	// A highlight, as an EPUB or PDF would have.
+	if _, err := app.st.PutSyncItem(context.Background(), 1, store.SyncItem{BookID: books["First"], Kind: "highlight", ID: "h1", UpdatedAt: at,
+		Value: json.RawMessage(`{"deleted":false,"color":"sage","note":""}`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	list := func(c *client) string {
+		var got struct{ Books []bookNotes }
+		c.json("GET", "/api/notes", nil, 200, &got)
+		out := ""
+		for _, b := range got.Books {
+			out += b.Title + ":"
+			for _, item := range append(b.Highlights, b.Marks...) {
+				out += " " + item.ID
+			}
+			out += ";"
+		}
+		return out
+	}
+	if got := list(web); got != "First: h1 f1;The Second: s1 s2;" {
+		t.Fatalf("notes = %s", got)
+	}
+	web.json("POST", "/api/admin/users", map[string]any{"username": "bob", "password": pw}, 201, nil)
+	if got := list(app.device("bob", pw)); got != "" {
+		t.Fatalf("someone else's notes = %s", got)
+	}
 }

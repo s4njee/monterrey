@@ -354,6 +354,34 @@ paths:
       responses:
         "200": { description: The dictionary, content: { application/vnd.sqlite3: {} } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/notes:
+    get:
+      operationId: listNotes
+      summary: The user's highlights and page notes from every book (B7.1), by title
+      responses:
+        "200":
+          description: The books that have any, each with what's needed to list its notes under its chapters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  books:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        title: { type: string }
+                        authors: { type: array, items: { type: string } }
+                        format: { type: string }
+                        pageCount: { type: integer }
+                        pageLabels: { type: array, items: { type: string }, description: "As in the book's detail" }
+                        contents: { type: array, items: { type: object }, description: "As in the book's detail" }
+                        highlights: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
+                        marks: { type: array, items: { $ref: "#/components/schemas/SyncItem" }, description: "Page notes; bookmarks are left out" }
+                        synced: { type: boolean, description: "Cafe on the desktop only: whether the book is on the server too, so its notes sync" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/words:
     get:
       operationId: listWords

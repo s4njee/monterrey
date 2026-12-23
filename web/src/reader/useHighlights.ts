@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, bookPath } from '../api'
 import type { NoteRecord } from './notes'
 
@@ -25,43 +25,75 @@ export const draftOf = (record: NoteRecord): HighlightDraft => ({
   color: record.value.color ?? 'paper', note: record.value.note ?? '',
 })
 
-/** A book's highlights (backlog B6.5), read when it opens and when its window comes back. */
+const changedKey = 'monterrey.highlights-revision'
+
+/** A book's highlights (backlog B6.5), read when it opens, as it stays open, and when its window comes back. */
 export function useHighlights(id: string | undefined) {
   const [state, setState] = useState<{ id: string; records: NoteRecord[] }>()
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const working = useRef(false)
   useEffect(() => {
     if (!id) return
     const controller = new AbortController()
     const load = () => {
       void api<NoteRecord[]>('GET', `${bookPath(id)}/highlights`, undefined, { signal: controller.signal }).then((remote) => {
         if (!controller.signal.aborted) setState((old) => ({ id, records: mergeHighlights(old?.id === id ? old.records : [], remote) }))
-      }).catch(() => { /* Shown again on the next visit; the page is still readable. */ })
+      }).catch(() => { /* Asked again soon; the page is still readable. */ })
     }
     const visible = () => { if (document.visibilityState === 'visible') load() }
+    // Another window on the same book.
+    const changed = (event: StorageEvent) => { if (event.key === changedKey && event.newValue?.startsWith(id + ':')) load() }
     load()
+    const poll = window.setInterval(visible, 30_000)
     document.addEventListener('visibilitychange', visible)
+    window.addEventListener('storage', changed)
     return () => {
       controller.abort()
+      window.clearInterval(poll)
       document.removeEventListener('visibilitychange', visible)
+      window.removeEventListener('storage', changed)
     }
   }, [id])
 
+  const put = useCallback(async (highlightId: string, value: object) => {
+    if (!id) return
+    const result = await api<NoteRecord>('PUT', `${bookPath(id)}/highlights/${encodeURIComponent(highlightId)}`, value)
+    setState((old) => ({ id, records: mergeHighlights(old?.id === id ? old.records : [], [result]) }))
+    try { localStorage.setItem(changedKey, `${id}:${Date.now()}`) } catch { /* this window has its own result */ }
+  }, [id])
+
   async function save(draft: HighlightDraft, deleted = false) {
-    if (!id || saving) return false
+    if (!id || working.current) return false
+    working.current = true
     setSaving(true)
     setError('')
     try {
-      const result = await api<NoteRecord>('PUT', `${bookPath(id)}/highlights/${encodeURIComponent(draft.id)}`, {
+      await put(draft.id, {
         ...(deleted ? { deleted: true } : { locator: draft.locator, note: draft.note.trim(), color: draft.color }),
         updatedAt: Math.max(Date.now(), draft.updatedAt + 1),
       })
-      setState((old) => ({ id, records: mergeHighlights(old?.id === id ? old.records : [], [result]) }))
       return true
     } catch (reason) {
       setError((reason as Error).message)
       return false
-    } finally { setSaving(false) }
+    } finally {
+      working.current = false
+      setSaving(false)
+    }
   }
-  return { records: state?.id === id ? state?.records ?? [] : [], error, setError, saving, save }
+  /** Gives a highlight a better place without making it look newly written. */
+  const place = useCallback((record: NoteRecord, locator: unknown) =>
+    put(record.id, { ...record.value, locator, updatedAt: record.updatedAt + 1 }).catch(() => { /* Tried again next time. */ }), [put])
+
+  const records = state?.id === id ? state?.records : undefined
+  return {
+    records: records ?? none, live: useMemo(() => records?.filter((record) => !record.value.deleted) ?? none, [records]),
+    /** Whether they have been read. */
+    loaded: !!records,
+    error, setError, saving, save, place,
+  }
 }
+
+const none: NoteRecord[] = []
+export type HighlightsState = ReturnType<typeof useHighlights>

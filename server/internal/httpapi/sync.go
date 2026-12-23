@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -155,6 +156,62 @@ func (a *api) highlights(w http.ResponseWriter, r *http.Request) {
 // marks lists a book's bookmarks and page notes for the web reader (B4.2).
 func (a *api) marks(w http.ResponseWriter, r *http.Request) {
 	a.bookItems(w, r, "mark")
+}
+
+// bookNotes is a book with what's been marked in it, and what a client needs to put the
+// notes in order under its chapters.
+type bookNotes struct {
+	ID         string           `json:"id"`
+	Title      string           `json:"title"`
+	Authors    []string         `json:"authors"`
+	Format     string           `json:"format"`
+	PageCount  int              `json:"pageCount"`
+	PageLabels []string         `json:"pageLabels,omitempty"`
+	Contents   []contentsEntry  `json:"contents"`
+	Highlights []store.SyncItem `json:"highlights"`
+	Marks      []store.SyncItem `json:"marks"`
+}
+
+// allNotes lists the highlights and page notes from every book (B7.1).
+func (a *api) allNotes(w http.ResponseWriter, r *http.Request) {
+	user := currentUser(r).ID
+	items, err := a.Store.Notes(r.Context(), user)
+	if err != nil {
+		a.internal(w, r, err)
+		return
+	}
+	books, last := []bookNotes{}, ""
+	for _, item := range items {
+		if item.BookID != last {
+			last = item.BookID
+			b, err := a.Store.BookForUser(r.Context(), user, item.BookID)
+			if errors.Is(err, store.ErrNotFound) { // removed since the list was read
+				continue
+			}
+			if err != nil {
+				a.internal(w, r, err)
+				return
+			}
+			summary := summarize(b)
+			book := bookNotes{ID: b.ID, Title: summary.Title, Authors: summary.Authors, Format: b.Format, PageCount: summary.PageCount,
+				Contents: contents(b), Highlights: []store.SyncItem{}, Marks: []store.SyncItem{}}
+			if b.Format == "pdf" {
+				book.PageLabels = pdfPageLabels(b.Pages)
+			}
+			books = append(books, book)
+		}
+		if len(books) == 0 || books[len(books)-1].ID != item.BookID {
+			continue
+		}
+		book := &books[len(books)-1]
+		if item.Kind == "mark" {
+			book.Marks = append(book.Marks, item)
+		} else {
+			book.Highlights = append(book.Highlights, item)
+		}
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"books": books})
 }
 
 func (a *api) bookItems(w http.ResponseWriter, r *http.Request, kind string) {

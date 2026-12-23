@@ -214,6 +214,16 @@ func (s *Store) BookItems(ctx context.Context, userID int64, bookID, kind string
 		WHERE user_id = ? AND book_id = ? AND kind = ? ORDER BY seq`, userID, bookID, kind)
 }
 
+// Notes lists a user's highlights and page notes in every book they can open (B7.1),
+// by book title.
+func (s *Store) Notes(ctx context.Context, userID int64) ([]SyncItem, error) {
+	return s.syncItems(ctx, `SELECT i.seq, i.book_id, i.kind, i.item_id, i.updated_at, i.payload
+		FROM sync_items i JOIN books b ON b.id = i.book_id
+		WHERE i.user_id = ? AND (i.kind = 'highlight' OR i.kind = 'mark' AND json_extract(i.payload, '$.kind') = 'pageNote')
+		AND json_extract(i.payload, '$.deleted') IS NOT 1 AND b.missing_since IS NULL AND `+accessClause+`
+		ORDER BY b.sort_title, b.id, i.seq`, userID, userID, userID)
+}
+
 // Word is a kept word (B4.7) with the title of the book it was found in.
 type Word struct {
 	SyncItem

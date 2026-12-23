@@ -24,9 +24,10 @@ import { MangaPage } from './pages/MangaPage'
 import { LibraryPage } from './pages/LibraryPage'
 import { SeriesPage } from './pages/SeriesPage'
 import { ServerPage } from './pages/ServerPage'
+import { NotesPage } from './pages/NotesPage'
 import { WordsPage } from './pages/WordsPage'
 import styles from './pages/pages.module.css'
-import { catalogsPage, desktop, downloadBooks, folderHref, gutenbergPage, mangaPage, useLocalFolders, useServerStatus, wordsPage } from './platform'
+import { catalogsPage, desktop, downloadBooks, folderHref, gutenbergPage, mangaPage, notesPage, useLocalFolders, useServerStatus, wordsPage } from './platform'
 import { OpenResultsContext, useOpenResults, type OpenBatch } from './desktopOpen'
 import { useAppAppearance } from './useAppAppearance'
 import { openDesktopSettings } from './desktopSettings'
@@ -300,6 +301,8 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
           actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><DesktopActions />{settingsButton}</>} />
       </main> : path === wordsPage ? <main className={styles.page}>
         <WordsPage actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>} />
+      </main> : path === notesPage ? <main className={styles.page}>
+        <NotesPage serverName={account?.name} actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>} />
       </main> : path === '/server' ? <main className={styles.page}>
         <ServerPage back={libraryHref()} onChange={setServer} />
       </main> : <main className={styles.page}>
@@ -313,6 +316,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
           headerActions={<><DesktopLink href={gutenbergPage}>Project Gutenberg</DesktopLink>
             <DesktopLink href={mangaPage}>Manga and comics</DesktopLink>
             <DesktopLink href={catalogsPage}>Catalogs</DesktopLink>
+            <DesktopLink href={notesPage}>Notes</DesktopLink>
             <DesktopLink href={wordsPage}>Words</DesktopLink>
             <DesktopLink href={browsePage}>Browse</DesktopLink>
             <DesktopLink href={listsPage}>Reading lists</DesktopLink>
@@ -344,6 +348,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     {link(browsePage, 'Browse')}
     {link(listsPage, 'Lists')}
     {link(statsPage, 'Statistics')}
+    {link(notesPage, 'Notes')}
     {link(wordsPage, 'Words')}
     {link(mangaPage, 'Manga')}
     {link('/admin', user.isAdmin ? 'Admin' : 'Account', onAdmin)}
@@ -366,7 +371,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
       </header>
       <div className={styles.rule} />
       <AdminPage me={user} />
-    </> : path === wordsPage ? <WordsPage actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={user.id} admin={user.isAdmin} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
+    </> : path === notesPage ? <NotesPage actions={actions} /> : path === wordsPage ? <WordsPage actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={user.id} admin={user.isAdmin} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
       emptyLibrary={<div className={styles.welcome}>
         <p className="t-card-title">No books yet</p>
         {user.isAdmin ? <>

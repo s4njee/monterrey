@@ -72,8 +72,8 @@
     await until(() => bookPage() || pdfPage() || comicPage(), 'The test book did not open')
     const kind = bookPage() ? 'EPUB' : pdfPage() ? 'PDF' : 'COMIC'
     const id = location.pathname.split('/').at(-1)
-    const path = '/api/local/books/' + id + '/notes'
-    // Notes on a page are marks (B4.2); notes on text stay with the quotes.
+    // Notes on a page are marks (B4.2), and notes on text are highlights (B7.6).
+    const textNotes = async () => (await saved('/api/books/' + id + '/highlights')).filter(({ value }) => value.note && !value.deleted)
     const pageNotes = async () => (await saved('/api/books/' + id + '/marks'))
       .filter(({ value }) => value.kind === 'pageNote' && !value.deleted)
     if (!sidebar()) button('Sidebar', document)?.click()
@@ -83,13 +83,13 @@
       const row = await until(() => noteButtons().find((node) => node.textContent.includes(pageBody)), 'The page note did not survive restart')
       row.click()
       await until(() => document.querySelector('[aria-label="Go to page"]')?.value === '2', 'Page note did not jump to page 2')
-      const initial = await saved(path)
+      const initial = await textNotes()
       const page = (await pageNotes())[0]
       assert(page?.value.locator.locations.position === 2, 'The saved page target changed')
       if (kind !== 'COMIC') {
-        assert(initial.some((note) => note.target.kind === 'text' && note.body === textBody), 'The text note did not survive restart')
+        assert(initial.some(({ value }) => value.note === textBody), 'The text note did not survive restart')
         noteButtons().find((node) => node.textContent.includes(textBody)).click()
-        if (kind === 'PDF') await until(() => document.querySelector('[data-pdf-match]'), 'The PDF note did not reveal its passage')
+        if (kind === 'PDF') await until(() => document.querySelector('[data-pdf-highlight][data-focused]'), 'The PDF note did not reveal its passage')
       }
       button('Edit note on page 2', row.closest('li')).click()
       const edit = await until(editor, 'The saved note could not be edited')
@@ -99,11 +99,8 @@
       button('Remove this note', edited.closest('li')).click()
       ;(await until(() => button('Remove note', edited.closest('li')), 'The delete confirmation did not appear')).click()
       await until(async () => !(await pageNotes()).length, 'The removed page note is still there')
-      assert(kind === 'COMIC' || (await saved(path)).some((note) => note.body === textBody), 'Removing a page note removed the other note')
+      assert(kind === 'COMIC' || (await textNotes()).some(({ value }) => value.note === textBody), 'Removing a page note removed the other note')
     } else {
-      assert((await fetch(path, { method: 'POST', body: '{}' })).status === 403, 'Adding notes did not require an app request header')
-      assert((await fetch(path.replace(/notes$/, '%6eotes'), { method: 'POST', body: '{}' })).status === 403,
-        'An encoded Notes route bypassed the app request header')
       const words = kind === 'COMIC' ? undefined : await addText(kind)
       notesTab.click()
       ;(await until(() => button('Note on this page'), 'Page-note action is missing')).click()
@@ -112,9 +109,9 @@
       set(form.querySelector('textarea'), pageBody)
       ;(await until(() => !button('Save note', form)?.disabled && button('Save note', form), 'Page note could not be saved')).click()
       await until(() => noteButtons().some((node) => node.textContent.includes(pageBody)), 'The page note was not listed')
-      const items = await saved(path)
+      const items = await textNotes()
       assert((await pageNotes()).some(({ value }) => value.note === pageBody && value.locator.locations.position === 2), 'The page note target was not stored')
-      if (words) assert(items.some(({ body, target }) => body === textBody && target.kind === 'text' && target.text === words), 'The text note target was not stored')
+      if (words) assert(items.some(({ value }) => value.note === textBody && value.locator.text.highlight === words), 'The text note target was not stored')
       let exported
       const request = window.fetch
       window.fetch = (endpoint, options) => {

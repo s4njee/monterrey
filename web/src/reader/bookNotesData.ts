@@ -1,13 +1,9 @@
 import type { ReadingLocator } from '../api'
-import type { QuoteInput } from './quotes'
 
-export type NoteTarget = ({ kind: 'text' } & QuoteInput) | { kind: 'page'; page: number; locator?: ReadingLocator }
+export type NoteTarget = { kind: 'text'; text: string; locator: ReadingLocator } | { kind: 'page'; page: number; locator?: ReadingLocator }
 export type BookNote = { id: string; body: string; target: NoteTarget; createdAt: number; updatedAt: number }
 
-export function notePage(target: NoteTarget) {
-  return target.kind === 'page' ? target.page : target.anchor.format === 'pdf'
-    ? target.anchor.page : target.anchor.locator.locations?.position
-}
+export const notePage = (target: NoteTarget) => target.kind === 'page' ? target.page : target.locator.locations?.position
 
 export function bookNotesMarkdown(title: string, notes: readonly BookNote[]) {
   const records = notes.map(({ body, target }) => {

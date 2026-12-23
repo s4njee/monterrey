@@ -1,0 +1,276 @@
+{
+ "description": "The Notes page and its Markdown export (B7.1), shared by the app (app/test/notes_test.dart) and the web and desktop (web/src/reader/notes.test.ts). Dates are at noon UTC.",
+ "books": [
+  {
+   "id": "m",
+   "title": "Middlemarch",
+   "authors": [
+    "George Eliot"
+   ],
+   "format": "epub",
+   "pageCount": 100,
+   "contents": [
+    {
+     "title": "Book I",
+     "href": "Book I.xhtml",
+     "level": 0,
+     "startPosition": 1,
+     "pages": 50,
+     "state": "unread"
+    },
+    {
+     "title": "Book II",
+     "href": "Book II.xhtml",
+     "level": 0,
+     "startPosition": 51,
+     "pages": 50,
+     "state": "unread"
+    }
+   ],
+   "highlights": [
+    {
+     "id": "c",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": false,
+      "locator": {
+       "href": "b1.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 70
+       },
+       "text": {
+        "highlight": "a later passage"
+       }
+      },
+      "color": "rose",
+      "note": ""
+     }
+    },
+    {
+     "id": "a",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": false,
+      "locator": {
+       "href": "b1.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 10
+       },
+       "text": {
+        "highlight": "Miss Brooke had\nthat kind of beauty"
+       }
+      },
+      "color": "paper",
+      "note": "Opening line"
+     }
+    },
+    {
+     "id": "b",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": false,
+      "locator": {
+       "href": "b1.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "totalProgression": 0.2
+       },
+       "text": {
+        "highlight": "a second passage"
+       }
+      },
+      "color": "sage",
+      "note": ""
+     }
+    },
+    {
+     "id": "d",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": true
+     }
+    }
+   ],
+   "marks": [
+    {
+     "id": "n2",
+     "updatedAt": 1795435200000,
+     "value": {
+      "kind": "pageNote",
+      "deleted": false,
+      "locator": {
+       "href": "b2.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 60
+       }
+      },
+      "note": "Compare with Book I",
+      "createdAt": 20
+     }
+    },
+    {
+     "id": "n1",
+     "updatedAt": 1795435200000,
+     "value": {
+      "kind": "pageNote",
+      "deleted": false,
+      "locator": {
+       "href": "b1.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 5
+       }
+      },
+      "note": "Who is speaking?",
+      "createdAt": 10
+     }
+    }
+   ]
+  },
+  {
+   "id": "g",
+   "title": "What/If: a guide?",
+   "authors": [
+    "A. One",
+    "B. Two"
+   ],
+   "format": "pdf",
+   "pageCount": 3,
+   "pageLabels": [
+    "i",
+    "ii",
+    "1"
+   ],
+   "contents": [],
+   "highlights": [],
+   "marks": [
+    {
+     "id": "n3",
+     "updatedAt": 1795435200000,
+     "value": {
+      "kind": "pageNote",
+      "deleted": false,
+      "locator": {
+       "href": "publication.pdf",
+       "type": "application/pdf",
+       "locations": {
+        "position": 2
+       }
+      },
+      "note": "Front matter",
+      "createdAt": 30
+     }
+    }
+   ]
+  },
+  {
+   "id": "m2",
+   "title": "Middlemarch",
+   "authors": [
+    "George Eliot"
+   ],
+   "format": "epub",
+   "pageCount": 10,
+   "contents": [],
+   "highlights": [
+    {
+     "id": "e",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": false,
+      "locator": {
+       "href": "b1.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 3
+       },
+       "text": {
+        "highlight": "another edition"
+       }
+      },
+      "color": "rose",
+      "note": "Compare BEAUTY here"
+     }
+    }
+   ],
+   "marks": []
+  }
+ ],
+ "filters": {
+  "description": "What's listed, book by book in reading order: highlights, then page notes.",
+  "cases": [
+   {
+    "name": "everything",
+    "ids": [
+     "a",
+     "b",
+     "c",
+     "n1",
+     "n2",
+     "n3",
+     "e"
+    ]
+   },
+   {
+    "name": "one book",
+    "book": "m2",
+    "ids": [
+     "e"
+    ]
+   },
+   {
+    "name": "a colour leaves page notes out, which have none",
+    "color": "rose",
+    "ids": [
+     "c",
+     "e"
+    ]
+   },
+   {
+    "name": "words in a quote or a note, in any case",
+    "query": " beauty ",
+    "ids": [
+     "a",
+     "e"
+    ]
+   },
+   {
+    "name": "words in a page note",
+    "query": "front",
+    "ids": [
+     "n3"
+    ]
+   },
+   {
+    "name": "a colour and words",
+    "color": "rose",
+    "query": "beauty",
+    "ids": [
+     "e"
+    ]
+   },
+   {
+    "name": "nothing",
+    "query": "zzz",
+    "ids": []
+   }
+  ]
+ },
+ "files": [
+  {
+   "name": "Middlemarch - George Eliot.md",
+   "text": "# Middlemarch\n\n*George Eliot*\n\n## Book I\n\n> Miss Brooke had\n> that kind of beauty\n\nOpening line\n\n<sub>Page 10 · paper · 2026-11-23</sub>\n\n> a second passage\n\n<sub>Page 20 · sage · 2026-11-23</sub>\n\n## Book II\n\n> a later passage\n\n<sub>Page 70 · rose · 2026-11-23</sub>\n\n## Page notes\n\nWho is speaking?\n\n<sub>Page 5 · Book I · 2026-11-23</sub>\n\nCompare with Book I\n\n<sub>Page 60 · Book II · 2026-11-23</sub>\n"
+  },
+  {
+   "name": "What If a guide - A. One, B. Two.md",
+   "text": "# What/If: a guide?\n\n*A. One, B. Two*\n\n## Page notes\n\nFront matter\n\n<sub>Page ii · 2026-11-23</sub>\n"
+  },
+  {
+   "name": "Middlemarch - George Eliot (2).md",
+   "text": "# Middlemarch\n\n*George Eliot*\n\n## Notes\n\n> another edition\n\nCompare BEAUTY here\n\n<sub>Page 3 · rose · 2026-11-23</sub>\n"
+  }
+ ]
+}

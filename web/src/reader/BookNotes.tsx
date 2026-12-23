@@ -68,7 +68,7 @@ export function BookNotes({ notes, current, total, legacy }: {
         </li>
       })}
     </ul>}
-    {legacy && <button type="button" className={styles.control} onClick={legacy}>View existing notes</button>}
+    {legacy && <button type="button" className={styles.control} onClick={legacy}>Search and filter</button>}
   </div>
 }
 

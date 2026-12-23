@@ -26,7 +26,7 @@ export function NotesPanel({ records, chapters, pageCount, title, authors, go, e
   const groups = groupNotes(live, chapters, pageCount, query, color)
 
   async function download() {
-    const markdown = notesMarkdown(title, authors, live, chapters, pageCount)
+    const markdown = notesMarkdown({ title, authors, highlights: live, contents: chapters, pageCount })
     if (desktop) {
       setExporting(true)
       setSaved(false)

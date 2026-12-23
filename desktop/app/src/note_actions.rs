@@ -211,7 +211,22 @@ pub(crate) fn export(app: &AppHandle, label: &str, body: &[u8]) -> Response {
     let Ok(notes) = serde_json::from_slice::<Notes>(body) else {
         return Response::error(400, "Markdown export needs a title and notes.");
     };
-    save(app, label, "Save notes as Markdown", &export_name(&notes.title), ("Markdown", "md"), &notes.markdown)
+    save(
+        app,
+        label,
+        "Save notes as Markdown",
+        &export_name(&notes.title),
+        ("Markdown", "md"),
+        notes.markdown.as_bytes(),
+    )
+}
+
+/// Saves every book's notes, which the page has zipped (B7.1).
+pub(crate) fn export_all(app: &AppHandle, label: &str, zip: &[u8]) -> Response {
+    if !zip.starts_with(b"PK") {
+        return Response::error(400, "There are no notes to export.");
+    }
+    save(app, label, "Save all notes", "Cafe notes.zip", ("Zip archive", "zip"), zip)
 }
 
 /// Saves the kept words for Anki (B4.7).
@@ -223,7 +238,7 @@ pub(crate) fn export_words(app: &AppHandle, label: &str, body: &[u8]) -> Respons
     let Ok(words) = serde_json::from_slice::<Words>(body) else {
         return Response::error(400, "There are no words to export.");
     };
-    save(app, label, "Save words for Anki", "Cafe words.csv", ("CSV", "csv"), &words.csv)
+    save(app, label, "Save words for Anki", "Cafe words.csv", ("CSV", "csv"), words.csv.as_bytes())
 }
 
 /// Saves the reader's own statistics as CSV (B10.9).
@@ -239,17 +254,24 @@ pub(crate) fn export_stats(app: &AppHandle, label: &str, core: &Core, body: &[u8
         return Response::error(400, "Choose what to export.");
     };
     if export.of == "history" {
-        return save(app, label, "Save your reading history", "Cafe reading history.csv", ("CSV", "csv"), &export.csv);
+        return save(
+            app,
+            label,
+            "Save your reading history",
+            "Cafe reading history.csv",
+            ("CSV", "csv"),
+            export.csv.as_bytes(),
+        );
     }
     let csv = match core.export_stats(&export.of) {
-        Ok(csv) => String::from_utf8_lossy(&csv).into_owned(),
+        Ok(csv) => csv,
         Err(error) => return Response::error(400, &error),
     };
     let name = if export.of == "finished" { "Cafe books finished.csv" } else { "Cafe reading.csv" };
     save(app, label, "Save your reading", name, ("CSV", "csv"), &csv)
 }
 
-fn save(app: &AppHandle, label: &str, title: &str, name: &str, kind: (&str, &str), text: &str) -> Response {
+fn save(app: &AppHandle, label: &str, title: &str, name: &str, kind: (&str, &str), bytes: &[u8]) -> Response {
     let Some(window) = app.get_webview_window(label) else {
         return Response::error(400, "Open a Monterrey window to save this file.");
     };
@@ -267,7 +289,7 @@ fn save(app: &AppHandle, label: &str, title: &str, name: &str, kind: (&str, &str
     let Ok(path) = file.into_path() else {
         return Response::error(400, "Choose a local file to save to.");
     };
-    if write_export(&path, text.as_bytes()).is_err() {
+    if write_export(&path, bytes).is_err() {
         return Response::error(500, "Monterrey could not save that file. Try another location.");
     }
     Response::json(&json!({ "saved": true }))

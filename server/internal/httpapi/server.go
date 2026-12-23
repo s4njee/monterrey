@@ -147,6 +147,7 @@ var routes = []route{
 	{"GET", "/api/dictionaries/lookup", user, (*api).lookUpWord},
 	{"GET", "/api/dictionaries/{id}", user, (*api).dictionaryFile},
 	{"GET", "/api/words", user, (*api).listWords},
+	{"GET", "/api/notes", user, (*api).allNotes},
 	{"GET", "/api/manga", user, (*api).mangaPage},
 	{"GET", "/api/manga/cover/{id}", user, (*api).mangaCover},
 	{"POST", "/api/manga/country", user, (*api).setMangaCountry},

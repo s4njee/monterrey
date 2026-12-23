@@ -574,6 +574,7 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                 "/api/local/wiktionary"
                 | "/api/local/translate"
                 | "/api/local/notes/export"
+                | "/api/local/notes/export-all"
                 | "/api/local/words/export"
                 | "/api/local/stats/export",
             ) => {
@@ -583,6 +584,8 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                     note_actions::lookup(request.body())
                 } else if path == "/api/local/translate" {
                     note_actions::translate(request.body())
+                } else if path == "/api/local/notes/export-all" {
+                    note_actions::export_all(app, label, request.body())
                 } else if path == "/api/local/stats/export" {
                     note_actions::export_stats(app, label, &core, request.body())
                 } else if path == "/api/local/words/export" {
@@ -695,17 +698,6 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
             }
             #[cfg(feature = "perf")]
             ("POST", p) if p.starts_with("/api/local/perf/") => perf::handle(app, p, request.body()),
-            ("POST" | "PUT" | "DELETE", path)
-                if path.strip_prefix("/api/").is_some_and(|path| {
-                    let mut parts = path.split('/').map(monterrey_core::util::percent_decode);
-                    parts.next().as_deref() == Some("local")
-                        && parts.next().as_deref() == Some("books")
-                        && parts.next().is_some()
-                        && matches!(parts.next().as_deref(), Some("quotes" | "notes"))
-                }) && request.headers().get("X-Monterrey-CSRF").is_none_or(|header| header != "1") =>
-            {
-                Response::error(403, "Manage quotes and notes from the Monterrey reader.")
-            }
             _ => {
                 let range = request.headers().get(http::header::RANGE).and_then(|value| value.to_str().ok());
                 let response = core.handle_with_range(
