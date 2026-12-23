@@ -49,6 +49,21 @@ void main() {
       ReadingMarkKind.bookmark,
     ]);
 
+    // A name, and a bookmark on another page of the spread being shown (B4.2).
+    await session.nameBookmark(key, 'b1', marks.last, ' The cell ');
+    final named = (await session.readingMarks(key, 'b1')).last;
+    expect((named.note, named.createdAt), ('The cell', marks.last.createdAt));
+    const spread = ShownPage.pages([4, 5]);
+    expect(
+      await session.toggleBookmark(key, book, _page(5), page: spread),
+      isFalse,
+    );
+    expect(await session.readingMarks(key, 'b1'), hasLength(1));
+    expect(
+      await session.toggleBookmark(key, book, _page(4), page: spread),
+      isTrue,
+    );
+
     final note = marks.first;
     await session.savePageNote(key, 'b1', _page(2), ' Edited ', id: note.id);
     final edited = (await session.readingMarks(key, 'b1')).first;

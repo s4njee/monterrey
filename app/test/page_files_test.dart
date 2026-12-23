@@ -61,6 +61,10 @@ void main() {
     expect(text, contains('max-width: none !important'));
     expect(text, contains('orphans: 2'));
     expect(text, contains('__cafePrintedPage'));
+    expect(
+      text.indexOf('__cafeScreenSpan'),
+      greaterThan(text.indexOf('__cafePrintedPage')),
+    );
     expect(text, isNot(contains('__cafePageWidth')));
     expect(text, contains('__cafeTapZones'));
     // A fixed-layout page stops before the script for printed pages.

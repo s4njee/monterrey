@@ -7,7 +7,7 @@
 //! file). Book ids come from the file's fingerprint, so a moved or re-added file
 //! keeps its place and highlights.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::{fs, io};
@@ -81,12 +81,11 @@ pub struct SyncItem {
     pub value: Value,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Bookmark {
-    pub id: String,
-    pub locator: Value,
-    pub created_at: i64,
+struct Bookmark {
+    locator: Value,
+    created_at: i64,
 }
 
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -102,17 +101,43 @@ pub struct BookState {
     pub progress: Option<Progress>,
     #[serde(default)]
     pub highlights: BTreeMap<String, SyncItem>,
+    /// Bookmarks and page notes (B4.2).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub bookmarks: BTreeMap<String, Bookmark>,
+    pub marks: BTreeMap<String, SyncItem>,
+    /// Bookmarks as they were kept before they synced; only read, from older profiles and
+    /// backups, by `keep_bookmarks`.
+    #[serde(default, skip_serializing)]
+    bookmarks: BTreeMap<String, Bookmark>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comic_view: Option<ComicView>,
     #[serde(default)]
     pub comic_view_updated_at: i64,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub bookmark_deletions: BTreeMap<String, i64>,
+    #[serde(default, skip_serializing)]
+    bookmark_deletions: BTreeMap<String, i64>,
     /// The review ("review/") and the times it was read ("reading/<id>") (B10.8).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub diary: BTreeMap<String, SyncItem>,
+}
+
+impl BookState {
+    /// Turns the bookmarks of an older profile or backup into marks of `book`.
+    fn keep_bookmarks(&mut self, book: &str) {
+        let kept = std::mem::take(&mut self.bookmarks).into_iter().map(|(id, b)| {
+            let value = serde_json::json!({"kind": "bookmark", "deleted": false, "locator": b.locator, "note": "",
+                "createdAt": b.created_at});
+            (id, b.created_at, value)
+        });
+        let removed = std::mem::take(&mut self.bookmark_deletions)
+            .into_iter()
+            .map(|(id, at)| (id, at, serde_json::json!({"kind": "bookmark", "deleted": true})));
+        for (id, updated_at, value) in kept.chain(removed) {
+            if self.marks.get(&id).is_none_or(|old| old.updated_at <= updated_at) {
+                let item =
+                    SyncItem { seq: 0, book_id: book.into(), kind: "mark".into(), id: id.clone(), updated_at, value };
+                self.marks.insert(id, item);
+            }
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -279,7 +304,10 @@ impl Store {
     pub fn open(data_dir: PathBuf, cache_dir: PathBuf) -> Self {
         let profile = Arc::new(Profile::new(data_dir));
         let library: LibraryFile = profile.load(ProfileFile::Library);
-        let state = profile.load(ProfileFile::Reading);
+        let mut state: StateFile = profile.load(ProfileFile::Reading);
+        for (id, book) in &mut state.books {
+            book.keep_bookmarks(id);
+        }
         let quotes = Quotes::new(profile.dir());
         if !profile.blocked() && !library.books.is_empty() {
             let _ = quotes.register(library.books.values());
@@ -298,6 +326,7 @@ impl Store {
         };
         if !store.profile.blocked() {
             store.keep_searches();
+            let _ = store.adopt_page_notes(&store.books());
             store.converter.sweep(&store.books().into_iter().map(|b| b.fingerprint).collect());
         }
         store
@@ -473,14 +502,9 @@ impl Store {
                         st.highlights.insert(id, h);
                     }
                 }
-                backup::merge_local_marks(
-                    st,
-                    old.bookmarks,
-                    old.bookmark_deletions,
-                    old.comic_view,
-                    old.comic_view_updated_at,
-                );
-                personal::merge_diary(st, old.diary, Some(server_id));
+                backup::merge_comic_view(st, old.comic_view, old.comic_view_updated_at);
+                personal::merge_items(&mut st.marks, old.marks, Some(server_id));
+                personal::merge_items(&mut st.diary, old.diary, Some(server_id));
             }
             personal::relabel(&mut merged, local_id, server_id);
             for members in merged.collections.values_mut() {
@@ -1383,31 +1407,53 @@ impl Store {
         self.state(id).highlights.into_values().collect()
     }
 
-    pub fn bookmarks(&self, id: &str) -> Vec<Bookmark> {
-        let mut items: Vec<_> = self.state(id).bookmarks.into_values().collect();
-        items.sort_by_key(|item| std::cmp::Reverse(item.created_at));
-        items
+    /// Bookmarks and page notes (B4.2), with the removed ones, which sync too.
+    pub fn marks(&self, id: &str) -> Vec<SyncItem> {
+        self.state(id).marks.into_values().collect()
     }
 
-    pub fn add_bookmark(&self, book: &str, locator: Value) -> Result<Bookmark, String> {
-        // Repeated saves of a position use the same id even across windows.
-        let anchor = serde_json::json!([locator["href"], locator["type"], locator["locations"]]);
-        let id = format!("{:x}", Sha256::digest(anchor.to_string()));
+    /// Saves a mark and returns the one kept: a newer one already here stays.
+    pub fn put_mark(&self, book: &str, id: &str, updated_at: i64, value: Value) -> Result<SyncItem, String> {
         self.update_state(|s| {
-            let st = s.books.entry(book.to_string()).or_default();
-            st.bookmark_deletions.remove(&id);
-            st.bookmarks.entry(id.clone()).or_insert_with(|| Bookmark { id, locator, created_at: now_ms() }).clone()
-        })
-    }
-
-    pub fn remove_bookmark(&self, book: &str, id: &str) -> Result<(), String> {
-        self.update_state(|s| {
-            if let Some(state) = s.books.get_mut(book)
-                && state.bookmarks.remove(id).is_some()
-            {
-                state.bookmark_deletions.insert(id.into(), now_ms());
+            s.seq += 1;
+            let item =
+                SyncItem { seq: s.seq, book_id: book.into(), kind: "mark".into(), id: id.into(), updated_at, value };
+            let marks = &mut s.books.entry(book.to_string()).or_default().marks;
+            match marks.get(id) {
+                Some(old) if old.updated_at > updated_at => old.clone(),
+                _ => {
+                    marks.insert(id.to_string(), item.clone());
+                    item
+                }
             }
         })
+    }
+
+    /// Page notes used to be kept with the notes on text, only on this computer. Files those of
+    /// `books` as marks and returns the ones that are new.
+    pub(crate) fn adopt_page_notes(&self, books: &[Book]) -> Result<Vec<SyncItem>, String> {
+        let mut added = Vec::new();
+        if books.is_empty() {
+            return Ok(added);
+        }
+        let notes = self.quotes.page_notes()?;
+        let mut moved = BTreeSet::new();
+        for book in books {
+            let key = crate::quotes::book_key(book);
+            for (_, note) in notes.iter().filter(|(of, _)| *of == key) {
+                let Some(locator) = note.target.place(book) else { continue };
+                let id = book.server_id.as_ref().unwrap_or(&book.id);
+                let value = serde_json::json!({"kind": "pageNote", "deleted": false, "locator": locator,
+                    "note": note.body.trim(), "createdAt": note.created_at});
+                if self.state(id).marks.get(&note.id).is_none_or(|old| old.updated_at < note.updated_at) {
+                    added.push(self.put_mark(id, &note.id, note.updated_at, value)?);
+                }
+                moved.insert((key.clone(), note.id.clone()));
+            }
+        }
+        // Only once they're saved as marks.
+        self.quotes.remove_notes(&moved)?;
+        Ok(added)
     }
 
     pub fn put_highlight(&self, book: &str, id: &str, updated_at: i64, value: Value) -> Result<SyncItem, String> {
@@ -1489,12 +1535,13 @@ impl Store {
         if samples.len() < 10 { 250.0 } else { median(&samples) }
     }
 
-    /// Forgets which highlights, readings and collection members were deleted in the books
+    /// Forgets which highlights, marks, readings and collection members were deleted in the books
     /// `of` picks, so a restored server's copies of them show again.
     pub(crate) fn forget_deletions(&self, of: &dyn Fn(&str) -> bool) -> Result<(), String> {
         self.update_state(|s| {
             for (_, st) in s.books.iter_mut().filter(|(id, _)| of(id)) {
                 st.highlights.retain(|_, item| item.value["deleted"] != true);
+                st.marks.retain(|_, item| item.value["deleted"] != true);
                 st.diary.retain(|_, item| item.value["deleted"] != true);
             }
             for members in s.collection_deletions.values_mut() {
@@ -1877,7 +1924,7 @@ mod tests {
         store.set_progress("local", p(10), false).unwrap();
         store.set_status("local", Some("reading"), true, 10, false).unwrap();
         store.put_highlight("local", "h1", 10, serde_json::json!({"note": "here"})).unwrap();
-        let bookmark = store.add_bookmark("local", serde_json::json!({"href": "chapter.xhtml"})).unwrap();
+        store.put_mark("local", "m1", 10, serde_json::json!({"locator": {"href": "chapter.xhtml"}})).unwrap();
         store.set_collection("local", "Shelf", false, 10).unwrap();
         store.set_progress("server", p(20), false).unwrap();
         store.put_highlight("server", "h1", 5, serde_json::json!({"note": "older"})).unwrap();
@@ -1886,9 +1933,10 @@ mod tests {
         assert_eq!(st.progress.unwrap().progress_updated_at, 20, "the newer position stays");
         assert_eq!((st.status.as_str(), st.last_opened_at), ("reading", Some(10)));
         assert_eq!(st.highlights["h1"].value["note"], "here");
-        assert_eq!(st.bookmarks[&bookmark.id].locator["href"], "chapter.xhtml");
+        assert_eq!(st.marks["m1"].value["locator"]["href"], "chapter.xhtml");
+        assert_eq!(st.marks["m1"].book_id, "server");
         assert!(store.state("local").progress.is_none());
-        assert!(store.bookmarks("local").is_empty());
+        assert!(store.marks("local").is_empty());
         assert!(store.collections()["Shelf"].contains_key("server"));
         let _ = fs::remove_dir_all(&dir);
     }

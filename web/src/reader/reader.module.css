@@ -164,7 +164,7 @@
 .left { left: 0; }
 .right { right: 0; }
 .footer { position: relative; padding: 3px clamp(22px, 4vw, 60px) 12px; }
-.pageNumber { display: flex; align-items: center; justify-content: space-between; color: var(--color-text-secondary); font: 400 12px var(--font-sans); margin-top: 2px; }
+.pageNumber { display: flex; align-items: center; gap: 10px; justify-content: space-between; color: var(--color-text-secondary); font: 400 12px var(--font-sans); margin-top: 2px; }
 .pageJumpButton {
   appearance: none;
   padding: 0;
@@ -176,6 +176,75 @@
   text-underline-offset: 3px;
 }
 .pageJumpButton:hover { text-decoration: underline; }
+.jumpBack {
+  padding: 3px 12px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 99px;
+  background: var(--color-sheet);
+  color: var(--color-ink);
+  font: 500 12px var(--font-sans);
+  cursor: pointer;
+}
+.jumpBack:hover { border-color: var(--color-accent); color: var(--color-accent); }
+.footerStatus {
+  /* Still there to tap when it says nothing. */
+  min-inline-size: 72px;
+  min-block-size: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: end;
+  cursor: pointer;
+}
+.footerStatus:hover { color: var(--color-ink); }
+.markCorner {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 0;
+  inset-inline-end: 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0 4px 6px;
+  border: 0;
+  background: none;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+.markCorner[data-note] svg:first-child { margin-top: 6px; }
+.footnote { max-height: 40vh; overflow-y: auto; font: 400 16px/1.5 var(--font-serif); }
+.footnote p { margin: 10px 0; }
+.imageViewer {
+  inline-size: 100vw;
+  block-size: 100dvh;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  background: #111;
+  color: #f4f1ea;
+}
+.imageViewer[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.imageStage { display: grid; place-items: center; min-block-size: 0; overflow: hidden; touch-action: none; cursor: zoom-in; }
+.imageStage:not([data-zoom='1.00']) { cursor: grab; }
+.imageStage img { max-inline-size: 100%; max-block-size: 100%; min-block-size: 0; object-fit: contain; user-select: none; }
+.imageCaption { margin: 0 auto; padding: 10px 20px 14px; max-inline-size: 70ch; max-block-size: 22vh; overflow-y: auto; font: 400 14px/1.45 var(--font-serif); }
+.imageControls { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; display: flex; gap: 6px; }
+.imageControls button {
+  inline-size: 40px;
+  block-size: 40px;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 50%;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font: 400 20px var(--font-sans);
+  cursor: pointer;
+}
+.imageControls button:disabled { opacity: .65; cursor: default; }
 .pageJump { display: grid; gap: 10px; margin-top: 14px; }
 .pageJump label { display: flex; align-items: center; gap: 12px; }
 .pageJump input {
@@ -199,6 +268,35 @@
 .bookmarkList { list-style: none; padding: 0; }
 .bookmarkList li { display: flex; justify-content: space-between; gap: 10px; border-top: 1px solid var(--color-line); padding: 5px 0; }
 .bookmarkList li > :first-child { text-align: start; white-space: normal; }
+.bookmarkList li[data-here] { box-shadow: inset 3px 0 var(--color-accent); padding-inline-start: 10px; }
+.markJump {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-inline-size: 0;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--color-ink);
+  font: 400 14px var(--font-sans);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.markJump:hover { color: var(--color-accent); }
+.markText { white-space: pre-wrap; }
+.markPlace { color: var(--color-text-secondary); font-size: .85em; }
+.markEditor { display: grid; flex: 1; gap: 8px; margin: 8px 0; min-inline-size: 0; }
+.markEditor label { display: grid; gap: 4px; font: 400 14px var(--font-sans); }
+.markEditor :is(input, textarea) {
+  inline-size: 100%;
+  box-sizing: border-box;
+  padding: 8px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font: inherit;
+}
 .scrubber {
   margin: 0;
   width: 100%;

@@ -253,22 +253,13 @@ impl Core {
             ("PUT", ["api", "books", id, "state"]) => self.with_book(id, |b| self.set_state(b, body())),
             ("GET", ["api", "books", id, "progress"]) => self.with_book(id, |b| self.get_progress(b)),
             ("PUT", ["api", "books", id, "progress"]) => self.with_book(id, |b| self.set_progress(b, body())),
-            // Saved places are only on this computer until the server supports bookmarks.
-            ("GET", ["api", "local", "books", id, "bookmarks"]) => {
-                self.with_book(id, |b| Response::json(&json!(self.store.bookmarks(&b.id))).no_store())
-            }
-            ("POST", ["api", "local", "books", id, "bookmarks"]) => self.with_book(id, |b| {
-                if req.body.len() > 16 * 1024 {
-                    return Response::error(400, "This bookmark is too large").no_store();
+            ("GET", ["api", "books", id, "marks"]) => self.with_book(id, |b| self.marks(b)),
+            ("PUT", ["api", "books", id, "marks", mark]) => self.with_book(id, |b| {
+                if req.body.len() > 96 * 1024 {
+                    return Response::error(413, "This mark is too large");
                 }
-                self.add_bookmark(b, body())
+                self.put_mark(b, mark, &body())
             }),
-            ("DELETE", ["api", "local", "books", id, "bookmarks", bookmark]) => {
-                self.with_book(id, |b| match self.store.remove_bookmark(&b.id, bookmark) {
-                    Ok(()) => Response::no_content().no_store(),
-                    Err(error) => Response::error(507, &error).no_store(),
-                })
-            }
             ("GET", ["api", "local", "books", id, "quotes"]) => {
                 self.with_book(id, |b| match self.store.quotes.list(b, &self.store.highlights(&b.id)) {
                     Ok(quotes) => Response::json(&json!(quotes)).no_store(),
@@ -312,10 +303,13 @@ impl Core {
                 }
                 let mut input = body();
                 let Ok(target) = serde_json::from_value::<crate::notes::Target>(input["target"].take()) else {
-                    return Response::error(400, "Choose the text or page this note is about.").no_store();
+                    return Response::error(400, "Choose the text this note is about.").no_store();
                 };
+                if matches!(target, crate::notes::Target::Page { .. }) {
+                    return Response::error(400, "A note on a page is saved as a mark.").no_store();
+                }
                 if !target.valid(b.kind, b.page_count) {
-                    return Response::error(400, "The passage or page does not belong to this book.").no_store();
+                    return Response::error(400, "The passage does not belong to this book.").no_store();
                 }
                 let Some(text) = input["body"].as_str().map(str::trim).filter(|text| crate::notes::valid_body(text))
                 else {
@@ -816,6 +810,7 @@ impl Core {
             "identifiers": b.identifiers, "wordCount": b.word_count, "credits": b.credits,
             "contents": contents(b, &st),
             "minutesLeft": minutes_left(b, &st, self.store.reading_speed()),
+            "wordsPerMinute": self.store.reading_speed(),
             "highlights": highlights,
             "file": {
                 "name": b.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
@@ -918,29 +913,66 @@ impl Core {
         Response::json(&progress_json(Some(&saved)))
     }
 
-    fn add_bookmark(&self, b: &Book, mut body: Value) -> Response {
-        let locator = body["locator"].take();
-        let valid_href = locator["href"].as_str().is_some_and(|href| !href.trim().is_empty());
-        let valid_type = locator["type"].as_str().is_some_and(|kind| !kind.trim().is_empty());
-        let locations = &locator["locations"];
-        let valid_position = b.kind == Kind::Epub
-            || locations["position"].as_u64().is_some_and(|page| {
-                (1..=b.page_count as u64).contains(&page)
-                    || (b.pdf_locked() && (1..=u64::from(u32::MAX)).contains(&page))
-            });
-        if !valid_href || !valid_type || !locations.is_object() || !valid_position {
-            return Response::error(400, "A bookmark needs a valid reading position").no_store();
+    /// Bookmarks and page notes (B4.2), as the server lists them.
+    fn marks(&self, b: &Book) -> Response {
+        let adopted = match self.store.adopt_page_notes(std::slice::from_ref(b)) {
+            Ok(items) => items,
+            Err(error) => return Response::error(507, &error).no_store(),
+        };
+        let changes = adopted.into_iter().map(|m| Change::new("mark", &m.book_id, &m.id, m.updated_at, m.value));
+        if let Err(error) = self.server.enqueue_all(changes.collect()) {
+            return Response::error(507, &error).no_store();
         }
-        match self.store.add_bookmark(&b.id, locator) {
-            Ok(bookmark) => Response::json(&json!(bookmark)).no_store(),
-            Err(error) => Response::error(507, &error).no_store(),
+        Response::json(&json!(self.store.marks(&b.id))).no_store()
+    }
+
+    fn put_mark(&self, b: &Book, id: &str, body: &Value) -> Response {
+        if !valid_item_id(id) {
+            return Response::error(400, "a valid mark id is required");
         }
+        let kind = body["kind"].as_str().unwrap_or("");
+        if !matches!(kind, "bookmark" | "pageNote") {
+            return Response::error(400, "kind must be bookmark or pageNote");
+        }
+        let deleted = body["deleted"].as_bool().unwrap_or(false);
+        let mut value = json!({"kind": kind, "deleted": deleted});
+        if !deleted {
+            let locator = &body["locator"];
+            let text = |key: &str| locator[key].as_str().is_some_and(|text| !text.trim().is_empty());
+            // A page of a PDF or comic has to be one of its pages, when they're counted.
+            let place = locator["locations"].is_object()
+                && (b.kind == Kind::Epub
+                    || locator["locations"]["position"].as_u64().is_some_and(|page| {
+                        let last = if b.page_count > 0 { b.page_count as u64 } else { u64::from(u32::MAX) };
+                        (1..=last).contains(&page)
+                    }));
+            let note = body["note"].as_str().unwrap_or("");
+            let created = body["createdAt"].as_i64().unwrap_or(0);
+            if !text("href") || !text("type") || !place || note.len() > 16000 || created < 0 {
+                return Response::error(400, "A mark needs a valid reading position");
+            }
+            if kind == "pageNote" && note.trim().is_empty() {
+                return Response::error(400, "Write a non-empty note of up to 16,000 bytes.");
+            }
+            value["locator"] = locator.clone();
+            value["note"] = json!(note.trim());
+            value["createdAt"] = json!(created);
+        }
+        let at = body["updatedAt"].as_i64().unwrap_or_else(now_ms);
+        let item = match self.store.put_mark(&b.id, id, at, value) {
+            Ok(item) => item,
+            Err(error) => return Response::error(507, &error),
+        };
+        if item.updated_at == at
+            && let Err(error) = self.server.enqueue(Change::new("mark", &b.id, id, at, item.value.clone()))
+        {
+            return Response::error(507, &error);
+        }
+        Response::json(&json!(item))
     }
 
     fn put_highlight(&self, b: &Book, id: &str, body: Value) -> Response {
-        let valid_id =
-            !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
-        if !matches!(b.kind, Kind::Epub | Kind::Pdf) || !valid_id {
+        if !matches!(b.kind, Kind::Epub | Kind::Pdf) || !valid_item_id(id) {
             return Response::error(400, "a valid highlight id in an EPUB or PDF is required");
         }
         let deleted = body["deleted"].as_bool().unwrap_or(false);
@@ -1523,6 +1555,11 @@ impl Core {
             Err(e) => Response::error(400, &e),
         }
     }
+}
+
+/// An id a client gave a highlight or a mark, as the server checks it.
+fn valid_item_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 fn report_json(r: &crate::store::ScanReport) -> Value {

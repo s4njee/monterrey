@@ -149,11 +149,20 @@ func (a *api) setProgress(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) highlights(w http.ResponseWriter, r *http.Request) {
+	a.bookItems(w, r, "highlight")
+}
+
+// marks lists a book's bookmarks and page notes for the web reader (B4.2).
+func (a *api) marks(w http.ResponseWriter, r *http.Request) {
+	a.bookItems(w, r, "mark")
+}
+
+func (a *api) bookItems(w http.ResponseWriter, r *http.Request, kind string) {
 	b, ok := a.loadBook(w, r)
 	if !ok {
 		return
 	}
-	items, err := a.Store.BookHighlights(r.Context(), currentUser(r).ID, b.ID)
+	items, err := a.Store.BookItems(r.Context(), currentUser(r).ID, b.ID, kind)
 	if err != nil {
 		a.internal(w, r, err)
 		return

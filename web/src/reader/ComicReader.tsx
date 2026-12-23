@@ -7,6 +7,11 @@ import { retryLocalPdf } from '../desktopPdfIndex'
 import { comicPairs, displayOrder, isWebtoon, shiftAt, SPREAD_QUERY, stripWidth, wideParts, type StripWidth, type WidePages, type WidePart } from './spreads'
 import { useMedia } from './useMedia'
 import { ReaderShell } from './ReaderShell'
+import { useJumpBack } from './jumpBack'
+import { markPlace, markShown } from './marks'
+import { useMarks } from './useMarks'
+import { pageLabels } from './printedPages'
+import { placeBook } from './readingPlace'
 import { tapSide } from './swipe'
 import { FinishNotice, ResumeNotice, finishPrompt, resumePrompt } from './ReaderOptions'
 import { zoomStep } from './fixedLayout'
@@ -44,6 +49,7 @@ import { readerThemes } from '../styles/tokens'
 import type { BookReaderView } from './types'
 import styles from './reader.module.css'
 
+const sameIndex = (a: number, b: number) => a === b
 type Point = { x: number; y: number }
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 
@@ -121,7 +127,9 @@ export default function ComicReader(props: BookReaderView) {
   const pdf = book.format === 'pdf'
   const wordLookup = useWordLookup(undefined, book.id)
   const quotes = useQuotes(pdf ? book.id : undefined)
-  const bookNotes = useBookNotes(book.id)
+  const marks = useMarks(book.id)
+  const bookNotes = useBookNotes(book.id, marks)
+  const back = useJumpBack<number>(sameIndex)
   const [focusedQuote, setFocusedQuote] = useState<string>()
   const pdfQuotes = useMemo(() => {
     const pages = new Map<number, Quote[]>()
@@ -453,6 +461,16 @@ export default function ComicReader(props: BookReaderView) {
     })
   }
 
+  /** Goes to a page that isn't the next one, keeping the way back (B4.1). */
+  function jumpTo(next: number) {
+    const target = Math.max(0, Math.min(pageCount - 1, next))
+    if (!ready) return
+    if (target !== index) back.left(index)
+    moveTo(target)
+  }
+  const { arrived } = back
+  useEffect(() => { arrived(index) }, [arrived, index])
+
   function moveTo(next: number, nextPart = 0) {
     if (!ready) return
     const target = Math.max(0, Math.min(pageCount - 1, next))
@@ -619,7 +637,7 @@ export default function ComicReader(props: BookReaderView) {
   const highlights = usePdfHighlights({
     book: pdf ? book : undefined, always: !desktop || start.notes, dark: darkPages, viewport, wordLookup,
     search: (text) => { setPdfQuery(text); setSearchRequest((n) => n + 1) },
-    go: (page) => { if (page > 0) moveTo(page - 1) },
+    go: (page) => { if (page > 0) jumpTo(page - 1) },
   })
 
   // A comic's chapters (B8.12): ComicInfo's bookmarks or the archive's folders.
@@ -642,8 +660,11 @@ export default function ComicReader(props: BookReaderView) {
     setPageHasText(!!own.trim())
     return { text: scan?.text ?? own, recognised: scan?.source === 'recognised' }
   }), [fileText, readUpTo, book.id])
+  const labels = pageLabels(book.pageLabels ?? paged?.pageLabels, pageCount)
+  const locatorAt = (page: number) => paged && pages[page - 1] ? paged.locator(pages[page - 1], page - 1, pageCount) : undefined
   return <PdfMarks.Provider value={highlights.marks}><PdfQuotes.Provider value={pdfQuotes}><ReaderShell title={book.title} back={props.back} rememberKey={book.id}
     bookSidebar={desktop ? {
+      printed: (page) => labels[page - 1],
       thumbnail: ready && paged && !needGeometry ? (number) => {
         const page = pages[number - 1]
         return page ? paged.preview(page) : null
@@ -653,16 +674,17 @@ export default function ComicReader(props: BookReaderView) {
       openQuote: (quote) => {
         if (quote.anchor.format === 'pdf') {
           setFocusedQuote(quote.id)
-          moveTo(quote.anchor.page - 1)
+          jumpTo(quote.anchor.page - 1)
         }
       },
       notes: {
-        state: bookNotes, title: book.title, pageTarget: (page) => ({ kind: 'page', page }),
+        state: bookNotes, title: book.title,
+        pageTarget: (page) => ({ kind: 'page', page, locator: locatorAt(page) }),
         go: ({ target }) => {
-          if (target.kind === 'page') { setPdfMatch(undefined); moveTo(target.page - 1) }
+          if (target.kind === 'page') { setPdfMatch(undefined); jumpTo(target.page - 1) }
           else if (target.anchor.format === 'pdf') {
             setPdfMatch({ ...target.anchor, text: target.text, before: '', after: '' })
-            moveTo(target.anchor.page - 1)
+            jumpTo(target.anchor.page - 1)
           }
         },
       },
@@ -671,18 +693,18 @@ export default function ComicReader(props: BookReaderView) {
     openNotes={pdf && start.notes} notes={highlights.notes} searchRequest={searchRequest}
     selectPassage={ready ? highlights.selectPassage : undefined} selection={ready ? highlights.selectButton : undefined}
     contentsPanel={ready && outline ? (close) => <PdfContents outline={outline} page={index + 1}
-      total={pageCount} jump={(page) => { moveTo(page - 1); close() }} /> : undefined}
+      total={pageCount} label={(page) => labels[page - 1] ?? page} jump={(page) => { jumpTo(page - 1); close() }} /> : undefined}
     pageText={ready && pageText ? <PdfPageText key={index} page={index + 1} total={pageCount}
-      seek={(page) => moveTo(page - 1)} read={pageText} reading={props.reading} typography={props.typography}
+      seek={(page) => jumpTo(page - 1)} read={pageText} reading={props.reading} typography={props.typography}
       scan={recognition && <RecognitionControls recognition={recognition} act={(...change) => void recognise(...change)}
         failed={recognitionFailed} isAdmin={props.isAdmin} pageHasText={pageHasText} />} /> : undefined}
     search={ready && find ? (close) => <PdfSearch find={find} query={pdfQuery} setQuery={setPdfQuery} visit={(hit) => {
       setPdfMatch(hit)
-      moveTo(hit.page - 1)
+      jumpTo(hit.page - 1)
       close()
       requestAnimationFrame(() => viewport.current?.focus({ preventScroll: true }))
     }} /> : undefined}
-    wheelTurns={!canPan} turn={turn} seek={(page) => moveTo(page - 1)}
+    wheelTurns={!canPan} turn={turn} seek={(page) => jumpTo(page - 1)}
     extraControls={!pdf && ready && <>
       <button className={styles.control} type="button" ref={thumbnailsButton} aria-expanded={thumbnails}
         onClick={() => setThumbnails(true)}>Thumbnails</button>
@@ -691,18 +713,28 @@ export default function ComicReader(props: BookReaderView) {
         onClick={() => { void openSibling(side) }}>{side === 'previous' ? 'Previous comic' : 'Next comic'}</button>)}
     </>}
     pageZoom={(step) => { if (step === 0) resetZoom(); else stepZoom(step) }}
-    bookmarks={desktop ? {
-      bookId: book.id,
-      current: paged && ready ? paged.locator(pages[index], index, pageCount) : undefined,
+    marks={{
+      state: marks, here: marks.marks?.filter((mark) => markShown({ positions: visible.map((i) => i + 1) }, mark.locator)) ?? [],
+      place: (locator) => markPlace(locator, book.contents ?? [], labels),
+      current: paged && ready ? () => paged.locator(pages[index], index, pageCount) : undefined,
       jump: (locator) => {
         if (!paged || !ready) return false
-        moveTo(paged.restore(pages, locator))
+        jumpTo(paged.restore(pages, locator))
         if (offer) resolve(false)
         return true
       },
+    }}
+    jumpBack={ready && back.target !== undefined ? {
+      label: `Back to page ${labels[back.target] ?? back.target + 1}`,
+      go: () => {
+        const target = back.target
+        back.taken()
+        if (target !== undefined) moveTo(target)
+      },
     } : undefined}
+    printedAt={(page) => labels[page - 1]} goTo={labels.length ? { labels, go: jumpTo } : undefined}
+    place={placeBook(book, pageCount)} progress={pageCount ? (index + 1) / pageCount : 0}
     palette={palette} warmth={warmthTint(props.reading.warmth)}
-    status={pageCount - index - 1 === 1 ? '1 page left' : `${Math.max(0, pageCount - index - 1)} pages left`}
     announcement={pdfMatch?.page === index + 1 ? `Match on page ${pdfMatch.page}. ${pdfMatch.text}`
       : ready && offer ? resumePrompt(offer) : finish ? finishPrompt : undefined}
     seekPreview={(page) => pages[page - 1] && paged?.preview(pages[page - 1])}
@@ -919,7 +951,7 @@ export default function ComicReader(props: BookReaderView) {
     {highlights.overlay}
     {pdf && wordLookup.overlay}
     {comicError && <p className={styles.readerNotice} role="alert">{comicError}</p>}
-    {thumbnails && paged && <ComicThumbnails pages={pages} index={index} jump={moveTo} preview={(page) =>
+    {thumbnails && paged && <ComicThumbnails pages={pages} index={index} jump={jumpTo} preview={(page) =>
       !needGeometry || geometry[page.index] ? paged.preview(page) : <span>Not ready</span>}
       close={() => { setThumbnails(false); requestAnimationFrame(() => thumbnailsButton.current?.focus()) }} />}
     {error && <div className={styles.readerError} role="alert">

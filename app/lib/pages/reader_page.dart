@@ -33,12 +33,14 @@ import '../reader/reader_brightness.dart';
 import '../reader/reader_clock.dart';
 import '../reader/reader_engine.dart';
 import '../reader/reader_keys.dart';
+import '../reader/reading_place.dart';
 import '../reader/rotation_lock.dart';
 import '../reader/screen_awake.dart';
 import '../reader/spreads.dart';
 import '../reader/page_mouse.dart';
 import '../reader/tap_zones.dart';
 import '../theme/paper_theme.dart';
+import '../ui/mark_corner.dart';
 import 'common.dart';
 import 'book_search_sheet.dart';
 import 'highlight_editor.dart';
@@ -180,9 +182,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   /// What the reader shows from the device settings, to rebuild when one
   /// changes (TAB-7, TAB-8).
-  (bool, double?)? _deviceLooks;
+  (bool, double?, FooterChoice?)? _deviceLooks;
+
+  (bool, double?, FooterChoice?) get _looksNow =>
+      (session.readerClock, _brightnessValue, session.readerFooter);
   bool _bookmarkBusy = false;
-  Set<String> _bookmarkAnchors = {};
+  List<ReadingMark> _marks = const [];
   int _marksRequest = 0;
 
   /// The book after this one, looked for as the end nears, and whether it was.
@@ -218,7 +223,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   void _sessionChanged() {
     if (!mounted || _closing) return;
     if (session.readingNow == _appliedReading && _boldText == _appliedBold) {
-      if ((session.readerClock, _brightnessValue) != _deviceLooks) {
+      if (_looksNow != _deviceLooks) {
         setState(() {});
       }
       return;
@@ -1212,11 +1217,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       final marks = await session.readingMarks(_account, book.id);
       if (!mounted || _closing || request != _marksRequest) return;
       final bookmarks = marks.where((m) => m.kind == ReadingMarkKind.bookmark);
-      setState(
-        () => _bookmarkAnchors = {
-          for (final mark in bookmarks) bookmarkAnchor(book, mark.locator),
-        },
-      );
+      setState(() => _marks = marks);
       unawaited(_keepBookmarkPictures(book, bookmarks.toList()));
     } catch (_) {
       // The marks sheet shows loading errors and offers a retry.
@@ -1248,13 +1249,25 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (_bookmarkBusy) return;
     setState(() => _bookmarkBusy = true);
     try {
-      await session.toggleBookmark(_account, _book, locator);
+      await session.toggleBookmark(_account, _book, locator, page: _shownPage);
       await _refreshBookmarks();
     } catch (_) {
       if (mounted) setState(() => _notice = 'Could not update this bookmark.');
     } finally {
       if (mounted) setState(() => _bookmarkBusy = false);
     }
+  }
+
+  /// What's on the screen, to know which marks are on it (B4.2).
+  ShownPage? get _shownPage {
+    final locator = _locator;
+    if (locator == null) return null;
+    return switch (_engine) {
+      null => null,
+      final EpubEngine epub => epub.shownPage(locator),
+      final ComicEngine comic => ShownPage.pages(comic.shownPages),
+      _ => ShownPage.pages([_position]),
+    };
   }
 
   /// A top-bar button, marked while its panel is open beside the page.
@@ -1524,6 +1537,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           unawaited(_jumpFrom(() => engine.jump(chapter)));
         },
         printedPage: _printedAt(_locator),
+        shown: _shownPage,
         onGoToPage: () {
           Navigator.pop(context);
           unawaited(_goToPage(engine));
@@ -1848,6 +1862,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                     onChapter: (chapter) =>
                         unawaited(_jumpFrom(() => engine!.jump(chapter))),
                     printedPage: _printedAt(_locator),
+                    shown: _shownPage,
                     onGoToPage: () => unawaited(_goToPage(engine!)),
                     onClose: _closePanel,
                   ),
@@ -1920,9 +1935,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     final inset = MediaQuery.viewPaddingOf(context);
     final gutter = pageGutter(context);
     final current = _locator;
-    final bookmarked =
-        current != null &&
-        _bookmarkAnchors.contains(bookmarkAnchor(_book, current));
+    final shownPage = _shownPage;
+    final here = {
+      for (final mark in _marks)
+        if (markShown(shownPage, mark.locator)) mark.kind,
+    };
+    final bookmarked = here.contains(ReadingMarkKind.bookmark);
     // The rotation lock is for tablets with the whole screen (TAB-6).
     final canLock =
         _canHold &&
@@ -1932,7 +1950,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     // The panel beside the page, marked on its button in the top bar.
     final shown = _wide(context) ? _panel : null;
     final brightness = _brightnessValue;
-    _deviceLooks = (session.readerClock, brightness);
+    _deviceLooks = _looksNow;
     if (!_closing) _brightness.apply(brightness);
     final dim = brightness == null ? 0.0 : dimming(brightness);
     final page = _withSidebar(
@@ -2013,6 +2031,19 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 ),
               ),
             // Warmth: an amber wash over the page (pointer events pass through).
+            if (here.isNotEmpty && engine != null && failure == null)
+              Positioned(
+                top: inset.top,
+                right: gutter - 4,
+                child: MarkCorner(
+                  here: here,
+                  onTap: () => _readingMarks(
+                    here.contains(ReadingMarkKind.bookmark)
+                        ? ReadingMarksTab.bookmarks
+                        : ReadingMarksTab.notes,
+                  ),
+                ),
+              ),
             if (session.readingNow.warmthTint case final Color tint)
               Positioned.fill(
                 child: IgnorePointer(child: ColoredBox(color: tint)),
@@ -2453,9 +2484,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       count: count,
       current: (_position - 1).clamp(0, count - 1),
       bookmarked: {
-        for (final anchor in _bookmarkAnchors)
-          if (anchor.startsWith('page:'))
-            if (int.tryParse(anchor.substring(5)) case final page?) page - 1,
+        for (final mark in _marks)
+          if (mark.kind == ReadingMarkKind.bookmark)
+            if (locatorPosition(mark.locator) case final page?) page - 1,
       },
       label: (index) => printed.labelOf(index + 1) ?? '${index + 1}',
       thumbnail: (index) => PageThumbnail(
@@ -2489,7 +2520,20 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (total <= 0) return const SizedBox.shrink();
     final page = (_dragging ?? _position).clamp(1, total);
     final chapter = _book.chapterAt(page);
-    final minutes = _book.chapterMinutes(page, session.wordsPerMinute);
+    final place = ReadingPlace(_book, session.wordsPerMinute, pageCount: total);
+    final locations = _locator?['locations'] as Json?;
+    final progress = _dragging == null
+        ? (locations?['totalProgression'] as num?)?.toDouble()
+        : null;
+    final choice = session.readerFooter;
+    final said = place.text(page, progress ?? page / total, choice);
+    // Nothing chosen: the page number goes too, but a tap still brings the
+    // next choice.
+    final quiet =
+        _dragging == null && place.shown(page, choice) == FooterChoice.none;
+    final printed = _dragging == null
+        ? _printedAt(_locator) ?? _printedPages(engine).labelOf(page)
+        : _printedPages(engine).labelOf(page);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
@@ -2537,30 +2581,18 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         Row(
           children: [
             Expanded(
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: Semantics(
-                  button: true,
-                  hint: 'Go to page',
-                  child: InkWell(
-                    onTap: () => unawaited(_goToPage(engine)),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Text(
-                        switch (_dragging == null
-                            ? _printedAt(_locator) ??
-                                  _printedPages(engine).labelOf(page)
-                            : _printedPages(engine).labelOf(page)) {
-                          final printed? => 'Page $printed · $page of $total',
-                          null => 'Page $page of $total',
-                        },
-                        style: PaperText.status.copyWith(color: c.textTertiary),
+              child: quiet
+                  ? const SizedBox.shrink()
+                  : Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: _footerButton(
+                        hint: 'Go to page',
+                        text: printed != null
+                            ? 'Page $printed · $page of $total'
+                            : 'Page $page of $total',
+                        onTap: () => unawaited(_goToPage(engine)),
                       ),
                     ),
-                  ),
-                ),
-              ),
             ),
             if (session.readerClock)
               ReaderClock(
@@ -2569,19 +2601,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             Expanded(
               child: Align(
                 alignment: AlignmentDirectional.centerEnd,
-                child: _book.countsPages
-                    ? Text(
-                        total - page == 1
-                            ? '1 page left'
-                            : '${total - page} pages left',
-                        style: PaperText.status.copyWith(color: c.textTertiary),
-                      )
-                    : minutes != null
-                    ? Text(
-                        '$minutes min left in chapter',
-                        style: PaperText.status.copyWith(color: c.textTertiary),
-                      )
-                    : const SizedBox.shrink(),
+                child: _footerButton(
+                  hint: 'Change what this says',
+                  text: said,
+                  onTap: () => unawaited(
+                    session.setReaderFooter(place.next(page, choice)),
+                  ),
+                ),
               ),
             ),
           ],
@@ -2589,6 +2615,31 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       ],
     );
   }
+
+  Widget _footerButton({
+    required String hint,
+    required String text,
+    required VoidCallback onTap,
+  }) => Semantics(
+    button: true,
+    hint: hint,
+    label: text.isEmpty ? 'Place in the book' : null,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 72),
+          child: Text(
+            text,
+            textAlign: hint == 'Go to page' ? TextAlign.start : TextAlign.end,
+            style: PaperText.status.copyWith(color: _ctx.colors.textTertiary),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Every shortcut, for the ? key (B5.1).

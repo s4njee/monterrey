@@ -208,9 +208,10 @@ func (s *Store) SyncChanges(ctx context.Context, userID, since int64, limit int,
 		diary, userID, since, marks, words, diary, limit)
 }
 
-func (s *Store) BookHighlights(ctx context.Context, userID int64, bookID string) ([]SyncItem, error) {
+// BookItems lists a user's highlights or marks (kind) in one book, including deletions.
+func (s *Store) BookItems(ctx context.Context, userID int64, bookID, kind string) ([]SyncItem, error) {
 	return s.syncItems(ctx, `SELECT seq, book_id, kind, item_id, updated_at, payload FROM sync_items
-		WHERE user_id = ? AND book_id = ? AND kind = 'highlight' ORDER BY seq`, userID, bookID)
+		WHERE user_id = ? AND book_id = ? AND kind = ? ORDER BY seq`, userID, bookID, kind)
 }
 
 // Word is a kept word (B4.7) with the title of the book it was found in.

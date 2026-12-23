@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 // The app's script, run here because the app's own tests have no JavaScript.
 import script from '../../../app/assets/reader/printed-page.js?raw'
+import { placeMarkers, screenReport } from './screenReport'
 
 type Item = { id?: string; name?: string; text?: string; heading?: boolean; x?: number; y?: number; hidden?: boolean; full?: boolean; picture?: boolean }
 
@@ -9,7 +10,8 @@ type Item = { id?: string; name?: string; text?: string; heading?: boolean; x?: 
  * square at (x, y) in a window 800 × 600. An element is an empty marker unless it's `full`.
  * What the script asks of the page is answered from the list.
  */
-function report(items: Item[], { rtl = false, late = false } = {}) {
+type Options = { rtl?: boolean; late?: boolean; web?: boolean }
+function measure(items: Item[], { rtl = false, late = false, web = false }: Options = {}) {
   const box = (item: Item) => (item.hidden || item.x === undefined ? []
     : [{ left: item.x, right: item.x + 10, top: item.y ?? 50 }])
   const nodes = items.map((item, index) => ({
@@ -49,6 +51,13 @@ function report(items: Item[], { rtl = false, late = false } = {}) {
   const window: Record<string, unknown> = { innerWidth: 800, innerHeight: 600 }
   const style = (n: { hidden?: boolean }) => ({ direction: rtl ? 'rtl' : 'ltr', writingMode: 'horizontal-tb', display: n.hidden ? 'none' : 'inline' })
   const tools = () => ({ getPageInformation: () => ({ physicalPage: 'a guess', cssSelector: 'p' }) as Record<string, unknown> })
+  const goes = () => nodes.map((n) => n.getBoundingClientRect?.().left)
+  if (web) {
+    const win = { ...window, getComputedStyle: style } as unknown as Window
+    const doc = document as unknown as Document
+    placeMarkers(doc, doc.querySelectorAll('body [id]'))
+    return { ...screenReport(win, doc), goes: goes() }
+  }
   if (!late) window.flutterReadium = tools()
   new Function('window', 'document', 'getComputedStyle', 'NodeFilter', 'Node', script)(
     window, document, style, { SHOW_ELEMENT: 1, SHOW_TEXT: 4 }, { DOCUMENT_POSITION_FOLLOWING: 4, TEXT_NODE: 3 })
@@ -61,10 +70,12 @@ function report(items: Item[], { rtl = false, late = false } = {}) {
   expect(result.cssSelector).toBe('p')
   const page = result.physicalPage as string
   expect(page.startsWith('cafe:')).toBe(true)
-  return { ...JSON.parse(page.slice(5)), goes: nodes.map((n) => n.getBoundingClientRect?.().left) }
+  return { ...JSON.parse(page.slice(5)), goes: goes() }
 }
 
-describe('the app’s report of printed pages on the screen', () => {
+describe.each([['app', false], ['web reader', true]] as const)('the %s’s report of printed pages on the screen', (_, web) => {
+  const report = (items: Item[], options: Options = {}) => measure(items, { ...options, web })
+
   it('lists the ids that start on the screen, and the nearest before it', () => {
     const r = report([
       { id: 'p1', x: -1500, full: true }, { id: 'p2', x: -700, full: true }, { text: 'end of two', x: 20 },
@@ -119,7 +130,7 @@ describe('the app’s report of printed pages on the screen', () => {
     expect(r.before[0]).toBe('w1000')
   })
 
-  it('waits for Readium’s tools', () => {
+  it.skipIf(web)('waits for Readium’s tools', () => {
     expect(report([{ id: 'p1', x: 20 }], { late: true })).toMatchObject({ on: ['p1'] })
   })
 })

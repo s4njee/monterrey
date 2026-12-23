@@ -12,6 +12,7 @@ import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../reader/lookup.dart';
+import '../reader/reading_place.dart';
 import '../reader/tap_zones.dart';
 import '../theme/accent.dart';
 import 'addresses.dart';
@@ -726,6 +727,9 @@ class Session extends ChangeNotifier {
           theme: level.clamp(0, 1),
     };
     readerClock = await local.setting(key, 'readerClock') == 'true';
+    readerFooter = FooterChoice.byName(
+      await local.setting(key, 'readerFooter'),
+    );
     volumeTurns = await local.setting(key, 'volumeTurns') == 'true';
     tapZones =
         TapZones.values.asNameMap()[await local.setting(key, 'tapZones')] ??
@@ -1283,6 +1287,17 @@ class Session extends ChangeNotifier {
     await local.setSetting(account, 'readerClock', '$value');
   }
 
+  /// What the reader's footer says about the place in the book (B4.5); null
+  /// until the reader picks.
+  FooterChoice? readerFooter;
+
+  Future<void> setReaderFooter(FooterChoice value) async {
+    if (value == readerFooter) return;
+    readerFooter = value;
+    notifyListeners();
+    await local.setSetting(account, 'readerFooter', value.name);
+  }
+
   /// Whether the volume buttons turn pages on Android (B5.2).
   bool volumeTurns = false;
 
@@ -1783,32 +1798,56 @@ class Session extends ChangeNotifier {
     if (account == key) readingMarksUpdates.value++;
   }
 
+  /// Adds a bookmark at [locator], or removes those on the page being shown,
+  /// [page]: a bigger screen can hold several of a smaller one's.
   Future<bool> toggleBookmark(
     String accountKey,
     Book book,
-    Json locator,
-  ) async {
+    Json locator, {
+    ShownPage? page,
+  }) async {
     if (!hasReadingAnchor(locator)) {
       throw ArgumentError('A bookmark needs a reading position.');
     }
     await _moveLocalMarks(accountKey);
     final id = storageKey(bookmarkAnchor(book, locator));
-    final existing = _marks(book.id)[id];
-    await _saveMark(
-      accountKey,
-      book.id,
-      id,
-      existing != null
-          ? {'kind': ReadingMarkKind.bookmark.name, 'deleted': true}
-          : readingMarkValue(
-              ReadingMarkKind.bookmark,
-              locator,
-              '',
-              SyncClient.now(),
-            ),
-    );
-    return existing == null;
+    final existing = [
+      for (final mark in _marks(book.id).values)
+        if (mark.kind == ReadingMarkKind.bookmark &&
+            (mark.id == id || markShown(page, mark.locator)))
+          mark,
+    ];
+    if (existing.isEmpty) {
+      await _saveMark(
+        accountKey,
+        book.id,
+        id,
+        readingMarkValue(
+          ReadingMarkKind.bookmark,
+          locator,
+          '',
+          SyncClient.now(),
+        ),
+      );
+    }
+    for (final mark in existing) {
+      await deleteReadingMark(accountKey, book.id, mark);
+    }
+    return existing.isEmpty;
   }
+
+  /// Names a bookmark; an empty [name] takes the name away.
+  Future<void> nameBookmark(
+    String accountKey,
+    String bookId,
+    ReadingMark mark,
+    String name,
+  ) => _saveMark(
+    accountKey,
+    bookId,
+    mark.id,
+    readingMarkValue(mark.kind, mark.locator, name.trim(), mark.createdAt),
+  );
 
   Future<void> savePageNote(
     String accountKey,
@@ -1818,7 +1857,7 @@ class Session extends ChangeNotifier {
     String? id,
   }) async {
     final note = text.trim();
-    if (!hasReadingAnchor(locator) || note.isEmpty || note.length > 3500) {
+    if (!hasReadingAnchor(locator) || note.isEmpty || note.length > 4000) {
       throw ArgumentError(
         'A page note needs a reading position and note text.',
       );

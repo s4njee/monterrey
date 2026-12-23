@@ -19,6 +19,9 @@ abstract final class PageFiles {
   /// Which printed page is on the screen (B4.3).
   static const printedPage = '$_folder/printed-page.js';
 
+  /// How much of its file the screen shows (B4.2). After [printedPage].
+  static const screenSpan = '$_folder/screen-span.js';
+
   /// What a tap at either side does, when it isn't the usual (B5.3). In a
   /// fixed-layout book the app takes those taps itself (SideTaps).
   static const tapZones = '$_folder/tap-zones.js';
@@ -43,6 +46,7 @@ abstract final class PageFiles {
     androidVerticalTaps,
     if (!fixed) androidPageWidth,
     if (!fixed && printed) printedPage,
+    if (!fixed) screenSpan,
   ];
 
   /// The plugin's own script, [tools], followed by the app's files, given
@@ -73,6 +77,7 @@ $tools
   if (fixed) return;
 ${read(tapZones)}
 ${read(printedPage)}
+${read(screenSpan)}
 })();
 ''';
   }

@@ -116,6 +116,17 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   /// Whether pages are shown in pairs now, as the view last laid them out.
   bool paired = false;
 
+  /// The pages on the screen, counted from 1.
+  List<int> get shownPages {
+    if (!paired) return [_index + 1];
+    final group = comicGroups(
+      [for (final page in pages) page.spread],
+      paired,
+      shifts: shifts,
+    ).firstWhere((group) => group.contains(_index), orElse: () => [_index]);
+    return [for (final page in group) page + 1];
+  }
+
   /// Shift by one page, from the pages shown.
   void toggleShift() {
     shifts = {...shiftAt(shifts, _index)};

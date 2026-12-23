@@ -57,3 +57,18 @@ export async function readPdfOutline(doc: PdfDestinations & Pick<PDFDocumentProx
   }
   return navigable(entries)
 }
+
+/** The pages each entry covers, up to the next entry that isn't inside it, by entry id. */
+export function outlineLengths(entries: PdfOutlineEntry[], total: number) {
+  const lengths = new Map<string, number>()
+  const start = (entry: PdfOutlineEntry): number | undefined => entry.page ?? entry.children.map(start).find((page) => page !== undefined)
+  const measure = (list: PdfOutlineEntry[], end: number) => list.forEach((entry, i) => {
+    const from = start(entry)
+    const next = from === undefined ? undefined : list.slice(i + 1).map(start).find((page) => page !== undefined && page > from)
+    const until = Math.min(next ?? end, end)
+    if (from !== undefined) lengths.set(entry.id, Math.max(0, until - from))
+    measure(entry.children, until)
+  })
+  measure(entries, total + 1)
+  return lengths
+}

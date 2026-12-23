@@ -4,6 +4,8 @@ import { useMay } from '../access'
 import { BookArt } from '../components/BookArt'
 import { ContentsList } from '../components/ContentsList'
 import { coverDate } from '../bookDates'
+import { pageLabels } from '../reader/printedPages'
+import { placeBook } from '../reader/readingPlace'
 import { creditRows } from './credits'
 import styles from './pages.module.css'
 import { AddTo } from '../components/AddTo'
@@ -186,7 +188,8 @@ export function BookDetailPage({ book: original, back, actions, localActions, no
     <BookDiary book={book.id} revision={diary} />
     {!!book.contents?.length && <section className={styles.detailContents} aria-labelledby="book-contents">
       <h2 id="book-contents" className={`t-eyebrow ${styles.tertiary}`}>Contents</h2>
-      <ContentsList chapters={book.contents}
+      <ContentsList chapters={book.contents} book={placeBook(book)}
+        printed={(page) => pageLabels(book.pageLabels, book.pageCount)[page - 1]}
         render={(chapter) => book.readingUnavailable ? chapter.title
           : <a href={readerHref(book.id, { chapter, order })}>{chapter.title}</a>} />
     </section>}

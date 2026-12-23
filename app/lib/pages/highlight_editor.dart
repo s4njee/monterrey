@@ -59,6 +59,22 @@ Future<String?> editPageNote(
   return result == null ? null : (result.deleted ? '' : result.note);
 }
 
+/// Names a bookmark; '' takes the name away, and null is a cancel.
+Future<String?> editBookmarkName(
+  BuildContext context, {
+  required String location,
+  required String name,
+}) async => (await showDialog<_EditResult>(
+  context: context,
+  builder: (_) => _MarkEditor(
+    title: 'Name bookmark',
+    anchor: location,
+    note: name,
+    requiresNote: false,
+    name: true,
+  ),
+))?.note;
+
 typedef _EditResult = ({String note, String? color, bool deleted});
 
 class _MarkEditor extends StatefulWidget {
@@ -70,12 +86,16 @@ class _MarkEditor extends StatefulWidget {
     this.color,
     this.deleteLabel,
     this.deleteWarning,
+    this.name = false,
   });
 
   final String title;
   final String anchor;
   final String note;
   final bool requiresNote;
+
+  /// A bookmark's name, on one line, rather than a note.
+  final bool name;
   final String? color;
   final String? deleteLabel;
   final String? deleteWarning;
@@ -135,12 +155,15 @@ class _MarkEditorState extends State<_MarkEditor> {
           ),
           const SizedBox(height: 12),
           TextField(
-            autofocus: widget.note.isEmpty && widget.requiresNote,
+            autofocus:
+                widget.name || widget.note.isEmpty && widget.requiresNote,
             controller: _note,
-            decoration: const InputDecoration(labelText: 'Note'),
-            minLines: 2,
-            maxLines: 5,
-            maxLength: 3500,
+            decoration: InputDecoration(
+              labelText: widget.name ? 'Name' : 'Note',
+            ),
+            minLines: widget.name ? 1 : 2,
+            maxLines: widget.name ? 1 : 5,
+            maxLength: widget.name ? 200 : 4000,
             onChanged: (_) => setState(() {}),
           ),
           if (_color != null) ...[

@@ -38,6 +38,7 @@ class IosPageScript {
           PageFiles.styles,
           PageFiles.flowingStyles,
           PageFiles.printedPage,
+          PageFiles.screenSpan,
           PageFiles.tapZones,
         ])
           asset: await assets.loadString(asset, cache: false),
