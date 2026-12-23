@@ -168,6 +168,8 @@ export type ServerAccount = {
 export type ServerStatus = {
   state: 'signed-out' | 'connecting' | 'online' | 'offline' | 'expired'
   account: ServerAccount | null
+  /** The other accounts signed in to (B12.5), the last one used first. */
+  others: { key: string; label: string; name: string; username: string; pending: number }[]
   lastSyncedAt: number
   pending: number
   books: number
@@ -182,6 +184,8 @@ export const discoverServers = () => api<{ servers: FoundServer[]; error: string
 export const signIn = (body: { address: string; away?: string; name?: string; username: string; password: string }) =>
   api<ServerStatus>('POST', '/api/local/server/sign-in', body)
 export const signOut = () => api<ServerStatus>('POST', '/api/local/server/sign-out')
+/** Uses another of the accounts signed in to. */
+export const switchServer = (key: string) => api<ServerStatus>('POST', '/api/local/server/switch', { key })
 export const syncNow = () => api<ServerStatus>('POST', '/api/local/server/sync')
 /** Changes the account's password; the desktop signs straight back in with the new one. */
 export const changeServerPassword = (current: string, next: string) =>

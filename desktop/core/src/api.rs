@@ -121,7 +121,7 @@ impl Core {
 
     pub fn restore_profile(&self, file: ProfileFile) -> Result<(), String> {
         match file {
-            ProfileFile::Server => self.server.restore_profile(),
+            ProfileFile::Server | ProfileFile::Servers => self.server.restore_profile(file),
             _ => self.store.restore_profile(file),
         }
     }
@@ -476,6 +476,7 @@ impl Core {
             ("GET", ["api", "local", "server", "discover"]) => self.discover(),
             ("POST", ["api", "local", "server", "sign-in"]) => self.sign_in(body()),
             ("POST", ["api", "local", "server", "sign-out"]) => self.sign_out(),
+            ("POST", ["api", "local", "server", "switch"]) => self.switch_server(body()),
             ("POST", ["api", "local", "server", "sync"]) => self.sync_request(),
             ("POST", ["api", "local", "server", "password"]) => self.change_password(body()),
             ("PUT", ["api", "local", "server", "addresses"]) => self.set_addresses(body()),
@@ -846,7 +847,7 @@ impl Core {
         };
         let opened = body["opened"].as_bool().unwrap_or(false);
         let at = body["updatedAt"].as_i64().filter(|t| *t > 0).unwrap_or_else(now_ms);
-        let st = match self.store.set_status(&b.id, status, opened, at, !self.server.on_server(&b.id)) {
+        let st = match self.store.set_status(&b.id, status, opened, at, !self.server.syncs(&b.id)) {
             Ok(st) => st,
             Err(error) => return Response::error(507, &error),
         };
@@ -890,7 +891,7 @@ impl Core {
                 device_name: String::new(),
             },
             // The server dates its own books' readings, and they come with its changes.
-            !self.server.on_server(&b.id),
+            !self.server.syncs(&b.id),
         ) {
             Ok(saved) => saved,
             Err(error) => return Response::error(507, &error),

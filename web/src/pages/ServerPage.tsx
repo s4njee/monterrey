@@ -1,6 +1,6 @@
 // Monterrey Desktop's Server page (desktop D2, PAR-2, PAR-3): find and sign in to a
 // Monterrey server, see whether it's syncing, sync now and sign out, change the password,
-// sign the account's other devices out, set an away address, and manage the download
+// sign the account's other devices out, use several servers in turn, set an away address, and manage the download
 // queue and the space downloads take. The desktop core does the work
 // (desktop/core/src/server.rs); this page only shows it.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
@@ -8,7 +8,7 @@ import { ApiError, type Device } from '../api'
 import {
   cancelDownload, changeServerPassword, discoverServers, libraryChanged, pauseDownload, removeFinished,
   renameDevice, resumeDownload, serverDevices, serverDownloads, serverStatus, setServerAddresses, setStorageLimit, signIn,
-  signOut, signOutDevice, syncNow, type DownloadProgress, type DownloadQueue, type FoundServer, type ServerStatus,
+  signOut, signOutDevice, switchServer, syncNow, type DownloadProgress, type DownloadQueue, type FoundServer, type ServerStatus,
 } from '../platform'
 import { DevicesTable } from './DevicesTable'
 import { PasswordForm } from './PasswordForm'
@@ -33,10 +33,18 @@ function ago(ms: number, now = Date.now()) {
 export function ServerPage({ back, onChange }: { back: string; onChange?: (status: ServerStatus) => void }) {
   const [status, setStatus] = useState<ServerStatus>()
   const [error, setError] = useState('')
+  const [adding, setAdding] = useState(false)
 
   function update(next: ServerStatus) {
     setStatus(next)
     onChange?.(next)
+  }
+
+  function signedIn(next: ServerStatus) {
+    setError('')
+    setAdding(false)
+    update(next)
+    libraryChanged()
   }
 
   useEffect(() => {
@@ -66,13 +74,76 @@ export function ServerPage({ back, onChange }: { back: string; onChange?: (statu
       {error && <p className={styles.error} role="alert">{error}</p>}
       {!status ? <p className={styles.shelfStatus} role="status">Loading…</p>
         : status.state === 'signed-out' || status.state === 'expired'
-          ? <Connect status={status} onSignedIn={(s) => { setError(''); update(s); libraryChanged() }} />
-          : <Account status={status} onChange={update} onSignedOut={setError} />}
+          ? <Connect key={accountKey(status)} status={status} onSignedIn={signedIn} />
+          : adding ? <Connect status={status} onSignedIn={signedIn} onCancel={() => setAdding(false)} />
+          : <Account key={accountKey(status)} status={status} onChange={update} onSignedOut={setError} />}
+      {status && !adding && <Servers status={status} onChange={(s) => { setError(''); update(s); libraryChanged() }}
+        onAdd={() => { setError(''); setAdding(true) }} />}
     </section>
   </>
 }
 
-function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s: ServerStatus) => void }) {
+const accountKey = ({ account }: ServerStatus) => account ? `${account.username}@${account.address}` : ''
+
+/** The other servers signed in to (B12.5). Each keeps its own books, downloads and unsent changes. */
+function Servers({ status, onChange, onAdd }: {
+  status: ServerStatus
+  onChange: (s: ServerStatus) => void
+  onAdd: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [sure, setSure] = useState(false)
+  if (!status.account) return null
+
+  async function run(action: () => Promise<ServerStatus>) {
+    setBusy(true)
+    setError('')
+    try {
+      onChange(await action())
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <section className={styles.serverSection} aria-labelledby="server-others">
+    <h3 id="server-others" className="t-section-title">Other servers</h3>
+    <p className={`t-caption ${styles.tertiary}`}>
+      Cafe shows one server’s library at a time. Each keeps its own downloads and shelves, and what you read
+      from its downloads is sent to it.
+    </p>
+    {status.others.length > 0 && <ul className={styles.downloadQueue}>
+      {status.others.map((o) => <li key={o.key}>
+        <div>
+          <span className="t-body">{o.name}</span>
+          <span className={`t-caption ${styles.tertiary}`}>
+            {o.label === o.name ? '' : `${o.label} · `}{o.username}{o.pending ? ` · ${o.pending} waiting to sync` : ''}
+          </span>
+        </div>
+        <button type="button" className={styles.secondaryButton} disabled={busy} aria-label={`Use ${o.name}`}
+          onClick={() => { void run(() => switchServer(o.key)) }}>Use</button>
+      </li>)}
+    </ul>}
+    {error && <p className={styles.error} role="alert">{error}</p>}
+    <div className={styles.serverActions}>
+      {status.state === 'expired'
+        ? <button type="button" className={styles.secondaryButton} disabled={busy}
+          onClick={() => { if (status.pending > 0 && !sure) setSure(true); else void run(signOut) }}>
+          {sure ? `Forget it and lose ${status.pending} unsent ${status.pending === 1 ? 'change' : 'changes'}`
+            : `Forget ${status.account.name}`}</button>
+        : <button type="button" className={styles.secondaryButton} disabled={busy} onClick={onAdd}>Add a server…</button>}
+    </div>
+  </section>
+}
+
+function Connect({ status, onSignedIn, onCancel }: {
+  status: ServerStatus
+  onSignedIn: (s: ServerStatus) => void
+  /** Adding a server beside the one in use. */
+  onCancel?: () => void
+}) {
   const again = status.state === 'expired' ? status.account : null
   const [found, setFound] = useState<FoundServer[]>([])
   const [browseError, setBrowseError] = useState('')
@@ -157,6 +228,7 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
     </label>
     {error && <p className={styles.error} role="alert">{error}</p>}
     <button className={styles.primary} disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    {onCancel && <button type="button" className={styles.secondaryButton} disabled={busy} onClick={onCancel}>Cancel</button>}
     <p className={`t-caption ${styles.tertiary}`}>
       The sign-in is kept in your system keychain. Books on this computer stay private: only books the server also has are synced.
     </p>

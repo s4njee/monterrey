@@ -23,6 +23,8 @@ pub enum ProfileFile {
     Reading,
     #[serde(rename = "server.json")]
     Server,
+    #[serde(rename = "servers.json")]
+    Servers,
     #[serde(rename = "windows.json")]
     Windows,
 }
@@ -33,6 +35,7 @@ impl ProfileFile {
             Self::Library => "library.json",
             Self::Reading => "state.json",
             Self::Server => "server.json",
+            Self::Servers => "servers.json",
             Self::Windows => "windows.json",
         }
     }

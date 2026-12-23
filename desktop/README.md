@@ -58,9 +58,10 @@ Desktop-only endpoints are under `/api/local/`.
 | `POST /api/local/library/backup`, `/restore`, `/reveal` | Opens the native save or open dialog, or shows the book in the file manager |
 | `GET /api/local/server` | Server account, connection state, last sync, changes waiting |
 | `GET /api/local/server/discover` | Servers found on the network (mDNS) |
-| `POST /api/local/server/sign-in` `{address, away?, name?, username, password}` | Signs in with the device flow, trying home then away; the token goes to the keychain |
+| `POST /api/local/server/sign-in` `{address, away?, name?, username, password}` | Signs in with the device flow, trying home then away; the token goes to the keychain. Another server already signed in to is kept for later |
 | `PUT /api/local/server/addresses` `{away}` | Sets or clears the away address (Tailscale, a tunnel), then picks whichever answers `/healthz` first |
-| `POST /api/local/server/sign-out` | Revokes the token and forgets the server's books (downloads stay) |
+| `POST /api/local/server/switch` `{key}` | Uses another of the accounts signed in to (`others` in the status). Each keeps its books, shelves, downloads and unsent changes |
+| `POST /api/local/server/sign-out` | Revokes the token and forgets the server's books (downloads stay), then goes on with the server used before, if any |
 | `POST /api/local/server/sync` | Syncs now |
 | `POST /api/local/server/password` `{current, new}` | Changes the account's password, then signs this computer back in (the server signs out every device) |
 | `GET /api/local/server/devices`, `PATCH` and `DELETE .../devices/{id}` | The account's devices and browsers; renames one, or signs another one out |
@@ -74,7 +75,8 @@ Desktop-only endpoints are under `/api/local/`.
 
 Data lives in the app data folder (`~/.local/share/dev.monterrey.desktop/` on Linux):
 `library.json`, `state.json`, `covers/`, and for a server `server.json` (account without the
-token, the server's book list, the sync queue) and `downloads/`. The token is in the system
+token, the server's book list, the sync queue), `servers.json` (the same for the other servers
+signed in to) and `downloads/`. The token is in the system
 keychain (Secret Service on Linux, so GNOME Keyring or KWallet). Extracted CBR pages and scaled comic pages are in the
 cache folder (`~/.cache/dev.monterrey.desktop/`).
 

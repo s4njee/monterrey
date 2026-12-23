@@ -163,6 +163,36 @@ struct ServerFile {
     /// Most space downloads may take, in bytes; 0 for no limit.
     #[serde(default, skip_serializing_if = "is_zero")]
     storage_limit: u64,
+    /// The account's saved filters, shelves and goals while another is in use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    items: Vec<UserItem>,
+}
+
+impl ServerFile {
+    fn key(&self) -> Option<String> {
+        self.account.as_ref().map(Account::key)
+    }
+
+    /// Adds the changes that are news to the outbox. Returns whether any was.
+    fn queue_changes(&mut self, changes: &[Change]) -> bool {
+        let mut news = false;
+        for change in changes {
+            if !self.outbox.iter().any(|old| old.same_key(change) && old.updated_at >= change.updated_at) {
+                self.outbox.retain(|old| !old.same_key(change));
+                self.outbox.push(change.clone());
+                news = true;
+            }
+        }
+        news
+    }
+}
+
+/// The accounts signed in to but not in use (B12.5), the last one used first. Each keeps
+/// its books, queue and unsent changes until it's in use again.
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Others {
+    #[serde(default)]
+    accounts: Vec<ServerFile>,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -240,6 +270,10 @@ pub struct Server {
     profile: Arc<Profile>,
     downloads: PathBuf,
     file: Mutex<ServerFile>,
+    /// Locked after `file` when both are needed.
+    others: Mutex<Others>,
+    /// Tokens by account, for a keychain that doesn't keep them.
+    tokens: Mutex<HashMap<String, String>>,
     live: Mutex<Live>,
     wake: Condvar,
     downloads_wake: Condvar,
@@ -300,6 +334,9 @@ fn local_write(error: String) -> Error {
 impl Server {
     pub fn open(profile: Arc<Profile>, secrets: Arc<dyn Secrets>) -> Self {
         let file: ServerFile = profile.load(ProfileFile::Server);
+        let mut others: Others = profile.load(ProfileFile::Servers);
+        // An interrupted switch leaves the account in use here too; server.json is newer.
+        others.accounts.retain(|o| o.account.is_some() && o.key() != file.key());
         let token = file.account.as_ref().and_then(|a| secrets.get(&a.key()));
         let expired = file.account.is_some() && token.is_none();
         Self {
@@ -307,6 +344,8 @@ impl Server {
             downloads: profile.dir().join("downloads"),
             profile,
             file: Mutex::new(file),
+            others: Mutex::new(others),
+            tokens: Mutex::default(),
             live: Mutex::new(Live { token, expired, ..Live::default() }),
             wake: Condvar::new(),
             downloads_wake: Condvar::new(),
@@ -337,8 +376,31 @@ impl Server {
         Ok(out)
     }
 
-    pub fn restore_profile(&self) -> Result<(), String> {
-        self.profile.restore::<ServerFile>(ProfileFile::Server)
+    pub fn restore_profile(&self, file: ProfileFile) -> Result<(), String> {
+        match file {
+            ProfileFile::Servers => self.profile.restore::<Others>(file),
+            _ => self.profile.restore::<ServerFile>(ProfileFile::Server),
+        }
+    }
+
+    fn update_others<R>(&self, f: impl FnOnce(&mut Vec<ServerFile>) -> R) -> Result<R, String> {
+        let mut others = lock(&self.others);
+        let mut next = others.clone();
+        let out = f(&mut next.accounts);
+        if !(others.accounts.is_empty() && next.accounts.is_empty()) {
+            self.profile.save(ProfileFile::Servers, &next)?;
+        }
+        *others = next;
+        Ok(out)
+    }
+
+    fn token(&self, account: &Account) -> Option<String> {
+        self.secrets.get(&account.key()).or_else(|| lock(&self.tokens).get(&account.key()).cloned())
+    }
+
+    fn forget_secret(&self, account: &Account) {
+        self.secrets.delete(&account.key());
+        lock(&self.tokens).remove(&account.key());
     }
 
     pub fn account(&self) -> Option<Account> {
@@ -414,8 +476,21 @@ impl Server {
         lock(&self.file).books.clone()
     }
 
+    /// The books of every account signed in to.
     pub(crate) fn remote_ids(&self) -> HashSet<String> {
-        lock(&self.file).books.keys().cloned().collect()
+        let file = lock(&self.file);
+        let others = lock(&self.others);
+        std::iter::once(&*file).chain(&others.accounts).flat_map(|f| f.books.keys().cloned()).collect()
+    }
+
+    /// Whether changes to a book go to a server: the one in use, or another signed in to.
+    pub(crate) fn syncs(&self, id: &str) -> bool {
+        self.on_server(id) || self.on_another(id)
+    }
+
+    /// Whether a book is only on a server that isn't in use.
+    fn on_another(&self, id: &str) -> bool {
+        !self.on_server(id) && lock(&self.others).accounts.iter().any(|o| o.books.contains_key(id))
     }
 
     pub fn on_server(&self, id: &str) -> bool {
@@ -465,24 +540,34 @@ impl Server {
         self.enqueue_all(vec![change])
     }
 
-    pub(crate) fn enqueue_all(&self, mut changes: Vec<Change>) -> Result<(), String> {
+    pub(crate) fn enqueue_all(&self, changes: Vec<Change>) -> Result<(), String> {
         let mut file = lock(&self.file);
-        changes.retain(|change| {
-            file.books.contains_key(&change.book_id)
-                && !file.outbox.iter().any(|old| old.same_key(change) && old.updated_at >= change.updated_at)
-        });
-        if file.account.is_none() || changes.is_empty() {
+        if file.account.is_none() {
             return Ok(());
         }
+        let (here, elsewhere): (Vec<Change>, Vec<Change>) =
+            changes.into_iter().partition(|change| file.books.contains_key(&change.book_id));
         let mut next = file.clone();
-        for change in changes {
-            next.outbox.retain(|old| !old.same_key(&change));
-            next.outbox.push(change);
+        let news = next.queue_changes(&here);
+        if news {
+            self.profile.save(ProfileFile::Server, &next)?;
+            *file = next;
         }
-        self.profile.save(ProfileFile::Server, &next)?;
-        *file = next;
         drop(file);
-        self.wake(false);
+        // A download from another of the accounts can be read while this one is in use.
+        let theirs = elsewhere.iter().any(|change| self.on_another(&change.book_id));
+        if theirs {
+            self.update_others(|others| {
+                for other in others {
+                    let changes: Vec<Change> =
+                        elsewhere.iter().filter(|c| other.books.contains_key(&c.book_id)).cloned().collect();
+                    other.queue_changes(&changes);
+                }
+            })?;
+        }
+        if news || theirs {
+            self.wake(false);
+        }
         Ok(())
     }
 
@@ -597,6 +682,10 @@ impl Server {
         let active = file.account.as_ref().map(|a| live.active.clone().unwrap_or_else(|| a.url.clone()));
         json!({
             "state": state,
+            "others": lock(&self.others).accounts.iter().filter_map(|o| o.account.as_ref().map(|a| json!({
+                "key": a.key(), "label": address_label(&a.url), "name": a.name, "username": a.username,
+                "pending": o.outbox.len(),
+            }))).collect::<Vec<_>>(),
             "account": file.account.as_ref().map(|a| json!({
                 "address": a.url, "label": address_label(&a.url), "name": a.name,
                 "username": a.username, "deviceName": a.device_name,
@@ -766,6 +855,12 @@ impl Core {
             return Err(BLOCKED.into());
         }
         let _one = lock(&self.server.sync_lock);
+        let result = self.sync_in_use(flush);
+        self.push_others();
+        result
+    }
+
+    fn sync_in_use(&self, flush: bool) -> Result<(), String> {
         self.server.choose_address(false);
         let Some(client) = self.server.client() else { return Ok(()) };
         let result = self.sync_with(&client, flush);
@@ -972,6 +1067,48 @@ impl Core {
         Ok(())
     }
 
+    /// Sends what the accounts not in use still have to send. One that can't be reached
+    /// keeps it for the next time.
+    fn push_others(&self) {
+        let waiting: Vec<ServerFile> =
+            lock(&self.server.others).accounts.iter().filter(|o| !o.outbox.is_empty()).cloned().collect();
+        for other in waiting {
+            let Some(account) = &other.account else { continue };
+            let Some(token) = self.server.token(account) else { continue };
+            let addresses: Vec<String> = std::iter::once(account.url.clone()).chain(account.away_url.clone()).collect();
+            let due: Vec<&Change> = other.outbox.iter().filter(|c| c.retry_at <= now_ms()).collect();
+            if due.is_empty() {
+                continue;
+            }
+            let Some(address) = first_healthy(&addresses) else { continue };
+            let client = Client::new(&address, Some(token));
+            let (mut sent, mut refused) = (Vec::new(), Vec::new());
+            for change in due {
+                let (method, path, body) = request_for(change, account.device_id);
+                match client.json(method, &path, Some(&body)) {
+                    Ok(_) | Err(Error::Status(404, _)) => {
+                        if change.kind == "session" {
+                            let count = |key: &str| change.value[key].as_i64().unwrap_or(0);
+                            let _ = self.store.session_sent(&change.id, count("seconds"), count("pages"));
+                        }
+                        sent.push(change);
+                    }
+                    Err(Error::Status(s, _)) if s != 401 && s < 500 && s != 429 => refused.push(change),
+                    Err(_) => break,
+                }
+            }
+            let same = |a: &Change, b: &Change| a.same_key(b) && a.updated_at == b.updated_at;
+            let _ = self.server.update_others(|others| {
+                let Some(o) = others.iter_mut().find(|o| o.key() == other.key()) else { return };
+                o.outbox.retain(|q| !sent.iter().any(|c| same(c, q)));
+                for q in o.outbox.iter_mut().filter(|q| refused.iter().any(|c| same(c, q))) {
+                    q.attempts += 1;
+                    q.retry_at = now_ms() + retry_delay(q.attempts);
+                }
+            });
+        }
+    }
+
     /// Applies the server's change feed. Returns whether anything changed here.
     fn pull(&self, c: &Client) -> Result<bool, Error> {
         let (kept, known, marks) = {
@@ -1106,11 +1243,9 @@ impl Core {
             theirs.iter().map(|i| ((i.kind.clone(), i.id.clone()), i.updated_at)).collect();
         let changed = self.store.put_items(theirs).map_err(local_write)?;
         for item in self.store.items() {
-            let mine = item.value["query"].as_str().map(crate::util::query_pairs).unwrap_or_default();
             let key = (format!("{}/{}", item.kind, item.id), item.updated_at);
             if known.get(&(item.kind.clone(), item.id.clone())).is_some_and(|at| *at >= item.updated_at)
-                || mine.contains_key("folder")
-                || mine.contains_key("source")
+                || item.only_here()
                 || lock(&self.server.live).refused.contains(&key)
             {
                 continue;
@@ -1212,7 +1347,7 @@ impl Core {
 
     fn forget_token(&self) {
         if let Some(a) = self.server.account() {
-            self.server.secrets.delete(&a.key());
+            self.server.forget_secret(&a);
         }
         lock(&self.server.live).token = None;
     }
@@ -1220,9 +1355,7 @@ impl Core {
     // --- endpoints (/api/local/server/...) -----------------------------------------
 
     pub(crate) fn server_status(&self) -> Response {
-        let downloads = self.server.downloads_dir();
-        let downloaded = self.store.books().iter().filter(|b| b.folder.as_deref() == Some(downloads)).count();
-        Response::json(&self.server.status(downloaded)).no_store()
+        Response::json(&self.server.status(self.downloaded_books().len())).no_store()
     }
 
     pub(crate) fn discover(&self) -> Response {
@@ -1296,30 +1429,33 @@ impl Core {
             device_name: device,
             away_url: away,
         };
-        // Another server or user: start afresh. The same account keeps its queue.
+        // Another server or user: the account in use is kept for later. One signed in to
+        // before keeps its queue.
         let _sync = lock(&self.server.sync_lock);
-        let previous_queue: Vec<String> = lock(&self.server.file).queue.iter().map(|q| q.id.clone()).collect();
+        let same = |a: &Account| a.url == account.url && a.user_id == account.user_id;
         let previous = self.server.account();
-        let same = previous.as_ref().is_some_and(|p| p.url == account.url && p.user_id == account.user_id);
-        if let Err(error) = self.server.update(|f| {
-            if !same {
-                *f = ServerFile::default();
-            }
-            f.account = Some(account.clone());
-            f.library_at = 0;
-        }) {
+        let changed = if previous.as_ref().is_some_and(same) {
+            self.server.update(|f| {
+                f.account = Some(account.clone());
+                f.library_at = 0;
+            })
+        } else {
+            let known = lock(&self.server.others)
+                .accounts
+                .iter()
+                .find(|o| o.account.as_ref().is_some_and(same))
+                .cloned()
+                .unwrap_or_default();
+            self.use_account(ServerFile { account: Some(account.clone()), library_at: 0, ..known }, true)
+        };
+        if let Err(error) = changed {
             let _ = Client::new(&used, Some(token)).json("POST", "/api/auth/logout", None);
             return Response::error(507, &error);
         }
-        if !same {
-            self.store.cache.keep_remote(HashSet::new());
-            for id in previous_queue {
-                let _ = fs::remove_file(self.part_path(&id));
-            }
+        if let Some(p) = previous.filter(same) {
+            self.server.forget_secret(&p);
         }
-        if let Some(p) = &previous {
-            self.server.secrets.delete(&p.key());
-        }
+        lock(&self.server.tokens).insert(account.key(), token.clone());
         let keychain = self.server.secrets.set(&account.key(), &token);
         {
             let mut live = lock(&self.server.live);
@@ -1342,24 +1478,74 @@ impl Core {
         self.server_status()
     }
 
+    /// Puts `next` in use: another account, or none. `keep` leaves the last one signed in,
+    /// with its books, queue and unsent changes. The caller holds the sync lock.
+    fn use_account(&self, mut next: ServerFile, keep: bool) -> Result<(), String> {
+        let last = lock(&self.server.file).clone();
+        let key = next.key();
+        let items = std::mem::take(&mut next.items);
+        // The filters and shelves of one account aren't the other's. Those made before the
+        // first sign-in go to that account.
+        let swap = last.account.is_some() && key.is_some();
+        if keep && last.account.is_some() {
+            let kept = self.store.items().into_iter().filter(|item| !item.only_here()).collect();
+            let last = ServerFile { items: kept, ..last };
+            self.server.update_others(|others| others.insert(0, last))?;
+        }
+        self.server.update(|f| *f = next)?;
+        // If this isn't saved, the account is in both files, which the next start puts right.
+        let _ = self.server.update_others(|others| others.retain(|o| o.key() != key));
+        if swap {
+            self.store.swap_items(items)?;
+        }
+        for t in lock(&self.server.transfers).values() {
+            lock(t).cancelled = true;
+        }
+        self.store.cache.keep_remote(self.server.remote_ids());
+        Ok(())
+    }
+
+    /// Starts syncing with the account just put in use.
+    fn go_live(&self) {
+        let token = self.server.account().and_then(|a| self.server.token(&a));
+        let expired = token.is_none() && self.server.account().is_some();
+        *lock(&self.server.live) = Live { token, expired, ..Live::default() };
+        self.server.wake(true);
+        self.server.wake_downloads();
+        self.server.notify();
+    }
+
+    /// Uses another of the accounts signed in to (B12.5).
+    pub(crate) fn switch_server(&self, body: Value) -> Response {
+        let _sync = lock(&self.server.sync_lock);
+        let next =
+            lock(&self.server.others).accounts.iter().find(|o| o.key().as_deref() == body["key"].as_str()).cloned();
+        let Some(next) = next else { return Response::error(404, "You aren't signed in to that server.") };
+        if let Err(error) = self.use_account(next, true) {
+            return Response::error(507, &error);
+        }
+        self.go_live();
+        self.server_status()
+    }
+
+    /// Signs out of the server in use, and goes on with the one used before it, if any.
     pub(crate) fn sign_out(&self) -> Response {
         let _sync = lock(&self.server.sync_lock);
         let previous = self.server.account();
         let client = self.server.client();
         self.discard_queue();
-        if let Err(error) = self.server.update(|f| *f = ServerFile::default()) {
+        let next = lock(&self.server.others).accounts.first().cloned().unwrap_or_default();
+        if let Err(error) = self.use_account(next, false) {
             return Response::error(507, &error);
         }
-        self.store.cache.keep_remote(HashSet::new());
         if let Some(a) = previous {
-            self.server.secrets.delete(&a.key());
+            self.server.forget_secret(&a);
         }
-        *lock(&self.server.live) = Live::default();
+        self.go_live();
         if let Some(c) = client {
             // Revoke the token on the server when it's reachable (best effort).
             let _ = c.json("POST", "/api/auth/logout", None);
         }
-        self.server.notify();
         self.server_status()
     }
 
@@ -1797,10 +1983,15 @@ impl Core {
         .no_store()
     }
 
-    /// Books downloaded from the server, in the managed downloads folder.
+    /// Books downloaded from the server in use, in the managed downloads folder. Those of
+    /// other accounts are left to them.
     fn downloaded_books(&self) -> Vec<Book> {
         let canonical = self.server.downloads_canonical();
-        self.store.books().into_iter().filter(|b| self.server.is_download(b, &canonical)).collect()
+        let mut books = self.store.books();
+        books.retain(|b| {
+            self.server.is_download(b, &canonical) && !self.server.on_another(b.server_id.as_deref().unwrap_or(&b.id))
+        });
+        books
     }
 
     /// Deletes a downloaded copy; the book stays listed from the server, with its state.

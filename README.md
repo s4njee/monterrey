@@ -248,8 +248,8 @@ files, adds readers, resets passwords and signs out devices.
 ### 3. Read everywhere
 
 - **In a browser:** you're already there. **Install and read offline**, under **Account** (or
-  **Admin**), says how to install Cafe as an app of its own, and **Keep for offline** on a book's page stores it in the browser.
-  Both need https, or a browser on the server's own computer
+  **Admin**), says how to install Cafe as an app of its own, and **Keep for offline** on a book's
+  page stores it in the browser. Both need https, or a browser on the server's own computer
   ([deploy.md](deploy.md#installing-from-the-browser-and-reading-offline)).
 - **On a phone or tablet:** build the app with Flutter ([app/README.md](app/README.md)). It finds
   your server on your home network, so you only need to sign in.
