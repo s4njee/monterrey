@@ -782,7 +782,10 @@ The app has this page and exports every book's notes as Markdown in a zip.
   not on a device.
 
 **B7.2 — Longer notes (P2, S)** · was SRV-17
-- [ ] Notes keep line breaks, bold, italics, lists and links, shown the same on every client.
+- [x] Notes keep line breaks, bold, italics, lists and links, shown the same on every client.
+  *23 December 2026:* they are written as Markdown, with buttons beside the note, so exports have them
+  too. The web, the desktop and the app follow `design/note-text.json`. Tried in Chromium, and in the
+  app's widget tests.
 
 **B7.3 — Highlights your way (P2, M)** · New
 - [ ] Name the colours ("Definition", "Disagree") and add an underline style.

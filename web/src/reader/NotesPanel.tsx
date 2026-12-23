@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { Chapter } from '../api'
 import { desktop, saveNotesMarkdown } from '../platform'
 import { colorNames, groupNotes, notesMarkdown, type NoteRecord } from './notes'
+import { NoteText } from '../components/NoteText'
 import { radioKeys } from './radioKeys'
 import styles from './reader.module.css'
 
@@ -69,7 +70,7 @@ export function NotesPanel({ records, chapters, pageCount, title, authors, go, e
       <ul className={styles.notesList}>
         {notes.map((n) => <li key={n.record.id} data-tint={n.color}>
           <blockquote>{n.quote || 'Selected passage'}</blockquote>
-          {n.note && <p>{n.note}</p>}
+          {n.note && <NoteText note={n.note} />}
           <p className={styles.noteMeta}>Page {n.position} · {new Date(n.record.updatedAt).toLocaleDateString()}</p>
           <button type="button" className={styles.control} onClick={() => go(n.record)}>Go to passage</button>
           <button type="button" className={styles.control} onClick={() => edit(n.record)}>Edit</button>

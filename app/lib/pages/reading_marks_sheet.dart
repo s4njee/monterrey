@@ -11,6 +11,7 @@ import '../reader/reading_place.dart';
 import '../theme/paper_theme.dart';
 import '../ui/bookmark_picture.dart';
 import '../ui/highlight_style.dart';
+import '../ui/note_text.dart';
 import '../ui/quote_drag.dart';
 import 'common.dart';
 import 'highlight_editor.dart';
@@ -523,11 +524,7 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
         for (final mark in pages)
           ListTile(
             leading: const Icon(Icons.sticky_note_2_outlined),
-            title: Text(
-              mark.note,
-              maxLines: 5,
-              overflow: TextOverflow.ellipsis,
-            ),
+            title: NoteText(mark.note),
             subtitle: Text(markLocationLabel(_book, mark.locator)),
             onTap: _busy ? null : () => widget.onOpen(mark.locator),
             trailing: IconButton(
@@ -565,11 +562,13 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
           noteOnly ? Icons.sticky_note_2_outlined : Icons.format_quote,
         ),
       ),
-      title: Text(
-        noteOnly ? entry.note : '“${entry.quote}”',
-        maxLines: 5,
-        overflow: TextOverflow.ellipsis,
-      ),
+      title: noteOnly
+          ? NoteText(entry.note)
+          : Text(
+              '“${entry.quote}”',
+              maxLines: 5,
+              overflow: TextOverflow.ellipsis,
+            ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

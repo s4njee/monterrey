@@ -7,6 +7,7 @@ import { markPlace } from '../reader/marks'
 import { colorNames, filterNotes, notesFiles, type NotesBook } from '../reader/notes'
 import { radioKeys } from '../reader/radioKeys'
 import { zipFiles } from '../zip'
+import { NoteText } from '../components/NoteText'
 import { Link } from '../components/Link'
 import styles from './notes.module.css'
 import pages from './pages.module.css'
@@ -104,7 +105,7 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
             <ul className={styles.list}>
               {notes.map((n) => <li key={n.record.id} data-tint={n.color}>
                 <Link href={openHref(b, n.position, n.record.value.locator as ReadingLocator)}><blockquote>{n.quote}</blockquote></Link>
-                {n.note && <p className={styles.note}>{n.note}</p>}
+                {n.note && <NoteText note={n.note} />}
                 <p className="t-caption">{n.position ? `Page ${n.position} · ` : ''}{new Date(n.record.updatedAt).toLocaleDateString()}</p>
               </li>)}
             </ul>
@@ -113,8 +114,8 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
             <h3 className="t-eyebrow">Page notes</h3>
             <ul className={styles.list}>
               {pageNotes.map((n) => <li key={n.id}>
-                <Link href={openHref(b, n.locator.locations?.position ?? 0, n.locator)}><p className={styles.note}>{n.note}</p></Link>
-                <p className="t-caption">{markPlace(n.locator, b.contents, b.pageLabels ?? [])} · {new Date(n.updatedAt).toLocaleDateString()}</p>
+                <NoteText note={n.note} />
+                <p className="t-caption"><Link href={openHref(b, n.locator.locations?.position ?? 0, n.locator)}>{markPlace(n.locator, b.contents, b.pageLabels ?? [])}</Link> · {new Date(n.updatedAt).toLocaleDateString()}</p>
               </li>)}
             </ul>
           </div>}

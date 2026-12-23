@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ReadingLocator } from '../api'
+import { NoteField, NoteText } from '../components/NoteText'
 import type { Mark, MarkKind } from './marks'
 import type { MarksState } from './useMarks'
 import styles from './reader.module.css'
@@ -54,12 +55,11 @@ export function MarksPanel({ marks, notes, afterJump }: { marks: ReaderMarks; no
         setNotice(note ? 'Page note saved.' : 'Bookmark named.')
       })
     }}>
-      <label>{note ? 'Page note' : 'Name'}
-        {note ? <textarea rows={4} maxLength={4000} autoFocus value={edit.text}
-          onChange={(event) => setEditing({ ...edit, text: event.target.value })} />
-          : <input type="text" maxLength={200} autoFocus value={edit.text}
-            onChange={(event) => setEditing({ ...edit, text: event.target.value })} />}
-      </label>
+      {note ? <NoteField label="Page note" autoFocus value={edit.text} change={(text) => setEditing({ ...edit, text })} />
+        : <label>Name
+          <input type="text" maxLength={200} autoFocus value={edit.text}
+            onChange={(event) => setEditing({ ...edit, text: event.target.value })} />
+        </label>}
       {edit.locator && <small>{place(edit.locator)}</small>}
       <div className={styles.noticeActions}>
         <button type="submit" className={styles.control} disabled={state.saving || (note && !edit.text.trim())}>Save</button>
@@ -79,7 +79,7 @@ export function MarksPanel({ marks, notes, afterJump }: { marks: ReaderMarks; no
             setLost(false)
             void Promise.resolve(marks.jump(mark.locator)).then((ok) => { if (ok) afterJump?.(); else setLost(true) })
           }}>
-            {mark.note && <span className={styles.markText}>{mark.note}</span>}
+            {mark.note && (kind === 'bookmark' ? <span className={styles.markText}>{mark.note}</span> : <NoteText note={mark.note} links={false} />)}
             <span className={mark.note ? styles.markPlace : undefined}>{place(mark.locator)}</span>
           </button>
           <button type="button" className={styles.control} disabled={busy}

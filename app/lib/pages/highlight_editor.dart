@@ -5,6 +5,7 @@ import '../data/reading_marks.dart';
 import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
+import '../ui/note_text.dart';
 
 Future<Json?> editHighlight(
   BuildContext context, {
@@ -166,6 +167,12 @@ class _MarkEditorState extends State<_MarkEditor> {
             maxLength: widget.name ? 200 : 4000,
             onChanged: (_) => setState(() {}),
           ),
+          if (!widget.name)
+            NoteButtons(
+              controller: _note,
+              maxLength: 4000,
+              changed: () => setState(() {}),
+            ),
           if (_color != null) ...[
             const SizedBox(height: 8),
             Wrap(

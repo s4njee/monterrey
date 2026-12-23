@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { bookNotesMarkdown, notePage, type BookNote, type NoteTarget } from './bookNotesData'
+import { NoteField, NoteText } from '../components/NoteText'
 import { saveNotesMarkdown } from '../platform'
 import type { BookNotesState } from './useBookNotes'
 import styles from './reader.module.css'
@@ -47,7 +48,7 @@ export function BookNotes({ notes, current, total, legacy }: {
         const page = notePage(note.target)
         return <li key={note.id}>
           <button type="button" className={styles.quoteJump} title="Go to note" onClick={() => notes.go(note)}>
-            <span className={styles.noteBody}>{note.body}</span>
+            <NoteText note={note.body} links={false} />
             <small>{page ? `Page ${page}` : 'Go to passage'}</small>
             {note.target.kind === 'text' && <span className={styles.noteExcerpt}>{note.target.text}</span>}
           </button>
@@ -89,10 +90,7 @@ function NoteEditor({ notes, total }: { notes: ReaderNotes; total: number }) {
         onChange={(event) => state.setPageInput(event.currentTarget.value)} />
     </label> : page ? <small>Page {page}</small> : null}
     {draft.target.kind === 'text' && <blockquote>{draft.target.text}</blockquote>}
-    <label>Note
-      <textarea rows={4} maxLength={4000} autoFocus value={draft.body} disabled={state.busy}
-        onChange={(event) => state.setBody(event.currentTarget.value)} />
-    </label>
+    <NoteField label="Note" autoFocus value={draft.body} change={state.setBody} disabled={state.busy} />
     <div className={styles.noticeActions}>
       <button type="submit" className={styles.control} disabled={state.busy || !draft.body.trim() || !validPage}>Save note</button>
       <button type="button" className={styles.control} disabled={state.busy} onClick={state.cancel}>Cancel</button>

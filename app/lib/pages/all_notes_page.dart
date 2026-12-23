@@ -12,6 +12,7 @@ import '../data/session.dart';
 import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
+import '../ui/note_text.dart';
 import '../ui/quote_drag.dart';
 import 'comic_bookmarks_page.dart';
 import 'reader_page.dart';
@@ -338,7 +339,7 @@ class _AllNotesPageState extends State<AllNotesPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (entry.note.isNotEmpty)
-                          Text(
+                          NoteText(
                             entry.note,
                             style: PaperText.body.copyWith(color: c.ink),
                           ),
@@ -355,7 +356,7 @@ class _AllNotesPageState extends State<AllNotesPage> {
                   foregroundColor: c.ink,
                   child: const Icon(Icons.sticky_note_2_outlined),
                 ),
-                title: Text(note.note, maxLines: 5),
+                title: NoteText(note.note),
                 subtitle: Text(
                   book == null
                       ? 'Page note'

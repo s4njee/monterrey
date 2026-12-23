@@ -94,7 +94,6 @@
 .bookNotes p { margin: 8px 4px; }
 .noteCards { list-style: none; margin: 5px 0; padding: 0; }
 .noteCards li { padding: 6px 0; border-block-end: 1px solid var(--color-sheet-border); }
-.noteBody { white-space: pre-wrap; }
 .noteExcerpt { color: var(--color-text-secondary); font-size: .78rem; font-style: italic; }
 .quoteJump .noteExcerpt { -webkit-line-clamp: 3; }
 .noteEditor { display: grid; gap: 7px; padding: 4px; min-inline-size: 0; }

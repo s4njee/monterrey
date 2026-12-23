@@ -12,6 +12,7 @@
 .book { max-inline-size: 760px; margin-block-start: 32px; content-visibility: auto; contain-intrinsic-block-size: auto 300px; }
 .book h2 { margin: 0 0 4px; }
 .book h2 a, .list a { color: inherit; text-decoration: none; }
+.list :is(p, span) a, .list li:not([data-tint]) a { text-decoration: underline; text-underline-offset: 3px; }
 .book h2 a:hover, .list a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .book h3 { margin: 18px 0 0; color: var(--color-text-tertiary); }
 .book p { margin: 0; }
@@ -19,7 +20,6 @@
 .list li { display: grid; gap: 6px; padding-block: 14px; border-block-end: 1px solid var(--color-line); overflow-wrap: anywhere; }
 .list li[data-tint] { padding-inline-start: 14px; border-inline-start: 4px solid var(--tint); }
 .list blockquote { margin: 0; font: 400 16px/1.5 var(--font-serif); white-space: pre-line; }
-.note { white-space: pre-wrap; }
 [data-tint='paper'] { --tint: #e6c796; }
 [data-tint='rose'] { --tint: #e9ad9d; }
 [data-tint='sage'] { --tint: #b9cb8c; }

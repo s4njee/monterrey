@@ -1,3 +1,4 @@
+import { NoteField } from '../components/NoteText'
 import { tints } from './highlightTints'
 import { ReaderDialog } from './ReaderDialog'
 import styles from './reader.module.css'
@@ -14,9 +15,7 @@ export function HighlightDialog({ existing, quote, note, color, change, save, re
       save()
     }}>
       <blockquote>{quote}</blockquote>
-      <label>Note
-        <textarea value={note} maxLength={3500} onChange={(e) => change({ note: e.target.value })} />
-      </label>
+      <NoteField label="Note" value={note} change={(next) => change({ note: next })} />
       <label>Color
         <select value={color} onChange={(e) => change({ color: e.target.value })}>
           {Object.keys(tints).map((name) => <option key={name} value={name}>{name}</option>)}
