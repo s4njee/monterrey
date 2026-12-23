@@ -1,0 +1,600 @@
+{
+ "metadata": {
+  "title": "All libraries - Recommended",
+  "modified": "2026-12-23T20:34:32.934644888Z"
+ },
+ "links": [
+  {
+   "rel": "self",
+   "href": "http://komga.local:25600/opds/v2/libraries"
+  },
+  {
+   "title": "Home",
+   "rel": "start",
+   "href": "http://komga.local:25600/opds/v2/catalog",
+   "type": "application/opds+json"
+  },
+  {
+   "title": "Search",
+   "rel": "search",
+   "href": "http://komga.local:25600/opds/v2/search{?query}",
+   "type": "application/opds+json",
+   "templated": true
+  }
+ ],
+ "navigation": [
+  {
+   "title": "Recommended",
+   "rel": "subsection",
+   "href": "http://komga.local:25600/opds/v2/libraries",
+   "type": "application/opds+json"
+  },
+  {
+   "title": "Browse",
+   "rel": "subsection",
+   "href": "http://komga.local:25600/opds/v2/libraries/browse",
+   "type": "application/opds+json"
+  }
+ ],
+ "groups": [
+  {
+   "metadata": {
+    "title": "Libraries"
+   },
+   "links": [
+    {
+     "rel": "self",
+     "href": "http://komga.local:25600/opds/v2/libraries"
+    }
+   ],
+   "navigation": [
+    {
+     "title": "Everything",
+     "href": "http://komga.local:25600/opds/v2/libraries/0SMB9YCMFMF4A",
+     "type": "application/opds+json"
+    }
+   ]
+  },
+  {
+   "metadata": {
+    "title": "Keep Reading",
+    "itemsPerPage": 5,
+    "currentPage": 1,
+    "numberOfItems": 1
+   },
+   "links": [
+    {
+     "title": "Keep Reading",
+     "rel": "self",
+     "href": "http://komga.local:25600/opds/v2/libraries/keep-reading",
+     "type": "application/opds+json"
+    }
+   ],
+   "publications": [
+    {
+     "context": "https://readium.org/webpub-manifest/context.jsonld",
+     "metadata": {
+      "title": "The First One",
+      "modified": "2026-12-23T17:59:22.958Z",
+      "published": "2026-01-01",
+      "contributor": [
+       "Ada Fixture"
+      ],
+      "description": "A generated comic used to test the CBZ pipeline.",
+      "numberOfPages": 8,
+      "belongsTo": {
+       "series": [
+        {
+         "name": "Sample Series",
+         "position": 1.0,
+         "links": [
+          {
+           "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RE",
+           "type": "application/opds+json"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "links": [
+      {
+       "rel": "self",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/manifest",
+       "type": "application/divina+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://opds-spec.org/acquisition",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/file",
+       "type": "application/vnd.comicbook+zip",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://www.cantook.com/api/progression",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/progression",
+       "type": "application/vnd.readium.progression+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "images": [
+      {
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/thumbnail",
+       "type": "image/jpeg",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "readingOrder": [],
+     "resources": [],
+     "toc": [],
+     "landmarks": [],
+     "pageList": []
+    }
+   ]
+  },
+  {
+   "metadata": {
+    "title": "Latest Books",
+    "itemsPerPage": 5,
+    "currentPage": 1,
+    "numberOfItems": 17
+   },
+   "links": [
+    {
+     "title": "Latest Books",
+     "rel": "self",
+     "href": "http://komga.local:25600/opds/v2/libraries/books/latest",
+     "type": "application/opds+json"
+    }
+   ],
+   "publications": [
+    {
+     "context": "https://readium.org/webpub-manifest/context.jsonld",
+     "metadata": {
+      "title": "Right to Left",
+      "modified": "2026-12-23T17:59:22.952Z",
+      "published": "2026-01-01",
+      "contributor": [
+       "Ada Fixture"
+      ],
+      "description": "A generated comic used to test the CBZ pipeline.",
+      "numberOfPages": 6,
+      "belongsTo": {
+       "series": [
+        {
+         "name": "Manga Fixture",
+         "position": 1.0,
+         "links": [
+          {
+           "href": "http://komga.local:25600/opds/v2/series/0SMB9YCVKMCR1",
+           "type": "application/opds+json"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "links": [
+      {
+       "rel": "self",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCVQM1P6/manifest",
+       "type": "application/divina+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://opds-spec.org/acquisition",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCVQM1P6/file",
+       "type": "application/vnd.comicbook+zip",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://www.cantook.com/api/progression",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCVQM1P6/progression",
+       "type": "application/vnd.readium.progression+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "images": [
+      {
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCVQM1P6/thumbnail",
+       "type": "image/jpeg",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "readingOrder": [],
+     "resources": [],
+     "toc": [],
+     "landmarks": [],
+     "pageList": []
+    },
+    {
+     "context": "https://readium.org/webpub-manifest/context.jsonld",
+     "metadata": {
+      "title": "The First One",
+      "modified": "2026-12-23T17:59:22.958Z",
+      "published": "2026-01-01",
+      "contributor": [
+       "Ada Fixture"
+      ],
+      "description": "A generated comic used to test the CBZ pipeline.",
+      "numberOfPages": 8,
+      "belongsTo": {
+       "series": [
+        {
+         "name": "Sample Series",
+         "position": 1.0,
+         "links": [
+          {
+           "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RE",
+           "type": "application/opds+json"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "links": [
+      {
+       "rel": "self",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/manifest",
+       "type": "application/divina+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://opds-spec.org/acquisition",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/file",
+       "type": "application/vnd.comicbook+zip",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://www.cantook.com/api/progression",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/progression",
+       "type": "application/vnd.readium.progression+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "images": [
+      {
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW3M2RF/thumbnail",
+       "type": "image/jpeg",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "readingOrder": [],
+     "resources": [],
+     "toc": [],
+     "landmarks": [],
+     "pageList": []
+    },
+    {
+     "context": "https://readium.org/webpub-manifest/context.jsonld",
+     "metadata": {
+      "title": "Sample Series 002",
+      "modified": "2026-12-23T17:59:22.964Z",
+      "numberOfPages": 5,
+      "belongsTo": {
+       "series": [
+        {
+         "name": "Sample Series",
+         "position": 2.0,
+         "links": [
+          {
+           "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RE",
+           "type": "application/opds+json"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "links": [
+      {
+       "rel": "self",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NJ/manifest",
+       "type": "application/divina+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://opds-spec.org/acquisition",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NJ/file",
+       "type": "application/vnd.comicbook+zip",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://www.cantook.com/api/progression",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NJ/progression",
+       "type": "application/vnd.readium.progression+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "images": [
+      {
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NJ/thumbnail",
+       "type": "image/jpeg",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "readingOrder": [],
+     "resources": [],
+     "toc": [],
+     "landmarks": [],
+     "pageList": []
+    },
+    {
+     "context": "https://readium.org/webpub-manifest/context.jsonld",
+     "metadata": {
+      "title": "Right to Left",
+      "modified": "2026-12-23T17:59:22.969Z",
+      "published": "2026-01-01",
+      "contributor": [
+       "Ada Fixture"
+      ],
+      "description": "A generated comic used to test the CBZ pipeline.",
+      "numberOfPages": 6,
+      "belongsTo": {
+       "series": [
+        {
+         "name": "Manga Fixture",
+         "position": 1.0,
+         "links": [
+          {
+           "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RD",
+           "type": "application/opds+json"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "links": [
+      {
+       "rel": "self",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NK/manifest",
+       "type": "application/divina+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://opds-spec.org/acquisition",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NK/file",
+       "type": "application/vnd.comicbook+zip",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://www.cantook.com/api/progression",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NK/progression",
+       "type": "application/vnd.readium.progression+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "images": [
+      {
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NK/thumbnail",
+       "type": "image/jpeg",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "readingOrder": [],
+     "resources": [],
+     "toc": [],
+     "landmarks": [],
+     "pageList": []
+    },
+    {
+     "context": "https://readium.org/webpub-manifest/context.jsonld",
+     "metadata": {
+      "title": "كتاب تجريبي",
+      "modified": "2026-12-23T17:59:22.974Z",
+      "contributor": [
+       "مؤلف تجريبي"
+      ],
+      "numberOfPages": 3,
+      "belongsTo": {
+       "series": [
+        {
+         "name": "Fixtures",
+         "position": 10.0,
+         "links": [
+          {
+           "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW7M4NN",
+           "type": "application/opds+json"
+          }
+         ]
+        }
+       ]
+      }
+     },
+     "links": [
+      {
+       "rel": "self",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NP/manifest",
+       "type": "application/webpub+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://opds-spec.org/acquisition",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NP/file",
+       "type": "application/epub+zip",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      },
+      {
+       "rel": "http://www.cantook.com/api/progression",
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NP/progression",
+       "type": "application/vnd.readium.progression+json",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "images": [
+      {
+       "href": "http://komga.local:25600/opds/v2/books/0SMB9YCW7M4NP/thumbnail",
+       "type": "image/jpeg",
+       "properties": {
+        "authenticate": {
+         "href": "http://komga.local:25600/opds/v2/auth",
+         "type": "application/opds-authentication+json"
+        }
+       }
+      }
+     ],
+     "readingOrder": [],
+     "resources": [],
+     "toc": [],
+     "landmarks": [],
+     "pageList": []
+    }
+   ]
+  },
+  {
+   "metadata": {
+    "title": "Latest Series",
+    "itemsPerPage": 5,
+    "currentPage": 1,
+    "numberOfItems": 4
+   },
+   "links": [
+    {
+     "title": "Latest Series",
+     "rel": "self",
+     "href": "http://komga.local:25600/opds/v2/libraries/series/latest",
+     "type": "application/opds+json"
+    }
+   ],
+   "navigation": [
+    {
+     "title": "Fixtures",
+     "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW7M4NN",
+     "type": "application/opds+json"
+    },
+    {
+     "title": "Manga Fixture",
+     "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RD",
+     "type": "application/opds+json"
+    },
+    {
+     "title": "Sample Series",
+     "href": "http://komga.local:25600/opds/v2/series/0SMB9YCW3M2RE",
+     "type": "application/opds+json"
+    },
+    {
+     "title": "Manga Fixture",
+     "href": "http://komga.local:25600/opds/v2/series/0SMB9YCVKMCR1",
+     "type": "application/opds+json"
+    }
+   ]
+  }
+ ]
+}

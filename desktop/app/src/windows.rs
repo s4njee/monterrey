@@ -138,6 +138,18 @@ impl Windows {
         }
     }
 
+    /// Reopens catalogs at their list. The pages saved before B13.1 can have a catalog's
+    /// key in their address.
+    pub fn forget_catalog_pages(&self) {
+        let Ok(mut state) = self.state.lock() else { return };
+        for page in state.session.iter_mut().filter(|page| page.starts_with(CATALOGS_PAGE)) {
+            *page = CATALOGS_PAGE.into();
+        }
+        if self.profile.save(ProfileFile::Windows, &*state).is_ok() {
+            let _ = self.profile.forget_previous(ProfileFile::Windows);
+        }
+    }
+
     pub fn session_saved(&self) -> bool {
         self.session_saved.load(Ordering::Acquire)
     }
@@ -328,6 +340,22 @@ mod tests {
         assert_eq!(key_for("main", "/read/abc"), "main");
         assert_eq!(key_for("w3", "/read/abc"), "book:abc");
         assert_eq!(key_for("w3", "/server"), "library");
+    }
+
+    #[test]
+    fn catalog_pages_with_keys_are_forgotten() {
+        let dir = std::env::temp_dir().join(format!("monterrey-windows-catalogs-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let primary = dir.join("windows.json");
+        std::fs::write(&primary, br#"{"session":["/read/abc","/catalogs?catalog=a&url=http%3A%2F%2Fnas%2FS3CRET"]}"#)
+            .unwrap();
+        let windows = Windows::load(Arc::new(Profile::new(dir.clone())));
+        windows.forget_catalog_pages();
+        assert_eq!(windows.session(), ["/read/abc", "/catalogs"]);
+        for file in [primary.clone(), primary.with_extension("json.bak")] {
+            assert!(!std::fs::read_to_string(file).unwrap().contains("S3CRET"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

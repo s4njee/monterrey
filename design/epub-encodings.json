@@ -1,0 +1,75 @@
+{
+  "about": "How Cafe reads the XML files that describe an EPUB when they aren't in UTF-8. Each case is a whole document in base64 and the title it holds. The server (server/internal/rwpm/encoding.go) and the desktop (desktop/core/src/epub.rs) must give these answers.",
+  "cases": [
+    {
+      "name": "UTF-8",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPHRpdGxlPkxlcyBNaXPDqXJhYmxlcyDigJQgSTwvdGl0bGU+Cg==",
+      "title": "Les Misérables — I"
+    },
+    {
+      "name": "ISO-8859-1 with accents",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iaXNvLTg4NTktMSI/Pgo8dGl0bGU+TGVzIE1pc+lyYWJsZXM8L3RpdGxlPgo=",
+      "title": "Les Misérables"
+    },
+    {
+      "name": "ISO-8859-1 with only plain letters",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iaXNvLTg4NTktMSI/Pgo8dGl0bGU+VHJhdmVscyB3aXRoIGEgRG9nPC90aXRsZT4K",
+      "title": "Travels with a Dog"
+    },
+    {
+      "name": "ISO-8859-1 holding Windows quotes and dashes",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iSVNPLTg4NTktMSI/Pgo8dGl0bGU+k0NhZumUIJYgYSBzdG9yeTwvdGl0bGU+Cg==",
+      "title": "“Café” – a story"
+    },
+    {
+      "name": "Windows-1252",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0id2luZG93cy0xMjUyIj8+Cjx0aXRsZT5Mksl0cmFuZ2VyPC90aXRsZT4K",
+      "title": "L’Étranger"
+    },
+    {
+      "name": "Windows-1251",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0id2luZG93cy0xMjUxIj8+Cjx0aXRsZT7C7unt4CDoIOzo8DwvdGl0bGU+Cg==",
+      "title": "Война и мир"
+    },
+    {
+      "name": "Shift_JIS",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iU2hpZnRfSklTIj8+Cjx0aXRsZT6CsYKxgus8L3RpdGxlPgo=",
+      "title": "こころ"
+    },
+    {
+      "name": "says ISO-8859-1 but is UTF-8",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iaXNvLTg4NTktMSI/Pgo8dGl0bGU+TGVzIE1pc8OpcmFibGVzPC90aXRsZT4K",
+      "title": "Les Misérables"
+    },
+    {
+      "name": "an encoding nobody knows, in UTF-8",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0ieC1tYWRlLXVwIj8+Cjx0aXRsZT5MZXMgTWlzw6lyYWJsZXM8L3RpdGxlPgo=",
+      "title": "Les Misérables"
+    },
+    {
+      "name": "UTF-16, little end first",
+      "base64": "//48AD8AeABtAGwAIAB2AGUAcgBzAGkAbwBuAD0AIgAxAC4AMAAiACAAZQBuAGMAbwBkAGkAbgBnAD0AIgB1AHQAZgAtADEANgAiAD8APgAKADwAdABpAHQAbABlAD4ATABlAHMAIABNAGkAcwDpAHIAYQBiAGwAZQBzACAAFCAgAFMwUzCNMDwALwB0AGkAdABsAGUAPgAKAA==",
+      "title": "Les Misérables — こころ"
+    },
+    {
+      "name": "UTF-16, big end first",
+      "base64": "/v8APAA/AHgAbQBsACAAdgBlAHIAcwBpAG8AbgA9ACIAMQAuADAAIgAgAGUAbgBjAG8AZABpAG4AZwA9ACIAdQB0AGYALQAxADYAIgA/AD4ACgA8AHQAaQB0AGwAZQA+AEwAZQBzACAATQBpAHMA6QByAGEAYgBsAGUAcwAgIBQAIDBTMFMwjQA8AC8AdABpAHQAbABlAD4ACg==",
+      "title": "Les Misérables — こころ"
+    },
+    {
+      "name": "says UTF-16 but is UTF-8",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTE2Ij8+Cjx0aXRsZT5MZXMgTWlzw6lyYWJsZXM8L3RpdGxlPgo=",
+      "title": "Les Misérables"
+    },
+    {
+      "name": "UTF-8 with a byte order mark, saying ISO-8859-1",
+      "base64": "77u/PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iaXNvLTg4NTktMSI/Pgo8dGl0bGU+TGVzIE1pc8OpcmFibGVzPC90aXRsZT4K",
+      "title": "Les Misérables"
+    },
+    {
+      "name": "no encoding named",
+      "base64": "PD94bWwgdmVyc2lvbj0iMS4wIj8+Cjx0aXRsZT5MZXMgTWlzw6lyYWJsZXM8L3RpdGxlPgo=",
+      "title": "Les Misérables"
+    }
+  ]
+}

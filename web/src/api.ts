@@ -5,9 +5,12 @@ import { serverAway } from './offline/rules'
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** The rest of the server's answer, when it had one. */
+  data?: unknown
+  constructor(status: number, message: string, data?: unknown) {
     super(message)
     this.status = status
+    this.data = data
   }
 }
 
@@ -63,7 +66,7 @@ async function request<T>(method: string, path: string, body?: unknown, options?
     if (res.status === 401 && !path.startsWith('/api/auth/')) {
       window.dispatchEvent(new Event('monterrey:session-expired'))
     }
-    throw new ApiError(res.status, errorMessage(res.status, data, res.statusText))
+    throw new ApiError(res.status, errorMessage(res.status, data, res.statusText), data)
   }
   return data as T
 }

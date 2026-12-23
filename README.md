@@ -195,6 +195,9 @@ mail server to send with.
 their account under **Account** and choose series on their pages. Cafe then sends the number of the last volume or
 chapter they finished there, and whether they're reading the series or completed it, and nothing else.
 
+The desktop app also reads other servers' catalogs. It was checked with
+[Kavita, Komga and Calibre](desktop/README.md#catalogs-from-other-servers).
+
 ### The desktop app
 
 [Cafe Desktop](desktop/README.md) reads EPUB, PDF, CBZ, CBR, CB7, CBT and folders of images from

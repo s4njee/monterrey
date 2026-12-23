@@ -12,9 +12,12 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
+use encoding_rs::{Encoding, UTF_16BE, UTF_16LE};
 use quick_xml::Reader;
 use quick_xml::events::Event;
+use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::archive::{MAX_ENTRY, MAX_MARKUP, Zip};
@@ -838,9 +841,37 @@ fn protected(zip: &mut Zip) -> Result<bool, String> {
 }
 
 fn read_markup(zip: &mut Zip, name: &str) -> Result<Option<String>, String> {
-    Ok(zip
-        .read(name, MAX_MARKUP)?
-        .map(|bytes| String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())))
+    Ok(zip.read(name, MAX_MARKUP)?.map(decode_markup))
+}
+
+/// The encoding an XML declaration names.
+static DECLARED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"^\s*<\?xml[^>]*?\sencoding\s*=\s*["']([A-Za-z0-9._:-]+)["']"#).expect("a valid pattern")
+});
+
+/// Markup as text. A UTF-16 byte order mark decides, then text that is valid UTF-8 is read as
+/// that whatever it says it is, and otherwise the XML declaration decides, its label read as
+/// browsers do (ISO-8859-1 means Windows-1252). The rules are the server's
+/// (server/internal/rwpm/encoding.go), and design/epub-encodings.json holds both to them.
+fn decode_markup(bytes: Vec<u8>) -> String {
+    match bytes.as_slice() {
+        [0xFF, 0xFE, rest @ ..] => return UTF_16LE.decode_without_bom_handling(rest).0.into_owned(),
+        [0xFE, 0xFF, rest @ ..] => return UTF_16BE.decode_without_bom_handling(rest).0.into_owned(),
+        _ => {}
+    }
+    String::from_utf8(bytes).unwrap_or_else(|e| {
+        let bytes = e.as_bytes();
+        let head = String::from_utf8_lossy(&bytes[..bytes.len().min(1024)]);
+        let named = DECLARED
+            .captures(&head)
+            .and_then(|m| Encoding::for_label(m[1].as_bytes()))
+            // A document in UTF-16 can't be read far enough to find that it says so.
+            .filter(|named| *named != UTF_16LE && *named != UTF_16BE);
+        match named {
+            Some(encoding) => encoding.decode_without_bom_handling(bytes).0.into_owned(),
+            None => String::from_utf8_lossy(bytes).into_owned(),
+        }
+    })
 }
 
 fn first_attr(xml: &str, tag: &[u8], attr: &str) -> Option<String> {
@@ -991,6 +1022,7 @@ fn ncx_list(xml: &str, dir: &str, entry: &str) -> Result<Vec<TocEntry>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::{Engine, engine::general_purpose::STANDARD};
 
     #[test]
     fn ids_in_file() {
@@ -1023,6 +1055,36 @@ mod tests {
             assert_eq!(toc_json(&toc.unwrap()), json!([{"href": "t/c.xhtml", "title": "One"}]));
             let expected = json!([{"href": "t/c.xhtml#p1", "title": "iv"}, {"href": "t/c.xhtml#p2", "title": "5"}]);
             assert_eq!(toc_json(&pages.unwrap()), expected);
+        }
+    }
+
+    #[test]
+    fn reads_details_in_older_encodings() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            name: String,
+            base64: String,
+            title: String,
+        }
+        #[derive(serde::Deserialize)]
+        struct Shared {
+            cases: Vec<Case>,
+        }
+        let shared: Shared = serde_json::from_str(include_str!("../../../design/epub-encodings.json")).unwrap();
+        for case in shared.cases {
+            let text = decode_markup(STANDARD.decode(&case.base64).unwrap());
+            let mut reader = Reader::from_str(&text);
+            let mut title = None;
+            loop {
+                match reader.read_event().unwrap() {
+                    Event::Text(t) if title.is_none() && !t.trim_ascii().is_empty() => {
+                        title = Some(t.decode().unwrap().into_owned());
+                    }
+                    Event::Eof => break,
+                    _ => {}
+                }
+            }
+            assert_eq!(title.as_deref(), Some(case.title.as_str()), "{}", case.name);
         }
     }
 }

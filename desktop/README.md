@@ -189,6 +189,33 @@ this device. **Use reading default** clears the override. For comics, PDFs, and
 fixed-layout EPUBs, colour and warmth affect the surround without tinting the
 original artwork. PDF **Page text** uses the chosen page colours.
 
+### Catalogs from other servers
+
+Choose **Catalogs** from the **Go** menu to browse, search and download from any server with an
+OPDS address. What was checked, on 23 December 2026 in the Linux app with the generated sample
+library:
+
+| Server | Address to add | Sign-in | Browse, search, covers | Download and read | Progress |
+|---|---|---|---|---|---|
+| Kavita 0.9.2 | The OPDS URL in your user settings | The key in the address | ✅ | ✅ EPUB and CBZ | ✅ |
+| Komga | `/opds/v1.2/catalog` | Email and password | ✅ search finds series | ✅ EPUB, PDF and CBZ | ✅ comics and PDFs |
+| Komga | `/opds/v2/catalog` | Email and password | ✅ | ✅ EPUB, PDF and CBZ | — not in its feed |
+| Calibre 7.6 | `/opds` | Digest, its default | ✅ | ✅ EPUB, PDF and CBZ | — not in its feed |
+
+- **Signing in:** a name and password (Digest where the catalog offers it, else Basic), a token,
+  or a password swapped for a token, as OPDS Authentication 1.0 describes. A password is sent only
+  after the catalog asks for one, and only to the catalog's own address. Signing in on the
+  catalog's web page isn't supported.
+- **Keys in addresses:** passwords, tokens, and addresses with a key in them (Kavita's, or
+  `?token=`) are kept in the system keychain. Files, links, lists and backups have the host and a
+  stand-in for the key. Without a keychain they last until you quit. An address counts as having a
+  key when part of it isn't an ordinary catalog word (`desktop/core/src/opds/keys.rs`).
+- **A new key:** choose **Change address**. The catalog's name and downloads stay.
+- **From an earlier version:** addresses move to the keychain the first time it starts. Library
+  backups you saved before then may still have a key in them, so make a new key if you've shared one.
+
+The feeds these servers sent, with keys replaced, are test cases in [design/opds](../design/opds/).
+
 ### Manga and comics
 
 Choose **Manga and comics** from your library, or **Manga** in the **Go** menu. The page is the same
@@ -604,6 +631,12 @@ in a disposable profile. After `SETTINGS_READY_FOR_SHORTCUT` appears in the
 terminal, press Ctrl+, (Cmd+, on macOS). The script checks the live Settings
 dialog, native menu dispatch, search focus, reader and library controls,
 restoring focus, and native zoom, then prints `SETTINGS_PASS`.
+
+To smoke-test catalogs, prepend a `globalThis.catalog` line to a copy of
+`desktop/tools/catalogs-smoke.js` as its first lines describe, and start the app with that script, a
+scratch profile and an unlocked keychain. It adds the catalog (trying a wrong password first when
+there is one), opens the shelves you name, checks that the key never reaches the page, and
+downloads a book before printing `CATALOGS_PASS`.
 
 To smoke-test Gutenberg, run the debug build with no arguments and the absolute path to
 `desktop/tools/gutenberg-smoke.js` as `MONTERREY_DEV_SCRIPT`. It searches the live catalog,
