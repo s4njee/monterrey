@@ -99,6 +99,7 @@ class PdfPages(
                 marks = call.argument<List<Map<String, Any?>>>("marks").orEmpty().map { mark ->
                     PdfMark(
                         mark["id"] as String, (mark["page"] as Number).toInt(), (mark["colour"] as Number).toInt(),
+                        mark["underline"] == true,
                         (mark["rects"] as List<*>).map { line ->
                             val sides = (line as List<*>).map { (it as Number).toFloat() }
                             RectF(sides[0], sides[1], sides[2], sides[3])

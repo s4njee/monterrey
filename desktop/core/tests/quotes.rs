@@ -214,3 +214,31 @@ fn every_books_notes_are_listed_together() {
     assert_eq!(comic["marks"].as_array().unwrap().len(), 1, "bookmarks aren't notes");
     assert_eq!((&text["synced"], &comic["synced"]), (&json!(false), &json!(false)));
 }
+
+#[test]
+fn a_highlight_and_a_page_note_keep_a_style_and_tags() {
+    let temp = tempfile::tempdir().unwrap();
+    let opened = core(temp.path());
+    let books = add_books(&opened, temp.path());
+    let put = |path: String, fields: Value| {
+        let mut body = json!({"locator": passage("Passage 17.")["locator"]});
+        body.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+        let (status, item) = call(&opened, "PUT", &path, body);
+        (status, item["value"].clone())
+    };
+    let quote = |fields| put(format!("/api/books/{}/highlights/a", books.epub), fields);
+    let (status, value) = quote(json!({"updatedAt": 1, "style": "underline", "tags": ["Éire", "to read"]}));
+    assert_eq!((status, &value["style"], &value["tags"]), (200, &json!("underline"), &json!(["Éire", "to read"])));
+    // As from a client that knows neither.
+    assert_eq!(quote(json!({"updatedAt": 2})).1, value);
+    let (_, value) = quote(json!({"updatedAt": 3, "style": "highlight", "tags": []}));
+    assert_eq!((&value["style"], &value["tags"]), (&json!("highlight"), &json!([])));
+    for wrong in [json!([""]), json!([" a"]), json!(["a,b"]), json!(["a", "A"]), json!(["é".repeat(41)])] {
+        assert_eq!(quote(json!({"updatedAt": 4, "tags": wrong})).0, 400);
+    }
+
+    let note = |fields| put(format!("/api/books/{}/marks/n", books.epub), fields);
+    let (_, value) = note(json!({"updatedAt": 1, "kind": "pageNote", "note": "Here", "tags": ["x"]}));
+    assert_eq!(value["tags"], json!(["x"]));
+    assert_eq!(note(json!({"updatedAt": 2, "kind": "pageNote", "note": "There"})).1["tags"], json!(["x"]));
+}

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef } from 'react'
-import { pdfTints } from './highlightTints'
+import { lineTints, pdfTints } from './highlightTints'
 import { PdfMarks } from './pdfQuotes'
 import styles from './reader.module.css'
 
@@ -17,7 +17,9 @@ export function PdfHighlightLayer({ page }: { page: number }) {
     {here.flatMap(({ record, rects }) => rects.map(([left, top, right, bottom], i) => <i key={`${record.id}-${i}`}
       data-pdf-highlight={record.id} data-focused={record.id === focused ? '' : undefined} data-note={i === 0 && record.value.note?.trim() ? '' : undefined} style={{
         left: `${left * 100}%`, top: `${top * 100}%`, width: `${(right - left) * 100}%`, height: `${(bottom - top) * 100}%`,
-        background: (pdfTints[record.value.color ?? 'paper'] ?? pdfTints.paper)[marks?.dark ? 1 : 0],
+        ...(record.value.style === 'underline'
+          ? { borderBlockEnd: `2px solid ${(lineTints[record.value.color ?? 'paper'] ?? lineTints.paper)[marks?.dark ? 1 : 0]}`, borderRadius: 0 }
+          : { background: (pdfTints[record.value.color ?? 'paper'] ?? pdfTints.paper)[marks?.dark ? 1 : 0] }),
       }} />))}
   </div>
 }

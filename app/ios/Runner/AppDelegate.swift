@@ -164,7 +164,16 @@ class PdfPages: NSObject {
   fileprivate struct Mark {
     let id: String
     let colour: UIColor
+    let underline: Bool
     let lines: [CGRect]
+
+    /// What's coloured: a line's words, or only below them (B7.3).
+    var drawn: [CGRect] {
+      guard underline else { return lines }
+      return lines.map {
+        CGRect(x: $0.minX, y: $0.maxY - $0.height * 0.1, width: $0.width, height: $0.height * 0.1)
+      }
+    }
   }
   private var marks: [Int: [Mark]] = [:]
 
@@ -215,7 +224,9 @@ class PdfPages: NSObject {
         else { continue }
         let lines = (mark["rects"] as? [Any] ?? []).compactMap(PdfPages.box)
         marks[page, default: []].append(
-          Mark(id: id, colour: PdfPages.colour(colour, seeThrough: true), lines: lines))
+          Mark(
+            id: id, colour: PdfPages.colour(colour, seeThrough: true),
+            underline: mark["underline"] as? Bool ?? false, lines: lines))
       }
       if let view = view, view.document != nil { redraw(view) }
       result(nil)
@@ -348,7 +359,7 @@ class PdfPages: NSObject {
     let whole = self.box(of: index, page)
     for mark in marks {
       context.setFillColor(mark.colour.cgColor)
-      for line in mark.lines {
+      for line in mark.drawn {
         context.fill(PdfPages.onPage(line, box: whole, rotation: page.rotation))
       }
     }

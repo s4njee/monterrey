@@ -122,7 +122,7 @@
         return request(endpoint, options)
       }
       button('Export Markdown').click()
-      await until(() => exported?.includes('## Page 2') && exported.includes(pageBody), 'Export did not include the page note')
+      await until(() => exported?.includes('<sub>Page 2') && exported.includes(pageBody), 'Export did not include the page note')
       if (words) assert(exported.includes('> ' + words), 'Export did not include the selected passage')
       window.fetch = request
     }

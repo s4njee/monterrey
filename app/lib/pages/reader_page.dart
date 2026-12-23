@@ -205,6 +205,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    unawaited(session.refreshColorNames());
     WidgetsBinding.instance.addObserver(this);
     _controls.addListener(_updateSystemBars);
     session.syncUpdates.addListener(_refreshHighlights);
@@ -840,6 +841,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               locator: locator,
               record: record,
               noteOnly: noteOnly,
+              colorNames: session.colorNames,
             )
           : {'locator': locator, 'color': 'paper', 'note': ''};
       if (data != null && mounted && !_closing) {

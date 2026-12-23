@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/note_text.dart';
 import '../reader/lookup.dart';
+import '../theme/paper_theme.dart';
 
 /// A note as it was meant (B7.2), with its links.
 class NoteText extends StatefulWidget {
@@ -102,6 +103,20 @@ class _NoteTextState extends State<NoteText> {
       ],
     );
   }
+}
+
+/// A note's tags (B7.3).
+class NoteTags extends StatelessWidget {
+  const NoteTags(this.tags, {super.key});
+  final List<String> tags;
+
+  @override
+  Widget build(BuildContext context) => tags.isEmpty
+      ? const SizedBox.shrink()
+      : Text(
+          tags.map((tag) => '#$tag').join('  '),
+          style: PaperText.meta.copyWith(color: context.colors.accent),
+        );
 }
 
 /// Buttons for what a note can hold, for the field [controller] edits.

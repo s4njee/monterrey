@@ -4,9 +4,8 @@ import type { Chapter } from '../api'
 import { HighlightDialog } from './HighlightDialog'
 import { lookupTerm } from './lookup'
 import type { NoteRecord } from './notes'
-import { NotesPanel } from './NotesPanel'
 import { PassageDialog, type Passage } from './PassageDialog'
-import { highlightPage, markAt, pageMarks, pdfHighlightAt, unplacedMarks, type PdfHighlightLocator } from './pdfHighlights'
+import { markAt, pageMarks, pdfHighlightAt, unplacedMarks, type PdfHighlightLocator } from './pdfHighlights'
 import { sentenceAround } from './sentence'
 import { draftOf, newDraft, type HighlightDraft, type HighlightsState } from './useHighlights'
 import type { useWordLookup } from './useWordLookup'
@@ -46,7 +45,7 @@ function passage(root: Element, total: number): Passage<PdfHighlightLocator> | u
   } }
 }
 
-export function usePdfHighlights({ book, highlights, focused, dark, viewport, wordLookup, search, go }: {
+export function usePdfHighlights({ book, highlights, focused, dark, viewport, wordLookup, search }: {
   book?: { id: string; title: string; authors: string[]; pageCount: number; contents?: Chapter[] | null }
   highlights: HighlightsState
   /** The highlight gone to from a list. */
@@ -55,12 +54,11 @@ export function usePdfHighlights({ book, highlights, focused, dark, viewport, wo
   viewport: RefObject<HTMLElement | null>
   wordLookup: ReturnType<typeof useWordLookup>
   search: (text: string) => void
-  go: (page: number) => void
 }) {
   const [selected, setSelected] = useState<Selected>()
   const [draft, setDraft] = useState<HighlightDraft>()
   const [passages, setPassages] = useState<Passage<PdfHighlightLocator>[]>()
-  const { records, live, place } = highlights
+  const { records, place } = highlights
   const total = book?.pageCount ?? 0
   const pages = useMemo(() => ({ pages: pageMarks(records), unplaced: unplacedMarks(records) }), [records])
   const marks = useMemo(() => ({ ...pages, dark, focused, total, place: (record: NoteRecord, at: unknown) => { void place(record, at) } }),
@@ -130,10 +128,7 @@ export function usePdfHighlights({ book, highlights, focused, dark, viewport, wo
     selectButton: book && <button className={styles.control} type="button" title="Select passage"
       onClick={selectPassage}>Select passage</button>,
     selectPassage: book && selectPassage,
-    notes: book ? (close: () => void) => <NotesPanel records={live} chapters={book.contents ?? []}
-      pageCount={total} title={book.title} authors={book.authors}
-      go={(record) => { go(highlightPage(record.value.locator)); close() }}
-      edit={(record) => { highlights.setError(''); setDraft(draftOf(record)) }} /> : undefined,
+    edit: (record: NoteRecord) => { highlights.setError(''); setDraft(draftOf(record)) },
     overlay: book && <>
       {selected && !draft && <div className={styles.pdfSelection} role="toolbar" aria-label="Selected text" data-pdf-selection=""
         style={{ left: `clamp(8rem, ${selected.x}px, calc(100vw - 8rem))`, top: `min(${selected.y + 10}px, calc(100dvh - 4.5rem))` }}
@@ -152,7 +147,7 @@ export function usePdfHighlights({ book, highlights, focused, dark, viewport, wo
         setPassages(undefined)
         act(action, anchor)
       }} />}
-      {draft && <HighlightDialog existing={draft.updatedAt > 0} quote={draft.quote} note={draft.note} color={draft.color}
+      {draft && <HighlightDialog draft={draft}
         change={(next) => setDraft({ ...draft, ...next })} close={() => setDraft(undefined)}
         save={() => { void highlights.save(draft).then((ok) => { if (ok) setDraft(undefined) }) }}
         remove={() => { void highlights.save(draft, true).then((ok) => { if (ok) setDraft(undefined) }) }}

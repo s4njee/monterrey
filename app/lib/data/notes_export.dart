@@ -6,6 +6,51 @@ import 'models.dart';
 import 'reading_marks.dart';
 import 'sync_journal.dart';
 
+/// The tags of a highlight's or a mark's [value] (B7.3).
+List<String> noteTags(Json value) => [
+  if (value['deleted'] != true)
+    for (final tag in value['tags'] as List? ?? const [])
+      if (tag is String) tag,
+];
+
+bool _hasTag(List<String> tags, String? tag) =>
+    tag == null || tags.any((t) => t.toLowerCase() == tag.toLowerCase());
+
+/// Tags as they're typed, "nature, to read": 20 at most, each once whatever its
+/// case.
+List<String> typedTags(String text) {
+  final tags = <String>[];
+  for (final part in text.split(',')) {
+    final tag = String.fromCharCodes(
+      part
+          .trim()
+          .replaceFirst(RegExp('^#+'), '')
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim()
+          .runes
+          .take(40),
+    ).trim();
+    if (tag.isNotEmpty && tags.length < 20 && !_hasTag(tags, tag)) {
+      tags.add(tag);
+    }
+  }
+  return tags;
+}
+
+/// Every tag in use, spelled as it's first met, in order.
+List<String> tagsIn(Iterable<List<String>> notes) {
+  final tags = <String, String>{};
+  for (final tag in notes.expand((tags) => tags)) {
+    tags.putIfAbsent(tag.toLowerCase(), () => tag);
+  }
+  return [for (final key in tags.keys.toList()..sort()) tags[key]!];
+}
+
+/// After a note's date in an export, as Obsidian and others read them.
+String _hashtags(List<String> tags) => tags.isEmpty
+    ? ''
+    : ' · ${tags.map((t) => '#${t.replaceAll(RegExp(r'\s+'), '-')}').join(' ')}';
+
 /// A note or highlight with what the notes list and export need.
 class NoteEntry {
   NoteEntry(this.record, this.position);
@@ -19,6 +64,8 @@ class NoteEntry {
   String get quote => highlightQuote(locator);
   String get note => (record.value['note'] as String? ?? '').trim();
   String get color => record.value['color'] as String? ?? 'paper';
+  bool get underlined => record.value['style'] == 'underline';
+  List<String> get tags => noteTags(record.value);
   DateTime get updated => DateTime.fromMillisecondsSinceEpoch(record.updatedAt);
 }
 
@@ -41,19 +88,23 @@ int _pageOf(Book book, Json? locator) {
 }
 
 /// Groups a book's highlights by chapter, in reading order. [query] matches the
-/// quote or note (case-insensitive); [color] keeps one highlight colour.
+/// quote or note (case-insensitive); [color] keeps one highlight colour, and
+/// [tag] those with a tag.
 List<(String chapter, List<NoteEntry> notes)> groupNotes(
   Book book,
   List<SyncRecord> records, {
   String query = '',
   String? color,
+  String? tag,
 }) {
   final q = query.trim().toLowerCase();
   final entries = <NoteEntry>[];
   for (final r in records) {
     if (r.value['deleted'] == true) continue;
     final entry = NoteEntry(r, _pageOf(book, r.value['locator'] as Json?));
-    if (color != null && entry.color != color) continue;
+    if (color != null && entry.color != color || !_hasTag(entry.tags, tag)) {
+      continue;
+    }
     if (q.isNotEmpty &&
         !entry.quote.toLowerCase().contains(q) &&
         !entry.note.toLowerCase().contains(q)) {
@@ -78,21 +129,24 @@ List<ReadingMark> filterPageNotes(
   List<ReadingMark> pageNotes, {
   String query = '',
   String? color,
+  String? tag,
 }) {
   final q = query.trim().toLowerCase();
   if (color != null) return const [];
   return [
     for (final note in pageNotes)
-      if (note.note.toLowerCase().contains(q)) note,
+      if (note.note.toLowerCase().contains(q) && _hasTag(note.tags, tag)) note,
   ];
 }
 
 /// Markdown for a book's notes (plan S5.3.2): chapter headings, each passage as
-/// a quote, the note below it, and the colour and date.
+/// a quote, the note below it, and the colour, date and tags. [colorNames] are
+/// the reader's own.
 String notesMarkdown(
   Book book,
   List<SyncRecord> records, {
   List<ReadingMark> pageNotes = const [],
+  Map<String, String> colorNames = const {},
 }) {
   final out = StringBuffer('# ${book.title}\n');
   if (book.author.isNotEmpty) out.write('\n*${book.author}*\n');
@@ -109,7 +163,10 @@ String notesMarkdown(
       }
       if (n.note.isNotEmpty) out.write('\n${n.note}\n');
       final date = n.updated.toIso8601String().substring(0, 10);
-      out.write('\n<sub>Page ${n.position} · ${n.color} · $date</sub>\n');
+      final color = colorNames[n.color] ?? n.color;
+      out.write(
+        '\n<sub>Page ${n.position} · $color · $date${_hashtags(n.tags)}</sub>\n',
+      );
     }
   }
   if (pageNotes.isNotEmpty) {
@@ -119,7 +176,7 @@ String notesMarkdown(
           .toIso8601String()
           .substring(0, 10);
       out.write(
-        '\n${note.note}\n\n<sub>${markLocationLabel(book, note.locator)} · $date</sub>\n',
+        '\n${note.note}\n\n<sub>${markLocationLabel(book, note.locator)} · $date${_hashtags(note.tags)}</sub>\n',
       );
     }
   }
@@ -150,13 +207,19 @@ String notesFileName(Book book, Set<String> taken) {
 /// Every book's notes as Markdown files in one zip (PR-12), one file per book.
 List<int> allNotesZip(
   List<(Book book, List<SyncRecord> highlights, List<ReadingMark> pageNotes)>
-  books,
-) {
+  books, {
+  Map<String, String> colorNames = const {},
+}) {
   final archive = Archive();
   final taken = <String>{};
   for (final (book, highlights, pageNotes) in books) {
     final bytes = utf8.encode(
-      notesMarkdown(book, highlights, pageNotes: pageNotes),
+      notesMarkdown(
+        book,
+        highlights,
+        pageNotes: pageNotes,
+        colorNames: colorNames,
+      ),
     );
     archive.addFile(
       ArchiveFile(notesFileName(book, taken), bytes.length, bytes),

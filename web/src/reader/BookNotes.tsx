@@ -1,13 +1,17 @@
 import { useState } from 'react'
-import { bookNotesMarkdown, notePage, type BookNote, type NoteTarget } from './bookNotesData'
+import { notePage, type BookNote, type NoteTarget } from './bookNotesData'
 import { NoteField, NoteText } from '../components/NoteText'
-import { saveNotesMarkdown } from '../platform'
+import { Tags } from '../components/Tags'
+import { useColorNames } from './colorNames'
+import { exportNotes } from './exportNotes'
+import { TagsField } from './HighlightDialog'
+import type { NotesBook } from './notes'
 import type { BookNotesState } from './useBookNotes'
 import styles from './reader.module.css'
 
 export type ReaderNotes = {
   state: BookNotesState
-  title: string
+  book: Pick<NotesBook, 'title' | 'authors' | 'contents' | 'pageCount' | 'pageLabels' | 'highlights' | 'marks'>
   pageTarget: (page: number) => NoteTarget
   go: (note: BookNote) => void
 }
@@ -20,13 +24,14 @@ export function BookNotes({ notes, current, total, legacy }: {
   const [exporting, setExporting] = useState(false)
   const [exported, setExported] = useState(false)
   const [exportError, setExportError] = useState('')
-  async function exportNotes() {
+  const { names } = useColorNames()
+  async function save() {
     if (!state.items?.length || exporting) return
     setExporting(true)
     setExported(false)
     setExportError('')
     try {
-      setExported((await saveNotesMarkdown(notes.title, bookNotesMarkdown(notes.title, state.items))).saved)
+      setExported(await exportNotes(notes.book, names))
     } catch (cause) { setExportError((cause as Error).message) }
     finally { setExporting(false) }
   }
@@ -37,7 +42,7 @@ export function BookNotes({ notes, current, total, legacy }: {
     {state.notice && <p role="status">{state.notice}</p>}
     {state.error && <p role="alert">{state.error}</p>}
     {!!state.items?.length && <button type="button" className={styles.control} disabled={exporting}
-      onClick={() => { void exportNotes() }}>Export Markdown</button>}
+      onClick={() => { void save() }}>Export Markdown</button>}
     {exported && <p role="status">Notes saved as Markdown.</p>}
     {exportError && <p role="alert">{exportError}</p>}
     {!state.items && !state.error && <p role="status">Loading notes…</p>}
@@ -49,6 +54,7 @@ export function BookNotes({ notes, current, total, legacy }: {
         return <li key={note.id}>
           <button type="button" className={styles.quoteJump} title="Go to note" onClick={() => notes.go(note)}>
             <NoteText note={note.body} links={false} />
+            <Tags tags={note.tags} />
             <small>{page ? `Page ${page}` : 'Go to passage'}</small>
             {note.target.kind === 'text' && <span className={styles.noteExcerpt}>{note.target.text}</span>}
           </button>
@@ -91,6 +97,7 @@ function NoteEditor({ notes, total }: { notes: ReaderNotes; total: number }) {
     </label> : page ? <small>Page {page}</small> : null}
     {draft.target.kind === 'text' && <blockquote>{draft.target.text}</blockquote>}
     <NoteField label="Note" autoFocus value={draft.body} change={state.setBody} disabled={state.busy} />
+    <TagsField value={draft.tags} change={state.setTags} disabled={state.busy} />
     <div className={styles.noticeActions}>
       <button type="submit" className={styles.control} disabled={state.busy || !draft.body.trim() || !validPage}>Save note</button>
       <button type="button" className={styles.control} disabled={state.busy} onClick={state.cancel}>Cancel</button>

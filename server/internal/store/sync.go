@@ -159,7 +159,8 @@ func (s *Store) updateSyncBook(ctx context.Context, userID int64, bookID string,
 
 // PutSyncItem replaces an annotation or membership only for a newer client clock.
 // Removing an item writes a tombstone, so a delayed offline edit cannot recreate it.
-func (s *Store) PutSyncItem(ctx context.Context, userID int64, item SyncItem) (SyncItem, error) {
+// Of the current value, the fields in keep stay: the client that sent this one doesn't know them.
+func (s *Store) PutSyncItem(ctx context.Context, userID int64, item SyncItem, keep ...string) (SyncItem, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return item, err
@@ -174,6 +175,20 @@ func (s *Store) PutSyncItem(ctx context.Context, userID int64, item SyncItem) (S
 	}
 	if err == nil && current.UpdatedAt >= item.UpdatedAt {
 		return current, tx.Commit()
+	}
+	if err == nil && len(keep) > 0 {
+		var was, now map[string]json.RawMessage
+		if err := errors.Join(json.Unmarshal(current.Value, &was), json.Unmarshal(item.Value, &now)); err != nil {
+			return item, err
+		}
+		for _, field := range keep {
+			if value, ok := was[field]; ok {
+				now[field] = value
+			}
+		}
+		if item.Value, err = json.Marshal(now); err != nil {
+			return item, err
+		}
 	}
 	result, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO sync_items
 		(user_id, book_id, kind, item_id, updated_at, payload) VALUES (?, ?, ?, ?, ?, ?)`,

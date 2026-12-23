@@ -1,7 +1,10 @@
 import { useState } from 'react'
 import type { ReadingLocator } from '../api'
 import { NoteField, NoteText } from '../components/NoteText'
+import { Tags } from '../components/Tags'
+import { TagsField } from './HighlightDialog'
 import type { Mark, MarkKind } from './marks'
+import { typedTags } from './notes'
 import type { MarksState } from './useMarks'
 import styles from './reader.module.css'
 
@@ -16,7 +19,7 @@ export type ReaderMarks = {
   jump: (locator: ReadingLocator) => boolean | Promise<boolean>
 }
 
-type Editing = { kind: MarkKind; mark?: Mark; locator?: ReadingLocator; text: string }
+type Editing = { kind: MarkKind; mark?: Mark; locator?: ReadingLocator; text: string; tags: string }
 
 /** Adds, names, lists and removes bookmarks and, with `notes`, page notes (B4.2). */
 export function MarksPanel({ marks, notes, afterJump }: { marks: ReaderMarks; notes?: boolean; afterJump?: () => void }) {
@@ -48,15 +51,18 @@ export function MarksPanel({ marks, notes, afterJump }: { marks: ReaderMarks; no
     const note = edit.kind === 'pageNote'
     return <form className={styles.markEditor} aria-label={note ? 'Page note' : 'Bookmark name'} onSubmit={(event) => {
       event.preventDefault()
-      const saved = edit.mark ? state.write(edit.mark, edit.text) : edit.locator && state.add(edit.kind, edit.locator, edit.text)
+      const saved = edit.mark ? state.write(edit.mark, edit.text, typedTags(edit.tags))
+        : edit.locator && state.add(edit.kind, edit.locator, edit.text, typedTags(edit.tags))
       if (saved) void saved.then((ok) => {
         if (!ok) return
         setEditing(undefined)
         setNotice(note ? 'Page note saved.' : 'Bookmark named.')
       })
     }}>
-      {note ? <NoteField label="Page note" autoFocus value={edit.text} change={(text) => setEditing({ ...edit, text })} />
-        : <label>Name
+      {note ? <>
+        <NoteField label="Page note" autoFocus value={edit.text} change={(text) => setEditing({ ...edit, text })} />
+        <TagsField value={edit.tags} change={(tags) => setEditing({ ...edit, tags })} />
+      </> : <label>Name
           <input type="text" maxLength={200} autoFocus value={edit.text}
             onChange={(event) => setEditing({ ...edit, text: event.target.value })} />
         </label>}
@@ -80,11 +86,12 @@ export function MarksPanel({ marks, notes, afterJump }: { marks: ReaderMarks; no
             void Promise.resolve(marks.jump(mark.locator)).then((ok) => { if (ok) afterJump?.(); else setLost(true) })
           }}>
             {mark.note && (kind === 'bookmark' ? <span className={styles.markText}>{mark.note}</span> : <NoteText note={mark.note} links={false} />)}
+            <Tags tags={mark.tags} />
             <span className={mark.note ? styles.markPlace : undefined}>{place(mark.locator)}</span>
           </button>
           <button type="button" className={styles.control} disabled={busy}
             aria-label={`${kind === 'bookmark' ? 'Rename' : 'Edit'} ${what}: ${mark.note || place(mark.locator)}`}
-            onClick={() => setEditing({ kind, mark, text: mark.note })}>{kind === 'bookmark' ? 'Name' : 'Edit'}</button>
+            onClick={() => setEditing({ kind, mark, text: mark.note, tags: mark.tags?.join(', ') ?? '' })}>{kind === 'bookmark' ? 'Name' : 'Edit'}</button>
           <button type="button" className={styles.control} disabled={busy}
             aria-label={`Remove ${what}: ${mark.note || place(mark.locator)}`}
             onClick={() => { void act(state.remove(mark), kind === 'bookmark' ? 'Bookmark removed.' : 'Page note removed.') }}>Remove</button>
@@ -98,7 +105,7 @@ export function MarksPanel({ marks, notes, afterJump }: { marks: ReaderMarks; no
       <button type="button" className={styles.control} disabled={busy || (!current && !marked.length)} aria-pressed={marked.length > 0}
         onClick={() => { void toggle() }}>{marked.length ? 'Remove bookmark' : 'Add bookmark'}</button>
       {notes && <button type="button" className={styles.control} disabled={busy || !current}
-        onClick={() => setEditing({ kind: 'pageNote', locator: current?.(), text: '' })}>Add page note</button>}
+        onClick={() => setEditing({ kind: 'pageNote', locator: current?.(), text: '', tags: '' })}>Add page note</button>}
       {state.error && !state.marks && <button type="button" className={styles.control} onClick={state.retry}>Retry</button>}
     </div>
     {editing && !editing.mark && editor(editing)}

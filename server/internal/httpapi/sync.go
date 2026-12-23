@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"monterrey/server/internal/store"
 )
@@ -228,6 +229,8 @@ func (a *api) bookItems(w http.ResponseWriter, r *http.Request, kind string) {
 	writeJSON(w, http.StatusOK, items)
 }
 
+var highlightColors = map[string]bool{"paper": true, "rose": true, "sage": true, "lavender": true}
+
 var highlightID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,80}$`)
 
 func (a *api) putHighlight(w http.ResponseWriter, r *http.Request) {
@@ -244,7 +247,9 @@ func (a *api) putHighlight(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Locator   json.RawMessage `json:"locator"`
 		Color     string          `json:"color"`
+		Style     *string         `json:"style"`
 		Note      string          `json:"note"`
+		Tags      *[]string       `json:"tags"`
 		Deleted   bool            `json:"deleted"`
 		UpdatedAt int64           `json:"updatedAt"`
 	}
@@ -252,13 +257,12 @@ func (a *api) putHighlight(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	value := map[string]any{"deleted": req.Deleted}
+	var keep []string
 	if !req.Deleted {
 		if req.Color == "" {
 			req.Color = "paper"
 		}
-		switch req.Color {
-		case "paper", "rose", "sage", "lavender":
-		default:
+		if !highlightColors[req.Color] {
 			writeError(w, http.StatusBadRequest, "unknown highlight color")
 			return
 		}
@@ -267,8 +271,45 @@ func (a *api) putHighlight(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		value["locator"], value["color"], value["note"] = req.Locator, req.Color, req.Note
+		switch {
+		case req.Style == nil:
+			keep = append(keep, "style")
+		case *req.Style == "underline":
+			value["style"] = *req.Style
+		case *req.Style != "highlight":
+			writeError(w, http.StatusBadRequest, "style must be highlight or underline")
+			return
+		}
+		if keep, ok = putTags(w, value, req.Tags, keep); !ok {
+			return
+		}
 	}
-	a.putSyncItem(w, r, b.ID, "highlight", id, req.UpdatedAt, value)
+	a.putSyncItem(w, r, b.ID, "highlight", id, req.UpdatedAt, value, keep...)
+}
+
+// putTags gives a highlight or a page note its tags (B7.3). A client from before them sends
+// none at all, and the note keeps those it has.
+func putTags(w http.ResponseWriter, value map[string]any, tags *[]string, keep []string) ([]string, bool) {
+	if tags == nil {
+		return append(keep, "tags"), true
+	}
+	seen := map[string]bool{}
+	for _, tag := range *tags {
+		if n := utf8.RuneCountInString(tag); n == 0 || n > 40 || tag != strings.TrimSpace(tag) || strings.Contains(tag, ",") ||
+			strings.IndexFunc(tag, unicode.IsControl) >= 0 || seen[strings.ToLower(tag)] {
+			writeError(w, http.StatusBadRequest, "a tag is 1 to 40 characters without commas, and is given once")
+			return keep, false
+		}
+		seen[strings.ToLower(tag)] = true
+	}
+	if len(seen) > 20 {
+		writeError(w, http.StatusBadRequest, "a note has at most 20 tags")
+		return keep, false
+	}
+	if len(seen) > 0 {
+		value["tags"] = *tags
+	}
+	return keep, true
 }
 
 // putMark saves a bookmark or a page note (PR-8). Unlike highlights, they work
@@ -287,6 +328,7 @@ func (a *api) putMark(w http.ResponseWriter, r *http.Request) {
 		Kind      string          `json:"kind"`
 		Locator   json.RawMessage `json:"locator"`
 		Note      string          `json:"note"`
+		Tags      *[]string       `json:"tags"`
 		CreatedAt int64           `json:"createdAt"`
 		Deleted   bool            `json:"deleted"`
 		UpdatedAt int64           `json:"updatedAt"`
@@ -299,6 +341,7 @@ func (a *api) putMark(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	value := map[string]any{"kind": req.Kind, "deleted": req.Deleted}
+	var keep []string
 	if !req.Deleted {
 		note := strings.TrimSpace(req.Note)
 		if !validLocator(req.Locator, false) || len(req.Note) > 16000 ||
@@ -307,8 +350,13 @@ func (a *api) putMark(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		value["locator"], value["note"], value["createdAt"] = req.Locator, note, req.CreatedAt
+		if req.Kind == "pageNote" {
+			if keep, ok = putTags(w, value, req.Tags, keep); !ok {
+				return
+			}
+		}
 	}
-	a.putSyncItem(w, r, b.ID, "mark", id, req.UpdatedAt, value)
+	a.putSyncItem(w, r, b.ID, "mark", id, req.UpdatedAt, value, keep...)
 }
 
 func (a *api) setCollection(w http.ResponseWriter, r *http.Request) {
@@ -336,7 +384,7 @@ func (a *api) setCollection(w http.ResponseWriter, r *http.Request) {
 	a.putSyncItem(w, r, b.ID, "collection", name, req.UpdatedAt, value)
 }
 
-func (a *api) putSyncItem(w http.ResponseWriter, r *http.Request, bookID, kind, id string, updatedAt int64, value map[string]any) {
+func (a *api) putSyncItem(w http.ResponseWriter, r *http.Request, bookID, kind, id string, updatedAt int64, value map[string]any, keep ...string) {
 	payload, err := json.Marshal(value)
 	if err != nil {
 		a.internal(w, r, err)
@@ -344,7 +392,7 @@ func (a *api) putSyncItem(w http.ResponseWriter, r *http.Request, bookID, kind, 
 	}
 	item, err := a.Store.PutSyncItem(r.Context(), currentUser(r).ID, store.SyncItem{
 		BookID: bookID, Kind: kind, ID: id, UpdatedAt: updatedAt, Value: payload,
-	})
+	}, keep...)
 	if err != nil {
 		a.internal(w, r, err)
 		return

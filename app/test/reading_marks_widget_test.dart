@@ -92,6 +92,7 @@ class _Session extends Session {
     Json locator,
     String text, {
     String? id,
+    List<String>? tags,
   }) async {
     marks.removeWhere((m) => m.id == id);
     marks.add(
@@ -100,6 +101,7 @@ class _Session extends Session {
         kind: ReadingMarkKind.pageNote,
         locator: locator,
         note: text,
+        tags: tags ?? const [],
         createdAt: 1,
         updatedAt: 1,
       ),
@@ -250,11 +252,20 @@ void main() {
           .onPressed,
       isNull,
     );
-    await tester.enterText(find.byType(TextField).last, 'A standalone note');
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Note'),
+      'A standalone note',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Tags'),
+      '#Ghosts, act one',
+    );
     await tester.pump();
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(session.marks.single.locator, _loc(2));
+    expect(session.marks.single.tags, ['Ghosts', 'act one']);
+    expect(find.text('#Ghosts  #act one'), findsOneWidget);
     await tester.tap(find.text('A standalone note'));
     expect(opened.single, _loc(2));
     await tester.tap(find.byTooltip('Edit page note'));
@@ -262,6 +273,30 @@ void main() {
     await tester.tap(find.text('Delete note'));
     await tester.pumpAndSettle();
     expect(session.marks, isEmpty);
+  });
+
+  testWidgets('a quote takes a style and tags, under named colours (B7.3)', (
+    tester,
+  ) async {
+    final session = await _mount(tester, [], tab: ReadingMarksTab.quotes);
+    session.colorNames = {'rose': 'Definition'};
+    await tester.tap(find.byTooltip('Quote actions'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit quote'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Tags'), 'Sappho');
+    await tester.tap(find.text('Definition'));
+    await tester.ensureVisible(find.text('Underline'));
+    await tester.tap(find.text('Underline'));
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(session.passages.single.value, containsPair('style', 'underline'));
+    expect(session.passages.single.value, containsPair('color', 'rose'));
+    expect(session.passages.single.value['tags'], ['Sappho']);
+    await tester.tap(find.widgetWithText(ChoiceChip, '#Sappho'));
+    await tester.pumpAndSettle();
+    expect(find.text('“Someone will remember us”'), findsOneWidget);
   });
 
   testWidgets('removing the note attached to a passage preserves its quote', (

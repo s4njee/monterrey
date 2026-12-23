@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../data/api.dart';
 import '../data/models.dart';
 import '../data/notes_export.dart';
 import '../data/reading_marks.dart';
@@ -49,6 +50,7 @@ class _AllNotesPageState extends State<AllNotesPage> {
   String _query = '';
   String? _bookId;
   String? _color;
+  String? _tag;
   bool _exporting = false;
 
   Future<List<_BookNotes>> _load() async {
@@ -72,6 +74,11 @@ class _AllNotesPageState extends State<AllNotesPage> {
   void initState() {
     super.initState();
     session.syncUpdates.addListener(_reload);
+    unawaited(
+      session.refreshColorNames().then((_) {
+        if (mounted) setState(() {});
+      }),
+    );
   }
 
   @override
@@ -95,6 +102,23 @@ class _AllNotesPageState extends State<AllNotesPage> {
     _reload();
   }
 
+  Future<void> _nameColors() async {
+    final names = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) => _ColorNames(session.colorNames),
+    );
+    if (names == null || !mounted) return;
+    try {
+      await session.nameColors(names);
+      if (mounted) setState(() {});
+    } on AppError catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
+
   Future<void> _export(BuildContext button, List<_BookNotes> notes) async {
     setState(() => _exporting = true);
     try {
@@ -105,7 +129,10 @@ class _AllNotesPageState extends State<AllNotesPage> {
       final day = DateTime.now().toIso8601String().substring(0, 10);
       final dir = await getTemporaryDirectory();
       final file = File('${dir.path}/Monterrey notes $day.zip');
-      await file.writeAsBytes(allNotesZip(books), flush: true);
+      await file.writeAsBytes(
+        allNotesZip(books, colorNames: session.colorNames),
+        flush: true,
+      );
       if (!mounted || !button.mounted) return;
       final box = button.findRenderObject();
       await SharePlus.instance.share(
@@ -137,6 +164,7 @@ class _AllNotesPageState extends State<AllNotesPage> {
           future: _notes,
           builder: (context, snapshot) {
             final notes = snapshot.data;
+            final names = colorLabels(session.colorNames);
             return CustomScrollView(
               slivers: [
                 SliverPadding(
@@ -213,15 +241,39 @@ class _AllNotesPageState extends State<AllNotesPage> {
                           ),
                         ),
                         if (_colorsIn(notes) case final colors
-                            when colors.length > 1 || _color != null) ...[
+                            when colors.isNotEmpty) ...[
                           const SizedBox(height: 8),
                           Wrap(
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              _colorChip('Any colour', null),
-                              for (final color in colors)
-                                _colorChip(highlightColors[color]!, color),
+                              if (colors.length > 1 || _color != null) ...[
+                                _colorChip('Any colour', null),
+                                for (final color in colors)
+                                  _colorChip(names[color]!, color),
+                              ],
+                              ActionChip(
+                                label: const Text('Name colours'),
+                                onPressed: _nameColors,
+                              ),
+                            ],
+                          ),
+                        ],
+                        if (_tagsIn(notes) case final tags
+                            when tags.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final tag in tags)
+                                ChoiceChip(
+                                  label: Text('#$tag'),
+                                  selected: _tag == tag,
+                                  onSelected: (selected) => setState(
+                                    () => _tag = selected ? tag : null,
+                                  ),
+                                ),
                             ],
                           ),
                         ],
@@ -266,6 +318,16 @@ class _AllNotesPageState extends State<AllNotesPage> {
     return highlightColors.keys.where(used.contains).toList();
   }
 
+  /// The tags used in the listed books, and the chosen one.
+  List<String> _tagsIn(List<_BookNotes> notes) => tagsIn([
+    [?_tag],
+    for (final n in notes)
+      if (_bookId == null || n.id == _bookId) ...[
+        for (final r in n.highlights) noteTags(r.value),
+        for (final note in n.pageNotes) note.tags,
+      ],
+  ]);
+
   Widget _bookChip(String label, String? id) => Padding(
     padding: const EdgeInsetsDirectional.only(end: 8),
     child: ChoiceChip(
@@ -292,11 +354,18 @@ class _AllNotesPageState extends State<AllNotesPage> {
       final book = n.book;
       final groups = book == null
           ? const <(String, List<NoteEntry>)>[]
-          : groupNotes(book, n.highlights, query: _query, color: _color);
+          : groupNotes(
+              book,
+              n.highlights,
+              query: _query,
+              color: _color,
+              tag: _tag,
+            );
       final pageNotes = filterPageNotes(
         n.pageNotes,
         query: _query,
         color: _color,
+        tag: _tag,
       );
       if (groups.isEmpty && pageNotes.isEmpty) continue;
       slivers.add(
@@ -334,6 +403,7 @@ class _AllNotesPageState extends State<AllNotesPage> {
                       '“${entry.quote}”',
                       maxLines: 5,
                       overflow: TextOverflow.ellipsis,
+                      style: quoteStyle(c, entry.color, entry.underlined),
                     ),
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -343,6 +413,7 @@ class _AllNotesPageState extends State<AllNotesPage> {
                             entry.note,
                             style: PaperText.body.copyWith(color: c.ink),
                           ),
+                        NoteTags(entry.tags),
                         Text(markLocationLabel(book!, entry.locator)),
                       ],
                     ),
@@ -357,10 +428,16 @@ class _AllNotesPageState extends State<AllNotesPage> {
                   child: const Icon(Icons.sticky_note_2_outlined),
                 ),
                 title: NoteText(note.note),
-                subtitle: Text(
-                  book == null
-                      ? 'Page note'
-                      : markLocationLabel(book, note.locator),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    NoteTags(note.tags),
+                    Text(
+                      book == null
+                          ? 'Page note'
+                          : markLocationLabel(book, note.locator),
+                    ),
+                  ],
                 ),
                 onTap: book == null
                     ? null
@@ -386,4 +463,69 @@ class _AllNotesPageState extends State<AllNotesPage> {
     slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 32)));
     return slivers;
   }
+}
+
+/// Says what each colour is for (B7.3). One left empty keeps its own name.
+class _ColorNames extends StatefulWidget {
+  const _ColorNames(this.given);
+  final Map<String, String> given;
+
+  @override
+  State<_ColorNames> createState() => _ColorNamesState();
+}
+
+class _ColorNamesState extends State<_ColorNames> {
+  late final _names = {
+    for (final color in highlightColors.keys)
+      color: TextEditingController(text: widget.given[color]),
+  };
+
+  @override
+  void dispose() {
+    for (final name in _names.values) {
+      name.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Name colours'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final MapEntry(key: color, value: own)
+              in highlightColors.entries)
+            TextField(
+              controller: _names[color],
+              maxLength: 40,
+              decoration: InputDecoration(
+                labelText: own,
+                counterText: '',
+                prefixIcon: Icon(
+                  Icons.circle,
+                  color: highlightTint(context.colors, color),
+                ),
+              ),
+            ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, {
+          for (final MapEntry(key: color, value: field) in _names.entries)
+            if (field.text.trim() case final name
+                when name.isNotEmpty && name != highlightColors[color])
+              color: name,
+        }),
+        child: const Text('Save names'),
+      ),
+    ],
+  );
 }

@@ -13,3 +13,4 @@
 }
 .head button:hover:not(:disabled) { border-color: var(--color-line-button); }
 @media (pointer: coarse) { .head button { inline-size: 40px; block-size: 36px; } }
+.tags { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--color-accent); font: 500 12px var(--font-sans); overflow-wrap: anywhere; }

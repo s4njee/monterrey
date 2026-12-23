@@ -1,5 +1,5 @@
 {
- "description": "The Notes page and its Markdown export (B7.1), shared by the app (app/test/notes_test.dart) and the web and desktop (web/src/reader/notes.test.ts). Dates are at noon UTC.",
+ "description": "The Notes page and its Markdown export (B7.1), with its tags and named colours (B7.3), shared by the app (app/test/notes_test.dart) and the web and desktop (web/src/reader/notes.test.ts). Dates are at noon UTC.",
  "books": [
   {
    "id": "m",
@@ -82,7 +82,11 @@
        }
       },
       "color": "sage",
-      "note": ""
+      "note": "",
+      "tags": [
+       "Nature",
+       "to read"
+      ]
      }
     },
     {
@@ -125,7 +129,10 @@
        }
       },
       "note": "Who is speaking?",
-      "createdAt": 10
+      "createdAt": 10,
+      "tags": [
+       "nature"
+      ]
      }
     }
    ]
@@ -192,7 +199,10 @@
        }
       },
       "color": "rose",
-      "note": "Compare BEAUTY here"
+      "note": "Compare BEAUTY here",
+      "tags": [
+       "to read"
+      ]
      }
     }
    ],
@@ -239,7 +249,8 @@
        }
       },
       "color": "lavender",
-      "note": ""
+      "note": "",
+      "style": "underline"
      }
     }
    ],
@@ -301,16 +312,93 @@
     ]
    },
    {
+    "name": "a tag, in any case, on highlights and page notes",
+    "tag": "NATURE",
+    "ids": [
+     "b",
+     "n1"
+    ]
+   },
+   {
+    "name": "a tag and a colour",
+    "tag": "to read",
+    "color": "rose",
+    "ids": [
+     "e"
+    ]
+   },
+   {
     "name": "nothing",
     "query": "zzz",
     "ids": []
    }
   ]
  },
+ "tags": {
+  "description": "Every tag in use, spelled as it's first met, in order.",
+  "used": [
+   "Nature",
+   "to read"
+  ],
+  "typed": [
+   {
+    "text": "",
+    "tags": []
+   },
+   {
+    "text": " Nature,  to   read ,,",
+    "tags": [
+     "Nature",
+     "to read"
+    ]
+   },
+   {
+    "text": "#nature, Nature, #",
+    "tags": [
+     "nature"
+    ]
+   },
+   {
+    "text": "ééééééééééééééééééééééééééééééééééééééééé, b",
+    "tags": [
+     "éééééééééééééééééééééééééééééééééééééééé",
+     "b"
+    ]
+   },
+   {
+    "text": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22",
+    "tags": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "11",
+     "12",
+     "13",
+     "14",
+     "15",
+     "16",
+     "17",
+     "18",
+     "19",
+     "20"
+    ]
+   }
+  ]
+ },
+ "colorNames": {
+  "rose": "Definition"
+ },
  "files": [
   {
    "name": "Middlemarch - George Eliot.md",
-   "text": "# Middlemarch\n\n*George Eliot*\n\n## Book I\n\n> Miss Brooke had\n> that kind of beauty\n\nOpening line\n\n<sub>Page 10 · paper · 2026-11-23</sub>\n\n> a second passage\n\n<sub>Page 20 · sage · 2026-11-23</sub>\n\n## Book II\n\n> a later passage\n\n<sub>Page 70 · rose · 2026-11-23</sub>\n\n## Page notes\n\nWho is speaking?\n\n<sub>Page 5 · Book I · 2026-11-23</sub>\n\nCompare with Book I\n\n<sub>Page 60 · Book II · 2026-11-23</sub>\n"
+   "text": "# Middlemarch\n\n*George Eliot*\n\n## Book I\n\n> Miss Brooke had\n> that kind of beauty\n\nOpening line\n\n<sub>Page 10 · paper · 2026-11-23</sub>\n\n> a second passage\n\n<sub>Page 20 · sage · 2026-11-23 · #Nature #to-read</sub>\n\n## Book II\n\n> a later passage\n\n<sub>Page 70 · Definition · 2026-11-23</sub>\n\n## Page notes\n\nWho is speaking?\n\n<sub>Page 5 · Book I · 2026-11-23 · #nature</sub>\n\nCompare with Book I\n\n<sub>Page 60 · Book II · 2026-11-23</sub>\n"
   },
   {
    "name": "What If a guide - A. One, B. Two.md",
@@ -318,7 +406,7 @@
   },
   {
    "name": "Middlemarch - George Eliot (2).md",
-   "text": "# Middlemarch\n\n*George Eliot*\n\n## Notes\n\n> another edition\n\nCompare BEAUTY here\n\n<sub>Page 3 · rose · 2026-11-23</sub>\n"
+   "text": "# Middlemarch\n\n*George Eliot*\n\n## Notes\n\n> another edition\n\nCompare BEAUTY here\n\n<sub>Page 3 · Definition · 2026-11-23 · #to-read</sub>\n"
   },
   {
    "name": "Without a page.md",

@@ -4,7 +4,7 @@
 //!
 //! Desktop additions live under `/api/local/` (folders, adding files).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -89,6 +89,32 @@ pub struct Core {
     epubs: Mutex<HashMap<String, Arc<Epub>>>,
     comics: Mutex<HashMap<String, Arc<Comic>>>,
     pub(crate) pdf_queue: Mutex<Queue>,
+}
+
+pub(crate) const HIGHLIGHT_COLORS: [&str; 4] = ["paper", "rose", "sage", "lavender"];
+
+/// A highlight's or a page note's tags (B7.3), as the server checks them; the old ones when `body` has none.
+fn tags(body: &Value, old: &Value) -> Result<Value, &'static str> {
+    if body["tags"].is_null() {
+        return Ok(if old["tags"].is_array() { old["tags"].clone() } else { json!([]) });
+    }
+    let list = body["tags"].as_array().ok_or("tags are a list")?;
+    let mut seen = HashSet::new();
+    let fine = |tag: &Value| {
+        tag.as_str().is_some_and(|tag| {
+            (1..=40).contains(&tag.chars().count())
+                && tag == tag.trim()
+                && !tag.contains(|c: char| c == ',' || c.is_control())
+                && seen.insert(tag.to_lowercase())
+        })
+    };
+    if !list.iter().all(fine) {
+        return Err("a tag is 1 to 40 characters without commas, and is given once");
+    }
+    if list.len() > 20 {
+        return Err("a note has at most 20 tags");
+    }
+    Ok(body["tags"].clone())
 }
 
 impl Core {
@@ -267,7 +293,7 @@ impl Core {
             }
             ("GET", ["api", "notes"]) => self.all_notes(),
             ("PUT", ["api", "books", id, "highlights", hid]) => {
-                self.with_book(id, |b| self.put_highlight(b, hid, body()))
+                self.with_book(id, |b| self.put_highlight(b, hid, &body()))
             }
             ("PUT", ["api", "books", id, "collection"]) => self.with_book(id, |b| self.set_collection(b, body())),
             ("GET", ["api", "books", id, "cover"]) => self.with_book(id, |b| {
@@ -920,6 +946,13 @@ impl Core {
             value["locator"] = locator.clone();
             value["note"] = json!(note.trim());
             value["createdAt"] = json!(created);
+            if kind == "pageNote" {
+                let old = self.store.marks(&b.id).into_iter().find(|m| m.id == id).map(|m| m.value).unwrap_or_default();
+                value["tags"] = match tags(body, &old) {
+                    Ok(tags) => tags,
+                    Err(message) => return Response::error(400, message),
+                };
+            }
         }
         let at = body["updatedAt"].as_i64().unwrap_or_else(now_ms);
         let item = match self.store.put_mark(&b.id, id, at, value) {
@@ -934,7 +967,7 @@ impl Core {
         Response::json(&json!(item))
     }
 
-    fn put_highlight(&self, b: &Book, id: &str, body: Value) -> Response {
+    fn put_highlight(&self, b: &Book, id: &str, body: &Value) -> Response {
         if !matches!(b.kind, Kind::Epub | Kind::Pdf) || !valid_item_id(id) {
             return Response::error(400, "a valid highlight id in an EPUB or PDF is required");
         }
@@ -942,7 +975,7 @@ impl Core {
         let mut value = json!({"deleted": deleted});
         if !deleted {
             let color = body["color"].as_str().filter(|c| !c.is_empty()).unwrap_or("paper");
-            if !["paper", "rose", "sage", "lavender"].contains(&color) {
+            if !HIGHLIGHT_COLORS.contains(&color) {
                 return Response::error(400, "unknown highlight color");
             }
             let note = body["note"].as_str().unwrap_or("");
@@ -955,6 +988,17 @@ impl Core {
             value["locator"] = body["locator"].clone();
             value["color"] = json!(color);
             value["note"] = json!(note);
+            let old =
+                self.store.highlights(&b.id).into_iter().find(|h| h.id == id).map(|h| h.value).unwrap_or_default();
+            // The server is always told, as leaving one out means keeping it.
+            value["style"] = match body["style"].as_str().or(old["style"].as_str()).unwrap_or("highlight") {
+                style @ ("highlight" | "underline") => json!(style),
+                _ => return Response::error(400, "style must be highlight or underline"),
+            };
+            value["tags"] = match tags(body, &old) {
+                Ok(tags) => tags,
+                Err(message) => return Response::error(400, message),
+            };
         }
         let at = body["updatedAt"].as_i64().unwrap_or_else(now_ms);
         let item = match self.store.put_highlight(&b.id, id, at, value) {

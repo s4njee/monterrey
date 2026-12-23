@@ -589,6 +589,10 @@ class Session extends ChangeNotifier {
     collectionOrder = order == null
         ? const []
         : (jsonDecode(order) as List).cast<String>();
+    final names = await local.setting(key, 'colorNames');
+    colorNames = names == null
+        ? const {}
+        : (jsonDecode(names) as Json).cast<String, String>();
     translateService = TranslateService.byName(
       await local.setting(key, 'translateService'),
     );
@@ -1699,6 +1703,7 @@ class Session extends ChangeNotifier {
     Json locator,
     String text, {
     String? id,
+    List<String>? tags,
   }) async {
     final note = text.trim();
     if (!hasReadingAnchor(locator) || note.isEmpty || note.length > 4000) {
@@ -1707,6 +1712,7 @@ class Session extends ChangeNotifier {
       );
     }
     final key = id ?? newReadingMarkId();
+    final before = _marks(bookId)[key];
     await _saveMark(
       accountKey,
       bookId,
@@ -1715,7 +1721,8 @@ class Session extends ChangeNotifier {
         ReadingMarkKind.pageNote,
         locator,
         note,
-        _marks(bookId)[key]?.createdAt ?? SyncClient.now(),
+        before?.createdAt ?? SyncClient.now(),
+        tags: tags ?? before?.tags ?? const [],
       ),
     );
   }
@@ -1770,6 +1777,38 @@ class Session extends ChangeNotifier {
   Future<void> _keepOrder(List<String> order) async {
     collectionOrder = order;
     await local.setSetting(account, 'collectionOrder', jsonEncode(order));
+  }
+
+  /// What the reader calls the highlight colours (B7.3), as last heard from the
+  /// server. Those left out keep their own names.
+  Map<String, String> colorNames = const {};
+
+  Future<void> refreshColorNames() async {
+    final key = account;
+    final client = api;
+    if (client == null) return;
+    try {
+      final item = (await client.items('colors')).firstOrNull;
+      final names = ((item?['value'] as Json?)?['names'] as Json? ?? {})
+          .cast<String, String>();
+      if (account == key) await _keepColorNames(names);
+    } on AppError {
+      // Offline, or an older server: the kept names stand.
+    }
+  }
+
+  Future<void> _keepColorNames(Map<String, String> names) async {
+    colorNames = names;
+    await local.setSetting(account, 'colorNames', jsonEncode(names));
+  }
+
+  /// Without a server, the names stay on this device.
+  Future<void> nameColors(Map<String, String> names) async {
+    if (api == null) return _keepColorNames(names);
+    await _online((client) async {
+      await client.putItem('colors', 'names', {'names': names});
+      await _keepColorNames(names);
+    });
   }
 
   Future<void> orderCollections(List<String> names) async {

@@ -22,7 +22,10 @@ import com.github.barteksc.pdfviewer.spotAt
 import kotlin.math.hypot
 
 /** A highlight to draw: its lines are fractions of the whole page. */
-class PdfMark(val id: String, val page: Int, val colour: Int, val lines: List<RectF>)
+class PdfMark(val id: String, val page: Int, val colour: Int, val underline: Boolean, val lines: List<RectF>) {
+    /** What's coloured: a line's words, or only below them (B7.3). */
+    val drawn = if (underline) lines.map { RectF(it.left, it.bottom - it.height() * 0.1f, it.right, it.bottom) } else lines
+}
 
 /**
  * Selecting text in a PDF (backlog B6.6): a long press picks a word, dragging
@@ -204,7 +207,7 @@ class PdfSelection(
         for (mark in marks) {
             if (mark.page != page) continue
             paint.color = mark.colour
-            for (line in mark.lines) canvas.drawRect(inside(width, height, page, line), paint)
+            for (line in mark.drawn) canvas.drawRect(inside(width, height, page, line), paint)
         }
         paint.xfermode = null
         canvas.restore()

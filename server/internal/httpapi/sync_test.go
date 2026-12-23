@@ -94,6 +94,31 @@ func TestSyncAcrossSessions(t *testing.T) {
 		t.Fatalf("highlight = %+v", value)
 	}
 
+	// A style and tags (B7.3), which a client from before them doesn't take away.
+	styled := func(want string, at int64, fields map[string]any) {
+		t.Helper()
+		var item store.SyncItem
+		fields["locator"], fields["updatedAt"] = anchor, at
+		mobile.json("PUT", annotation, fields, 200, &item)
+		var got struct {
+			Style string
+			Tags  []string
+		}
+		if err := json.Unmarshal(item.Value, &got); err != nil {
+			t.Fatal(err)
+		}
+		if s := got.Style + " " + strings.Join(got.Tags, ","); s != want {
+			t.Fatalf("style and tags = %q, want %q", s, want)
+		}
+	}
+	styled("underline Éire,to read", base+51, map[string]any{"style": "underline", "tags": []string{"Éire", "to read"}})
+	styled("underline Éire,to read", base+52, map[string]any{"note": "from an older app"})
+	styled(" ", base+53, map[string]any{"style": "highlight", "tags": []string{}})
+	for _, tags := range [][]string{{""}, {" a"}, {"a,b"}, {"a", "A"}, {strings.Repeat("é", 41)}} {
+		web.json("PUT", annotation, map[string]any{"locator": anchor, "tags": tags, "updatedAt": base + 54}, 400, nil)
+	}
+	web.json("PUT", annotation, map[string]any{"locator": anchor, "style": "bold", "updatedAt": base + 54}, 400, nil)
+
 	web.json("PUT", annotation, map[string]any{"deleted": true, "updatedAt": base + 60}, 200, nil)
 	var deletion store.SyncItem
 	mobile.json("PUT", annotation, map[string]any{"locator": anchor, "updatedAt": base + 59}, 200, &deletion)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import shared from '../../../design/notes.json'
 import type { Chapter } from '../api'
-import { filterNotes, groupNotes, notesFiles, notesMarkdown, type NoteRecord, type NotesBook } from './notes'
+import { filterNotes, groupNotes, tagsIn, typedTags, notesFiles, notesMarkdown, type NoteRecord, type NotesBook } from './notes'
 
 const at = new Date(2026, 10, 23, 12).getTime()
 const note = (id: string, position: number, quote: string, extra: Partial<NoteRecord['value']> = {}): NoteRecord =>
@@ -27,13 +27,18 @@ describe('notes', () => {
   })
 
   const books = shared.books as unknown as NotesBook[]
-  it.each(shared.filters.cases)('lists the same notes as the app: $name', ({ book, color, query, ids }) => {
-    expect(filterNotes(books, { book, color, query }).flatMap(({ groups, pageNotes }) =>
+  it.each(shared.filters.cases)('lists the same notes as the app: $name', ({ book, color, query, tag, ids }) => {
+    expect(filterNotes(books, { book, color, query, tag }).flatMap(({ groups, pageNotes }) =>
       [...groups.flatMap((group) => group.notes.map((n) => n.record.id)), ...pageNotes.map((n) => n.id)])).toEqual(ids)
   })
 
+  it('has the same tags as the app', () => {
+    expect(tagsIn(books)).toEqual(shared.tags.used)
+    for (const { text, tags } of shared.tags.typed) expect(typedTags(text)).toEqual(tags)
+  })
+
   it('exports the same Markdown as the app', () => {
-    expect(notesFiles(books)).toEqual(shared.files)
+    expect(notesFiles(books, shared.colorNames)).toEqual(shared.files)
     expect(notesMarkdown({ title: 'New', authors: [], highlights: [], contents: [], pageCount: 1 }))
       .toBe('# New\n\nNo notes or highlights yet.\n')
   })

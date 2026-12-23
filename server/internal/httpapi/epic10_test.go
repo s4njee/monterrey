@@ -286,6 +286,10 @@ func TestBrowseAndFilters(t *testing.T) {
 	put("filter", "f2", map[string]any{"name": "Bad", "query": "format=exe"}, 400)
 	put("filter", "f3", map[string]any{"name": "", "query": ""}, 400)
 	put("other", "x", map[string]any{}, 400)
+	put("colors", "names", map[string]any{"names": map[string]string{"rose": "Disagree"}}, 200)
+	for _, names := range []map[string]string{{"pink": "x"}, {"rose": ""}, {"rose": strings.Repeat("é", 41)}} {
+		put("colors", "names", map[string]any{"names": names}, 400)
+	}
 	put("shelves", "home", map[string]any{"order": []string{"filter:f1", "want"}, "hidden": []string{"updated"}}, 200)
 	var home struct{ Shelves []homeShelf }
 	admin.json("GET", "/api/home/shelves", nil, 200, &home)

@@ -788,8 +788,13 @@ The app has this page and exports every book's notes as Markdown in a zip.
   app's widget tests.
 
 **B7.3 — Highlights your way (P2, M)** · New
-- [ ] Name the colours ("Definition", "Disagree") and add an underline style.
-- [ ] Tag notes, and filter by tag across books.
+- [x] Name the colours ("Definition", "Disagree") and add an underline style.
+  *23 December 2026:* **Name colours** is on the Notes page. The names are kept in the account and are
+  in the exports too. An underline is drawn in EPUBs and PDFs on every client.
+- [x] Tag notes, and filter by tag across books.
+  *23 December 2026:* highlights and page notes take tags, and a client from before them leaves them
+  as they are. The rules are in `design/notes.json`. Tried in Chromium and on the desktop, and in the
+  app's widget tests; the app's drawn underlines weren't tried on a device.
 
 **B7.4 — Notes in and out (P2, M)** · was F5.5, SA-5
 - [ ] Export to a Readwise CSV, or into an Obsidian folder kept up to date.
@@ -828,7 +833,9 @@ elsewhere sync.
 
 **B7.9 — Notes on comic pages (P2, S)** · was desktop ANN-1
 The desktop has these.
-- [ ] A comic page takes a note in the app and on the web too, listed and exported with the others.
+- [x] A comic page takes a note in the app and on the web too, listed and exported with the others.
+  *23 December 2026:* **Notes** in every reader lists the book's page notes beside its highlights and
+  exports both, and so does the Notes page.
 
 **B7.10 — The notes screens, designed (P2, S)** · was S5.3.1, S5.7.1
 - [ ] Add frames for the notes list and the phone layouts to the design, and match them.

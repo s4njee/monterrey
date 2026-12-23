@@ -924,16 +924,19 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     for (final record in _highlights) {
       final locator = Locator.fromJson(record.value['locator'] as Json);
       if (locator == null) continue;
+      final color = record.value['color'] as String? ?? 'paper';
+      final underline = record.value['style'] == 'underline';
       decorations.add(
         ReaderDecoration(
           id: record.id,
           locator: locator,
           style: ReaderDecorationStyle(
-            style: DecorationStyle.highlight,
-            tint: highlightTint(
-              colors,
-              record.value['color'] as String? ?? 'paper',
-            ),
+            style: underline
+                ? DecorationStyle.underline
+                : DecorationStyle.highlight,
+            tint: underline
+                ? highlightLine(colors, color)
+                : highlightTint(colors, color),
           ),
         ),
       );

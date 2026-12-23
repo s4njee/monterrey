@@ -199,9 +199,12 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
               {
                 'id': record.id,
                 'page': pdfPage(locator, pageCount) ?? 0,
-                'colour': pdfHighlightTint(
-                  record.value['color'] as String? ?? 'paper',
-                ).toARGB32(),
+                'colour': switch (record.value['color'] as String? ?? 'paper') {
+                  final color when record.value['style'] == 'underline' =>
+                    pdfHighlightLine(color),
+                  final color => pdfHighlightTint(color),
+                }.toARGB32(),
+                'underline': record.value['style'] == 'underline',
                 'rects': pdfRects(locator),
               },
         ],

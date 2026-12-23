@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, detailHref, readerHref, type ReadingLocator } from '../api'
 import { desktop, downloadFile, saveNotesZip } from '../platform'
 import { markPlace } from '../reader/marks'
-import { colorNames, filterNotes, notesFiles, type NotesBook } from '../reader/notes'
+import { highlightColors, nameColors, useColorNames } from '../reader/colorNames'
+import { filterNotes, notesFiles, tagsIn, type NotesBook } from '../reader/notes'
 import { radioKeys } from '../reader/radioKeys'
 import { zipFiles } from '../zip'
 import { NoteText } from '../components/NoteText'
+import { Tags } from '../components/Tags'
 import { Link } from '../components/Link'
 import styles from './notes.module.css'
 import pages from './pages.module.css'
@@ -27,6 +29,9 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
   const [query, setQuery] = useState('')
   const [book, setBook] = useState('')
   const [color, setColor] = useState<string>()
+  const [tag, setTag] = useState('')
+  const [naming, setNaming] = useState(false)
+  const { names, given } = useColorNames()
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -53,7 +58,10 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
   // A choice whose last note has gone doesn't hide the rest.
   const chosenBook = books?.some((b) => b.id === book) ? book : ''
   const chosenColor = color && used.has(color) ? color : undefined
-  const shown = useMemo(() => filterNotes(books ?? [], { book: chosenBook, color: chosenColor, query }), [books, chosenBook, chosenColor, query])
+  const tags = useMemo(() => tagsIn(books ?? []), [books])
+  const chosenTag = tags.includes(tag) ? tag : ''
+  const shown = useMemo(() => filterNotes(books ?? [], { book: chosenBook, color: chosenColor, query, tag: chosenTag }),
+    [books, chosenBook, chosenColor, query, chosenTag])
   const count = (b: NotesBook) => b.highlights.length + b.marks.length
   const about = (b: NotesBook) => [b.authors.join(', '), desktop && serverName && (b.synced ? `Syncs with ${serverName}` : 'Only on this computer')]
     .filter(Boolean).join(' · ')
@@ -64,7 +72,7 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
     setMessage('')
     setError('')
     try {
-      const zip = new Blob([zipFiles(notesFiles(books))], { type: 'application/zip' })
+      const zip = new Blob([zipFiles(notesFiles(books, names))], { type: 'application/zip' })
       if (!desktop) downloadFile(`Cafe notes ${new Date().toLocaleDateString('sv')}.zip`, zip)
       else if ((await saveNotesZip(zip)).saved) setMessage('Notes saved.')
     } catch (e) { setError((e as Error).message) }
@@ -88,11 +96,17 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
             <option value="">All books</option>
             {books.map((b) => <option key={b.id} value={b.id}>{b.title} · {count(b)}</option>)}
           </select>
+          {!!tags.length && <select aria-label="Tag" value={chosenTag} onChange={(e) => setTag(e.target.value)}>
+            <option value="">All tags</option>
+            {tags.map((name) => <option key={name}>{name}</option>)}
+          </select>}
+          {!!used.size && !naming && <button type="button" className={pages.secondaryButton} onClick={() => setNaming(true)}>Name colours</button>}
           <button type="button" className={pages.secondaryButton} disabled={exporting} onClick={() => void exportAll()}>Export all</button>
         </div>
+        {naming && <ColorNames given={given} close={() => setNaming(false)} />}
         {used.size > 1 && <div className={styles.colors} role="radiogroup" aria-label="Filter by colour" onKeyDown={radioKeys}>
           <button type="button" role="radio" aria-checked={!chosenColor} tabIndex={chosenColor ? -1 : 0} onClick={() => setColor(undefined)}>All colours</button>
-          {Object.entries(colorNames).filter(([id]) => used.has(id)).map(([id, name]) =>
+          {Object.entries(names).filter(([id]) => used.has(id)).map(([id, name]) =>
             <button key={id} type="button" role="radio" aria-checked={chosenColor === id} tabIndex={chosenColor === id ? 0 : -1} data-tint={id}
               onClick={() => setColor(id)}>{name}</button>)}
         </div>}
@@ -104,8 +118,9 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
             {chapter && <h3 className="t-eyebrow">{chapter}</h3>}
             <ul className={styles.list}>
               {notes.map((n) => <li key={n.record.id} data-tint={n.color}>
-                <Link href={openHref(b, n.position, n.record.value.locator as ReadingLocator)}><blockquote>{n.quote}</blockquote></Link>
+                <Link href={openHref(b, n.position, n.record.value.locator as ReadingLocator)}><blockquote data-look={n.record.value.style}>{n.quote}</blockquote></Link>
                 {n.note && <NoteText note={n.note} />}
+                <Tags tags={n.record.value.tags} />
                 <p className="t-caption">{n.position ? `Page ${n.position} · ` : ''}{new Date(n.record.updatedAt).toLocaleDateString()}</p>
               </li>)}
             </ul>
@@ -115,6 +130,7 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
             <ul className={styles.list}>
               {pageNotes.map((n) => <li key={n.id}>
                 <NoteText note={n.note} />
+                <Tags tags={n.tags} />
                 <p className="t-caption"><Link href={openHref(b, n.locator.locations?.position ?? 0, n.locator)}>{markPlace(n.locator, b.contents, b.pageLabels ?? [])}</Link> · {new Date(n.updatedAt).toLocaleDateString()}</p>
               </li>)}
             </ul>
@@ -122,4 +138,26 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
         </section>)}
       </>}
   </>
+}
+
+/** Says what each colour is for (B7.3). A colour left empty keeps its own name. */
+function ColorNames({ given, close }: { given: Record<string, string>; close: () => void }) {
+  const [names, setNames] = useState(given)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  return <form className={styles.names} aria-label="Name colours" onSubmit={(event) => {
+    event.preventDefault()
+    setSaving(true)
+    void nameColors(names).then(close).catch((e: Error) => { setError(e.message); setSaving(false) })
+  }}>
+    {Object.entries(highlightColors).map(([color, own], at) => <label key={color} data-tint={color}>{own}
+      <input type="text" maxLength={40} autoFocus={at === 0} placeholder={own} value={names[color] ?? ''}
+        onChange={(e) => setNames({ ...names, [color]: e.target.value })} />
+    </label>)}
+    {error && <p role="alert" className={pages.error}>{error}</p>}
+    <div>
+      <button type="submit" className={pages.secondaryButton} disabled={saving}>Save names</button>
+      <button type="button" className={pages.secondaryButton} onClick={close}>Cancel</button>
+    </div>
+  </form>
 }

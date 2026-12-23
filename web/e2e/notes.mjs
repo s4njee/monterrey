@@ -32,6 +32,7 @@ for (const book of (await (await context.request.get(`${base}/api/notes`)).json(
     assert.ok(gone.ok(), await gone.text())
   }
 }
+await context.request.put(`${base}/api/me/items/colors/names`, { headers: csrf, data: { deleted: true, updatedAt: Date.now() } })
 await page.goto(`${base}/notes`)
 await page.getByText('Highlights and notes from every book show here.').waitFor()
 
@@ -60,7 +61,7 @@ const put = async (title, kind, id, data) => {
 }
 await put('A Small Field Guide', 'highlights', 'e2e-pdf', { color: 'sage', note: '', locator: {
   href: 'publication.pdf', type: 'application/pdf', locations: { position: 1, fragments: ['page=1'], rects: [[0.37, 0.33, 0.78, 0.4]] }, text: { highlight: 'Field Guide' } } })
-await put('Sample Series #2', 'marks', 'e2e-comic', { kind: 'pageNote', note: 'Look at the sky here', createdAt: Date.now(),
+await put('Sample Series #2', 'marks', 'e2e-comic', { kind: 'pageNote', note: 'Look at the sky here', tags: ['nature'], createdAt: Date.now(),
   locator: { href: '2', type: 'image/png', locations: { position: 2 } } })
 
 await page.goto(base)
@@ -112,12 +113,42 @@ await shot('epub')
 // Choosing the highlight opens its note.
 await page.locator('[data-reader-surface] iframe:visible').first().contentFrame().locator('p').first().click({ position: { x: 20, y: 10 } })
 const dialog = page.getByRole('dialog', { name: 'Edit highlight' })
-await dialog.getByRole('textbox').fill('A **first** thought\n- with a list')
+await dialog.getByRole('textbox', { name: 'Note' }).fill('A **first** thought\n- with a list')
+await dialog.getByRole('textbox', { name: 'Tags' }).fill('Nature, #to read, nature')
+await dialog.getByRole('combobox', { name: 'Style' }).selectOption('underline')
+await dialog.getByRole('combobox', { name: 'Color' }).selectOption('lavender')
+await shot('highlight')
 await dialog.getByRole('button', { name: /^Save/ }).click()
 await dialog.waitFor({ state: 'detached' })
+await shot('underline')
+// A comic's notes, in its reader.
+await page.goto(`${base}/read/${books['Sample Series #2']}?restart=1`)
+await page.getByRole('button', { name: 'Notes', exact: true }).click()
+const panel = page.getByRole('dialog').filter({ hasText: 'Look at the sky here' })
+await shot('comic-notes')
+const saving = page.waitForEvent('download')
+await panel.getByRole('button', { name: 'Export Markdown' }).click()
+const markdown = readFileSync(await (await saving).path(), 'utf8')
+assert.match(markdown, /## Page notes\n\nLook at the sky here\n\n<sub>Page 2 .*#nature<\/sub>/)
+await panel.getByRole('button', { name: 'Go to page' }).click()
+await panel.waitFor({ state: 'detached' })
 await page.goto(`${base}/notes`)
 await page.getByText('with a list').waitFor()
 assert.equal(await page.locator('strong', { hasText: 'first' }).count(), 1)
+// Tags, in whichever case, and names for the colours (B7.3).
+await page.getByRole('combobox', { name: 'Tag' }).selectOption({ label: 'Nature' })
+assert.equal(await page.getByRole('region').count(), 2)
+await page.getByRole('combobox', { name: 'Tag' }).selectOption('')
+await page.getByRole('button', { name: 'Name colours' }).click()
+const naming = page.getByRole('form', { name: 'Name colours' })
+await naming.getByRole('textbox', { name: 'Lavender' }).fill('Disagree')
+await shot('naming')
+await naming.getByRole('button', { name: 'Save names' }).click()
+await page.getByRole('radio', { name: 'Disagree' }).click()
+assert.deepEqual(await page.locator('blockquote').allInnerTexts(), [quote])
+await page.reload()
+await page.getByRole('radio', { name: 'Disagree' }).waitFor()
+await shot('named')
 assert.deepEqual(errors, [])
 await browser.close()
 console.log('ok   notes from every book')

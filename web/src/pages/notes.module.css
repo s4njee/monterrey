@@ -1,6 +1,11 @@
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 20px 12px; }
 .tools input { flex: 1 1 200px; min-inline-size: 0; max-inline-size: 340px; padding: 9px 12px; }
 .tools select { min-inline-size: 0; max-inline-size: min(100%, 320px); padding: 9px 12px; }
+.names { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; max-inline-size: 760px; margin-block-end: 16px; }
+.names label { display: grid; gap: 4px; padding-inline-start: 10px; border-inline-start: 4px solid var(--tint); font: 500 12px var(--font-sans); }
+.names input { min-inline-size: 0; padding: 8px 10px; }
+.names p, .names div { grid-column: 1 / -1; margin: 0; }
+.names div { display: flex; gap: 10px; }
 .colors { display: flex; flex-wrap: wrap; gap: var(--space-s6); }
 .colors button {
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; cursor: pointer;
@@ -24,3 +29,4 @@
 [data-tint='rose'] { --tint: #e9ad9d; }
 [data-tint='sage'] { --tint: #b9cb8c; }
 [data-tint='lavender'] { --tint: #ccb2df; }
+[data-look='underline'] { text-decoration: underline 2px var(--tint); text-underline-offset: 4px; }

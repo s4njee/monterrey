@@ -137,6 +137,7 @@ void main() {
       test('filters: ${one['name']}', () {
         final query = one['query'] as String? ?? '';
         final color = one['color'] as String?;
+        final tag = one['tag'] as String?;
         expect([
           for (final (book, highlights, pageNotes) in books)
             if (one['book'] == null || one['book'] == book.id) ...[
@@ -145,20 +146,42 @@ void main() {
                 highlights,
                 query: query,
                 color: color,
+                tag: tag,
               ))
                 for (final n in notes) n.record.id,
               for (final n in filterPageNotes(
                 pageNotes,
                 query: query,
                 color: color,
+                tag: tag,
               ))
                 n.id,
             ],
         ], one['ids']);
       });
     }
+    test('has the same tags', () {
+      final tags = cases['tags'] as Json;
+      expect(
+        tagsIn([
+          for (final (_, highlights, pageNotes) in books) ...[
+            for (final r in highlights) noteTags(r.value),
+            for (final n in pageNotes) n.tags,
+          ],
+        ]),
+        tags['used'],
+      );
+      for (final one in (tags['typed'] as List).cast<Json>()) {
+        expect(typedTags(one['text'] as String), one['tags']);
+      }
+    });
     test('exports the same files', () {
-      final zip = ZipDecoder().decodeBytes(allNotesZip(books));
+      final zip = ZipDecoder().decodeBytes(
+        allNotesZip(
+          books,
+          colorNames: (cases['colorNames'] as Json).cast<String, String>(),
+        ),
+      );
       expect([
         for (final f in zip.files)
           {'name': f.name, 'text': utf8.decode(f.content as List<int>)},

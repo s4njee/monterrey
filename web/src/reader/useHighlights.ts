@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, bookPath } from '../api'
-import type { NoteRecord } from './notes'
+import { typedTags, type NoteRecord } from './notes'
 
-export type HighlightDraft = { id: string; updatedAt: number; locator: unknown; quote: string; color: string; note: string }
+export type HighlightDraft = {
+  id: string; updatedAt: number; locator: unknown; quote: string; color: string; style: 'highlight' | 'underline'; note: string
+  /** As typed, with commas. */
+  tags: string
+}
 
 /** The newer revision of each highlight. */
 export function mergeHighlights<T extends { id: string; updatedAt: number }>(previous: T[], remote: T[]) {
@@ -17,12 +21,13 @@ export const newHighlightId = () => Array.from(crypto.getRandomValues(new Uint8A
   (byte) => byte.toString(16).padStart(2, '0')).join('')
 
 export const newDraft = (locator: unknown, quote: string): HighlightDraft =>
-  ({ id: newHighlightId(), updatedAt: 0, locator, quote, color: 'paper', note: '' })
+  ({ id: newHighlightId(), updatedAt: 0, locator, quote, color: 'paper', style: 'highlight', note: '', tags: '' })
 
 export const draftOf = (record: NoteRecord): HighlightDraft => ({
   id: record.id, updatedAt: record.updatedAt, locator: record.value.locator,
   quote: (record.value.locator as { text?: { highlight?: string } } | undefined)?.text?.highlight ?? '',
-  color: record.value.color ?? 'paper', note: record.value.note ?? '',
+  color: record.value.color ?? 'paper', style: record.value.style ?? 'highlight', note: record.value.note ?? '',
+  tags: record.value.tags?.join(', ') ?? '',
 })
 
 const changedKey = 'monterrey.highlights-revision'
@@ -70,7 +75,9 @@ export function useHighlights(id: string | undefined) {
     setError('')
     try {
       await put(draft.id, {
-        ...(deleted ? { deleted: true } : { locator: draft.locator, note: draft.note.trim(), color: draft.color }),
+        ...(deleted ? { deleted: true } : {
+          locator: draft.locator, note: draft.note.trim(), color: draft.color, style: draft.style, tags: typedTags(draft.tags),
+        }),
         updatedAt: Math.max(Date.now(), draft.updatedAt + 1),
       })
       return true

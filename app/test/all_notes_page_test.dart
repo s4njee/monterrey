@@ -43,6 +43,7 @@ class _Session extends Session {
                 'locations': {'position': 2},
               },
               note: 'a page note',
+              tags: ['Nature'],
               createdAt: 1,
               updatedAt: 1,
             ),
@@ -51,6 +52,12 @@ class _Session extends Session {
         'two': ([_quote('two', 'c', 'another rose', 'rose')], []),
       };
 
+  Map<String, String>? named;
+  @override
+  Future<void> nameColors(Map<String, String> names) async {
+    colorNames = named = names;
+  }
+
   @override
   Future<Book?> bookById(String id) async =>
       Book({'id': id, 'title': 'Book $id', 'format': 'epub', 'pageCount': 9});
@@ -58,10 +65,11 @@ class _Session extends Session {
 
 void main() {
   testWidgets('the Notes page is filtered by colour (B7.1)', (tester) async {
+    final session = _Session();
     await tester.pumpWidget(
       MaterialApp(
         theme: buildPaperTheme(PaperTheme.day),
-        home: AllNotesPage(session: _Session()),
+        home: AllNotesPage(session: session),
       ),
     );
     await tester.pumpAndSettle();
@@ -79,5 +87,19 @@ void main() {
     await tester.tap(find.text('Any colour'));
     await tester.pumpAndSettle();
     expect(find.text('a page note'), findsOneWidget);
+
+    // A tag, and a name for a colour (B7.3).
+    await tester.tap(find.widgetWithText(ChoiceChip, '#Nature'));
+    await tester.pumpAndSettle();
+    expect(find.text('a page note'), findsOneWidget);
+    expect(find.text('“a rose passage”'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, '#Nature'));
+    await tester.tap(find.text('Name colours'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Rose'), 'Disagree');
+    await tester.tap(find.text('Save names'));
+    await tester.pumpAndSettle();
+    expect(session.named, {'rose': 'Disagree'});
+    expect(find.widgetWithText(ChoiceChip, 'Disagree'), findsOneWidget);
   });
 }

@@ -16,7 +16,7 @@ and choose **Note on this page**. Page notes can be assigned to another page
 number before saving, including in comics and scans. Select a saved note to
 return to its passage or page. Edit, remove, or export notes to Markdown from
 the sidebar. Removing a note leaves its words highlighted. **Notes → Search and filter**
-lists the book's highlights by chapter, with search and colours. **Bookmarks** saves multiple
+lists the book's highlights by chapter and its page notes, with search, colours and tags. **Bookmarks** saves multiple
 reading positions for the same book.
 
 **Notes** in the library's header lists every book's highlights and notes, with search, filters by

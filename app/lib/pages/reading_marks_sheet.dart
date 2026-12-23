@@ -70,6 +70,7 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
   String? _error;
   final _queries = <ReadingMarksTab, String>{};
   final _colors = <ReadingMarksTab, String>{};
+  final _tags = <ReadingMarksTab, String>{};
 
   @override
   void initState() {
@@ -129,15 +130,16 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
       record: mark,
     );
     if (value == null || !mounted) return;
-    if (value.isEmpty && mark != null) {
+    if (value.note.isEmpty && mark != null) {
       await _session.deleteReadingMark(_account, _book.id, mark);
     } else {
       await _session.savePageNote(
         _account,
         _book.id,
         locator,
-        value,
+        value.note,
         id: mark?.id,
+        tags: value.tags,
       );
     }
   });
@@ -149,6 +151,7 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
           locator: record.value['locator'] as Json,
           record: record,
           noteOnly: noteOnly,
+          colorNames: _session.colorNames,
         );
         if (value != null && mounted) {
           await _session.saveHighlight(
@@ -169,7 +172,12 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
     final box = button.findRenderObject();
     await SharePlus.instance.share(
       ShareParams(
-        text: notesMarkdown(_book, passages, pageNotes: pageNotes),
+        text: notesMarkdown(
+          _book,
+          passages,
+          pageNotes: pageNotes,
+          colorNames: _session.colorNames,
+        ),
         subject: '${_book.title} · Notes and quotes',
         sharePositionOrigin: box is RenderBox
             ? box.localToGlobal(Offset.zero) & box.size
@@ -449,13 +457,29 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
     final query = _queries[tab] ?? '';
     final q = query.trim().toLowerCase();
     final tint = _colors[tab];
-    final groups = groupNotes(_book, quotes, query: query, color: tint);
+    final names = colorLabels(_session.colorNames);
+    final tags = tagsIn([
+      for (final quote in quotes) noteTags(quote.value),
+      for (final note in pageNotes) note.tags,
+    ]);
+    final tag = tags.contains(_tags[tab]) ? _tags[tab] : null;
+    final groups = groupNotes(
+      _book,
+      quotes,
+      query: query,
+      color: tint,
+      tag: tag,
+    );
     final pages = tint == null
         ? pageNotes.where(
             (n) =>
-                q.isEmpty ||
-                n.note.toLowerCase().contains(q) ||
-                markLocationLabel(_book, n.locator).toLowerCase().contains(q),
+                (tag == null || filterPageNotes([n], tag: tag).isNotEmpty) &&
+                (q.isEmpty ||
+                    n.note.toLowerCase().contains(q) ||
+                    markLocationLabel(
+                      _book,
+                      n.locator,
+                    ).toLowerCase().contains(q)),
           )
         : const <ReadingMark>[];
     final used = {
@@ -489,7 +513,7 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
               ),
               for (final color in used)
                 ChoiceChip(
-                  label: Text(highlightColors[color] ?? color),
+                  label: Text(names[color] ?? color),
                   selected: tint == color,
                   onSelected: (selected) => setState(() {
                     if (selected) {
@@ -498,6 +522,20 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
                       _colors.remove(tab);
                     }
                   }),
+                ),
+            ],
+          ),
+        if (tags.isNotEmpty)
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final name in tags)
+                ChoiceChip(
+                  label: Text('#$name'),
+                  selected: tag == name,
+                  onSelected: (selected) => setState(
+                    () => selected ? _tags[tab] = name : _tags.remove(tab),
+                  ),
                 ),
             ],
           ),
@@ -525,7 +563,13 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
           ListTile(
             leading: const Icon(Icons.sticky_note_2_outlined),
             title: NoteText(mark.note),
-            subtitle: Text(markLocationLabel(_book, mark.locator)),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                NoteTags(mark.tags),
+                Text(markLocationLabel(_book, mark.locator)),
+              ],
+            ),
             onTap: _busy ? null : () => widget.onOpen(mark.locator),
             trailing: IconButton(
               tooltip: 'Edit page note',
@@ -568,6 +612,7 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
               '“${entry.quote}”',
               maxLines: 5,
               overflow: TextOverflow.ellipsis,
+              style: quoteStyle(context.colors, entry.color, entry.underlined),
             ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -578,6 +623,7 @@ class _ReadingMarksSheetState extends State<ReadingMarksSheet> {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
+          NoteTags(entry.tags),
           Text(markLocationLabel(_book, entry.locator)),
         ],
       ),

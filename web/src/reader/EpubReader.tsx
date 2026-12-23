@@ -15,7 +15,7 @@ import { keyboardPassage, type KeyboardPassage } from './keyboardPassage'
 import { BookSearch } from './BookSearch'
 import { NotesPanel } from './NotesPanel'
 import { HighlightDialog } from './HighlightDialog'
-import { tints } from './highlightTints'
+import { lineTints, tints } from './highlightTints'
 import { draftOf, newDraft, useHighlights, type HighlightDraft } from './useHighlights'
 import type { NoteRecord } from './notes'
 import { placeOf, syncsWith } from './quotes'
@@ -733,11 +733,12 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     nav.current?.applyDecorations(highlights.live.flatMap((record) => {
       const location = Locator.deserialize(record.value.locator)
       if (!location) return []
+      const underline = record.value.style === 'underline', colors = underline ? lineTints : tints
       return [{
         id: record.id, locator: location,
         style: {
-          type: DecorationStyleType.Highlight, enforceContrast: false,
-          tint: (tints[record.value.color ?? 'paper'] ?? tints.paper)[palette.isDark ? 1 : 0],
+          type: underline ? DecorationStyleType.Underline : DecorationStyleType.Highlight, enforceContrast: false,
+          tint: (colors[record.value.color ?? 'paper'] ?? colors.paper)[palette.isDark ? 1 : 0],
         },
       }]
     }), highlightGroup)
@@ -887,6 +888,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   if (reader) {
     const chapters = reader.book.contents ?? []
     const offer = reader.offer
+    const notesBook = { ...reader.book, contents: chapters, highlights: highlights.live, marks: marks.records }
     const marksHere = marks.marks?.filter((mark) => markShown(shown.page, mark.locator)) ?? []
     /** A place in words: its printed page when it's the one being shown. */
     const placeName = (at: ReadingLocator) => markPlace(at, chapters, [])
@@ -906,7 +908,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           if (target) void jumpTo(target).then((ok) => { if (!ok) setAnnotationError('Could not find this quote in the current edition.') })
         },
         notes: {
-          state: bookNotes, title: reader.book.title || title,
+          state: bookNotes, book: notesBook,
           pageTarget: (at) => ({
             kind: 'page', page: at,
             locator: (at === page ? stableLocator.current ?? locator : allPositions.current[at - 1])?.serialize() as ReadingLocator | undefined,
@@ -968,8 +970,12 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           }], searchGroup)
         })
       }} /> : undefined}
-      notes={(close) => <NotesPanel records={highlights.live} chapters={chapters} pageCount={reader.book.pageCount}
-        title={reader.book.title} authors={reader.book.authors}
+      notes={(close) => <NotesPanel book={notesBook}
+        jump={(locator) => {
+          const place = Locator.deserialize(locator)
+          if (place) void jumpTo(place)
+          close()
+        }}
         go={(item) => {
           const anchor = Locator.deserialize(item.value.locator)
           if (anchor) void jumpTo(anchor)
@@ -1084,7 +1090,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         if (target) void jumpTo(target)
       })} />}
       {picture && <ImageViewer key={picture.src} picture={picture} close={() => setPicture(undefined)} />}
-      {draft && <HighlightDialog existing={draft.updatedAt > 0} quote={draft.quote} note={draft.note} color={draft.color}
+      {draft && <HighlightDialog draft={draft}
         change={(next) => setDraft({ ...draft, ...next })} close={() => setDraft(undefined)}
         save={() => { void saveHighlight(draft) }} remove={() => { void saveHighlight(draft, true) }}
         saving={highlights.saving} error={highlights.error} />}

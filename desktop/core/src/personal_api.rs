@@ -62,7 +62,20 @@ fn read_item(kind: &str, id: &str, value: &Value) -> Result<Value, &'static str>
             (Ok(1000..=2999), Some(books @ 1..=10_000)) => Ok(json!({"books": books})),
             _ => Err("a goal is a year and a number of books"),
         },
-        _ => Err("kind must be filter, shelves, collections or goal"),
+        "colors" if id == "names" => {
+            let fine = |(color, name): (&String, &Value)| {
+                let name = name.as_str().unwrap_or("");
+                crate::api::HIGHLIGHT_COLORS.contains(&color.as_str())
+                    && (1..=40).contains(&name.chars().count())
+                    && name == name.trim()
+                    && !name.chars().any(char::is_control)
+            };
+            match value["names"].as_object() {
+                Some(names) if names.iter().all(fine) => Ok(json!({"names": names})),
+                _ => Err("the names of highlight colours are at most 40 characters each"),
+            }
+        }
+        _ => Err("kind must be filter, shelves, collections, goal or colors"),
     }
 }
 
@@ -115,8 +128,8 @@ impl Core {
 
     pub(crate) fn put_user_item(&self, kind: &str, id: &str, body: &Value) -> Response {
         let Some(at) = changed_at(body) else { return bad_time() };
-        if !valid_id(id) || !matches!(kind, "filter" | "shelves" | "collections" | "goal") {
-            return Response::error(400, "kind must be filter, shelves, collections or goal, with a valid id");
+        if !valid_id(id) || !matches!(kind, "filter" | "shelves" | "collections" | "goal" | "colors") {
+            return Response::error(400, "kind must be filter, shelves, collections, goal or colors, with a valid id");
         }
         let value = if body["deleted"] == true {
             json!({"deleted": true})

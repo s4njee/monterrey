@@ -182,6 +182,9 @@ fn names_filters_and_the_home_page() {
     assert_eq!((&home["shelves"][4]["hidden"], &home["shelves"][4]["books"]), (&json!(true), &Value::Null));
     lib.put("/api/me/items/filter/f1", json!({"updatedAt": now(), "deleted": true}));
     assert_eq!(lib.get("/api/me/items?kind=filter"), json!([]));
+    let names = json!({"names": {"rose": "Disagree"}});
+    lib.put("/api/me/items/colors/names", json!({"updatedAt": now(), "value": names}));
+    assert_eq!(lib.get("/api/me/items?kind=colors")[0]["value"], names);
 }
 
 #[test]

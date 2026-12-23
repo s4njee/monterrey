@@ -390,7 +390,7 @@
   margin: 15px 0;
   font: 400 14px var(--font-sans);
 }
-.option select, .noteForm select, .noteForm textarea {
+.option select, .noteForm :is(select, input, textarea) {
   color: var(--color-ink);
   background: var(--color-bg);
   border: 1px solid var(--color-line-strong);
@@ -899,9 +899,13 @@
 .notesPanel h3 { margin: var(--space-s16) 0 var(--space-s6); color: var(--color-text-tertiary); }
 .notesTools { display: flex; gap: var(--space-s8); }
 .notesTools input {
+.notesTools select { min-inline-size: 0; max-inline-size: 130px; padding: 8px; color: var(--color-ink); background: var(--color-bg); border: 1px solid var(--color-line-strong); border-radius: var(--radius-control); }
   flex: 1; font: 400 14px var(--font-sans); color: var(--color-ink);
   background: var(--color-fill-subtle); border: 1px solid transparent; border-radius: var(--radius-control); padding: 10px 12px;
 }
+.noteLook { display: flex; flex-wrap: wrap; gap: 12px; }
+.noteLook label { flex: 1 1 130px; }
+[data-look='underline'] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .colorFilter { display: flex; flex-wrap: wrap; gap: var(--space-s6); }
 .colorFilter button {
   font: 500 12px var(--font-sans); padding: 6px 12px; border-radius: var(--radius-pill);

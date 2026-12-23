@@ -35,7 +35,8 @@ import { useQuotes } from './useQuotes'
 import { notePage } from './bookNotesData'
 import { useBookNotes } from './useBookNotes'
 import { PdfMarks } from './pdfQuotes'
-import { pdfHighlightAt } from './pdfHighlights'
+import { NotesPanel } from './NotesPanel'
+import { highlightPage, pdfHighlightAt } from './pdfHighlights'
 import { useHighlights } from './useHighlights'
 import { placeOf, syncsWith } from './quotes'
 import { usePdfHighlights } from './usePdfHighlights'
@@ -631,7 +632,6 @@ export default function ComicReader(props: BookReaderView) {
   const highlights = usePdfHighlights({
     book: pdf ? book : undefined, highlights: kept, focused: focusedQuote, dark: darkPages, viewport, wordLookup,
     search: (text) => { setPdfQuery(text); setSearchRequest((n) => n + 1) },
-    go: (page) => { if (page > 0) jumpTo(page - 1) },
   })
 
   // A comic's chapters (B8.12): ComicInfo's bookmarks or the archive's folders.
@@ -656,6 +656,7 @@ export default function ComicReader(props: BookReaderView) {
   }), [fileText, readUpTo, book.id])
   const labels = pageLabels(book.pageLabels ?? paged?.pageLabels, pageCount)
   const locatorAt = (page: number) => paged && pages[page - 1] ? paged.locator(pages[page - 1], page - 1, pageCount) : undefined
+  const notesBook = { ...book, contents: book.contents ?? [], pageCount, pageLabels: labels, highlights: kept.live, marks: marks.records }
   return <PdfMarks.Provider value={highlights.marks}><ReaderShell title={book.title} back={props.back} rememberKey={book.id}
     bookSidebar={desktop ? {
       syncs: syncsWith(book),
@@ -671,7 +672,7 @@ export default function ComicReader(props: BookReaderView) {
         jumpTo((placeOf(quote).locations?.position ?? 1) - 1)
       },
       notes: {
-        state: bookNotes, title: book.title,
+        state: bookNotes, book: notesBook,
         pageTarget: (page) => ({ kind: 'page', page, locator: locatorAt(page) }),
         go: ({ id, target }) => {
           setPdfMatch(undefined)
@@ -681,7 +682,14 @@ export default function ComicReader(props: BookReaderView) {
       },
     } : undefined}
     page={index + 1} total={pageCount} ready={ready} rtl={rtl}
-    openNotes={pdf && start.notes} notes={highlights.notes} searchRequest={searchRequest}
+    openNotes={pdf && start.notes} notes={(close) => <NotesPanel book={notesBook}
+      go={(record) => {
+        const at = highlightPage(record.value.locator)
+        if (at > 0) jumpTo(at - 1)
+        close()
+      }}
+      jump={(locator) => { jumpTo((locator.locations?.position ?? 1) - 1); close() }} edit={highlights.edit} />}
+    searchRequest={searchRequest}
     selectPassage={ready ? highlights.selectPassage : undefined} selection={ready ? highlights.selectButton : undefined}
     contentsPanel={ready && outline ? (close) => <PdfContents outline={outline} page={index + 1}
       total={pageCount} label={(page) => labels[page - 1] ?? page} jump={(page) => { jumpTo(page - 1); close() }} /> : undefined}
