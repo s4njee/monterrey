@@ -56,6 +56,10 @@ Future<void> continueBook(
           : 'Sign in to go on reading this book.',
     );
   }
+  // Meanwhile the library may have opened what was left open (B16.6): often
+  // this book.
+  if (ReaderPage.reading?.id == id) return;
+  Navigator.of(context).popUntil((route) => route.isFirst);
   unawaited(
     Navigator.of(context).push(
       MaterialPageRoute<void>(

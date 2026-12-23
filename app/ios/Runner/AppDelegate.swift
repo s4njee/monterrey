@@ -127,6 +127,11 @@ import WebKit
             result(deviceModel())
           case "timeZone":
             result(TimeZone.current.identifier)
+          // Low Power Mode, and how warm the device is: 0 to 3 (B16.2, B16.9).
+          case "savingPower":
+            result(ProcessInfo.processInfo.isLowPowerModeEnabled)
+          case "heat":
+            result(ProcessInfo.processInfo.thermalState.rawValue)
           case "holdOrientation":
             result(MonterreyViewController.hold(call.arguments as? Bool ?? false))
           default:

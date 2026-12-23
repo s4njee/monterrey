@@ -91,7 +91,7 @@ void main() {
       account: 'account',
       api: api,
       journal: journal,
-      onChanged: () async {},
+      onChanged: (_) async {},
     );
     addTearDown(client.close);
     await journal.enqueue(

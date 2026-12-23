@@ -12,6 +12,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import android.graphics.Rect
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -172,6 +173,28 @@ class MainActivity : FlutterFragmentActivity() {
                     // Its name (Europe/Paris) decides which day a book was
                     // finished on (B10.9).
                     "timeZone" -> result.success(java.util.TimeZone.getDefault().id)
+                    // Battery Saver, and how warm the device is on iOS's scale
+                    // of 0 to 3 (B16.2, B16.9).
+                    "savingPower" -> {
+                        val power = getSystemService(POWER_SERVICE) as? PowerManager
+                        result.success(power?.isPowerSaveMode ?: false)
+                    }
+                    "heat" -> {
+                        val power = getSystemService(POWER_SERVICE) as? PowerManager
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || power == null) {
+                            result.success(null)
+                        } else {
+                            result.success(
+                                when (power.currentThermalStatus) {
+                                    PowerManager.THERMAL_STATUS_NONE -> 0
+                                    PowerManager.THERMAL_STATUS_LIGHT,
+                                    PowerManager.THERMAL_STATUS_MODERATE -> 1
+                                    PowerManager.THERMAL_STATUS_SEVERE -> 2
+                                    else -> 3
+                                },
+                            )
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
