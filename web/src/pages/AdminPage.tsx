@@ -16,6 +16,8 @@ import { FontsSection } from './FontsSection'
 import { BookUploads } from './BookUploads'
 import { DevicesTable } from './DevicesTable'
 import { KavitaSection } from './KavitaSection'
+import { OfflineSection } from './OfflinePage'
+import { EInkSettings } from '../components/EInkSettings'
 import { Link } from '../components/Link'
 import { LibrariesSection } from './LibrariesSection'
 import { LibraryCare } from './LibraryCare'
@@ -250,10 +252,25 @@ export function AdminPage({ me }: { me: User }) {
         reload()
       }} />
 
+      <OfflineSection />
+      <section>
+        <h2 className="t-section-title">E-ink screen</h2>
+        <EInkSettings />
+      </section>
       <CatalogAccess download={mayDo(me).download} onCreate={reload} />
       <section>
         <h2 className="t-section-title">Your devices</h2>
-        <DevicesTable devices={devices} here="this browser" onSignOut={(d) => {
+        <DevicesTable devices={devices} here="this browser" onRename={async (d, name) => {
+          setMessage('')
+          try {
+            await api('PATCH', `/api/me/devices/${d.id}`, { name })
+            setDevices((list) => list.map((other) => (other.id === d.id ? { ...other, name } : other)))
+            return true
+          } catch (e) {
+            setMessage(e instanceof Error ? e.message : String(e))
+            return false
+          }
+        }} onSignOut={(d) => {
           void act(() => api('DELETE', `/api/me/devices/${d.id}`), d.scope === 'opds' ? 'Catalog token revoked.' : 'Signed out.')
         }} />
       </section>

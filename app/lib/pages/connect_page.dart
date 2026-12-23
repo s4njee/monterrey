@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
 import '../data/device_library.dart';
+import '../data/saved_server.dart';
 import '../data/server_discovery.dart';
 import '../data/session.dart';
 import '../theme/paper_theme.dart';
@@ -13,6 +14,7 @@ import 'common.dart';
 import 'device_shelf.dart';
 import 'join_page.dart';
 import 'open_books.dart';
+import 'servers_page.dart';
 
 class ConnectPage extends StatefulWidget {
   const ConnectPage({
@@ -155,6 +157,21 @@ class _ConnectPageState extends State<ConnectPage> {
       if (mounted) {
         setState(
           () => _error = errorMessage(error, 'Could not continue. Try again.'),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _switchTo(SavedServer other) async {
+    setState(() => _busy = true);
+    try {
+      await widget.session.switchTo(other);
+    } catch (error) {
+      if (mounted) {
+        setState(
+          () => _error = errorMessage(error, 'Could not use that server.'),
         );
       }
     } finally {
@@ -320,6 +337,17 @@ class _ConnectPageState extends State<ConnectPage> {
                       label: 'Sign in with $_provider',
                       onPressed: _busy ? null : _useProvider,
                     ),
+                  ],
+                  if (widget.session.others.isNotEmpty) ...[
+                    const SizedBox(height: 32),
+                    const Eyebrow('Your other servers'),
+                    for (final other in widget.session.others)
+                      ServerTile(
+                        key: ValueKey(other.account),
+                        session: widget.session,
+                        server: other,
+                        onTap: _busy ? null : () => unawaited(_switchTo(other)),
+                      ),
                   ],
                   if (widget.device case final device?)
                     _WithoutServer(device: device, session: widget.session),

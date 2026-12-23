@@ -51,6 +51,9 @@ class PageColors {
     colorOf(ReadingDefaults.customInk)!,
   );
 
+  /// What an e-ink screen shows best (B12.7).
+  static const eInk = PageColors(Color(0xFFFFFFFF), Color(0xFF000000));
+
   double get contrast => contrastOf(bg, ink);
 
   /// Whether the text is hard to read: below WCAG AA for body text.

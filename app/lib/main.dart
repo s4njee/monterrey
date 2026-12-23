@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/device_library.dart';
+import 'data/home_widget.dart';
 import 'data/incoming_files.dart';
 import 'data/local_library.dart';
 import 'data/session.dart';
@@ -14,6 +15,8 @@ import 'pages/common.dart';
 import 'pages/connect_page.dart';
 import 'pages/library_page.dart';
 import 'pages/open_books.dart';
+import 'pages/reader_page.dart';
+import 'still_binding.dart';
 import 'theme/accent.dart';
 import 'theme/paper_theme.dart';
 
@@ -24,12 +27,13 @@ final _library = FutureProvider<LocalLibrary>((ref) async {
 });
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
+  StillBinding.ensureInitialized();
   // The unrar package names UnRAR's licence without including it.
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(const [
-      'UnRAR',
-    ], await rootBundle.loadString('vendor/unrar/third_party/unrar/license.txt'));
+    yield LicenseEntryWithLineBreaks(
+      const ['UnRAR'],
+      await rootBundle.loadString('vendor/unrar/third_party/unrar/license.txt'),
+    );
   });
   runApp(const ProviderScope(child: _Launch()));
 }
@@ -81,6 +85,7 @@ class _MonterreyAppState extends State<_MonterreyApp>
   late final _session = Session(widget.library);
   late final _device = DeviceLibrary(widget.library);
   final _files = const IncomingFiles();
+  final _homeWidget = HomeWidget();
   final _navigator = GlobalKey<NavigatorState>();
 
   /// Lots of files from other apps, taken in turn (B11.2, B11.3).
@@ -103,7 +108,15 @@ class _MonterreyAppState extends State<_MonterreyApp>
     routes: [
       GoRoute(
         path: '/',
-        builder: (_, _) => LibraryPage(session: _session, device: _device),
+        // Another server's library starts afresh.
+        builder: (_, _) => ListenableBuilder(
+          listenable: _session,
+          builder: (_, _) => LibraryPage(
+            key: ValueKey(_session.account),
+            session: _session,
+            device: _device,
+          ),
+        ),
       ),
       GoRoute(
         path: '/connect',
@@ -134,6 +147,7 @@ class _MonterreyAppState extends State<_MonterreyApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _homeWidget.follow([_session, _device]);
     unawaited(_start());
   }
 
@@ -143,20 +157,53 @@ class _MonterreyAppState extends State<_MonterreyApp>
     await _files.listen((files) {
       _incoming = _incoming.then((_) => _take(files)).catchError((Object _) {});
     });
+    if (!mounted) return;
+    await _homeWidget.listen((book) {
+      _incoming = _incoming
+          .then((_) => _continue(book))
+          .catchError((Object _) {});
+    });
+    if (mounted && !_session.authenticated) {
+      // The library offers its own once it's loaded.
+      try {
+        await _device.open();
+      } catch (_) {
+        return;
+      }
+      if (_session.authenticated || !mounted) return;
+      _device.continueReading.value = _device.books
+          .where((book) => book.opened > 0 && book.status != 'finished')
+          .firstOrNull;
+    }
+  }
+
+  /// Opens the book with this [id], tapped on the home screen (B12.7).
+  Future<void> _continue(String id) async {
+    // Left open when Cafe was put away: it's there already.
+    if (ReaderPage.reading?.id == id) return;
+    final first = await _firstPage();
+    if (first == null || !first.mounted) return;
+    await continueBook(first, _device, _session, id);
   }
 
   Future<void> _take(List<IncomingFile> files) async {
+    final first = await _firstPage();
+    if (first == null || !first.mounted) return;
+    await takeIncoming(first, _device, _session, files);
+  }
+
+  /// The library, or where to sign in, with everything over it closed.
+  Future<BuildContext?> _firstPage() async {
     // Someone who shares two books in a row gets both.
     await uploadsShown;
     // The page to start from, once its route is there.
     await WidgetsBinding.instance.endOfFrame;
     final navigator = _navigator.currentState;
-    if (!mounted || navigator == null) return;
+    if (!mounted || navigator == null) return null;
     // Only one book is open at a time: the one being read keeps its place.
     navigator.popUntil((route) => route.isFirst);
     await WidgetsBinding.instance.endOfFrame;
-    if (!navigator.mounted) return;
-    await takeIncoming(navigator.context, _device, _session, files);
+    return navigator.mounted ? navigator.context : null;
   }
 
   @override
@@ -164,6 +211,9 @@ class _MonterreyAppState extends State<_MonterreyApp>
     if (state == AppLifecycleState.resumed ||
         state == AppLifecycleState.paused) {
       unawaited(_session.syncNow());
+    }
+    if (state == AppLifecycleState.paused) {
+      unawaited(_homeWidget.placeChanged());
     }
     // Back from the background, perhaps on another network: home or away?
     if (state == AppLifecycleState.resumed) unawaited(_session.checkNetwork());
@@ -173,6 +223,7 @@ class _MonterreyAppState extends State<_MonterreyApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _files.stop();
+    _homeWidget.stop();
     _router.dispose();
     _device.dispose();
     _session.dispose();
@@ -182,30 +233,43 @@ class _MonterreyAppState extends State<_MonterreyApp>
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _session,
-    builder: (context, _) => MaterialApp.router(
-      title: 'Cafe',
-      debugShowCheckedModeBanner: false,
-      theme: buildPaperTheme(PaperTheme.day.accented(_session.accent)),
-      darkTheme: buildPaperTheme(PaperTheme.night.accented(_session.accent)),
-      // Small text at WCAG AA when the OS asks for more contrast.
-      highContrastTheme: buildPaperTheme(
-        PaperTheme.dayHighContrast.accented(
-          _session.accent,
+    builder: (context, _) {
+      // Black on white, with nothing moving (B12.7).
+      final eInk = _session.eInk;
+      StillBinding.ensureInitialized().still = eInk;
+      ThemeData theme(PaperTheme paper, {bool highContrast = false}) =>
+          buildPaperTheme(
+            eInk
+                ? PaperTheme.eInk
+                : paper.accented(_session.accent, highContrast: highContrast),
+          );
+      return MaterialApp.router(
+        title: 'Cafe',
+        debugShowCheckedModeBanner: false,
+        theme: theme(PaperTheme.day),
+        darkTheme: theme(PaperTheme.night),
+        // Small text at WCAG AA when the OS asks for more contrast.
+        highContrastTheme: theme(
+          PaperTheme.dayHighContrast,
           highContrast: true,
         ),
-      ),
-      highContrastDarkTheme: buildPaperTheme(
-        PaperTheme.nightHighContrast.accented(
-          _session.accent,
+        highContrastDarkTheme: theme(
+          PaperTheme.nightHighContrast,
           highContrast: true,
         ),
-      ),
-      themeMode: _session.theme,
-      // Reduce Motion: switch themes without the crossfade.
-      themeAnimationDuration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : PaperMotion.themeCrossfade,
-      routerConfig: _router,
-    ),
+        themeMode: _session.theme,
+        // Reduce Motion: switch themes without the crossfade.
+        themeAnimationDuration: eInk || MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : PaperMotion.themeCrossfade,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: eInk || MediaQuery.disableAnimationsOf(context),
+          ),
+          child: child!,
+        ),
+        routerConfig: _router,
+      );
+    },
   );
 }

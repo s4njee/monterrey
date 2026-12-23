@@ -586,6 +586,30 @@ func TestSPAFallback(t *testing.T) {
 	}
 }
 
+// A browser installs the app from its manifest, and finds a new version of the
+// page and its offline worker only if it asks for them each time.
+func TestInstallableWebApp(t *testing.T) {
+	web := fstest.MapFS{
+		"index.html":           {Data: []byte("<html>app</html>")},
+		"manifest.webmanifest": {Data: []byte("{}")},
+		"sw.js":                {Data: []byte("self")},
+	}
+	c := &client{app: newApp(t, false, web)}
+	for path, kind := range map[string]string{
+		"/":                     "text/html",
+		"/manifest.webmanifest": "application/manifest+json",
+		"/sw.js":                "text/javascript",
+	} {
+		res, _ := c.do("GET", path, nil)
+		if got := res.Header.Get("Content-Type"); res.StatusCode != 200 || !strings.HasPrefix(got, kind) {
+			t.Errorf("%s: %d %q, want %q", path, res.StatusCode, got, kind)
+		}
+		if got := res.Header.Get("Cache-Control"); got != "no-cache" {
+			t.Errorf("%s: Cache-Control %q", path, got)
+		}
+	}
+}
+
 func TestBrowserName(t *testing.T) {
 	cases := map[string]string{
 		"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36":           "Chrome on Linux",

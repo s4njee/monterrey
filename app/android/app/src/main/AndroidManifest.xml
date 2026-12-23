@@ -65,6 +65,18 @@
                 <data android:mimeType="application/x-cbr"/>
             </intent-filter>
         </activity>
+        <!-- The book to go on with, on the home screen (B12.7). -->
+        <receiver
+            android:name=".ContinueWidget"
+            android:exported="false"
+            android:label="@string/continue_reading">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/continue_widget"/>
+        </receiver>
         <!-- Where signing in with the server's provider leads back to (B14.3). -->
         <activity
             android:name="com.linusu.flutter_web_auth_2.CallbackActivity"

@@ -5,6 +5,7 @@ import { ReadingSession } from './session'
 import { desktop } from '../platform'
 import { ReadingPreferencesProvider } from './ReadingPreferences'
 import { useReadingPreferences } from './readingPreferencesContext'
+import { eInkLook, useEInk } from '../eInk'
 import { flushReadingSpeed, inEffect, useScheduleClock, type ChosenSettings } from './readingSettings'
 import { usePageThemeOverride } from './usePageThemeOverride'
 import { changePresentation, resetPresentation, usePresentation } from './usePresentation'
@@ -79,7 +80,8 @@ function ActiveReader({ book, user, appDark }: Props) {
   }
   // A schedule sets the page colour and warmth by time of day (B3.8).
   const now = useScheduleClock(chosenReading.themeSchedule)
-  const reading = inEffect(chosenReading, now)
+  const onEInk = useEInk().on
+  const reading = onEInk ? { ...chosenReading, ...eInkLook } : inEffect(chosenReading, now)
 
   function setReading(change: ChosenSettings) {
     const { pageTheme: colour, warmth, ...rest } = change

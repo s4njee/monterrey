@@ -150,7 +150,12 @@ class _CodeSession extends Session {
   Future<String> provider() async => 'Authentik';
 
   @override
-  Future<void> signIn(String name, String password, {String? code}) async {
+  Future<void> signIn(
+    String name,
+    String password, {
+    String? code,
+    String? deviceName,
+  }) async {
     asked.add((name, password, code));
     throw const AppError('A code.', status: MonterreyApi.codeNeeded);
   }

@@ -1,6 +1,7 @@
 import Flutter
 import UIKit
 import UniformTypeIdentifiers
+import WidgetKit
 
 class SceneDelegate: FlutterSceneDelegate {
   override func scene(
@@ -9,11 +10,91 @@ class SceneDelegate: FlutterSceneDelegate {
   ) {
     super.scene(scene, willConnectTo: session, options: connectionOptions)
     IncomingFiles.shared.take(connectionOptions.urlContexts)
+    ContinueReading.shared.take(connectionOptions.urlContexts)
   }
 
   override func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
     super.scene(scene, openURLContexts: URLContexts)
     IncomingFiles.shared.take(URLContexts)
+    ContinueReading.shared.take(URLContexts)
+  }
+}
+
+/// The Continue reading widget (B12.7): what it shows goes into the folder shared with it,
+/// and a tap on it comes back as a cafe://read/ address. lib/data/home_widget.dart is the
+/// other end.
+class ContinueReading {
+  static let shared = ContinueReading()
+
+  private var channel: FlutterMethodChannel?
+  private var ready = false
+  private var tapped: String?
+
+  func attach(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "dev.monterrey/widget", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else { return result(nil) }
+      switch call.method {
+      case "ready":
+        self.ready = true
+        result(self.tapped)
+        self.tapped = nil
+      case "show":
+        self.show(call.arguments as? [String: Any])
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    self.channel = channel
+  }
+
+  func take(_ contexts: Set<UIOpenURLContext>) {
+    guard let url = contexts.map({ $0.url }).first(where: { $0.scheme == "cafe" && $0.host == "read" })
+    else { return }
+    let book = url.lastPathComponent
+    guard !book.isEmpty, book != "/" else { return }
+    if ready {
+      channel?.invokeMethod("open", arguments: book)
+    } else {
+      tapped = book
+    }
+  }
+
+  private func show(_ book: [String: Any]?) {
+    let files = FileManager.default
+    // None when the app was signed without its group: the widget then says to open Cafe.
+    guard
+      let folder = files.containerURL(
+        forSecurityApplicationGroupIdentifier: "group.dev.monterrey.monterrey")
+    else { return }
+    let reading = folder.appendingPathComponent("continue.json")
+    let cover = folder.appendingPathComponent("continue-cover")
+    try? files.removeItem(at: reading)
+    try? files.removeItem(at: cover)
+    if let book = book {
+      // A widget has little memory, so it gets the cover small.
+      if let path = book["cover"] as? String, let image = UIImage(contentsOfFile: path),
+        image.size.height > 0
+      {
+        let height = min(image.size.height, 400)
+        let size = CGSize(width: image.size.width * height / image.size.height, height: height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let small = UIGraphicsImageRenderer(size: size, format: format).jpegData(
+          withCompressionQuality: 0.85
+        ) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        try? small.write(to: cover, options: .atomic)
+      }
+      let shown: [String: Any] = [
+        "book": book["book"] as? String ?? "",
+        "title": book["title"] as? String ?? "",
+        "author": book["author"] as? String ?? "",
+        "percent": book["percent"] as? Int ?? 0,
+      ]
+      try? JSONSerialization.data(withJSONObject: shown).write(to: reading, options: .atomic)
+    }
+    WidgetCenter.shared.reloadAllTimelines()
   }
 }
 
