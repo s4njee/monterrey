@@ -1,5 +1,5 @@
 {
- "description": "The Notes page and its Markdown export (B7.1), with its tags and named colours (B7.3), and as a CSV file for Readwise (B7.4), shared by the app (app/test/notes_test.dart) and the web and desktop (web/src/reader/notes.test.ts). Dates are at noon UTC.",
+ "description": "The Notes page and its Markdown export (B7.1), with its tags and named colours (B7.3), and as a CSV file for Readwise (B7.4), and the daily look back (B7.7), shared by the app (app/test/notes_test.dart) and the web and desktop (web/src/reader/notes.test.ts). Dates are at noon UTC.",
  "books": [
   {
    "id": "m",
@@ -395,6 +395,33 @@
  "colorNames": {
   "rose": "Definition"
  },
+ "lookBack": [
+  {
+   "day": "2026-12-23",
+   "ids": [
+    "c",
+    "b",
+    "a",
+    "e",
+    "h"
+   ]
+  },
+  {
+   "day": "2026-12-24",
+   "ids": [
+    "a",
+    "b",
+    "c",
+    "e",
+    "h"
+   ]
+  },
+  {
+   "day": "2026-11-23",
+   "ids": []
+  }
+ ],
+ "readwise": "Highlight,Title,Author,URL,Note,Location,Date\n\"Miss Brooke had\nthat kind of beauty\",Middlemarch,George Eliot,,Opening line,10,2026-11-23 12:00:00\na second passage,Middlemarch,George Eliot,,.Nature .to-read,20,2026-11-23 12:00:00\na later passage,Middlemarch,George Eliot,,,70,2026-11-23 12:00:00\nWho is speaking?,Middlemarch,George Eliot,,.nature,5,2026-11-23 12:00:00\nCompare with Book I,Middlemarch,George Eliot,,,60,2026-11-23 12:00:00\nFront matter,What/If: a guide?,\"A. One, B. Two\",,,2,2026-11-23 12:00:00\nanother edition,Middlemarch,George Eliot,,\".to-read\nCompare BEAUTY here\",3,2026-11-23 12:00:00\nplaced by its file,Without a page,,,,8,2026-11-23 12:00:00\n",
  "files": [
   {
    "name": "Middlemarch - George Eliot.md",
@@ -412,6 +439,5 @@
    "name": "Without a page.md",
    "text": "# Without a page\n\n## After\n\n> placed by its file\n\n<sub>Page 8 · lavender · 2026-11-23</sub>\n"
   }
- ],
- "readwise": "Highlight,Title,Author,URL,Note,Location,Date\n\"Miss Brooke had\nthat kind of beauty\",Middlemarch,George Eliot,,Opening line,10,2026-11-23 12:00:00\na second passage,Middlemarch,George Eliot,,.Nature .to-read,20,2026-11-23 12:00:00\na later passage,Middlemarch,George Eliot,,,70,2026-11-23 12:00:00\nWho is speaking?,Middlemarch,George Eliot,,.nature,5,2026-11-23 12:00:00\nCompare with Book I,Middlemarch,George Eliot,,,60,2026-11-23 12:00:00\nFront matter,What/If: a guide?,\"A. One, B. Two\",,,2,2026-11-23 12:00:00\nanother edition,Middlemarch,George Eliot,,\".to-read\nCompare BEAUTY here\",3,2026-11-23 12:00:00\nplaced by its file,Without a page,,,,8,2026-11-23 12:00:00\n"
+ ]
 }

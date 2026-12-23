@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { LookBack } from '../components/LookBack'
+import { useLooksBack } from '../reader/lookBack'
 import { api, detailHref, readerHref, type BookList, type BookSummary, type CollectionSummary, type Decades, type Home, type LibrarySummary, type SeriesList, type SeriesSummary, type ShelfStatus } from '../api'
 import { desktop, onCommand, type LocalFolder } from '../platform'
 import { coverMax, coverMin } from '../libraryAppearance'
@@ -188,6 +190,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
   const [failure, setFailure] = useState<{ key: string; message: string }>()
   const [moreKey, setMoreKey] = useState<string>()
   const [decades, setDecades] = useState<{ path: string; data: Decades }>()
+  const looksBack = useLooksBack()
   const continueLink = useRef<HTMLAnchorElement>(null)
   const offeredContinue = useRef(false)
   const activeFolder = localFolders?.find(({ id }) => id === folder)
@@ -476,6 +479,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
       </a>
     )}
 
+    {atHome && looksBack && <LookBack />}
     {atHome && (home?.total === 0 && emptyLibrary ? emptyLibrary
       : <HomeShelves revision={revision} coverWidth={coverWidth} current={resume?.book.id} onOpen={open} />)}
     {!atHome && <>

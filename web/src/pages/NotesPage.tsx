@@ -1,30 +1,22 @@
 // Highlights and notes from every book (backlog B7.1): search, filters by book and colour,
 // and an export of them all as Markdown. The rules are the app's too (design/notes.json).
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, detailHref, readerHref, type ReadingLocator } from '../api'
+import { api, detailHref } from '../api'
 import { writeNotesFolder } from '../notesFolder'
 import { desktop, downloadFile, downloadText, notesFolder, pickNotesFolder, saveNotesCsv, saveNotesZip, stopNotesFolder } from '../platform'
 import { markPlace } from '../reader/marks'
 import { highlightColors, nameColors, useColorNames } from '../reader/colorNames'
-import { filterNotes, notesFiles, readwiseCsv, tagsIn, type NotesBook } from '../reader/notes'
+import { filterNotes, noteHref, notesFiles, readwiseCsv, tagsIn, type NotesBook } from '../reader/notes'
+import { setLooksBack, useLooksBack } from '../reader/lookBack'
 import { radioKeys } from '../reader/radioKeys'
 import { zipFiles } from '../zip'
 import { NoteText } from '../components/NoteText'
+import { ShareQuote } from '../components/ShareQuote'
 import { Tags } from '../components/Tags'
 import { NotesImport } from './NotesImport'
 import { Link } from '../components/Link'
 import styles from './notes.module.css'
 import pages from './pages.module.css'
-
-/** Where a note opens: comics by page, and books by the passage. */
-function openHref({ id, format }: NotesBook, position: number, locator: ReadingLocator | undefined) {
-  if (format !== 'epub' && format !== 'pdf' || !locator?.href) return readerHref(id, { page: position || undefined })
-  const { progression, totalProgression } = locator.locations ?? {}
-  return readerHref(id, { locator: {
-    href: locator.href, type: locator.type, locations: { position: Math.max(1, position), progression, totalProgression },
-    ...(format === 'epub' && locator.text ? { text: locator.text } : {}),
-  } })
-}
 
 export function NotesPage({ actions, serverName }: { actions?: ReactNode; serverName?: string }) {
   const [books, setBooks] = useState<NotesBook[]>()
@@ -34,6 +26,8 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
   const [tag, setTag] = useState('')
   const [naming, setNaming] = useState(false)
   const { names, given } = useColorNames()
+  const [sharing, setSharing] = useState<{ quote: string; book: NotesBook }>()
+  const looksBack = useLooksBack()
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -130,6 +124,7 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
       setMessage(done)
       dispatchEvent(new Event('monterrey:library-changed'))
     }} />}
+    {sharing && <ShareQuote {...sharing} close={() => setSharing(undefined)} />}
     {!books ? !error && <p role="status">Loading notes…</p>
       : !books.length ? <>
         <p className="t-body">Highlights and notes from every book show here. You can bring in those from a Kindle’s My Clippings.txt or from KOReader.</p>
@@ -156,6 +151,7 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
             <button key={id} type="button" role="radio" aria-checked={chosenColor === id} tabIndex={chosenColor === id ? 0 : -1} data-tint={id}
               onClick={() => setColor(id)}>{name}</button>)}
         </div>}
+        <label className={styles.lookBack}><input type="checkbox" checked={looksBack} onChange={(e) => setLooksBack(e.target.checked)} /> Show a few past highlights in the library each day</label>
         {!shown.length && <p role="status">No notes match.</p>}
         {shown.map(({ book: b, groups, pageNotes }) => <section key={b.id} className={styles.book} aria-label={b.title}>
           <h2 className="t-card-title"><Link href={detailHref(b.id)}>{b.title}</Link></h2>
@@ -164,10 +160,11 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
             {chapter && <h3 className="t-eyebrow">{chapter}</h3>}
             <ul className={styles.list}>
               {notes.map((n) => <li key={n.record.id} data-tint={n.color}>
-                <Link href={openHref(b, n.position, n.record.value.locator as ReadingLocator)}><blockquote data-look={n.record.value.style}>{n.quote}</blockquote></Link>
+                <Link href={noteHref(b, n.position, n.record.value.locator)}><blockquote data-look={n.record.value.style}>{n.quote}</blockquote></Link>
                 {n.note && <NoteText note={n.note} />}
                 <Tags tags={n.record.value.tags} />
-                <p className="t-caption">{n.position ? `Page ${n.position} · ` : ''}{new Date(n.record.updatedAt).toLocaleDateString()}</p>
+                <p className={`t-caption ${styles.meta}`}><span>{n.position ? `Page ${n.position} · ` : ''}{new Date(n.record.updatedAt).toLocaleDateString()}</span>
+                  {n.quote && <button type="button" className={pages.linkButton} onClick={() => setSharing({ quote: n.quote, book: b })}>Share</button>}</p>
               </li>)}
             </ul>
           </div>)}
@@ -177,7 +174,7 @@ export function NotesPage({ actions, serverName }: { actions?: ReactNode; server
               {pageNotes.map((n) => <li key={n.id}>
                 <NoteText note={n.note} />
                 <Tags tags={n.tags} />
-                <p className="t-caption"><Link href={openHref(b, n.locator.locations?.position ?? 0, n.locator)}>{markPlace(n.locator, b.contents, b.pageLabels ?? [])}</Link> · {new Date(n.updatedAt).toLocaleDateString()}</p>
+                <p className="t-caption"><Link href={noteHref(b, n.locator.locations?.position ?? 0, n.locator)}>{markPlace(n.locator, b.contents, b.pageLabels ?? [])}</Link> · {new Date(n.updatedAt).toLocaleDateString()}</p>
               </li>)}
             </ul>
           </div>}

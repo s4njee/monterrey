@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import shared from '../../../design/notes.json'
+import { lookBack, quoteWithSource } from './lookBack'
 import type { Chapter } from '../api'
 import { filterNotes, groupNotes, readwiseCsv, tagsIn, typedTags, notesFiles, notesMarkdown, type NoteRecord, type NotesBook } from './notes'
 
@@ -35,6 +36,11 @@ describe('notes', () => {
   it('has the same tags as the app', () => {
     expect(tagsIn(books)).toEqual(shared.tags.used)
     for (const { text, tags } of shared.tags.typed) expect(typedTags(text)).toEqual(tags)
+  })
+
+  it('looks back at the same highlights as the app, others each day (B7.7)', () => {
+    for (const { day, ids } of shared.lookBack) expect(lookBack(books, day).map(({ entry }) => entry.record.id)).toEqual(ids)
+    expect(quoteWithSource(' a quote\n', books[0])).toBe('“a quote”\n— George Eliot, Middlemarch')
   })
 
   it('exports the same Markdown as the app', () => {

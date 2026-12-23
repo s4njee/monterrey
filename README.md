@@ -143,7 +143,8 @@ the bookmark, add notes to a page, look up a word, and search inside the book. A
 between the app, the web and the desktop, and a marked page shows a sign in its corner. **Notes** has
 every note from every book on one page, with search and filters by book, colour and tag, and exports them
 as Markdown or for Readwise. Bring in highlights from a Kindle or KOReader there, and let the desktop
-keep a file of notes for each book in a folder, such as an Obsidian vault.
+keep a file of notes for each book in a folder, such as an Obsidian vault. Share a quote as text or as a
+picture with its title and author, and have the library show a few past highlights each day.
 
 ### Find your way
 

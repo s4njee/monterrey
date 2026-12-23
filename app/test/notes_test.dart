@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monterrey/data/look_back.dart';
 import 'package:monterrey/data/models.dart';
 import 'package:monterrey/data/notes_export.dart';
 import 'package:monterrey/data/reading_marks.dart';
@@ -173,6 +174,16 @@ void main() {
       );
       for (final one in (tags['typed'] as List).cast<Json>()) {
         expect(typedTags(one['text'] as String), one['tags']);
+      }
+    });
+    test('looks back at the same highlights, others each day (B7.7)', () {
+      for (final one in (cases['lookBack'] as List).cast<Json>()) {
+        expect([
+          for (final (_, note) in lookBack([
+            for (final (book, highlights, _) in books) (book, highlights),
+          ], DateTime.parse(one['day'] as String)))
+            note.record.id,
+        ], one['ids']);
       }
     });
     test('exports the same rows for Readwise', () {

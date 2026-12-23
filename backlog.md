@@ -834,8 +834,12 @@ elsewhere sync.
   over the words below them; they are drawn behind their own words now. Windows and macOS weren't tried.
 
 **B7.7 — Look back over your highlights (P2, S)** · New
-- [ ] A daily handful of past highlights, off by default, opens each one in its book.
-- [ ] Share a quote as text or as a picture with the title and author.
+- [x] A daily handful of past highlights, off by default, opens each one in its book.
+  *23 December 2026:* turned on from the Notes page, on each device. The library's home page then shows five
+  highlights from before today, the same five on the web, the desktop and the app (cases in `design/notes.json`).
+- [x] Share a quote as text or as a picture with the title and author.
+  *23 December 2026:* from the Notes page and from a book's own notes. The desktop saves the picture and copies
+  the text; its save window and the app's share sheet still need a try on real devices.
 
 **B7.8 — Handwriting (P2, S)** · was TAB-18
 - [ ] Writing with a pencil or stylus works in every text field.
@@ -847,7 +851,9 @@ The desktop has these.
   exports both, and so does the Notes page.
 
 **B7.10 — The notes screens, designed (P2, S)** · was S5.3.1, S5.7.1
-- [ ] Add frames for the notes list and the phone layouts to the design, and match them.
+- [x] Add frames for the notes list and the phone layouts to the design, and match them.
+  *23 December 2026:* options 3a and 3b in `design/paper-handoff`. The web and the app show a bar in each
+  highlight's colour, chapters as headings, and the paper's own fields; on a phone the app's title no longer breaks.
 
 ---
 

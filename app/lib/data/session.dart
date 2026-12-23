@@ -584,6 +584,7 @@ class Session extends ChangeNotifier {
         TapZones.values.asNameMap()[await local.setting(key, 'tapZones')] ??
         TapZones.sides;
     keepWords = await local.setting(key, 'keepWords') == 'true';
+    looksBack = await local.setting(key, 'looksBack') == 'true';
     downloadsNext = await local.setting(key, 'downloadsNext') != 'false';
     final order = await local.setting(key, 'collectionOrder');
     collectionOrder = order == null
@@ -1175,6 +1176,17 @@ class Session extends ChangeNotifier {
     keepWords = value;
     notifyListeners();
     await local.setSetting(account, 'keepWords', '$value');
+  }
+
+  /// Whether the library shows a few past highlights each day (B7.7), off until
+  /// the reader turns it on.
+  bool looksBack = false;
+
+  Future<void> setLooksBack(bool value) async {
+    if (value == looksBack) return;
+    looksBack = value;
+    notifyListeners();
+    await local.setSetting(account, 'looksBack', '$value');
   }
 
   /// The service the reader agreed to send text to (B4.6); null asks first.

@@ -296,7 +296,7 @@ void main() {
     expect(session.passages.single.value['tags'], ['Sappho']);
     await tester.tap(find.widgetWithText(ChoiceChip, '#Sappho'));
     await tester.pumpAndSettle();
-    expect(find.text('“Someone will remember us”'), findsOneWidget);
+    expect(find.text('Someone will remember us'), findsOneWidget);
   });
 
   testWidgets('removing the note attached to a passage preserves its quote', (
@@ -312,7 +312,7 @@ void main() {
     expect(session.passages.single.value['note'], '');
     await tester.tap(find.text('Quotes').first);
     await tester.pumpAndSettle();
-    final quote = find.text('“Someone will remember us”');
+    final quote = find.text('Someone will remember us');
     expect(quote, findsOneWidget);
     await tester.tap(quote);
     expect(locatorPosition(opened.single), 14);

@@ -161,6 +161,10 @@ export function saveNotesCsv(csv: string) {
   return api<{ saved: boolean }>('POST', '/api/local/notes/export-csv', { csv })
 }
 
+/** Shows the native Save dialog for a quote's picture (B7.7). */
+export const saveQuotePicture = (picture: File) =>
+  api<{ saved: boolean }>('POST', `/api/local/notes/export-picture?${new URLSearchParams({ name: picture.name })}`, picture)
+
 /** The folder the desktop keeps every book's notes in (B7.4), or null. */
 export type NotesFolder = { folder: string | null }
 export const notesFolder = () => api<NotesFolder>('GET', '/api/local/notes/folder')

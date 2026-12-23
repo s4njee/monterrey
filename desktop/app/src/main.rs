@@ -577,6 +577,7 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                 | "/api/local/notes/export"
                 | "/api/local/notes/export-all"
                 | "/api/local/notes/export-csv"
+                | "/api/local/notes/export-picture"
                 | "/api/local/words/export"
                 | "/api/local/stats/export",
             ) => {
@@ -590,6 +591,8 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                     note_actions::export_all(app, label, request.body())
                 } else if path == "/api/local/notes/export-csv" {
                     note_actions::export_csv(app, label, request.body())
+                } else if path == "/api/local/notes/export-picture" {
+                    note_actions::export_picture(app, label, request.uri().query().unwrap_or(""), request.body())
                 } else if path == "/api/local/stats/export" {
                     note_actions::export_stats(app, label, &core, request.body())
                 } else if path == "/api/local/words/export" {

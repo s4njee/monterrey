@@ -64,3 +64,29 @@ Color pdfHighlightTint(String name) => switch (name) {
   'lavender' => const Color(0xFFE1CFF3),
   _ => const Color(0xFFFCE7A2),
 };
+
+/// A note in a list, with a bar in its highlight's colour at its start (B7.10).
+class HighlightBar extends StatelessWidget {
+  const HighlightBar({super.key, required this.color, required this.child});
+  final String color;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      border: BorderDirectional(
+        start: BorderSide(
+          width: 4,
+          color: switch (color) {
+            'rose' => const Color(0xFFE9AD9D),
+            'sage' => const Color(0xFFB9CB8C),
+            'lavender' => const Color(0xFFCCB2DF),
+            _ => const Color(0xFFE6C796),
+          },
+        ),
+        bottom: BorderSide(color: context.colors.line),
+      ),
+    ),
+    child: child,
+  );
+}

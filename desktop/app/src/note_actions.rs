@@ -250,6 +250,20 @@ pub(crate) fn export_csv(app: &AppHandle, label: &str, body: &[u8]) -> Response 
     save(app, label, "Save highlights for Readwise", "Cafe highlights.csv", ("CSV", "csv"), notes.csv.as_bytes())
 }
 
+/// Saves a quote's picture, which the page has drawn (B7.7). The page's name for it is a suggestion.
+pub(crate) fn export_picture(app: &AppHandle, label: &str, query: &str, png: &[u8]) -> Response {
+    if !png.starts_with(b"\x89PNG") {
+        return Response::error(400, "There is no picture to save.");
+    }
+    let name = Url::parse(&format!("app:///?{query}"))
+        .ok()
+        .and_then(|url| url.query_pairs().find(|(key, _)| key == "name").map(|(_, name)| name.into_owned()))
+        .and_then(|name| name.rsplit(['/', '\\']).next().map(|name| name.trim_start_matches('.').to_owned()))
+        .filter(|name| name.ends_with(".png"))
+        .unwrap_or_else(|| "Quote.png".into());
+    save(app, label, "Save quote as a picture", &name, ("PNG picture", "png"), png)
+}
+
 /// Saves the reader's own statistics as CSV (B10.9).
 pub(crate) fn export_stats(app: &AppHandle, label: &str, core: &Core, body: &[u8]) -> Response {
     #[derive(Deserialize)]

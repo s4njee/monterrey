@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { ReadingLocator } from '../api'
 import { NoteText } from '../components/NoteText'
+import { ShareQuote } from '../components/ShareQuote'
 import { Tags } from '../components/Tags'
 import { desktop } from '../platform'
 import { useColorNames } from './colorNames'
@@ -24,6 +25,7 @@ export function NotesPanel({ book, go, jump, edit }: {
   const [tag, setTag] = useState('')
   const [exporting, setExporting] = useState(false)
   const [saved, setSaved] = useState(false)
+  const [sharing, setSharing] = useState('')
   const [exportError, setExportError] = useState('')
   const used = new Set(book.highlights.filter((r) => !r.value.deleted).map((r) => r.value.color ?? 'paper'))
   const tags = tagsIn([book])
@@ -49,6 +51,7 @@ export function NotesPanel({ book, go, jump, edit }: {
       </select>}
       <button type="button" className={styles.control} disabled={exporting} onClick={() => { void download() }}>Export Markdown</button>
     </div>
+    {sharing && <ShareQuote quote={sharing} book={book} close={() => setSharing('')} />}
     {saved && <p role="status">Notes saved as Markdown.</p>}
     {exportError && <p role="alert">{exportError}</p>}
     {used.size > 1 && <div className={styles.colorFilter} role="radiogroup" aria-label="Filter by colour" onKeyDown={radioKeys}>
@@ -68,6 +71,7 @@ export function NotesPanel({ book, go, jump, edit }: {
           <p className={styles.noteMeta}>Page {n.position} · {new Date(n.record.updatedAt).toLocaleDateString()}</p>
           <button type="button" className={styles.control} onClick={() => go(n.record)}>Go to passage</button>
           <button type="button" className={styles.control} onClick={() => edit(n.record)}>Edit</button>
+          {n.quote && <button type="button" className={styles.control} onClick={() => setSharing(n.quote)}>Share</button>}
         </li>)}
       </ul>
     </section>)}

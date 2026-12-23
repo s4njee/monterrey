@@ -16,6 +16,7 @@ import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
 import '../ui/note_text.dart';
 import '../ui/quote_drag.dart';
+import '../ui/share_quote.dart';
 import 'comic_bookmarks_page.dart';
 import 'reader_page.dart';
 import 'words_page.dart';
@@ -168,9 +169,25 @@ class _AllNotesPageState extends State<AllNotesPage> {
     }
   }
 
+  void _words() => unawaited(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => WordsPage(session: session)),
+    ),
+  );
+
+  void _bookmarks() => unawaited(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ComicBookmarksPage(session: session),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
+    // A phone's title needs the room: the other pages are in the menu there.
+    final phone = MediaQuery.sizeOf(context).width < 600;
     return Scaffold(
       body: SafeArea(
         child: FutureBuilder(
@@ -193,56 +210,63 @@ class _AllNotesPageState extends State<AllNotesPage> {
                           ),
                           const SizedBox(width: 4),
                           Expanded(
-                            child: Text(
-                              'Notes',
-                              style: Theme.of(context).textTheme.displayLarge,
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.style_outlined),
-                            tooltip: 'Words you looked up',
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => WordsPage(session: session),
+                            child: FittedBox(
+                              alignment: AlignmentDirectional.centerStart,
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                'Notes',
+                                style: Theme.of(context).textTheme.displayLarge,
                               ),
                             ),
                           ),
-                          IconButton(
-                            icon: const Icon(
-                              Icons.collections_bookmark_outlined,
+                          if (!phone) ...[
+                            IconButton(
+                              icon: const Icon(Icons.style_outlined),
+                              tooltip: 'Words you looked up',
+                              onPressed: _words,
                             ),
-                            tooltip: 'Comic bookmarks',
-                            onPressed: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) =>
-                                    ComicBookmarksPage(session: session),
+                            IconButton(
+                              icon: const Icon(
+                                Icons.collections_bookmark_outlined,
                               ),
+                              tooltip: 'Comic bookmarks',
+                              onPressed: _bookmarks,
                             ),
-                          ),
+                          ],
                           if (notes != null && notes.isNotEmpty)
                             Builder(
-                              builder: (button) => FilledButton.tonalIcon(
-                                icon: const Icon(Icons.ios_share),
-                                label: const Text('Export all'),
+                              builder: (button) => OutlinedButton(
                                 onPressed: _exporting
                                     ? null
                                     : () => unawaited(
                                         _export(button, notes, readwise: false),
                                       ),
+                                child: const Text('Export all'),
                               ),
                             ),
-                          if (notes != null && notes.isNotEmpty)
+                          if (phone || (notes != null && notes.isNotEmpty))
                             Builder(
                               builder: (button) => PopupMenuButton<void>(
-                                tooltip: 'More exports',
+                                tooltip: phone ? 'More' : 'More exports',
                                 enabled: !_exporting,
                                 itemBuilder: (_) => [
-                                  PopupMenuItem(
-                                    onTap: () => unawaited(
-                                      _export(button, notes, readwise: true),
+                                  if (phone) ...[
+                                    PopupMenuItem(
+                                      onTap: _words,
+                                      child: const Text('Words you looked up'),
                                     ),
-                                    child: const Text('Export for Readwise'),
-                                  ),
+                                    PopupMenuItem(
+                                      onTap: _bookmarks,
+                                      child: const Text('Comic bookmarks'),
+                                    ),
+                                  ],
+                                  if (notes != null && notes.isNotEmpty)
+                                    PopupMenuItem(
+                                      onTap: () => unawaited(
+                                        _export(button, notes, readwise: true),
+                                      ),
+                                      child: const Text('Export for Readwise'),
+                                    ),
                                 ],
                               ),
                             ),
@@ -308,6 +332,20 @@ class _AllNotesPageState extends State<AllNotesPage> {
                           ),
                         ],
                         const SizedBox(height: 8),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            'Show a few past highlights in the library each day',
+                            style: PaperText.body.copyWith(
+                              color: c.textSecondary,
+                            ),
+                          ),
+                          value: session.looksBack,
+                          onChanged: (on) {
+                            unawaited(session.setLooksBack(on));
+                            setState(() {});
+                          },
+                        ),
                       ],
                     ],
                   ),
@@ -376,6 +414,18 @@ class _AllNotesPageState extends State<AllNotesPage> {
     onSelected: (_) => setState(() => _color = color),
   );
 
+  Widget _section(String title) => title.isEmpty
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.fromLTRB(24, 14, 24, 4),
+          child: Text(
+            title.toUpperCase(),
+            style: PaperText.eyebrow.copyWith(
+              color: context.colors.textTertiary,
+            ),
+          ),
+        );
+
   List<Widget> _books(List<_BookNotes> notes) {
     final c = context.colors;
     final slivers = <Widget>[];
@@ -418,45 +468,57 @@ class _AllNotesPageState extends State<AllNotesPage> {
       slivers.add(
         SliverList.list(
           children: [
-            for (final (_, entries) in groups)
+            for (final (chapter, entries) in groups) ...[
+              _section(chapter),
               for (final entry in entries)
                 QuoteDrag(
                   quote: entry.quote,
                   book: book,
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: highlightTint(c, entry.color),
-                      foregroundColor: c.ink,
-                      child: const Icon(Icons.format_quote),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: HighlightBar(
+                      color: entry.color,
+                      child: ListTile(
+                        contentPadding: const EdgeInsetsDirectional.only(
+                          start: 14,
+                        ),
+                        title: Text(
+                          entry.quote,
+                          maxLines: 5,
+                          overflow: TextOverflow.ellipsis,
+                          style: quoteStyle(c, entry.color, entry.underlined),
+                        ),
+                        subtitle: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (entry.note.isNotEmpty)
+                              NoteText(
+                                entry.note,
+                                style: PaperText.body.copyWith(color: c.ink),
+                              ),
+                            NoteTags(entry.tags),
+                            Text(markLocationLabel(book!, entry.locator)),
+                          ],
+                        ),
+                        trailing: entry.quote.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Share quote',
+                                icon: const Icon(Icons.ios_share),
+                                onPressed: () => unawaited(
+                                  shareQuote(context, entry.quote, book),
+                                ),
+                              ),
+                        onTap: () => unawaited(_open(book, entry.locator)),
+                      ),
                     ),
-                    title: Text(
-                      '“${entry.quote}”',
-                      maxLines: 5,
-                      overflow: TextOverflow.ellipsis,
-                      style: quoteStyle(c, entry.color, entry.underlined),
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (entry.note.isNotEmpty)
-                          NoteText(
-                            entry.note,
-                            style: PaperText.body.copyWith(color: c.ink),
-                          ),
-                        NoteTags(entry.tags),
-                        Text(markLocationLabel(book!, entry.locator)),
-                      ],
-                    ),
-                    onTap: () => unawaited(_open(book, entry.locator)),
                   ),
                 ),
+            ],
+            if (pageNotes.isNotEmpty) _section('Page notes'),
             for (final note in pageNotes)
               ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: c.surface,
-                  foregroundColor: c.ink,
-                  child: const Icon(Icons.sticky_note_2_outlined),
-                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 24),
                 title: NoteText(note.note),
                 subtitle: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

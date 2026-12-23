@@ -1,6 +1,6 @@
 // Grouping, filtering and Markdown export for notes. The rules are the app's too
 // (app/lib/data/notes_export.dart); the cases are in design/notes.json.
-import type { Chapter } from '../api'
+import { readerHref, type Chapter, type ReadingLocator } from '../api'
 import { csvField } from '../words'
 import { liveMarks, markPlace, type Mark, type MarkRecord } from './marks'
 
@@ -168,4 +168,15 @@ export function readwiseCsv(books: readonly NotesBook[]) {
   })
   return [['Highlight', 'Title', 'Author', 'URL', 'Note', 'Location', 'Date'], ...rows]
     .map((row) => row.map(csvField).join(',') + '\n').join('')
+}
+
+/** Where a note opens: comics by page, and books by the passage. */
+export function noteHref({ id, format }: NotesBook, position: number, place: unknown) {
+  const locator = place as ReadingLocator | undefined
+  if (format !== 'epub' && format !== 'pdf' || !locator?.href) return readerHref(id, { page: position || undefined })
+  const { progression, totalProgression } = locator.locations ?? {}
+  return readerHref(id, { locator: {
+    href: locator.href, type: locator.type, locations: { position: Math.max(1, position), progression, totalProgression },
+    ...(format === 'epub' && locator.text ? { text: locator.text } : {}),
+  } })
 }
