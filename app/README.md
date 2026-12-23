@@ -52,8 +52,6 @@ address and sign in, or choose **I have an invite link** and paste the link you 
   it there. Add it from the home screen, like any widget. On iOS it's an extension that shares the
   app group `group.dev.monterrey.monterrey` with the app. `tools/deploy.sh ios` changes both to your
   `IOS_BUNDLE`; signing it another way under another identifier, change them yourself as it does.
-- **Send to Kindle** in a book's menu has the server email an EPUB or PDF to your Kindle. It's there
-  once an admin has set up a mail server.
 - When another device is more than a page ahead or behind, choose **Jump** to use its
   position or **Stay** to keep reading from your current page.
 
