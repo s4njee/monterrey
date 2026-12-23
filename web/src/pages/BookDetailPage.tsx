@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { api, bookPath, openedIn, readerHref, seriesHref, type BookDetail, type BookState, type CollectionSummary, type ShelfStatus } from '../api'
+import { useMay } from '../access'
 import { BookArt } from '../components/BookArt'
 import { ContentsList } from '../components/ContentsList'
 import { coverDate } from '../bookDates'
@@ -31,6 +32,7 @@ export function BookDetailPage({ book: original, back, actions, localActions, no
   /** What was just done to the book, to say so. */
   notice?: string
 }) {
+  const may = useMay()
   const [stateOverride, setStateOverride] = useState<BookState>()
   const book = stateOverride ? { ...original, state: stateOverride } : original
   // Who made a comic (B8.13); a book's publisher stays in its own place.
@@ -135,7 +137,7 @@ export function BookDetailPage({ book: original, back, actions, localActions, no
           </form>
           <button type="button" onClick={() => setListing(true)}>Add to a reading list…</button>
           <p className="t-caption">{[book.file.source ?? book.file.name, book.file.library].filter(Boolean).join(' · ')}
-            {book.file.source && <> · Read as an EPUB{!window.__MONTERREY_DESKTOP__ && <>. <a href={`/api/books/${encodeURIComponent(book.id)}/file?as=original`} download>Original file</a></>}</>}</p>
+            {book.file.source && <> · Read as an EPUB{!window.__MONTERREY_DESKTOP__ && may.download && <>. <a href={`/api/books/${encodeURIComponent(book.id)}/file?as=original`} download>Original file</a></>}</>}</p>
           {localActions}
         </div>
       </details>

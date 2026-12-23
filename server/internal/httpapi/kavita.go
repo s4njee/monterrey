@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"monterrey/server/internal/auth"
 	"monterrey/server/internal/kavita"
@@ -26,9 +25,6 @@ import (
 // Moving from Kavita (backlog B11.7). An admin sends a copy of Kavita's database in
 // parts, like a book; it is matched to the files here and shown first, and written only
 // when they say so.
-
-// inviteLasts is how long a link to choose a password works.
-const inviteLasts = 14 * 24 * time.Hour
 
 // moveReader is what to do with one of Kavita's readers.
 type moveReader struct {
@@ -265,8 +261,11 @@ func (m *move) readers(ctx context.Context, chosen map[string]moveReader) ([]*mo
 		if limited, libs := m.librariesOf(k); limited && len(libs) == 0 {
 			r.Problem = "none of the libraries they can see in Kavita is here"
 		}
-		if k.AgeLimited {
-			r.Notice = "Kavita limits them by age rating, which Cafe can't do yet. Choose their libraries in Admin."
+		if k.MaxAge != nil {
+			r.Notice = "Kavita limits them by age rating. The same limit is set here."
+			if r.To.User != 0 {
+				r.Notice = "Kavita limits them by age rating. Check their limit in Admin: moving doesn't change it."
+			}
 		} else if k.Admin {
 			r.Notice = "They will be a reader here, not an admin."
 		}
@@ -305,14 +304,16 @@ func (m *move) move(ctx context.Context, k *kavita.Reader, out *movedReader, wri
 	}
 	to := out.To.User
 	if to == 0 && write {
-		_, libs := m.librariesOf(k)
+		access := store.ReaderAccess()
+		_, access.LibraryIDs = m.librariesOf(k)
+		access.MaxAge, access.HideUnrated = k.MaxAge, !k.Unrated
 		// An empty password digest matches no password: the invite is the only way in.
-		u, err := m.Store.CreateUserIn(ctx, out.To.Create, "", false, libs)
+		u, err := m.Store.CreateUserWith(ctx, out.To.Create, "", false, access)
 		if err != nil {
 			return err
 		}
 		to = u.ID
-		if out.Invite, _, err = m.invite(ctx, to); err != nil {
+		if out.Invite, _, err = m.invite(ctx, to, inviteDays); err != nil {
 			return err
 		}
 	}
@@ -571,85 +572,4 @@ func cut(s string, n int) string {
 		n--
 	}
 	return s[:n]
-}
-
-// --- invites ------------------------------------------------------------------------------
-
-// invite makes a link where a reader chooses their password. The secret is after the #,
-// which browsers don't send, so it isn't in any server's log.
-func (a *api) invite(ctx context.Context, userID int64) (link string, expires int64, err error) {
-	secret, err := auth.NewSecret()
-	if err != nil {
-		return "", 0, err
-	}
-	expires = time.Now().Add(inviteLasts).Unix()
-	return "/join#" + secret, expires, a.Store.SetInvite(ctx, userID, auth.HashSecret(secret), expires)
-}
-
-func (a *api) adminInvite(w http.ResponseWriter, r *http.Request) {
-	id, ok := pathID(w, r)
-	if !ok {
-		return
-	}
-	if _, err := a.Store.User(r.Context(), id); err != nil {
-		if !notFound(w, err) {
-			a.internal(w, r, err)
-		}
-		return
-	}
-	link, expires, err := a.invite(r.Context(), id)
-	if err != nil {
-		a.internal(w, r, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]any{"invite": link, "expiresAt": expires})
-}
-
-// join tells whose invite a link is, and with a password, sets it and signs them in.
-func (a *api) join(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		loginRequest
-		Invite string `json:"invite"`
-	}
-	if !readJSON(w, r, &req) {
-		return
-	}
-	ip := limitKey(a.clientIP(r))
-	if ok, wait := a.ipLimit.Allowed(ip); !ok {
-		w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
-		writeError(w, http.StatusTooManyRequests, fmt.Sprintf("too many attempts; try again in %d seconds", int(wait.Seconds())+1))
-		return
-	}
-	refuse := func(err error) {
-		if !errors.Is(err, store.ErrNotFound) {
-			a.internal(w, r, err)
-			return
-		}
-		a.ipLimit.Fail(ip)
-		writeError(w, http.StatusNotFound, "This invite has expired or was used already. Ask for another.")
-	}
-	hash := auth.HashSecret(req.Invite)
-	u, err := a.Store.Invited(r.Context(), hash)
-	if err != nil {
-		refuse(err)
-		return
-	}
-	if req.Password == "" {
-		writeJSON(w, http.StatusOK, map[string]string{"username": u.Username})
-		return
-	}
-	if err := auth.ValidateCredentials(u.Username, req.Password); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	password, ok := a.hashPassword(w, r, req.Password)
-	if !ok {
-		return
-	}
-	if u, err = a.Store.UseInvite(r.Context(), hash, password); err != nil {
-		refuse(err)
-		return
-	}
-	a.log.Info("a reader chose their password", "username", u.Username)
-	a.issue(w, r, u, req.loginRequest, http.StatusOK)
 }

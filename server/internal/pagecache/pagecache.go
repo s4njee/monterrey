@@ -13,6 +13,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"monterrey/server/internal/tasks"
 )
 
 // Cache is a folder of resized pages. A zero Limit keeps nothing.
@@ -20,6 +22,11 @@ type Cache struct {
 	Dir   string
 	Limit int64
 
+	// Tasks records each clean-up for Admin's Tasks page; nil doesn't.
+	Tasks *tasks.Runner
+
+	next    time.Time // Run's next clean-up
+	every   time.Duration
 	mu      sync.Mutex
 	touched map[string]time.Time // last Touch per book, to touch folders at most once a minute
 	now     func() time.Time
@@ -146,14 +153,40 @@ func (c *Cache) Trim() (removed int, size int64, err error) {
 	return removed, total, nil
 }
 
-// Run trims the cache now and then every interval until ctx ends.
-func (c *Cache) Run(ctx context.Context, every time.Duration, log *slog.Logger) {
-	for {
-		if removed, size, err := c.Trim(); err != nil {
+// Clean trims the cache as one of the server's tasks.
+func (c *Cache) Clean(ctx context.Context, log *slog.Logger) error {
+	return c.Tasks.Do(ctx, tasks.Cache, func(func(int, int)) error {
+		removed, size, err := c.Trim()
+		if err != nil {
 			log.Error("page cache trim failed", "dir", c.Dir, "err", err)
 		} else if removed > 0 {
 			log.Info("page cache trimmed", "books_removed", removed, "bytes_left", size, "limit", c.Limit)
 		}
+		return err
+	})
+}
+
+// Next is when Run cleans the cache next, or false if it isn't running.
+func (c *Cache) Next() (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.next, !c.next.IsZero()
+}
+
+// Every is how often Run cleans the cache.
+func (c *Cache) Every() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.every
+}
+
+// Run trims the cache now and then every interval until ctx ends.
+func (c *Cache) Run(ctx context.Context, every time.Duration, log *slog.Logger) {
+	for {
+		_ = c.Clean(ctx, log) // it logs what went wrong
+		c.mu.Lock()
+		c.next, c.every = c.now().Add(every), every
+		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return

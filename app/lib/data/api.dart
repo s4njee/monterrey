@@ -51,6 +51,17 @@ Uri serverAddress(String input) {
   );
 }
 
+/// Splits an invite link (B14.2) into the server's address, as it was written,
+/// and the secret after the #; null when it isn't one. Shared cases:
+/// design/invite-links.json.
+({String address, String invite})? inviteLink(String link) {
+  final match = RegExp(
+    r'^((?:https?://)?[^/?#@\s]+)/join/?#([\w-]{43})$',
+    caseSensitive: false,
+  ).firstMatch(link.trim());
+  return match == null ? null : (address: match[1]!, invite: match[2]!);
+}
+
 bool _localHost(String host) {
   final address = InternetAddress.tryParse(host);
   if (address == null) return host.endsWith('.local');
@@ -191,21 +202,66 @@ class MonterreyApi {
     }
   }
 
+  /// Signs in. An error with status [codeNeeded] asks for a [code] from an
+  /// authenticator app, or a recovery code, as well (B14.3).
   Future<Json> login(
     String username,
     String password, {
     required String deviceName,
-  }) => _request<Json>(
-    '/api/auth/login',
-    method: 'POST',
-    data: {
-      'username': username,
-      'password': password,
-      'client': 'device',
-      'deviceName': deviceName,
-      'platform': Platform.operatingSystem,
-    },
-  );
+    String? code,
+  }) async {
+    try {
+      return await _request<Json>(
+        '/api/auth/login',
+        method: 'POST',
+        data: {
+          'username': username,
+          'password': password,
+          'client': 'device',
+          'deviceName': deviceName,
+          'platform': Platform.operatingSystem,
+          'code': ?code,
+        },
+      );
+    } on AppError catch (error) {
+      if (error.status != 403 || code == null) rethrow;
+      throw const AppError(
+        'That code isn’t right, or was used already. Try the next one.',
+        status: 403,
+      );
+    }
+  }
+
+  static const codeNeeded = 428;
+
+  /// What the server's single sign-on provider is called; empty when it has
+  /// none, or is older than B14.3.
+  Future<String> provider() async =>
+      (await _request<Json>('/api/info'))['singleSignOn'] as String? ?? '';
+
+  /// Trades the code a sign-in in the browser ended with, and the secret its
+  /// challenge was made from, for a token. Why it failed is in the server's words.
+  Future<Json> finishProviderSignIn(
+    String code,
+    String verifier, {
+    required String deviceName,
+  }) async {
+    final reply = await answer(
+      '/api/auth/oidc/finish',
+      data: {
+        'code': code,
+        'verifier': verifier,
+        'deviceName': deviceName,
+        'platform': Platform.operatingSystem,
+      },
+    );
+    if (reply.status == 200) return reply.data;
+    throw AppError(
+      reply.data['error'] as String? ??
+          'The server could not complete the request. Try again.',
+      status: reply.status,
+    );
+  }
 
   /// The signed-in user's sessions and devices, this one marked `current`.
   Future<List<Json>> devices() async =>
@@ -219,14 +275,16 @@ class MonterreyApi {
   );
 
   /// Changes the signed-in user's password. The server then revokes every token,
-  /// this one included, so the caller signs in again with [next].
-  Future<void> changePassword(String current, String next) async {
+  /// this one included, and answers with a new one, as [login] does. An older
+  /// server doesn't: the caller signs in again with [next] when this is null.
+  Future<Json?> changePassword(String current, String next) async {
     try {
-      await _request<Object?>(
-        '/api/me/password',
+      final reply = await _request<Object?>(
+        '/api/me/password?stay',
         method: 'POST',
         data: {'current': current, 'new': next},
       );
+      return reply is Json && reply['token'] is String ? reply : null;
     } on AppError catch (error) {
       throw switch (error.status) {
         403 => const AppError('Your current password is wrong.', status: 403),
@@ -247,9 +305,47 @@ class MonterreyApi {
     await _request<Object?>('/api/auth/logout', method: 'POST');
   }
 
-  /// Whether the signed-in user is an administrator, who may add books.
-  Future<bool> isAdmin() async =>
-      ((await _request<Json>('/api/me'))['user'] as Json?)?['isAdmin'] == true;
+  /// The signed-in user, with what they may do (B14.2).
+  Future<Json> me() async => (await _request<Json>('/api/me'))['user'] as Json;
+
+  /// Whether the signed-in user may add books. Older servers only let
+  /// administrators, and don't say.
+  Future<bool> mayUpload() async {
+    final user = await me();
+    return (user['canUpload'] ?? user['isAdmin']) == true;
+  }
+
+  /// Asks whose invite this is, or with a [password], accepts it and signs in
+  /// (B14.2). Refusals are in the server's words: a name that's taken, an
+  /// invite that has expired.
+  Future<Json> join(
+    String invite, {
+    String? username,
+    String? password,
+    String? deviceName,
+  }) async {
+    final reply = await answer(
+      '/api/auth/join',
+      data: {
+        'invite': invite,
+        'username': ?username,
+        'password': ?password,
+        'client': 'device',
+        'deviceName': ?deviceName,
+        'platform': Platform.operatingSystem,
+      },
+    );
+    if (reply.status == 200) return reply.data;
+    final said = reply.data['error'];
+    throw AppError(switch (reply.status) {
+      // An address that isn't a server knows nothing of invites.
+      404 when said is! String || !said.contains('invite') =>
+        'That address isn’t a Monterrey server, or it’s too old for invites.',
+      429 => 'Too many attempts. Wait a minute and try again.',
+      _ when said is String => said,
+      _ => 'The server could not complete the request. Try again.',
+    }, status: reply.status);
+  }
 
   /// Asks for [path] and gives back whatever is answered, a refusal too, for a
   /// caller that has use for its details (B11.3). Not being answered throws.

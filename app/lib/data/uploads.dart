@@ -224,7 +224,7 @@ class BookUpload {
     final said = answer.data['error'] as String?;
     return AppError(switch (answer.status) {
       401 => 'Your session expired. Sign in again.',
-      403 => 'Only an administrator can add books to this server.',
+      403 => 'Your account can’t add books to this server.',
       404 => 'The server no longer has this upload. Try again.',
       405 => 'This server is too old to take books from the app.',
       413 => 'This file is too large for the server.',

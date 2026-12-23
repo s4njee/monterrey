@@ -61,12 +61,12 @@ func (s *Store) BooksByFile(ctx context.Context, userID, libraryID int64, paths 
 	if len(paths) == 0 {
 		return found, nil
 	}
-	args := []any{libraryID, userID, userID}
+	args := []any{libraryID}
 	for _, p := range paths {
 		args = append(args, p)
 	}
 	rows, err := s.DB.QueryContext(ctx, `SELECT b.rel_path, b.id FROM books b WHERE b.library_id = ? AND b.missing_since IS NULL AND `+
-		accessClause+` AND b.rel_path IN (?`+strings.Repeat(", ?", len(paths)-1)+`) ORDER BY b.part DESC`, args...)
+		visibleTo(userID)+` AND b.rel_path IN (?`+strings.Repeat(", ?", len(paths)-1)+`) ORDER BY b.part DESC`, args...)
 	if err != nil {
 		return nil, err
 	}

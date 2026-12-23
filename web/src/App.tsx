@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError, bookPath, navigate, seriesPath, type BookDetail, type User } from './api'
+import { Me, mayDo } from './access'
 import { retryLocalPdf } from './desktopPdfIndex'
 import { AdminBookActions } from './components/AdminActions'
 import { Link } from './components/Link'
@@ -9,6 +10,7 @@ import { BrowsePage, browsePage } from './pages/BrowsePage'
 import { ListPage, ListsPage } from './pages/ListsPage'
 import { StatsPage, statsPage } from './pages/StatsPage'
 import { AdminPage } from './pages/AdminPage'
+import { TasksPage } from './pages/TasksPage'
 import { AuthPage } from './pages/AuthPage'
 import { JoinPage, joinPage } from './pages/JoinPage'
 import { DesktopActions, DesktopBookActions, DesktopChrome, DesktopWelcome, ServerLink } from './components/DesktopActions'
@@ -147,7 +149,7 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
         <BookDetailPage key={`${JSON.stringify(book.desktop)}${desktop ? '' : revision}`} book={book} back={back}
           localActions={desktop && book.desktop?.local ? <LocalBookActions book={book}
             onChange={() => setRevision((n) => n + 1)} onHidden={() => navigate(back)} />
-            : !desktop && user.isAdmin ? <AdminBookActions book={book} gone={() => navigate(back)}
+            : !desktop && mayDo(user).edit ? <AdminBookActions book={book} gone={() => navigate(back)}
               changed={(message) => { setNotice(message); setRevision((n) => n + 1) }} /> : undefined}
           notice={notice}
           actions={desktop
@@ -264,7 +266,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   const inList = /^\/lists\/([a-zA-Z0-9_-]+)$/.exec(path)
   const role = path.startsWith(`${browsePage}/`) ? path.slice(browsePage.length + 1) : 'author'
   /** The pages of Epic 10, the same on the web and in Monterrey Desktop. */
-  const personalPage = (actions: ReactNode) => inList ? <ListPage key={path} id={inList[1]} admin={user.isAdmin} downloadable={Boolean(server?.account)} />
+  const personalPage = (actions: ReactNode) => inList ? <ListPage key={path} id={inList[1]} downloadable={Boolean(server?.account)} />
     : path === listsPage ? <ListsPage actions={actions} />
     : path === statsPage ? <StatsPage actions={actions} />
     : path === browsePage || path.startsWith(`${browsePage}/`) ? <BrowsePage key={role} role={Object.hasOwn(roles, role) ? role as Role : 'author'} actions={actions} />
@@ -325,17 +327,18 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     </ReadingPreferencesProvider>
   }
 
-  if (book) return book
-  if (inSeries) return <main className={styles.page}>
-    <SeriesPage key={path} id={inSeries[1]} back={libraryHref()} admin={user.isAdmin} actions={(series) =>
+  if (book) return <Me value={user}>{book}</Me>
+  if (inSeries) return <Me value={user}><main className={styles.page}>
+    <SeriesPage key={path} id={inSeries[1]} back={libraryHref()} actions={(series) => mayDo(user).download &&
       <a className={styles.secondaryButton} href={`${seriesPath(series.id)}/file`} download>Download</a>} />
-  </main>
+  </main></Me>
   const themeButton = <button className={styles.circleButton} type="button" title={`Theme: ${theme}`}
     aria-label="Switch theme"
     onClick={() => setTheme(theme === 'system' ? 'paper-night' : theme === 'paper-night' ? 'paper' : 'system')}>
     {theme === 'system' ? '◐' : theme === 'paper' ? '☀' : '☾'}
   </button>
   const onAdmin = path === '/admin' || path.startsWith('/admin/')
+  const onTasks = path === '/admin/tasks' && user.isAdmin
   const onLibrary = path === '/'
   const link = (href: string, name: string, current = path === href || path.startsWith(`${href}/`)) =>
     <Link href={href} className={`t-tab ${styles.navLink} ${styles.accountLink}`} current={current}>{name}</Link>
@@ -355,18 +358,18 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     </button>
   </>
 
-  return <main className={styles.page}>
+  return <Me value={user}><main className={styles.page}>
     {signOutError && <p className={styles.error} role="alert">{signOutError}</p>}
     {onAdmin ? <>
       <header className={styles.header}>
-        <h1 className="t-screen-title">{user.isAdmin ? 'Admin' : 'Account'}</h1>
+        <h1 className="t-screen-title">{onTasks ? 'Tasks and log' : user.isAdmin ? 'Admin' : 'Account'}</h1>
         <nav className={styles.headerActions} aria-label="Account controls">
           {actions}
         </nav>
       </header>
       <div className={styles.rule} />
-      <AdminPage me={user} />
-    </> : path === wordsPage ? <WordsPage actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={user.id} admin={user.isAdmin} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
+      {onTasks ? <TasksPage /> : <AdminPage me={user} />}
+    </> : path === wordsPage ? <WordsPage actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={user.id} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
       emptyLibrary={<div className={styles.welcome}>
         <p className="t-card-title">No books yet</p>
         {user.isAdmin ? <>
@@ -379,5 +382,5 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
           </div>
         </> : <p className={`t-body ${styles.secondary}`}>An admin of this server hasn't added a library you can see yet.</p>}
       </div>} />}
-  </main>
+  </main></Me>
 }

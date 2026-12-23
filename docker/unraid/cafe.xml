@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!-- Cafe on Unraid: deploy.md, "NAS boxes", says how to add it. -->
+<Container version="2">
+  <Name>cafe</Name>
+  <Repository>ghcr.io/s4njee/cafe:latest</Repository>
+  <Registry>https://github.com/s4njee/cafe/pkgs/container/cafe</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/s4njee/cafe/issues</Support>
+  <Project>https://github.com/s4njee/cafe</Project>
+  <ReadMe>https://github.com/s4njee/cafe#readme</ReadMe>
+  <Overview>Your books, comics and manga in one library, read in a browser, on the desktop and in the app, with your place kept between them. Open the web page to create the admin account, then add your folders under Admin, Libraries.</Overview>
+  <Category>MediaApp:Books MediaServer:Books</Category>
+  <WebUI>http://[IP]:[PORT:8080]</WebUI>
+  <Icon>https://raw.githubusercontent.com/s4njee/cafe/main/web/public/apple-touch-icon.png</Icon>
+  <!-- nobody:users, who own Unraid's shares. -->
+  <ExtraParams>--user 99:100</ExtraParams>
+  <Config Name="Web page" Target="8080" Default="8080" Mode="tcp" Description="Port for the web reader and the apps." Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="Books" Target="/books" Default="/mnt/user/books" Mode="ro" Description="Your books, comics and manga. They are only read, never changed." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/books</Config>
+  <Config Name="Data" Target="/data" Default="/mnt/user/appdata/cafe" Mode="rw" Description="Database, covers and backups. Best on an SSD or cache pool." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/cafe</Config>
+  <Config Name="Public address" Target="MONTERREY_PUBLIC_URL" Default="" Mode="" Description="Only if you use a reverse proxy: the address readers open, such as https://books.example.com." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Page cache" Target="MONTERREY_PAGE_CACHE" Default="2GB" Mode="" Description="Disk space for resized comic pages." Type="Variable" Display="advanced" Required="false" Mask="false">2GB</Config>
+  <Config Name="Discovery" Target="MONTERREY_DISCOVERY" Default="false" Mode="" Description="Lets the apps find the server by themselves. It only works with the network type set to Host." Type="Variable" Display="advanced" Required="false" Mask="false">false</Config>
+</Container>

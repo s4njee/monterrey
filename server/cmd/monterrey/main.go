@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -25,11 +26,13 @@ import (
 	"monterrey/server/internal/discovery"
 	"monterrey/server/internal/httpapi"
 	"monterrey/server/internal/library"
+	"monterrey/server/internal/logbuf"
 	"monterrey/server/internal/pagecache"
 	"monterrey/server/internal/pdfdoc"
 	"monterrey/server/internal/recognize"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
+	"monterrey/server/internal/tasks"
 )
 
 func main() {
@@ -59,14 +62,16 @@ func main() {
 			os.Exit(restoreCommand(cfg, os.Args[2:]))
 		}
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: cfg.LogLevel}))
-	if err := run(cfg, log); err != nil {
+	// Admin shows the last lines, without what's secret in them.
+	logs := logbuf.New(cfg.AdminPassword, cfg.MetricsToken)
+	log := slog.New(slog.NewJSONHandler(io.MultiWriter(os.Stdout, logs), &slog.HandlerOptions{Level: cfg.LogLevel}))
+	if err := run(cfg, log, logs); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(cfg config.Config, log *slog.Logger) error {
+func run(cfg config.Config, log *slog.Logger, logs *logbuf.Buffer) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -156,13 +161,16 @@ func run(cfg config.Config, log *slog.Logger) error {
 	}
 	scanner := library.NewScanner(st, cfg.DataDir, roots, log, cfg.MissingGrace)
 	scanner.Converter = convert.New(filepath.Join(cfg.DataDir, "converted"), cfg.EbookConvert)
+	runner := tasks.New(st, log)
+	scanner.Tasks = runner
 	go scanner.Run(ctx, cfg.Watch, cfg.ScanInterval)
 
 	backups := &backup.Scheduler{
-		DB: st.DB, Dir: filepath.Join(cfg.DataDir, "backups"), Keep: cfg.BackupKeep, Interval: cfg.BackupInterval, Log: log,
+		DB: st.DB, Dir: filepath.Join(cfg.DataDir, "backups"), Keep: cfg.BackupKeep, Interval: cfg.BackupInterval, Log: log, Tasks: runner,
 	}
 	go backups.Run(ctx, 10*time.Minute)
 	pages := pagecache.New(filepath.Join(cfg.DataDir, "cache", "pages"), cfg.PageCache)
+	pages.Tasks = runner
 	go pages.Run(ctx, 10*time.Minute, log)
 
 	// Text from scanned PDFs, when Tesseract is installed (B6.8).
@@ -183,12 +191,18 @@ func run(cfg config.Config, log *slog.Logger) error {
 		log.Warn("serving dev-only spike library", "dir", dir)
 	}
 
+	var sso *httpapi.SingleSignOn
+	if cfg.OIDCIssuer != "" {
+		sso = &httpapi.SingleSignOn{Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
+			Name: cfg.OIDCName, CreateReaders: cfg.OIDCCreateReaders}
+	}
 	srv := &http.Server{
 		Addr: cfg.Listen,
 		Handler: httpapi.New(httpapi.Options{
 			Logger: log, Store: st, Scanner: scanner, DataDir: cfg.DataDir, Web: web, Publications: spike,
-			PublicURL: cfg.PublicURL, AllowRegistration: cfg.AllowRegistration, SessionTTL: cfg.SessionTTL, Background: ctx,
+			SingleSignOn: sso, PublicURL: cfg.PublicURL, AllowRegistration: cfg.AllowRegistration, SessionTTL: cfg.SessionTTL, Background: ctx,
 			TrustedProxies: cfg.TrustedProxies, PageCache: pages, Backups: backups, Recognizer: recognizer, MinFree: cfg.MinFree,
+			Tasks: runner, Logs: logs, MetricsToken: cfg.MetricsToken,
 			LibraryRoot: cfg.LibraryRoot, UploadsDir: cfg.UploadsDir,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,

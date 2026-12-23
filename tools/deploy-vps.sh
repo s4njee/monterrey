@@ -73,6 +73,9 @@ $DOMAIN {
 }
 CADDY
 docker rm -f monterrey caddy >/dev/null 2>&1 || true
+# More settings, such as MONTERREY_OIDC_*, one NAME=value a line.
+extra=()
+[[ -f $REMOTE/server.env ]] && extra=(--env-file "$REMOTE/server.env")
 docker run -d --name monterrey --restart unless-stopped --network host --user 65532:65532 \
   -e MONTERREY_LISTEN=127.0.0.1:8080 \
   -e MONTERREY_PUBLIC_URL="https://$DOMAIN" \
@@ -81,7 +84,7 @@ docker run -d --name monterrey --restart unless-stopped --network host --user 65
   -e MONTERREY_TRUSTED_PROXIES=127.0.0.1,::1 \
   -e MONTERREY_LIBRARIES=Library=/books \
   -e MONTERREY_UPLOADS_DIR=/data/uploads \
-  -v "$REMOTE/books:/books:ro" -v "$REMOTE/data:/data" \
+  -v "$REMOTE/books:/books:ro" -v "$REMOTE/data:/data" "${extra[@]}" \
   monterrey:vps >/dev/null
 docker run -d --name caddy --restart unless-stopped --network host \
   -v "$REMOTE/Caddyfile:/etc/caddy/Caddyfile:ro" -v "$REMOTE/caddy:/data" \

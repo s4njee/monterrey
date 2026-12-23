@@ -206,6 +206,9 @@ func (a *api) booksFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) zipBooks(w http.ResponseWriter, r *http.Request, name string, books []store.BookWithState) {
+	if !a.mayDownload(w, r) {
+		return
+	}
 	type entry struct {
 		name, path string
 		book       *store.Book

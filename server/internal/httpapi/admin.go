@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -29,12 +30,50 @@ func (a *api) adminUsers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, us)
 }
 
+// accessRequest is what an admin sends to set what a reader may do and see. Fields left
+// out stay as they are.
+type accessRequest struct {
+	LibraryIDs  *[]int64        `json:"libraryIds"` // [] = all libraries
+	CanDownload *bool           `json:"canDownload"`
+	CanUpload   *bool           `json:"canUpload"`
+	CanEdit     *bool           `json:"canEdit"`
+	MaxAge      json.RawMessage `json:"maxAge"` // null = no limit
+	HideUnrated *bool           `json:"hideUnrated"`
+}
+
+// apply changes access as asked, or answers 400.
+func (a *api) apply(w http.ResponseWriter, r *http.Request, req accessRequest, access *store.Access) bool {
+	if req.LibraryIDs != nil {
+		if !a.knownLibraries(w, r, *req.LibraryIDs) {
+			return false
+		}
+		access.LibraryIDs = append([]int64{}, *req.LibraryIDs...)
+	}
+	for _, f := range []struct {
+		to   *bool
+		from *bool
+	}{{&access.CanDownload, req.CanDownload}, {&access.CanUpload, req.CanUpload}, {&access.CanEdit, req.CanEdit}, {&access.HideUnrated, req.HideUnrated}} {
+		if f.from != nil {
+			*f.to = *f.from
+		}
+	}
+	if req.MaxAge != nil {
+		var age *int
+		if err := json.Unmarshal(req.MaxAge, &age); err != nil || age != nil && (*age < 0 || *age > 21) {
+			writeError(w, http.StatusBadRequest, "maxAge must be an age from 0 to 21, or null for no limit")
+			return false
+		}
+		access.MaxAge = age
+	}
+	return true
+}
+
 func (a *api) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Username   string  `json:"username"`
-		Password   string  `json:"password"`
-		IsAdmin    bool    `json:"isAdmin"`
-		LibraryIDs []int64 `json:"libraryIds"` // empty = all libraries
+		Username string `json:"username"`
+		Password string `json:"password"`
+		IsAdmin  bool   `json:"isAdmin"`
+		accessRequest
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -43,7 +82,8 @@ func (a *api) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !a.knownLibraries(w, r, req.LibraryIDs) {
+	access := store.ReaderAccess()
+	if !a.apply(w, r, req.accessRequest, &access) {
 		return
 	}
 	hash, err := auth.HashPassword(req.Password)
@@ -51,7 +91,7 @@ func (a *api) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, r, err)
 		return
 	}
-	u, err := a.Store.CreateUserIn(r.Context(), req.Username, hash, req.IsAdmin, req.LibraryIDs)
+	u, err := a.Store.CreateUserWith(r.Context(), req.Username, hash, req.IsAdmin, access)
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "username is taken")
 		return
@@ -116,11 +156,17 @@ func (a *api) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		IsAdmin    *bool    `json:"isAdmin"`
-		Disabled   *bool    `json:"disabled"`
-		LibraryIDs *[]int64 `json:"libraryIds"` // [] = all libraries
+		IsAdmin  *bool `json:"isAdmin"`
+		Disabled *bool `json:"disabled"`
+		// TwoFactor can only be turned off here, for someone who lost their phone.
+		TwoFactor *bool `json:"twoFactor"`
+		accessRequest
 	}
 	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.TwoFactor != nil && *req.TwoFactor {
+		writeError(w, http.StatusBadRequest, "readers turn on two-factor sign-in themselves, under Account")
 		return
 	}
 	isAdmin, disabled := target.IsAdmin, target.Disabled
@@ -133,16 +179,24 @@ func (a *api) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if !a.lastAdminGuard(w, r, target, isAdmin && !disabled) {
 		return
 	}
-	var libs []int64
-	if req.LibraryIDs != nil {
-		libs = append([]int64{}, *req.LibraryIDs...)
-		if !a.knownLibraries(w, r, libs) {
-			return
-		}
+	access := target.Access
+	if target.IsAdmin && !isAdmin { // back to what readers get, not an admin's everything
+		access = store.ReaderAccess()
+		access.LibraryIDs = target.LibraryIDs
 	}
-	if err := a.Store.UpdateUser(r.Context(), id, isAdmin, disabled, libs); err != nil {
+	if !a.apply(w, r, req.accessRequest, &access) {
+		return
+	}
+	if err := a.Store.UpdateUser(r.Context(), id, isAdmin, disabled, access); err != nil {
 		a.internal(w, r, err)
 		return
+	}
+	if req.TwoFactor != nil && target.TwoFactor {
+		if err := a.Store.SetSecondFactor(r.Context(), id, "", 0, nil); err != nil {
+			a.internal(w, r, err)
+			return
+		}
+		a.log.Info("two-factor sign-in turned off by an admin", "username", target.Username, "admin", currentUser(r).Username)
 	}
 	u, _ := a.Store.User(r.Context(), id)
 	writeJSON(w, http.StatusOK, u)
@@ -274,7 +328,7 @@ func (a *api) roomForUpload(w http.ResponseWriter, r *http.Request) bool {
 }
 
 func (a *api) adminUpload(w http.ResponseWriter, r *http.Request) {
-	if !a.roomForUpload(w, r) {
+	if !a.seesUploads(w, r) || !a.roomForUpload(w, r) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)

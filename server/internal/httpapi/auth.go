@@ -37,7 +37,7 @@ func currentToken(r *http.Request) *store.Token {
 }
 
 // requireUser authenticates by bearer token (devices) or session cookie (web).
-func (a *api) requireUser(next http.Handler, adminOnly bool) http.Handler {
+func (a *api) requireUser(next http.Handler, access int) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		secret, viaCookie := "", false
 		if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
@@ -69,8 +69,15 @@ func (a *api) requireUser(next http.Handler, adminOnly bool) http.Handler {
 			writeError(w, http.StatusForbidden, "missing "+csrfHeader+" header")
 			return
 		}
-		if adminOnly && !u.IsAdmin {
+		switch {
+		case access == admin && !u.IsAdmin:
 			writeError(w, http.StatusForbidden, "admin only")
+			return
+		case access == uploader && !u.CanUpload:
+			writeError(w, http.StatusForbidden, "your account can't add books")
+			return
+		case access == editor && !u.CanEdit:
+			writeError(w, http.StatusForbidden, "your account can't edit books' details")
 			return
 		}
 		ctx := context.WithValue(context.WithValue(r.Context(), userKey, u), tokenKey, tok)
@@ -100,6 +107,8 @@ type loginRequest struct {
 	Client     string `json:"client"`
 	DeviceName string `json:"deviceName"`
 	Platform   string `json:"platform"`
+	// Code is from an authenticator app, or a recovery code, for accounts that ask (428).
+	Code string `json:"code"`
 }
 
 type loginResponse struct {
@@ -128,14 +137,30 @@ func (a *api) issue(w http.ResponseWriter, r *http.Request, u *store.User, req l
 		writeJSON(w, status, loginResponse{User: u, Token: secret, Device: tok})
 		return
 	}
+	if a.setSession(w, r, u.ID, secret) == nil {
+		writeJSON(w, status, loginResponse{User: u})
+	}
+}
+
+// startSession signs this browser in. An error has been answered.
+func (a *api) startSession(w http.ResponseWriter, r *http.Request, userID int64) error {
+	secret, err := auth.NewSecret()
+	if err != nil {
+		a.internal(w, r, err)
+		return err
+	}
+	return a.setSession(w, r, userID, secret)
+}
+
+func (a *api) setSession(w http.ResponseWriter, r *http.Request, userID int64, secret string) error {
 	expires := time.Now().Add(a.SessionTTL)
 	exp := expires.Unix()
-	if _, err := a.Store.CreateToken(r.Context(), u.ID, "session", auth.HashSecret(secret), browserName(r.UserAgent()), "web", &exp); err != nil {
+	if _, err := a.Store.CreateToken(r.Context(), userID, "session", auth.HashSecret(secret), browserName(r.UserAgent()), "web", &exp); err != nil {
 		a.internal(w, r, err)
-		return
+		return err
 	}
 	a.setCookie(w, r, secret, expires)
-	writeJSON(w, status, loginResponse{User: u})
+	return nil
 }
 
 func limit(s string, n int) string {
@@ -211,6 +236,9 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "wrong username or password")
+		return
+	}
+	if !a.checkCode(w, r, u, req.Code) {
 		return
 	}
 	a.issue(w, r, u, req, http.StatusOK)
@@ -302,9 +330,18 @@ func (a *api) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// Revokes every token, including this one; the client signs in again.
+	// Revokes every token, including this one. With ?stay, the client gets a new one in its
+	// place; others sign in again.
 	if err := a.Store.SetPassword(r.Context(), u.ID, hash); err != nil {
 		a.internal(w, r, err)
+		return
+	}
+	if t := currentToken(r); t != nil && r.URL.Query().Has("stay") {
+		req := loginRequest{Client: "web"}
+		if t.Kind == "device" {
+			req = loginRequest{Client: "device", DeviceName: t.Name, Platform: t.Platform}
+		}
+		a.issue(w, r, u, req, http.StatusOK)
 		return
 	}
 	a.clearCookie(w, r)
