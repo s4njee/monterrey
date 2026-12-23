@@ -77,6 +77,18 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/continue_widget"/>
         </receiver>
+        <!-- Where signing in with the server's provider leads back to (B14.3). -->
+        <activity
+            android:name="com.linusu.flutter_web_auth_2.CallbackActivity"
+            android:exported="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="dev.monterrey.monterrey" android:host="signed-in"/>
+            </intent-filter>
+        </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

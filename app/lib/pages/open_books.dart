@@ -20,7 +20,7 @@ import 'reader_page.dart';
 /// Whether [session] may add books to its server; no when it can't be asked.
 Future<bool> mayUpload(Session session) async {
   try {
-    return await session.api?.isAdmin() ?? false;
+    return await session.api?.mayUpload() ?? false;
   } on AppError {
     return false;
   }
@@ -93,7 +93,7 @@ Future<void> chooseAndOpen(
   await openFilesHere(context, device, session, files);
 }
 
-/// Takes in [files] from another app. An administrator who shared or dropped
+/// Takes in [files] from another app. Someone who may add books and shared or dropped
 /// them is asked whether they go to the server; anything else opens here.
 /// Completes once the book is open, not when it's closed.
 Future<void> takeIncoming(

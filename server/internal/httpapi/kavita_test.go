@@ -20,8 +20,8 @@ func kavitaDB(t *testing.T, sizes map[string]int64) []byte {
 	}
 	size := func(name string) string { return strconv.FormatInt(sizes[name], 10) }
 	for _, q := range []string{
-		`CREATE TABLE AspNetUsers (Id INTEGER PRIMARY KEY, UserName TEXT, Email TEXT, PasswordHash TEXT, AgeRestriction INTEGER)`,
-		`INSERT INTO AspNetUsers VALUES (1, 'Ada', 'ada@example.com', 'x', -1), (2, 'ben quill', '', 'x', -1), (3, 'guest', '', 'x', 5)`,
+		`CREATE TABLE AspNetUsers (Id INTEGER PRIMARY KEY, UserName TEXT, Email TEXT, PasswordHash TEXT, AgeRestriction INTEGER, AgeRestrictionIncludeUnknowns INTEGER)`,
+		`INSERT INTO AspNetUsers VALUES (1, 'Ada', 'ada@example.com', 'x', -1, 1), (2, 'ben quill', '', 'x', 8, 1), (3, 'guest', '', 'x', 5, 0)`,
 		`CREATE TABLE AspNetRoles (Id INTEGER PRIMARY KEY, Name TEXT)`, `INSERT INTO AspNetRoles VALUES (1, 'Admin'), (2, 'Pleb')`,
 		`CREATE TABLE AspNetUserRoles (UserId INTEGER, RoleId INTEGER)`, `INSERT INTO AspNetUserRoles VALUES (1, 1), (2, 2), (3, 2)`,
 		`CREATE TABLE Library (Id INTEGER PRIMARY KEY, Name TEXT)`, `INSERT INTO Library VALUES (1, 'Books'), (2, 'Elsewhere')`,
@@ -131,10 +131,12 @@ func TestMoveFromKavita(t *testing.T) {
 		t.Fatalf("readers: %+v", got.Readers)
 	}
 	var users []struct {
-		ID         int64
-		Username   string
-		Invited    bool
-		LibraryIDs []int64
+		ID          int64
+		Username    string
+		Invited     bool
+		LibraryIDs  []int64
+		MaxAge      *int
+		HideUnrated bool
 	}
 	if admin.json("GET", "/api/admin/users", nil, 200, &users); len(users) != 1 {
 		t.Fatalf("a dry run made readers: %+v", users)
@@ -151,6 +153,9 @@ func TestMoveFromKavita(t *testing.T) {
 	run(id, nil, 404) // the copy is gone
 	if admin.json("GET", "/api/admin/users", nil, 200, &users); len(users) != 2 || !users[1].Invited || len(users[1].LibraryIDs) != 1 {
 		t.Fatalf("users: %+v", users)
+	}
+	if ben := users[1]; ben.MaxAge == nil || *ben.MaxAge != 13 || ben.HideUnrated {
+		t.Fatalf("Kavita's age limit wasn't kept: %+v", ben)
 	}
 
 	var books struct {

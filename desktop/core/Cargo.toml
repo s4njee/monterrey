@@ -13,6 +13,8 @@ bzip2 = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 csv = "1.4"
 flate2 = "1.1"
+# The secret of a sign-in in the browser (browser_sign_in.rs).
+getrandom = "0.4"
 # Comic pages and covers: decode, downscale, re-encode as JPEG.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 imagesize = "0.14"

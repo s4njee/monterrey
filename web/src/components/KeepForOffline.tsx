@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { mayDo } from '../access'
 import type { BookDetail, User } from '../api'
 import { canKeep, keepBook, removeKept, stopKeeping, useKeeping, useKept } from '../offline/kept'
 import styles from '../pages/pages.module.css'
@@ -8,7 +9,8 @@ export function KeepForOffline({ book, user }: { book: BookDetail; user: User })
   const copy = useKept().find((b) => b.id === book.id)
   const done = useKeeping(book.id)
   const [error, setError] = useState('')
-  if (!canKeep || book.readingUnavailable) return null
+  // A reader who may only read online keeps no copies (B14.2).
+  if (!canKeep || book.readingUnavailable || (!copy && !mayDo(user).download)) return null
 
   async function run(act: () => Promise<void>) {
     setError('')

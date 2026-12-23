@@ -17,10 +17,16 @@ import (
 // a folder of books) to settle before rescanning.
 var Debounce = 2 * time.Second
 
+// checkEvery is how often Run looks for libraries whose next scan is due.
+var checkEvery = 15 * time.Second
+
 // Run keeps libraries in sync until ctx ends: an initial scan, filesystem events
 // (when watch is true) debounced into rescans, and a periodic full scan every
-// interval (0 disables) to catch events missed on network mounts.
+// interval (0 disables), or the library's own, to catch events missed on network mounts.
 func (s *Scanner) Run(ctx context.Context, watch bool, interval time.Duration) {
+	s.mu.Lock()
+	s.interval, s.watching = interval, watch
+	s.mu.Unlock()
 	s.ScanAll(ctx)
 
 	var events <-chan fsnotify.Event
@@ -45,12 +51,8 @@ func (s *Scanner) Run(ctx context.Context, watch bool, interval time.Duration) {
 		}
 	}
 
-	var tick <-chan time.Time
-	if interval > 0 {
-		t := time.NewTicker(interval)
-		defer t.Stop()
-		tick = t.C
-	}
+	tick := time.NewTicker(checkEvery)
+	defer tick.Stop()
 
 	pending := map[int64]bool{}
 	timer := time.NewTimer(time.Hour)
@@ -70,8 +72,16 @@ func (s *Scanner) Run(ctx context.Context, watch bool, interval time.Duration) {
 					s.Log.Error("scan of a new library failed", "library", r.Name, "err", err)
 				}
 			}()
-		case <-tick:
-			s.ScanAll(ctx)
+		case <-tick.C:
+			for _, r := range s.Roots() {
+				next, ok := s.NextScan(r.ID)
+				if _, running := s.Progress(r.ID); !ok || running || time.Now().Before(next) {
+					continue
+				}
+				if _, err := s.Scan(ctx, r.ID); err != nil {
+					s.Log.Error("scan failed", "library", r.Name, "err", err)
+				}
+			}
 		case ev, ok := <-events:
 			if !ok {
 				events = nil

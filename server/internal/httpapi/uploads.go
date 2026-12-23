@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -45,6 +46,21 @@ func (a *api) uploadsOn(w http.ResponseWriter, r *http.Request) bool {
 		}
 	}
 	writeError(w, http.StatusNotFound, library.ErrUploadsDisabled.Error())
+	return false
+}
+
+// seesUploads checks that a reader who may add books would see them: that the uploads
+// library is among theirs.
+func (a *api) seesUploads(w http.ResponseWriter, r *http.Request) bool {
+	if a.Scanner == nil {
+		return true
+	}
+	root, ok := a.Scanner.UploadRoot()
+	libraries := currentUser(r).LibraryIDs
+	if !ok || len(libraries) == 0 || slices.Contains(libraries, root.ID) {
+		return true
+	}
+	writeError(w, http.StatusForbidden, "your account can't see the library uploads go to; ask an admin")
 	return false
 }
 
@@ -93,7 +109,11 @@ func (a *api) adminStartUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	database := strings.HasSuffix(strings.ToLower(req.Filename), ".db")
-	if !database && !a.uploadsOn(w, r) {
+	if (database || req.Replaces != "") && !currentUser(r).IsAdmin {
+		writeError(w, http.StatusForbidden, "only an admin can do that")
+		return
+	}
+	if !database && (!a.uploadsOn(w, r) || !a.seesUploads(w, r)) {
 		return
 	}
 	if len(req.Key) > 500 {

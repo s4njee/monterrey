@@ -181,12 +181,25 @@ export type FoundServer = { name: string; address: string; label: string; versio
 
 export const serverStatus = () => api<ServerStatus>('GET', '/api/local/server')
 export const discoverServers = () => api<{ servers: FoundServer[]; error: string }>('GET', '/api/local/server/discover')
-export const signIn = (body: { address: string; away?: string; name?: string; username: string; password: string }) =>
+export const signIn = (body: { address: string; away?: string; name?: string; username: string; password: string; code?: string }) =>
   api<ServerStatus>('POST', '/api/local/server/sign-in', body)
+/** The name of a server's single sign-on provider, or '' (B14.3). */
+export const serverProvider = (address: string, away?: string) =>
+  api<{ singleSignOn: string }>('POST', '/api/local/server/sign-in-options', { address, away }).then((r) => r.singleSignOn)
+/** Signs in with the provider in the system's browser; answers once that's done. */
+export const browserSignIn = (body: { address: string; away?: string; name?: string }) =>
+  api<ServerStatus>('POST', '/api/local/server/browser-sign-in', body)
+export const stopBrowserSignIn = () => api('DELETE', '/api/local/server/browser-sign-in')
 export const signOut = () => api<ServerStatus>('POST', '/api/local/server/sign-out')
 /** Uses another of the accounts signed in to. */
 export const switchServer = (key: string) => api<ServerStatus>('POST', '/api/local/server/switch', { key })
 export const syncNow = () => api<ServerStatus>('POST', '/api/local/server/sync')
+/** Whose invite a link is (B14.2): `new` when the person chooses a username too. */
+export const readInvite = (link: string) =>
+  api<{ username: string; new: boolean; label: string }>('POST', '/api/local/server/join', { link })
+/** Follows an invite link: chooses the password, and signs this computer in. */
+export const joinServer = (body: { link: string; username: string; password: string }) =>
+  api<ServerStatus>('POST', '/api/local/server/join', body)
 /** Changes the account's password; the desktop signs straight back in with the new one. */
 export const changeServerPassword = (current: string, next: string) =>
   api<ServerStatus>('POST', '/api/local/server/password', { current, new: next })

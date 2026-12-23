@@ -4,7 +4,9 @@ export const adminBook = (id: string) => `/api/admin/books/${encodeURIComponent(
 
 export type DetailValue = string | number | boolean | string[] | null | undefined
 export type Details = Record<string, DetailValue>
-export type AdminBook = { details: Details; locked: string[]; comic: boolean; pages: number; path: string; uploaded: boolean }
+export type AdminBook = { details: Details; locked: string[]; comic: boolean; pages: number
+  /** Only admins are told these. */
+  path?: string; uploaded?: boolean }
 export type Field = { name: string; label: string; type: 'text' | 'long' | 'names' | 'number' | 'check'
   /** Only comics have it. */ comic?: boolean
   /** It's different in every book, so a selection doesn't offer it. */ own?: boolean }

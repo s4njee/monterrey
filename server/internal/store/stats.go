@@ -289,9 +289,9 @@ func (s *Store) ReadingHistory(ctx context.Context, userID int64, all bool) ([]H
 	at := map[string]int{}
 	rows, err := s.DB.QueryContext(ctx, `SELECT b.id, b.title, b.authors, b.identifiers, COALESCE(b.publisher, ''), COALESCE(b.page_count, 0), b.year, b.added_at, COALESCE(ub.status, '')
 		FROM books b LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ?
-		WHERE b.missing_since IS NULL AND `+accessClause+` AND (? OR ub.status IS NOT NULL OR EXISTS (SELECT 1 FROM sync_items i
+		WHERE b.missing_since IS NULL AND `+visibleTo(userID)+` AND (? OR ub.status IS NOT NULL OR EXISTS (SELECT 1 FROM sync_items i
 			WHERE i.user_id = ? AND i.book_id = b.id AND i.kind IN ('review', 'reading') AND json_extract(i.payload, '$.deleted') IS NOT 1))
-		ORDER BY b.sort_title, b.id`, userID, userID, userID, all, userID)
+		ORDER BY b.sort_title, b.id`, userID, all, userID)
 	if err != nil {
 		return nil, err
 	}

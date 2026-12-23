@@ -333,7 +333,7 @@ class _SelectionBarState extends State<SelectionBar> {
               IconButton(
                 tooltip: 'Download',
                 icon: const Icon(Icons.download_outlined),
-                onPressed: ready
+                onPressed: ready && session.mayDownload
                     ? () {
                         unawaited(downloadBooks(context, session, books));
                         widget.onClose();

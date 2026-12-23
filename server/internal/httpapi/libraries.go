@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"monterrey/server/internal/config"
@@ -182,6 +183,9 @@ func libraryName(name string) (string, error) {
 const (
 	maxLibraryFolders = 32
 	maxExclude        = 64
+
+	minScanInterval = 5 * 60
+	maxScanInterval = 30 * 24 * 60 * 60
 )
 
 // libraryRequest is a library's name, folders, kind and settings, from Admin's library
@@ -196,6 +200,8 @@ type libraryRequest struct {
 	Watch    *bool     `json:"watch"`
 	OnHome   *bool     `json:"onHome"`
 	InSearch *bool     `json:"inSearch"`
+	// ScanInterval is seconds between scans: -1 is the server's setting, 0 never.
+	ScanInterval *int64 `json:"scanInterval"`
 }
 
 func (req libraryRequest) folders() ([]string, bool) {
@@ -242,6 +248,13 @@ func (req libraryRequest) options(o store.LibraryOptions) (store.LibraryOptions,
 			return o, fmt.Errorf("a library can have at most %d exclude patterns", maxExclude)
 		}
 		o.Exclude = exclude
+	}
+	if req.ScanInterval != nil {
+		n := *req.ScanInterval
+		if n != store.ScanDefault && n != 0 && (n < minScanInterval || n > maxScanInterval) {
+			return o, errors.New("scanInterval must be 0 (never), -1 (the server's setting), or from 5 minutes to 30 days in seconds")
+		}
+		o.ScanInterval = n
 	}
 	for _, b := range []struct {
 		from *bool
@@ -328,7 +341,7 @@ func rootOf(l *store.Library) (library.Root, error) {
 
 func sameOptions(x, y store.LibraryOptions) bool {
 	return slices.Equal(x.Formats, y.Formats) && slices.Equal(x.Exclude, y.Exclude) &&
-		x.Watch == y.Watch && x.OnHome == y.OnHome && x.InSearch == y.InSearch
+		x.Watch == y.Watch && x.OnHome == y.OnHome && x.InSearch == y.InSearch && x.ScanInterval == y.ScanInterval
 }
 
 func (a *api) adminCreateLibrary(w http.ResponseWriter, r *http.Request) {
@@ -478,6 +491,9 @@ func (a *api) adminUpdateLibrary(w http.ResponseWriter, r *http.Request) {
 		err = save()
 		if err == nil && u.Name != nil && kept {
 			a.Scanner.Rename(id, *u.Name)
+		}
+		if err == nil && u.Options != nil && kept {
+			a.Scanner.SetScanEvery(id, time.Duration(opts.ScanInterval)*time.Second)
 		}
 	}
 	if errors.Is(err, store.ErrConflict) {

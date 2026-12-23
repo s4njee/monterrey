@@ -436,6 +436,147 @@ fn cancelling_a_transfer_discards_staging_without_importing() {
     assert_eq!(std::fs::read_dir(data.join("downloads")).unwrap().count(), 0);
 }
 
+/// B14.2: an invite link makes a reader and signs this computer in, and what they may not
+/// do is refused in words they can use.
+#[test]
+fn joining_with_an_invite_link() {
+    let (Ok(address), Ok(admin), Ok(admin_password)) = (
+        std::env::var("MONTERREY_TEST_SERVER"),
+        std::env::var("MONTERREY_TEST_USER"),
+        std::env::var("MONTERREY_TEST_PASSWORD"),
+    ) else {
+        eprintln!("skipped: set MONTERREY_TEST_SERVER, MONTERREY_TEST_USER and MONTERREY_TEST_PASSWORD");
+        return;
+    };
+    let login = json!({"username": admin, "password": admin_password, "client": "device", "deviceName": "B14.2 test"});
+    let reply = Client::new(&address, None).json("POST", "/api/auth/login", Some(&login)).unwrap();
+    let admin = Client::new(&address, reply["token"].as_str().map(String::from));
+    let made =
+        admin.json("POST", "/api/admin/invites", Some(&json!({"note": "B14.2 test", "canDownload": false}))).unwrap();
+    let link = format!("{address}{}", made["invite"].as_str().unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Store::open(dir.path().join("data"), dir.path().join("cache")));
+    let join = |body: Value| call(&core, "POST", "/api/local/server/join", body);
+
+    assert_eq!(join(json!({"link": "https://books.example.com"})).status, 400);
+    let who = join(json!({"link": link}));
+    assert_eq!((who.status, json(&who)["new"].as_bool()), (200, Some(true)));
+    let user = format!("b142-{}", std::process::id());
+    let password = "paper and ink and more";
+    assert_eq!(join(json!({"link": link, "username": user, "password": "short"})).status, 400);
+    let joined = join(json!({"link": link, "username": user, "password": password}));
+    assert_eq!(joined.status, 200, "{}", json(&joined));
+    assert_eq!(json(&joined)["account"]["username"], json!(user));
+    let again = join(json!({"link": link, "username": "other", "password": password}));
+    assert_eq!(again.status, 404);
+    assert!(json(&again)["error"].as_str().unwrap().contains("invite has expired"));
+
+    // Reading works; a download says why it doesn't.
+    let books = json(&call(&core, "GET", "/api/books?limit=100", Value::Null));
+    let id = books["items"].as_array().unwrap().iter().find(|b| b["format"] == "epub").unwrap()["id"].as_str().unwrap();
+    assert_eq!(call(&core, "GET", &format!("/api/books/{id}/pub/manifest.json"), Value::Null).status, 200);
+    call(&core, "POST", "/api/local/server/downloads", json!({"id": id}));
+    core.run_downloads();
+    let queue = json(&call(&core, "GET", "/api/local/server/downloads", Value::Null));
+    assert!(queue["items"][0]["error"].as_str().unwrap().contains("can't download"), "{queue}");
+
+    let users = admin.json("GET", "/api/admin/users", None).unwrap();
+    let made = users.as_array().unwrap().iter().find(|u| u["username"] == json!(user)).unwrap();
+    admin.json("DELETE", &format!("/api/admin/users/{}", made["id"]), None).unwrap();
+}
+
+/// B14.3: the server's provider, in the system's browser, which this test plays: it takes
+/// the address it's given to a server with a provider that agrees at once.
+#[test]
+fn signing_in_with_the_browser() {
+    use std::io::{Read, Write};
+    // A server that knows who it is, and trades one code for a token.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let heard = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut buf = vec![0u8; 8192];
+            let mut request = String::new();
+            loop {
+                let n = stream.read(&mut buf).unwrap();
+                request.push_str(&String::from_utf8_lossy(&buf[..n]));
+                let done = request.split_once("\r\n\r\n").is_some_and(|(head, body)| {
+                    let head = head.to_lowercase();
+                    let length =
+                        head.split("content-length: ").nth(1).and_then(|l| l.lines().next()?.trim().parse().ok());
+                    body.len() >= length.unwrap_or(0)
+                });
+                if n == 0 || done {
+                    break;
+                }
+            }
+            let (status, body) = if request.starts_with("GET /api/info ") {
+                ("200 OK", json!({"service": "monterrey", "version": "1", "singleSignOn": "Authentik"}))
+            } else if request.starts_with("POST /api/auth/oidc/finish ") && request.contains("\"code\":\"right\"") {
+                ("200 OK", json!({"token": "t", "user": {"id": 7, "username": "kit"}, "device": {"id": 3}}))
+            } else if request.starts_with("POST /api/auth/oidc/finish ") {
+                ("403 Forbidden", json!({"error": "The sign-in was cancelled."}))
+            } else {
+                ("404 Not Found", json!({"error": "not found"}))
+            };
+            heard.lock().unwrap().push(request);
+            let body = body.to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Store::open(dir.path().join("data"), dir.path().join("cache")));
+    let options = call(&core, "POST", "/api/local/server/sign-in-options", json!({"address": address}));
+    assert_eq!(json(&options)["singleSignOn"], json!("Authentik"));
+
+    let body = json!({"address": address}).to_string();
+    let challenge = std::sync::Mutex::new(String::new());
+    let come_back = |code: &'static str| {
+        let challenge = &challenge;
+        move |url: &url::Url| {
+            assert_eq!(url.path(), "/api/auth/oidc");
+            let query: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
+            *challenge.lock().unwrap() = query["challenge"].clone();
+            let back = query["redirect"].clone();
+            assert!(back.starts_with("http://127.0.0.1:"), "{back}");
+            std::thread::spawn(move || {
+                let base = back.trim_end_matches("/signed-in");
+                assert_eq!(Client::new(base, None).get("/favicon.ico").unwrap().status, 404);
+                let page = Client::new(base, None).get(&format!("/signed-in?code={code}")).unwrap();
+                assert!(String::from_utf8_lossy(&page.body).contains("close this page"));
+            });
+            true
+        }
+    };
+    let refused = core.browser_sign_in(body.as_bytes(), come_back("wrong"));
+    assert_eq!((refused.status, json(&refused)["error"].as_str()), (403, Some("The sign-in was cancelled.")));
+    let done = core.browser_sign_in(body.as_bytes(), come_back("right"));
+    assert_eq!(json(&done)["account"]["username"], json!("kit"), "{}", json(&done));
+    // The server is told the secret that the challenge was made from.
+    let sent = asked.lock().unwrap().iter().rfind(|r| r.contains("\"right\"")).unwrap().clone();
+    let sent: Value = serde_json::from_str(sent.split_once("\r\n\r\n").unwrap().1).unwrap();
+    use base64::Engine;
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(sent["verifier"].as_str().unwrap());
+    assert_eq!(*challenge.lock().unwrap(), base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(digest));
+
+    // Cancelled here while the browser is open.
+    std::thread::scope(|s| {
+        let waiting = s.spawn(|| core.browser_sign_in(body.as_bytes(), |_| true));
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        call(&core, "DELETE", "/api/local/server/browser-sign-in", Value::Null);
+        assert_eq!(waiting.join().unwrap().status, 408);
+    });
+    assert_eq!(core.browser_sign_in(body.as_bytes(), |_| false).status, 500);
+}
+
 /// PAR-2: the account's password and devices from the Server page, and a sign-in the
 /// server revokes. The test admin creates a user for it, so the other tests' sign-ins
 /// aren't touched, and removes it afterwards.

@@ -4,8 +4,11 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter/foundation.dart' show protected, setEquals;
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../reader/lookup.dart';
@@ -239,6 +242,7 @@ class Session extends ChangeNotifier {
       token: _token,
       deviceId: _deviceId,
       deviceName: deviceName,
+      mayDownload: mayDownload,
     ),
     null => null,
   };
@@ -254,6 +258,7 @@ class Session extends ChangeNotifier {
     _token = saved.token;
     _deviceId = saved.deviceId;
     deviceName = saved.deviceName;
+    mayDownload = saved.mayDownload;
     if (_token != null && _userId != null) {
       await loadAccount();
       _setApi();
@@ -494,10 +499,13 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// [deviceName] is what this device was called before, if it had a name.
+  /// Signs in with a password, and a [code] when the server asked for one by
+  /// refusing with [MonterreyApi.codeNeeded] (B14.3). [deviceName] is what this
+  /// device was called before, if it had a name.
   Future<void> signIn(
     String name,
     String password, {
+    String? code,
     String? deviceName,
   }) async {
     final login = MonterreyApi(active ?? server!);
@@ -505,7 +513,12 @@ class Session extends ChangeNotifier {
       final model = deviceName ?? await deviceModel();
       final Json result;
       try {
-        result = await login.login(name.trim(), password, deviceName: model);
+        result = await login.login(
+          name.trim(),
+          password,
+          deviceName: model,
+          code: code,
+        );
       } on AppError catch (error) {
         if (error.status == 401 && await login.needsSetup()) {
           throw AppError(
@@ -516,25 +529,161 @@ class Session extends ChangeNotifier {
         }
         rethrow;
       }
-      signedOutReason = null;
-      final user = result['user'] as Json;
-      _userId = user['id'] as int;
-      username = user['username'] as String;
-      _token = result['token'] as String;
-      _deviceId = (result['device'] as Json?)?['id'] as int?;
-      this.deviceName =
-          (result['device'] as Json?)?['name'] as String? ?? model;
-      // Signed in to again from Add a server: one entry is enough.
-      _others = [
-        for (final other in _others)
-          if (other.account != account) other,
-      ];
-      await loadAccount();
-      await _persist();
-      _setApi();
-      notifyListeners();
+      await _signedIn(result, model);
     } finally {
       login.close();
+    }
+  }
+
+  /// What the server's single sign-on provider is called, or empty (B14.3).
+  Future<String> provider() async {
+    final client = MonterreyApi(active ?? server!);
+    try {
+      return await client.provider();
+    } on AppError {
+      return '';
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Shows a page in the system's browser until it leads back to the app, and
+  /// gives back the address it led to; tests replace it.
+  Future<String> Function(Uri page) browse = _browse;
+
+  static const _scheme = 'dev.monterrey.monterrey';
+
+  static Future<String> _browse(Uri page) =>
+      FlutterWebAuth2.authenticate(url: '$page', callbackUrlScheme: _scheme);
+
+  /// Signs in with the server's provider, such as Authentik, in the system's
+  /// browser. False when the person closed it.
+  Future<bool> signInWithProvider() async {
+    final client = MonterreyApi(active ?? server!);
+    try {
+      // The code that comes back is worth nothing without this secret.
+      final random = Random.secure();
+      final verifier = base64Url
+          .encode([for (var i = 0; i < 32; i++) random.nextInt(256)])
+          .replaceAll('=', '');
+      final challenge = base64Url
+          .encode(sha256.convert(ascii.encode(verifier)).bytes)
+          .replaceAll('=', '');
+      final String back;
+      try {
+        back = await browse(
+          client
+              .endpoint('/api/auth/oidc')
+              .replace(
+                queryParameters: {
+                  'redirect': '$_scheme://signed-in',
+                  'challenge': challenge,
+                },
+              ),
+        );
+      } on PlatformException catch (error) {
+        if (error.code == 'CANCELED') return false;
+        throw const AppError('The browser could not open. Try again.');
+      }
+      final model = await deviceModel();
+      final result = await client.finishProviderSignIn(
+        Uri.parse(back).queryParameters['code'] ?? '',
+        verifier,
+        deviceName: model,
+      );
+      await _signedIn(result, model);
+      return true;
+    } finally {
+      client.close();
+    }
+  }
+
+  Future<void> _signedIn(Json result, String model) async {
+    signedOutReason = null;
+    final user = result['user'] as Json;
+    _userId = user['id'] as int;
+    username = user['username'] as String;
+    mayDownload = user['canDownload'] != false;
+    signedOutReason = null;
+    _token = result['token'] as String;
+    _deviceId = (result['device'] as Json?)?['id'] as int?;
+    deviceName = (result['device'] as Json?)?['name'] as String? ?? model;
+    // Signed in to again from Add a server: one entry is enough.
+    _others = [
+      for (final other in _others)
+        if (other.account != account) other,
+    ];
+    await loadAccount();
+    await _persist();
+    _setApi();
+    notifyListeners();
+  }
+
+  /// Whose invite [link] is (B14.2): a reader's name, or null when the person
+  /// chooses one.
+  Future<String?> readInvite(String link) =>
+      _withInvite(link, (server, invite) async {
+        final who = await server.join(invite);
+        return who['new'] == true ? null : who['username'] as String;
+      });
+
+  /// Accepts the invite in [link] and signs in to its server.
+  Future<void> join(String link, String name, String password) =>
+      _withInvite(link, (client, invite) async {
+        final model = await deviceModel();
+        final result = await client.join(
+          invite,
+          username: name.trim(),
+          password: password,
+          deviceName: model,
+        );
+        // One this device was signed out of keeps its unsent changes.
+        if (server != client.server) _leave();
+        server = active = client.server;
+        away = null;
+        await _signedIn(result, model);
+      });
+
+  Future<T> _withInvite<T>(
+    String link,
+    Future<T> Function(MonterreyApi, String invite) act,
+  ) async {
+    final parts = inviteLink(link);
+    if (parts == null) {
+      throw const AppError(
+        'That isn’t an invite link. Copy all of it, up to the end of the '
+        'letters after the #.',
+      );
+    }
+    final client = MonterreyApi(serverAddress(parts.address));
+    try {
+      return await act(client, parts.invite);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Whether the account may keep copies of books on this device (B14.2). Asked
+  /// again each time the app starts.
+  bool mayDownload = true;
+
+  Future<void> _learnAccess(MonterreyApi client) async {
+    try {
+      final may = (await client.me())['canDownload'] != false;
+      if (api != client || may == mayDownload) return;
+      mayDownload = may;
+      await _persist();
+      notifyListeners();
+    } catch (_) {} // as last heard
+  }
+
+  void _checkMayDownload() {
+    if (!mayDownload) {
+      throw const AppError(
+        'Your account can’t download books, and the app reads this one from a '
+        'copy. Read it in a browser instead.',
+        status: 403,
+      );
     }
   }
 
@@ -568,6 +717,7 @@ class Session extends ChangeNotifier {
     unawaited(ServerFonts.instance.sync(client));
     unawaited(Dictionaries.instance.sync(client));
     unawaited(_nameDevice(client));
+    unawaited(_learnAccess(client));
   }
 
   /// Books open: the next one opens before the last one has closed.
@@ -669,14 +819,18 @@ class Session extends ChangeNotifier {
       throw const AppError('Your session expired. Sign in again.');
     }
     final device = deviceName;
-    await client.changePassword(current, next);
-    // Our token is revoked too. Stop syncing with it, and clear it so its late 401s
+    final reply = await client.changePassword(current, next);
+    // Our old token is revoked too. Stop syncing with it, and clear it so its late 401s
     // (see _setApi) don't sign out the session we are about to create.
     _sync?.close();
     _sync = null;
     _token = null;
     try {
-      await signIn(name, next, deviceName: device);
+      if (reply != null) {
+        await _signedIn(reply, device ?? await deviceModel());
+      } else {
+        await signIn(name, next, deviceName: device);
+      }
     } catch (_) {
       await _expire();
       throw const AppError(
@@ -958,8 +1112,11 @@ class Session extends ChangeNotifier {
 
   // Cache both thumbnail sizes. Callers share in-flight requests for each cover.
   final _covers = <String, Future<File?>>{};
-  Future<File?> cover(Book book, {bool large = false}) async {
-    final path = book.cover(large: large);
+  Future<File?> cover(Book book, {bool large = false}) =>
+      coverAt(book.cover(large: large));
+
+  /// The cover at a [path] of the server's, such as a library's own.
+  Future<File?> coverAt(String? path) async {
     if (path == null) return null;
     final client = api;
     final file = local.cover(account, path);
@@ -1069,6 +1226,7 @@ class Session extends ChangeNotifier {
     if (downloads.has(key, cached ?? book)) {
       return withLocalState(cached ?? book);
     }
+    _checkMayDownload();
     final record = await _prepareDownload(book, client);
     try {
       await downloads.get(
@@ -1104,6 +1262,7 @@ class Session extends ChangeNotifier {
     if (client == null) throw const AppError('Sign in to download this book.');
     if (!wifiOnly && _notReady.remove(book.id)) await _saveNotReady(key);
     if (downloads.has(key, book)) return;
+    _checkMayDownload();
     final record = await _prepareDownload(book, client);
     await downloads.queue(
       key,

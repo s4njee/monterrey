@@ -325,13 +325,13 @@ func (s *Store) saveBook(ctx context.Context, b *Book, passages *[]Passage) (str
 			year = ?, month = ?, date_source = ?, language = NULLIF(?, ''), description = NULLIF(?, ''), publisher = NULLIF(?, ''), identifiers = ?,
 			page_count = ?, print_page_count = ?, word_count = ?, reading_direction = ?, layout = ?, toc = ?, spine = ?, pages = ?,
 			has_cover = ?, extract_version = ?, credits = ?, updated_at = ?, missing_since = NULL,
-			series_id = NULLIF(?, ''), volume = ?, chapter = ?, special = ?, tagged = ? WHERE id = ?`,
+			series_id = NULLIF(?, ''), volume = ?, chapter = ?, special = ?, tagged = ?, min_age = ? WHERE id = ?`,
 			b.LibraryID, b.RelPath, b.Part, b.Format, b.Size, b.MTime, b.Fingerprint,
 			b.Title, b.SortTitle, b.Subtitle, mustJSON(b.Authors), b.SortAuthor, b.Series, b.SeriesIndex,
 			b.Year, b.Month, b.DateSource, b.Language, b.Description, b.Publisher, mustJSON(b.Identifiers),
 			b.PageCount, b.PrintPageCount, b.WordCount, b.ReadingDirection, layoutOrDefault(b.Layout), mustJSON(b.TOC), mustJSON(b.Spine), mustJSON(b.Pages),
 			b.HasCover, max(b.ExtractVersion, 1), creditsJSON(b.Credits), now,
-			b.SeriesID, b.Volume, b.Chapter, b.Special, mustJSON(b.Tagged), id)
+			b.SeriesID, b.Volume, b.Chapter, b.Special, mustJSON(b.Tagged), MinAge(b.Credits.AgeRating), id)
 		if err != nil {
 			return err
 		}
@@ -432,15 +432,26 @@ func (s *Store) ForgetScanErrors(ctx context.Context, libraryID int64, relPaths 
 	})
 }
 
+// RetryScanErrors has the next scan read a library's unreadable files again, or just the
+// one at relPath. They stay listed until they're read. It returns how many there are.
+func (s *Store) RetryScanErrors(ctx context.Context, libraryID int64, relPath string) (int64, error) {
+	res, err := s.DB.ExecContext(ctx, `UPDATE scan_errors SET mtime = -1 WHERE library_id = ? AND (? = '' OR rel_path = ?)`, libraryID, relPath, relPath)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 type ScanError struct {
-	Library string `json:"library"`
-	Path    string `json:"path"`
-	Error   string `json:"error"`
-	SeenAt  int64  `json:"seenAt"`
+	LibraryID int64  `json:"libraryId"`
+	Library   string `json:"library"`
+	Path      string `json:"path"`
+	Error     string `json:"error"`
+	SeenAt    int64  `json:"seenAt"`
 }
 
 func (s *Store) ScanErrors(ctx context.Context) ([]ScanError, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT l.name, e.rel_path, e.error, e.seen_at FROM scan_errors e JOIN libraries l ON l.id = e.library_id ORDER BY l.name, e.rel_path`)
+	rows, err := s.DB.QueryContext(ctx, `SELECT l.id, l.name, e.rel_path, e.error, e.seen_at FROM scan_errors e JOIN libraries l ON l.id = e.library_id WHERE l.removed_at IS NULL ORDER BY l.name, e.rel_path`)
 	if err != nil {
 		return nil, err
 	}
@@ -448,7 +459,7 @@ func (s *Store) ScanErrors(ctx context.Context) ([]ScanError, error) {
 	out := []ScanError{}
 	for rows.Next() {
 		var e ScanError
-		if err := rows.Scan(&e.Library, &e.Path, &e.Error, &e.SeenAt); err != nil {
+		if err := rows.Scan(&e.LibraryID, &e.Library, &e.Path, &e.Error, &e.SeenAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
@@ -655,8 +666,8 @@ const comicFormats = "b.format IN ('cbz', 'cbr', 'cb7', 'cbt', 'images')"
 // for the LEFT JOIN on user_books.
 func listWhere(o ListOptions) ([]string, []any) {
 	// A copy of an issue that's listed under another book isn't listed itself (C2.3).
-	where := []string{"b.missing_since IS NULL", "b.duplicate_of IS NULL", accessClause}
-	args := []any{o.UserID, o.UserID, o.UserID} // LEFT JOIN + accessClause
+	where := []string{"b.missing_since IS NULL", "b.duplicate_of IS NULL", visibleTo(o.UserID)}
+	args := []any{o.UserID}
 	if o.Status == "unread" {
 		where = append(where, "COALESCE(ub.status, 'want') = 'want' AND ub.last_opened_at IS NULL AND COALESCE(ub.total_progression, 0) = 0")
 	} else if o.Status != "" {
@@ -740,18 +751,12 @@ func (s *Store) Decades(ctx context.Context, o ListOptions) ([]DecadeCount, int,
 	return decades, undated, rows.Err()
 }
 
-// accessClause restricts to libraries the user may see (no user_libraries rows =
-// all libraries), leaving out libraries removed in Admin and hidden books. It binds the user id twice.
-const accessClause = `((NOT EXISTS (SELECT 1 FROM user_libraries WHERE user_id = ?)
-	OR b.library_id IN (SELECT library_id FROM user_libraries WHERE user_id = ?))
-	AND b.library_id NOT IN (SELECT id FROM libraries WHERE removed_at IS NOT NULL) AND b.hidden = 0)`
-
 // BookForUser returns a book with the user's state, or ErrNotFound if missing or not accessible.
 func (s *Store) BookForUser(ctx context.Context, userID int64, id string) (*BookWithState, error) {
 	row := s.DB.QueryRowContext(ctx, `SELECT `+bookColumns+`, COALESCE(ub.status, ''), COALESCE(ub.locator, ''),
 		COALESCE(ub.total_progression, 0), ub.last_opened_at, ub.progress_updated_at
 		FROM books b LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ?
-		WHERE b.id = ? AND b.missing_since IS NULL AND `+accessClause, userID, id, userID, userID)
+		WHERE b.id = ? AND b.missing_since IS NULL AND `+visibleTo(userID), userID, id)
 	var st UserState
 	b, err := scanBook(row, &st.Status, &st.Locator, &st.TotalProgression, &st.LastOpenedAt, &st.ProgressUpdated)
 	if errors.Is(err, sql.ErrNoRows) {

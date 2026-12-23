@@ -235,6 +235,7 @@ class LibrarySummary {
     this.books = 0,
     this.kind = 'books',
     this.onHome = true,
+    this.cover,
   });
 
   LibrarySummary.fromJson(Json json)
@@ -242,7 +243,8 @@ class LibrarySummary {
       name = json['name'] as String? ?? '',
       books = (json['books'] as num?)?.toInt() ?? 0,
       kind = json['kind'] as String? ?? 'books',
-      onHome = json['onHome'] != false;
+      onHome = json['onHome'] != false,
+      cover = (json['cover'] as Json?)?['small'] as String?;
 
   final int id;
   final String name;
@@ -252,12 +254,16 @@ class LibrarySummary {
   /// Its books are on the home page's shelves.
   final bool onHome;
 
+  /// The path of the library's own cover, if an admin gave it one.
+  final String? cover;
+
   Json toJson() => {
     'id': id,
     'name': name,
     'books': books,
     'kind': kind,
     if (!onHome) 'onHome': false,
+    if (cover != null) 'cover': {'small': cover},
   };
 }
 

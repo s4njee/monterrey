@@ -124,6 +124,9 @@ func resize(img image.Image, width int) image.Image {
 		return img
 	}
 	h := max(1, b.Dy()*width/b.Dx())
+	if out := shrink(img, width, h); out != nil {
+		return out
+	}
 	dst := image.NewRGBA(image.Rect(0, 0, width, h))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), img, b, draw.Over, nil)
 	return dst
@@ -131,6 +134,21 @@ func resize(img image.Image, width int) image.Image {
 
 // ResizeTo is resize exported for page streaming.
 func ResizeTo(img image.Image, width int) image.Image { return resize(img, width) }
+
+// LibraryCover is the name that a library's own cover is kept under, beside the books' covers.
+// Books' ids are hexadecimal, so none is called this.
+func LibraryCover(id int64) string { return fmt.Sprintf("library-%d", id) }
+
+// SetLibraryCover makes a picture a library's own cover.
+func (s *Scanner) SetLibraryCover(id int64, picture []byte) error {
+	if err := writeCovers(s.DataDir, LibraryCover(id), picture); err != nil {
+		return fmt.Errorf("%w: %w", ErrNoCover, err)
+	}
+	return nil
+}
+
+// RemoveLibraryCover deletes a library's own cover.
+func (s *Scanner) RemoveLibraryCover(id int64) { removeCovers(s.DataDir, LibraryCover(id)) }
 
 func removeCovers(dataDir, bookID string) {
 	for name := range CoverSizes {
