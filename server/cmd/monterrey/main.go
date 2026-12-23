@@ -191,11 +191,16 @@ func run(cfg config.Config, log *slog.Logger, logs *logbuf.Buffer) error {
 		log.Warn("serving dev-only spike library", "dir", dir)
 	}
 
+	var sso *httpapi.SingleSignOn
+	if cfg.OIDCIssuer != "" {
+		sso = &httpapi.SingleSignOn{Issuer: cfg.OIDCIssuer, ClientID: cfg.OIDCClientID, ClientSecret: cfg.OIDCClientSecret,
+			Name: cfg.OIDCName, CreateReaders: cfg.OIDCCreateReaders}
+	}
 	srv := &http.Server{
 		Addr: cfg.Listen,
 		Handler: httpapi.New(httpapi.Options{
 			Logger: log, Store: st, Scanner: scanner, DataDir: cfg.DataDir, Web: web, Publications: spike,
-			PublicURL: cfg.PublicURL, AllowRegistration: cfg.AllowRegistration, SessionTTL: cfg.SessionTTL, Background: ctx,
+			SingleSignOn: sso, PublicURL: cfg.PublicURL, AllowRegistration: cfg.AllowRegistration, SessionTTL: cfg.SessionTTL, Background: ctx,
 			TrustedProxies: cfg.TrustedProxies, PageCache: pages, Backups: backups, Recognizer: recognizer, MinFree: cfg.MinFree,
 			Tasks: runner, Logs: logs, MetricsToken: cfg.MetricsToken,
 			LibraryRoot: cfg.LibraryRoot, UploadsDir: cfg.UploadsDir,

@@ -1270,3 +1270,37 @@ a.secondaryButton {
   padding: var(--space-s10) 0;
   border-bottom: 1px solid var(--color-line);
 }
+/* How you sign in (B14.3) */
+.signIn {
+  display: grid;
+  gap: var(--space-s22);
+}
+.signIn h3 {
+  margin: 0 0 var(--space-s10);
+}
+.signIn p {
+  margin: 0 0 var(--space-s10);
+  max-width: 60ch;
+}
+.signIn .rowActions {
+  text-align: left;
+}
+.qr {
+  width: 220px;
+  max-width: 100%;
+  image-rendering: pixelated;
+  border-radius: var(--radius-control);
+}
+.secretKey,
+.recoveryCodes {
+  font: 400 14px/1.6 ui-monospace, monospace;
+  user-select: all;
+}
+.recoveryCodes {
+  margin: 0 0 var(--space-s10);
+  columns: 2;
+  max-width: 340px;
+}
+.providerButton {
+  text-align: center;
+}

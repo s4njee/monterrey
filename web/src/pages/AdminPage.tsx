@@ -20,8 +20,8 @@ import { Link } from '../components/Link'
 import { LibrariesSection } from './LibrariesSection'
 import { LibraryCare } from './LibraryCare'
 import { every } from './taskText'
-import { PasswordForm } from './PasswordForm'
 import { ReadersSection } from './ReadersSection'
+import { SignInSection } from './SignInSection'
 import styles from './pages.module.css'
 
 /** A library's comics with no cover date, loaded when opened (backlog-comics C2.2). */
@@ -81,7 +81,7 @@ function CatalogAccess({ download, onCreate }: { download: boolean; onCreate: ()
 
   return <section>
     <h2 className="t-section-title">Catalog access (OPDS)</h2>
-    <p>Add <code>{location.origin}/opds</code> in your reader. Use your Monterrey username and password, or create a catalog token to use as the password instead.</p>
+    <p>Add <code>{location.origin}/opds</code> in your reader. Use your Monterrey username and password, or create a catalog token to use as the password instead. With two-factor or single sign-on, only a token works.</p>
     <p>Catalog tokens can {download ? 'download' : 'list'} books but cannot change your account or reading history. Revoke them under Your devices.</p>
     {token ? <div className={styles.notice}>
       <label className={styles.field}>Copy this token. It won’t be shown again.
@@ -245,13 +245,10 @@ export function AdminPage({ me }: { me: User }) {
       {me.isAdmin && <ReadersSection me={me} users={users} invites={invites} libs={libs} act={act} />}
       {me.isAdmin && <KavitaSection users={users} onMoved={reload} />}
 
-      <section>
-        <h2 className="t-section-title">Password</h2>
-        <PasswordForm username={me.username} onChanged={(text) => {
-          setMessage(text)
-          reload()
-        }} />
-      </section>
+      <SignInSection username={me.username} say={(text) => {
+        setMessage(text)
+        reload()
+      }} />
 
       <CatalogAccess download={mayDo(me).download} onCreate={reload} />
       <section>

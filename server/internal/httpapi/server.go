@@ -53,7 +53,9 @@ type Options struct {
 	Publications      http.Handler
 	PublicURL         *url.URL
 	AllowRegistration bool
-	SessionTTL        time.Duration
+	// SingleSignOn is an OpenID Connect provider to sign in with; it needs PublicURL.
+	SingleSignOn *SingleSignOn
+	SessionTTL   time.Duration
 	// TrustedProxies are reverse proxies whose X-Forwarded-For is believed when they
 	// connect, so sign-in limits count each client behind them separately.
 	TrustedProxies []netip.Prefix
@@ -102,7 +104,10 @@ type api struct {
 	ipLimit   *auth.Limiter // per IP
 	opdsAuth  *opdsAuthState
 	signups   *auth.Limiter // new accounts per IP
+	codes     *auth.Limiter // second factors per user
 	passwords *passwordQueue
+	sso       *ssoState
+	ssoClient *http.Client
 	searches  chan struct{} // EPUBs being searched
 	warm      *pageWarmer
 
@@ -143,9 +148,18 @@ var routes = []route{
 	{"POST", "/api/auth/join", public, (*api).join},
 	{"POST", "/api/auth/register", public, (*api).register},
 	{"POST", "/api/auth/logout", user, (*api).logout},
+	{"GET", "/api/auth/oidc", public, (*api).ssoStart},
+	{"GET", "/api/auth/oidc/callback", public, (*api).ssoCallback},
+	{"POST", "/api/auth/oidc/finish", public, (*api).ssoFinish},
 
 	{"GET", "/api/me", user, (*api).me},
 	{"POST", "/api/me/password", user, (*api).changePassword},
+	{"GET", "/api/me/sign-in", user, (*api).signInOptions},
+	{"POST", "/api/me/two-factor", user, (*api).setUpTwoFactor},
+	{"POST", "/api/me/two-factor/recovery-codes", user, (*api).newRecoveryCodes},
+	{"POST", "/api/me/two-factor/off", user, (*api).turnOffTwoFactor},
+	{"POST", "/api/me/identities", user, (*api).ssoLink},
+	{"DELETE", "/api/me/identities/{id}", user, (*api).removeIdentity},
 	{"GET", "/api/me/devices", user, (*api).devices},
 	{"POST", "/api/me/opds-tokens", user, (*api).createOPDSToken},
 	{"PATCH", "/api/me/devices/{id}", user, (*api).renameDevice},
@@ -294,6 +308,9 @@ func New(opts Options) http.Handler {
 	if opts.SessionTTL == 0 {
 		opts.SessionTTL = 30 * 24 * time.Hour
 	}
+	if opts.PublicURL == nil {
+		opts.SingleSignOn = nil // the provider has nowhere to send people back to
+	}
 	if opts.Background == nil {
 		opts.Background = context.Background()
 	}
@@ -318,7 +335,10 @@ func New(opts Options) http.Handler {
 		ipLimit:   auth.NewLimiter(30, time.Minute),
 		opdsAuth:  newOPDSAuth(),
 		signups:   auth.NewLimiter(5, time.Hour),
+		codes:     auth.NewLimiter(10, 15*time.Minute),
 		passwords: newPasswordQueue(),
+		sso:       newSSOState(),
+		ssoClient: &http.Client{Timeout: 15 * time.Second},
 		searches:  make(chan struct{}, max(2, runtime.NumCPU())),
 		warm:      opts.warmer,
 
@@ -376,6 +396,7 @@ func (a *api) info(w http.ResponseWriter, _ *http.Request) {
 		"commit":            Commit,
 		"apiVersion":        APIVersion,
 		"allowRegistration": a.AllowRegistration,
+		"singleSignOn":      a.SingleSignOn.name(),
 	})
 }
 

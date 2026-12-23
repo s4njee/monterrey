@@ -6,12 +6,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiError, type Device } from '../api'
 import {
-  cancelDownload, changeServerPassword, discoverServers, joinServer, libraryChanged, pauseDownload, readInvite, removeFinished,
-  resumeDownload, serverDevices, serverDownloads, serverStatus, setServerAddresses, setStorageLimit, signIn,
-  signOut, signOutDevice, syncNow, type DownloadProgress, type DownloadQueue, type FoundServer, type ServerStatus,
+  browserSignIn, cancelDownload, changeServerPassword, discoverServers, joinServer, libraryChanged, pauseDownload, readInvite, removeFinished,
+  resumeDownload, serverDevices, serverDownloads, serverProvider, serverStatus, setServerAddresses, setStorageLimit, signIn,
+  signOut, signOutDevice, stopBrowserSignIn, syncNow, type DownloadProgress, type DownloadQueue, type FoundServer, type ServerStatus,
 } from '../platform'
 import { DevicesTable } from './DevicesTable'
 import { PasswordForm } from './PasswordForm'
+import { CodeField } from './SignInSection'
 import styles from './pages.module.css'
 
 function navigate(path: string) {
@@ -84,6 +85,38 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [invited, setInvited] = useState(false)
+  // The server asked for a code from an authenticator app too (B14.3).
+  const [asksCode, setAsksCode] = useState(false)
+  const [code, setCode] = useState('')
+  const [looked, setLooked] = useState({ at: '', provider: '' })
+  const [inBrowser, setInBrowser] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    if (!address.trim()) return
+    const timer = window.setTimeout(() => {
+      serverProvider(address, away.trim() || undefined).then((found) => { if (live) setLooked({ at: address, provider: found }) }).catch(() => {})
+    }, 600)
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [address, away])
+
+  const provider = looked.at === address ? looked.provider : ''
+
+  async function signInThere() {
+    setInBrowser(true)
+    setError('')
+    try {
+      onSignedIn(await browserSignIn({ address, away: away.trim() || undefined, name }))
+    } catch (err) {
+      // 408: stopped here, or never finished there.
+      setError(err instanceof ApiError ? err.message : 'Monterrey couldn’t sign in.')
+    } finally {
+      setInBrowser(false)
+    }
+  }
 
   useEffect(() => {
     let live = true
@@ -103,15 +136,33 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
     setBusy(true)
     setError('')
     try {
-      onSignedIn(await signIn({ address, away: away.trim() || undefined, name, username, password }))
+      onSignedIn(await signIn({ address, away: away.trim() || undefined, name, username, password, code: asksCode ? code : undefined }))
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Monterrey couldn’t sign in.')
+      const status = err instanceof ApiError ? err.status : 0
+      if (status === 428) setAsksCode(true)
+      else setError(err instanceof ApiError ? err.message : 'Monterrey couldn’t sign in.')
+      if (status !== 428 && !asksCode) setPassword('')
     } finally {
       setBusy(false)
-      setPassword('')
+      setCode('')
     }
   }
 
+  if (inBrowser) return <div className={styles.serverForm}>
+    <h2 className="t-section-title">Finish in your browser</h2>
+    <p className="t-body" role="status">Sign in with {provider} there. Monterrey carries on by itself when you’re done.</p>
+    <button type="button" className={styles.linkButton} onClick={() => { void stopBrowserSignIn() }}>Cancel</button>
+  </div>
+  if (asksCode) return <form className={styles.serverForm} onSubmit={(e) => { void submit(e) }}>
+    <div>
+      <h2 className="t-section-title">One more step</h2>
+      <p className={`t-body ${styles.secondary}`}>{username}’s account asks for a code as well as the password.</p>
+    </div>
+    <CodeField value={code} onChange={setCode} focus />
+    {error && <p className={styles.error} role="alert">{error}</p>}
+    <button className={styles.primary} disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    <button type="button" className={styles.linkButton} onClick={() => { setAsksCode(false); setPassword(''); setError('') }}>Start again</button>
+  </form>
   if (invited) return <Join onSignedIn={onSignedIn} close={() => setInvited(false)} />
   return <form className={styles.serverForm} onSubmit={submit}>
     <div>
@@ -159,6 +210,7 @@ function Connect({ status, onSignedIn }: { status: ServerStatus; onSignedIn: (s:
     </label>
     {error && <p className={styles.error} role="alert">{error}</p>}
     <button className={styles.primary} disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    {provider && <button type="button" className={styles.linkButton} onClick={() => { void signInThere() }}>Sign in with {provider} in your browser</button>}
     {!again && <button type="button" className={styles.linkButton} onClick={() => setInvited(true)}>I have an invite link</button>}
     <p className={`t-caption ${styles.tertiary}`}>
       The sign-in is kept in your system keychain. Books on this computer stay private: only books the server also has are synced.

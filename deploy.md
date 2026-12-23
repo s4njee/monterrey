@@ -219,6 +219,57 @@ An admin may do and see everything, except libraries you leave out. Copies a rea
 stay on their device when you change any of this. Accounts from before these settings keep what they
 had: they may download, and don't upload or edit.
 
+### Two-factor sign-in
+
+Anyone with a password can ask for a second step: under **Admin** (or **Account**), **Set up
+two-factor sign-in** shows a QR code for an authenticator app. From then on, signing in on the web, in
+the app and on the desktop asks for its code too. Ten recovery codes each work once instead.
+
+- An OPDS catalog can't ask for a code, so those accounts use a catalog token there.
+- Someone who loses both their phone and their codes needs an admin: **Admin → Readers → Turn off
+  two-factor**.
+- Codes depend on the time, so the server's clock has to be right.
+- The database and its backups hold the secrets the codes are made from. Keep them private.
+
+### Single sign-on
+
+People can sign in with an OpenID Connect provider, on the web, in the app and on the desktop.
+Passwords go on working beside it.
+
+1. At the provider, add an application (a "client") that is confidential and uses the authorization
+   code flow. Its redirect address is your server's public address and `/api/auth/oidc/callback`,
+   such as `https://books.example.com/api/auth/oidc/callback`. That one address covers the app and
+   the desktop too.
+2. Set these where the server gets its settings, and start it again. That's `.env` with Compose, or
+   `/srv/monterrey/server.env` on the VPS and `~/monterrey/server.env` on the Pi, which have
+   `MONTERREY_PUBLIC_URL` set already. `MONTERREY_OIDC_NAME` is what the button says.
+
+   ```bash
+   MONTERREY_PUBLIC_URL=https://books.example.com
+   MONTERREY_OIDC_ISSUER=https://auth.example.com
+   MONTERREY_OIDC_CLIENT_ID=cafe
+   MONTERREY_OIDC_CLIENT_SECRET=…
+   MONTERREY_OIDC_NAME=Authelia
+   ```
+
+3. Readers who have an account connect it once: sign in with the password at the public address, then
+   **Admin** (or **Account**) **→ Connect**. An account is never matched by name alone.
+
+Set `MONTERREY_OIDC_CREATE_READERS=true` to make a reader of anyone new the provider lets in. They
+get what a new reader gets, never Admin, and have no password here until an admin sets one. Limit who
+may use the application at the provider.
+
+| Provider | `MONTERREY_OIDC_ISSUER` |
+|---|---|
+| Authelia | its address: `https://auth.example.com` |
+| Authentik | with the application's slug and the last slash: `https://auth.example.com/application/o/cafe/` |
+| Keycloak | with the realm: `https://auth.example.com/realms/home` |
+| Pocket ID | its address: `https://id.example.com` |
+
+The server itself must reach the provider at that address, with a certificate it trusts. If the button
+leads to "The sign-in service didn't answer", **Admin → Tasks and log** says why. The second step is the
+provider's to ask for: Cafe's own codes are only for passwords.
+
 ### Free comics and manga
 
 **Manga** in the web app, and **Manga and comics** in the phone and tablet app, show comics that may

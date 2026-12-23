@@ -158,9 +158,15 @@ func (a *api) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		IsAdmin  *bool `json:"isAdmin"`
 		Disabled *bool `json:"disabled"`
+		// TwoFactor can only be turned off here, for someone who lost their phone.
+		TwoFactor *bool `json:"twoFactor"`
 		accessRequest
 	}
 	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.TwoFactor != nil && *req.TwoFactor {
+		writeError(w, http.StatusBadRequest, "readers turn on two-factor sign-in themselves, under Account")
 		return
 	}
 	isAdmin, disabled := target.IsAdmin, target.Disabled
@@ -184,6 +190,13 @@ func (a *api) adminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	if err := a.Store.UpdateUser(r.Context(), id, isAdmin, disabled, access); err != nil {
 		a.internal(w, r, err)
 		return
+	}
+	if req.TwoFactor != nil && target.TwoFactor {
+		if err := a.Store.SetSecondFactor(r.Context(), id, "", 0, nil); err != nil {
+			a.internal(w, r, err)
+			return
+		}
+		a.log.Info("two-factor sign-in turned off by an admin", "username", target.Username, "admin", currentUser(r).Username)
 	}
 	u, _ := a.Store.User(r.Context(), id)
 	writeJSON(w, http.StatusOK, u)

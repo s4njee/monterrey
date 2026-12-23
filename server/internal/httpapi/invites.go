@@ -183,6 +183,16 @@ func (a *api) join(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if v.UserID != 0 {
+		// A link alone doesn't get past two-factor sign-in that was turned on since.
+		if u, err := a.Store.User(r.Context(), v.UserID); err != nil {
+			refuse(err)
+			return
+		} else if u.TwoFactor {
+			writeError(w, http.StatusConflict, "Your account asks for a code from an authenticator app. Sign in, or ask an admin to turn that off.")
+			return
+		}
+	}
 	password, ok := a.hashPassword(w, r, req.Password)
 	if !ok {
 		return

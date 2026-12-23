@@ -1,15 +1,29 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type User } from '../api'
+import { singleSignOnPath, useSingleSignOnProblem } from '../singleSignOn'
+import { CodeField } from './SignInSection'
 import styles from './pages.module.css'
 
-/** First-run setup (no users yet) or sign-in. */
+/** First-run setup (no users yet) or sign-in, with a password or the server's provider (B14.3). */
 export function AuthPage({ mode, onDone }: { mode: 'setup' | 'signin'; onDone: (u: User) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // The server asked for a code from an authenticator app too.
+  const [asksCode, setAsksCode] = useState(false)
+  const [code, setCode] = useState('')
+  const [provider, setProvider] = useState('')
+  const problem = useSingleSignOnProblem()
   const setup = mode === 'setup'
+
+  useEffect(() => {
+    if (setup) return
+    let left = false
+    api<{ singleSignOn?: string }>('GET', '/api/info').then((info) => { if (!left) setProvider(info.singleSignOn ?? '') }).catch(() => {})
+    return () => { left = true }
+  }, [setup])
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -24,10 +38,13 @@ export function AuthPage({ mode, onDone }: { mode: 'setup' | 'signin'; onDone: (
         username,
         password,
         client: 'web',
+        ...(asksCode ? { code } : {}),
       })
       onDone(res.user)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Can’t reach the server.')
+      if (err instanceof ApiError && err.status === 428) setAsksCode(true)
+      else setError(err instanceof ApiError ? err.message : 'Can’t reach the server.')
+      setCode('')
     } finally {
       setBusy(false)
     }
@@ -41,8 +58,9 @@ export function AuthPage({ mode, onDone }: { mode: 'setup' | 'signin'; onDone: (
         <p className={`t-body ${styles.secondary}`}>
           {setup
             ? 'Create the administrator account for this library. You can add other readers afterwards.'
-            : 'Sign in to your library.'}
+            : asksCode ? `One more step, ${username}.` : 'Sign in to your library.'}
         </p>
+        {asksCode ? <CodeField value={code} onChange={setCode} focus /> : <>
         <label className={styles.field}>
           <span className="t-label">Username</span>
           <input
@@ -72,14 +90,17 @@ export function AuthPage({ mode, onDone }: { mode: 'setup' | 'signin'; onDone: (
             <input type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
           </label>
         )}
-        {error && (
+        </>}
+        {(error || problem) && (
           <p className={styles.error} role="alert">
-            {error}
+            {error || problem}
           </p>
         )}
         <button className={styles.primary} disabled={busy}>
           {setup ? 'Create account' : 'Sign in'}
         </button>
+        {asksCode && <button type="button" className={styles.linkButton} onClick={() => { setAsksCode(false); setPassword(''); setError('') }}>Start again</button>}
+        {provider && !asksCode && <a className={`${styles.secondaryButton} ${styles.providerButton}`} href={singleSignOnPath}>Sign in with {provider}</a>}
       </form>
     </main>
   )

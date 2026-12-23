@@ -105,6 +105,19 @@ export type User = Partial<Access> & {
   libraryIds: number[]
   /** They haven't chosen a password yet (B11.7). */
   invited?: boolean
+  /** Signing in asks for a code from an authenticator app (B14.3). */
+  twoFactor?: boolean
+}
+
+/** How the user signs in (B14.3). */
+export type SignInOptions = {
+  /** Whether they have a password: someone who only uses single sign-on doesn't. */
+  password: boolean
+  twoFactor: boolean
+  recoveryCodes: number
+  /** The provider's name, or "" when the server has none. */
+  singleSignOn: string
+  identities: { id: number; name: string; createdAt: number }[]
 }
 
 export type BookSummary = {

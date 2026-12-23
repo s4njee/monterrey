@@ -273,6 +273,9 @@ Every setting is an environment variable, described in [.env.example](.env.examp
   Admins, and readers they allow, can edit books' details in the browser; edits survive rescans and never touch the file.
 - **Readers:** each has their own libraries, permissions to download, upload and edit details, and an
   optional [age limit](deploy.md#readers-and-invites). Invite links expire after 1 to 90 days.
+- **Signing in:** a password, with a code from an authenticator app if you like, or an OpenID Connect
+  provider such as Authentik, Authelia, Keycloak or Pocket ID
+  ([how](deploy.md#single-sign-on)).
 - **Uploads:** set `MONTERREY_UPLOADS_DIR=/data/uploads` to drop EPUB, PDF and comic files into
   Admin, or into **Account** for readers who may add books, up to 512 MiB each. They go in parts, and carry on after a dropped connection or a page
   reload. Duplicates are refused by fingerprint.

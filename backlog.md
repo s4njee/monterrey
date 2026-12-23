@@ -1367,9 +1367,14 @@ Not checked: how long rebuilding covers or the search index takes in a big libra
   from Kavita keep their limit.
 
 **B14.3 — Two-factor and single sign-on (P1, M)** · was F4.1, F4.2, SRV-25, PAR-2
-- [ ] Password accounts can add a code from an authenticator app, with recovery codes.
+- [x] Password accounts can add a code from an authenticator app, with recovery codes.
+  *23 December 2026:* set up on the web, and asked for in the web, app and desktop. An admin can turn
+  it off for someone who lost their phone. OPDS needs a catalog token then.
 - [ ] OpenID Connect works with Authentik, Authelia, Keycloak and Pocket ID, in the web, app and
   desktop through the system browser.
+  *23 December 2026:* works with Authelia 4.39 and Keycloak: web in Chromium, the desktop in its
+  window on Linux, and the app's own code with a browser beside it. Not tried: Authentik, Pocket ID
+  (their images can't be downloaded in cloud threads), and the app on a device.
 
 **B14.4 — Security review (P0, S)** · was F7.4
 Raised from P1, because the server is already on the internet and the image is about to be public.

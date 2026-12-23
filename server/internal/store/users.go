@@ -14,8 +14,10 @@ type User struct {
 	Disabled     bool   `json:"disabled"`
 	CreatedAt    int64  `json:"createdAt"`
 	Access
-	// Invited is set until they choose their first password.
+	// Invited is set until they choose their first password or sign in another way.
 	Invited bool `json:"invited,omitempty"`
+	// TwoFactor asks for a code from an authenticator app after the password (B14.3).
+	TwoFactor bool `json:"twoFactor"`
 }
 
 // ErrConflict is returned on unique-constraint violations (e.g. username taken).
@@ -75,7 +77,8 @@ func (s *Store) CreateFirstAdmin(ctx context.Context, username, passwordHash str
 
 func (s *Store) scanUsers(ctx context.Context, where string, args ...any) ([]User, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, username, password_hash, is_admin, disabled, created_at,
-		can_download, can_upload, can_edit, max_age, hide_unrated FROM users `+where, args...)
+		can_download, can_upload, can_edit, max_age, hide_unrated, totp_secret IS NOT NULL,
+		password_hash = '' AND NOT EXISTS (SELECT 1 FROM identities WHERE user_id = users.id) FROM users `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -83,11 +86,11 @@ func (s *Store) scanUsers(ctx context.Context, where string, args ...any) ([]Use
 	for rows.Next() {
 		var u User
 		if err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &u.IsAdmin, &u.Disabled, &u.CreatedAt,
-			&u.CanDownload, &u.CanUpload, &u.CanEdit, &u.MaxAge, &u.HideUnrated); err != nil {
+			&u.CanDownload, &u.CanUpload, &u.CanEdit, &u.MaxAge, &u.HideUnrated, &u.TwoFactor, &u.Invited); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		u.LibraryIDs, u.Invited = []int64{}, u.PasswordHash == ""
+		u.LibraryIDs = []int64{}
 		if u.IsAdmin {
 			u.Access = u.Everything()
 		}

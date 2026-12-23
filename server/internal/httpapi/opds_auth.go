@@ -184,7 +184,7 @@ func (a *api) opdsBasicUser(w http.ResponseWriter, r *http.Request, username, pa
 		a.internal(w, r, err)
 		return nil
 	}
-	if u != nil && !u.Disabled && a.opdsAuth.checked(key, u.PasswordHash) {
+	if u != nil && !u.Disabled && !u.TwoFactor && a.opdsAuth.checked(key, u.PasswordHash) {
 		return u
 	}
 	// A client's parallel requests wait for the first one's check rather than each
@@ -194,14 +194,14 @@ func (a *api) opdsBasicUser(w http.ResponseWriter, r *http.Request, username, pa
 		return nil
 	}
 	defer unlock()
-	if u != nil && !u.Disabled && a.opdsAuth.checked(key, u.PasswordHash) {
+	if u != nil && !u.Disabled && !u.TwoFactor && a.opdsAuth.checked(key, u.PasswordHash) {
 		return u
 	}
 	ok, answered := a.checkPassword(w, r, username, password, u)
 	if answered {
 		return nil
 	}
-	if ok {
+	if ok && !u.TwoFactor { // a catalog can't ask for a code: those accounts use a token
 		a.opdsAuth.remember(key, u.PasswordHash)
 		return u
 	}

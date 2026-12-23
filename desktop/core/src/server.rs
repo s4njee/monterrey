@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -241,6 +242,8 @@ pub struct Server {
     downloads_wake: Condvar,
     secrets: Arc<dyn Secrets>,
     sync_lock: Mutex<()>,
+    /// Counts sign-ins begun in the browser: only the last one is waited for.
+    pub(crate) browser: AtomicU64,
     notify: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
     pub discovery: Discovery,
 }
@@ -308,6 +311,7 @@ impl Server {
             downloads_wake: Condvar::new(),
             secrets,
             sync_lock: Mutex::new(()),
+            browser: AtomicU64::new(0),
             notify: Mutex::new(None),
             discovery: Discovery::default(),
         }
@@ -1221,10 +1225,15 @@ impl Core {
             return Response::error(400, "Enter your username and password.");
         }
         let device = device_name();
-        let login = json!({
+        let mut login = json!({
             "username": username, "password": password, "client": "device",
             "deviceName": device, "platform": platform(),
         });
+        // From an authenticator app, once the server asked for one (428). An older server
+        // doesn't know the field.
+        if let Some(code) = body["code"].as_str().filter(|c| !c.trim().is_empty()) {
+            login["code"] = json!(code);
+        }
         // Home first; away when home can't be reached (signing in away from home).
         let mut used = address.clone();
         let mut attempt = Client::new(&address, None).json("POST", "/api/auth/login", Some(&login));
@@ -1297,7 +1306,7 @@ impl Core {
 
     /// Keeps the account a sign-in answered with, and loads its library. `used` is which of
     /// the addresses answered.
-    fn signed_in(
+    pub(crate) fn signed_in(
         &self,
         reply: &Value,
         body: &Value,
@@ -1403,8 +1412,8 @@ impl Core {
         })
     }
 
-    /// Changes the account's password. The server signs out every device, this
-    /// one too, so it signs straight back in with the new password, as the app does.
+    /// Changes the account's password. The server signs out every device, and gives this one
+    /// a new token. An older server doesn't, so it signs back in with the new password.
     pub(crate) fn change_password(&self, body: Value) -> Response {
         let current = body["current"].as_str().unwrap_or("");
         let new = body["new"].as_str().unwrap_or("");
@@ -1412,16 +1421,23 @@ impl Core {
             return Response::error(400, "Enter your current and new passwords.");
         }
         let Some(account) = self.server.account() else { return Response::error(409, "Sign in to a server first.") };
-        {
+        let used = lock(&self.server.live).active.clone().unwrap_or_else(|| account.url.clone());
+        let reply = {
             // No sync with the old token while it's being revoked.
             let _sync = lock(&self.server.sync_lock);
             let change = json!({"current": current, "new": new});
-            match self.account_call("POST", "/api/me/password", Some(&change)) {
-                Ok(_) => {}
+            match self.account_call("POST", "/api/me/password?stay", Some(&change)) {
+                Ok(reply) => {
+                    self.forget_token();
+                    reply
+                }
                 Err(r) if r.status == 403 => return Response::error(403, "The current password isn't right."),
                 Err(r) => return r,
             }
-            self.forget_token();
+        };
+        if reply["token"].is_string() {
+            let device = account.device_name.clone();
+            return self.signed_in(&reply, &json!({"name": account.name}), account.url, account.away_url, used, device);
         }
         let again = self.sign_in(json!({
             "address": account.url, "away": account.away_url, "name": account.name,

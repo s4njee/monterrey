@@ -48,15 +48,20 @@ export function ReadersSection({ me, users, invites, libs, act }: {
                 <button className={styles.linkButton}
                   onClick={() => act(() => api('PATCH', `/api/admin/users/${u.id}`, { disabled: !u.disabled }))}>
                   {u.disabled ? 'Enable' : 'Disable'}</button>
-                <button className={styles.linkButton} aria-label={`Make an invite link for ${u.username}`}
+                {!u.twoFactor && <button className={styles.linkButton} aria-label={`Make an invite link for ${u.username}`}
                   onClick={() => act(async () => {
                     const made = await api<{ invite: string }>('POST', `/api/admin/users/${u.id}/invite`)
                     setLink({ user: u.id, link: made.invite })
-                  })}>Invite link</button>
+                  })}>Invite link</button>}
                 <button className={styles.linkButton} onClick={() => {
                   const pw = prompt(`New password for ${u.username} (at least 10 characters):`)
                   if (pw) void act(() => api('POST', `/api/admin/users/${u.id}/password`, { password: pw }), 'Password reset.')
                 }}>Reset password</button>
+                {u.twoFactor && <button className={styles.linkButton} aria-label={`Turn off two-factor sign-in for ${u.username}`} onClick={() => {
+                  if (confirm(`Turn off two-factor sign-in for ${u.username}? Do this only if they asked you to, for example after losing their phone.`)) {
+                    void act(() => api('PATCH', `/api/admin/users/${u.id}`, { twoFactor: false }), `${u.username} signs in with only a password now.`)
+                  }
+                }}>Turn off two-factor</button>}
                 <button className={styles.linkButton} onClick={() => {
                   if (confirm(`Delete ${u.username} and their reading history? This can't be undone.`)) {
                     void act(() => api('DELETE', `/api/admin/users/${u.id}`), 'Deleted.')

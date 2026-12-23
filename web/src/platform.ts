@@ -179,8 +179,15 @@ export type FoundServer = { name: string; address: string; label: string; versio
 
 export const serverStatus = () => api<ServerStatus>('GET', '/api/local/server')
 export const discoverServers = () => api<{ servers: FoundServer[]; error: string }>('GET', '/api/local/server/discover')
-export const signIn = (body: { address: string; away?: string; name?: string; username: string; password: string }) =>
+export const signIn = (body: { address: string; away?: string; name?: string; username: string; password: string; code?: string }) =>
   api<ServerStatus>('POST', '/api/local/server/sign-in', body)
+/** The name of a server's single sign-on provider, or '' (B14.3). */
+export const serverProvider = (address: string, away?: string) =>
+  api<{ singleSignOn: string }>('POST', '/api/local/server/sign-in-options', { address, away }).then((r) => r.singleSignOn)
+/** Signs in with the provider in the system's browser; answers once that's done. */
+export const browserSignIn = (body: { address: string; away?: string; name?: string }) =>
+  api<ServerStatus>('POST', '/api/local/server/browser-sign-in', body)
+export const stopBrowserSignIn = () => api('DELETE', '/api/local/server/browser-sign-in')
 export const signOut = () => api<ServerStatus>('POST', '/api/local/server/sign-out')
 export const syncNow = () => api<ServerStatus>('POST', '/api/local/server/sync')
 /** Whose invite a link is (B14.2): `new` when the person chooses a username too. */

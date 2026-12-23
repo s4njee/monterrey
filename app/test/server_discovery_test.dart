@@ -196,6 +196,9 @@ class _RecordingSession extends Session {
   String? connectedAway;
 
   @override
+  Future<String> provider() async => '';
+
+  @override
   Future<void> connect(String input, {String? awayInput}) async {
     connected = input;
     connectedAway = awayInput;
