@@ -645,7 +645,7 @@ fn addresses_saved_before_move_to_the_keychain() {
     drop(core);
 
     // The keychain lost it: the catalog stays and asks for its address.
-    let core = open(Box::new(crate::MemorySecrets::default()));
+    let core = open(Box::<crate::MemorySecrets>::default());
     let (status, lost) = call(&core, "GET", "/api/local/catalogs/a1/page", "", Value::Null);
     assert_eq!((status, &lost["address"]), (403, &json!(true)), "{lost}");
     let again = json!({ "url": format!("{}/api/opds/{KEY}", server.url) });
