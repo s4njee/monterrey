@@ -1629,6 +1629,14 @@ impl Core {
         })
     }
 
+    /// Passes a request on to the signed-in server, and its answer back.
+    pub(crate) fn server_call(&self, method: &str, path: &str, body: Option<&Value>) -> Response {
+        match self.account_call(method, path, body) {
+            Ok(reply) => Response::json(&reply).no_store(),
+            Err(refused) => refused,
+        }
+    }
+
     /// Changes the account's password. The server signs out every device, and gives this one
     /// a new token. An older server doesn't, so it signs back in with the new password.
     pub(crate) fn change_password(&self, body: Value) -> Response {

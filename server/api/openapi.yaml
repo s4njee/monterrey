@@ -384,6 +384,29 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Koreader" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/me/kindle:
+    get:
+      operationId: getKindle
+      summary: Where the user's books are sent by email, and from which address
+      responses:
+        "200": { $ref: "#/components/responses/Kindle" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setKindle
+      summary: Set the user's Kindle address, or forget it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address]
+              properties:
+                address: { type: string, description: "Ends in @kindle.com, or empty to forget it" }
+      responses:
+        "200": { $ref: "#/components/responses/Kindle" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/me/devices/{id}:
     patch:
       operationId: renameDevice
@@ -999,6 +1022,25 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/books/{id}/kindle:
+    post:
+      operationId: sendToKindle
+      summary: Email an EPUB or PDF to the user's Kindle, through the admin's mail server
+      description: >-
+        Answers once the mail server has taken the book, or after 20 seconds with 202 while it's still
+        being sent. Amazon delivers it afterwards. Books of
+        other formats that Cafe turns into EPUBs are sent as those.
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "202": { description: Still being sent; a failure from here on is only in the server's log }
+        "204": { description: Taken by the mail server }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/books/{id}/koreader:
     get:
       operationId: getKoreaderPlace
@@ -2488,6 +2530,35 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+  /api/admin/mail:
+    get:
+      operationId: getMailServer
+      summary: The mail server that sends books to Kindles
+      responses:
+        "200": { $ref: "#/components/responses/MailServer" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setMailServer
+      summary: Keep a mail server once it has let Cafe sign in, or turn mail off with an empty host
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host]
+              properties:
+                host: { type: string }
+                port: { type: integer }
+                security: { type: string, enum: [tls, starttls, none] }
+                username: { type: string, description: Empty to send without signing in }
+                password: { type: string, description: Left out to keep the one saved for the same host and username }
+                from: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/MailServer" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/admin/notices:
     get:
       operationId: adminNotices
@@ -2629,6 +2700,30 @@ components:
               code: { type: string, description: "From an authenticator app, or a recovery code" }
               secret: { type: string, description: "Only to set up: the one answered before" }
   responses:
+    Kindle:
+      description: The Kindle's address, and the one books come from
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [from, address]
+            properties:
+              from: { type: string, description: "To approve at Amazon. Empty when sending is off, or the user can't download" }
+              address: { type: string }
+    MailServer:
+      description: The mail server, without its password
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [host, port, security, username, from, hasPassword]
+            properties:
+              host: { type: string, description: Empty when mail is off }
+              port: { type: integer }
+              security: { type: string }
+              username: { type: string }
+              from: { type: string }
+              hasPassword: { type: boolean }
     Koreader:
       description: The username to use, and the KOReader password's dates, or null without one
       content:

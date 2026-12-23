@@ -188,6 +188,9 @@ your password or a catalog token you can revoke.
 E-readers with KOReader can also send Cafe your place in a book. The book's page then offers to open
 there. Nothing moves until you choose it.
 
+**Send to Kindle** on a book's page emails an EPUB or PDF to your Kindle, once an admin has given Cafe a
+mail server to send with.
+
 ### The desktop app
 
 [Cafe Desktop](desktop/README.md) reads EPUB, PDF, CBZ, CBR, CB7, CBT and folders of images from

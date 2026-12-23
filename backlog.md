@@ -1299,8 +1299,17 @@ speaks KOReader's protocol) and in the desktop's window on Linux. Not tried with
 e-reader, or in the app on a device.
 
 **B12.3 — Kindle and Kobo (P2, M)** · was F5.3, SRV-27
-- [ ] Send a book to a Kindle by email through the admin's own mail server.
+- [x] Send a book to a Kindle by email through the admin's own mail server.
+  *23 December 2026:* **Send to Kindle** on a book's page on the web, the desktop and in the app's
+  book menu; the mail server is set under Admin. EPUB and PDF up to 50 MB, only to `@kindle.com`
+  addresses. Tried in Chromium with a test mail server. Not tried with a real provider or a Kindle.
 - [ ] Decide on Kobo after seeing how Kavita's sync works in practice.
+  *23 December 2026:* looked at Kavita 0.9.2 and Komga. Both stand in for Kobo's own store: you edit
+  `api_endpoint` in a hidden file on the e-reader, the key to your account is in that address, and
+  EPUBs pass through another program (kepubify) to keep your place. Komga's guide says a normal EPUB's
+  place is only kept by chapter, and Kavita's 0.9.2 notes tell of large comics failing to download.
+  Suggested: don't build it now. KOReader runs on a Kobo and works with Cafe's catalog and place sync
+  (B12.2). Waiting for the owner's yes or no.
 
 **B12.4 — Books that download themselves (P1, S)** · New
 The app can download the next three in a series when asked.

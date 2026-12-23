@@ -269,6 +269,14 @@ impl Core {
                     self.koreader.place(&self.store, b, epub.as_deref())
                 }
             }),
+            // Sent by the server, from its own copy (B12.3).
+            (method @ ("GET" | "PUT"), ["api", "me", "kindle"]) => {
+                let sent = (method == "PUT").then(&body);
+                self.server_call(method, req.path, sent.as_ref())
+            }
+            ("POST", ["api", "books", id, "kindle"]) if self.server.on_server(id) => {
+                self.server_call("POST", req.path, None)
+            }
             ("GET", ["api", "local", "koreader"]) => self.koreader.account(&self.store),
             ("PUT", ["api", "local", "koreader"]) => self.koreader.sign_in(&self.store, &body()),
             ("DELETE", ["api", "local", "koreader"]) => self.koreader.sign_out(&self.store),

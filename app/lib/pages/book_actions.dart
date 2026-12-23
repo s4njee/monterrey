@@ -6,6 +6,7 @@ import '../data/models.dart';
 import '../data/session.dart';
 import 'choose_books.dart';
 import 'common.dart';
+import 'send_to_kindle.dart';
 
 /// What a book's menu offers: on its own page, and with a secondary click on
 /// its cover (B5.4).
@@ -19,6 +20,7 @@ enum BookAction {
   download,
   next,
   remove,
+  kindle,
   info,
 }
 
@@ -60,6 +62,13 @@ List<PopupMenuEntry<BookAction>> bookMenu(Session session, Book book) => [
     const PopupMenuItem(
       value: BookAction.next,
       child: Text('Download next 3 in series'),
+    ),
+  if (session.sendsToKindle &&
+      session.api != null &&
+      (book.format == 'epub' || book.format == 'pdf'))
+    const PopupMenuItem(
+      value: BookAction.kindle,
+      child: Text('Send to Kindle'),
     ),
   const PopupMenuItem(value: BookAction.info, child: Text('Book info')),
 ];
@@ -150,6 +159,12 @@ Future<bool> runBookAction(
       await addToCollection(context, session, [book]);
     case BookAction.list:
       await addToList(context, session, [book]);
+    case BookAction.kindle:
+      await sendToKindle(context, session.api!, book);
   }
-  return action != BookAction.info && action != BookAction.list;
+  return !const {
+    BookAction.info,
+    BookAction.list,
+    BookAction.kindle,
+  }.contains(action);
 }

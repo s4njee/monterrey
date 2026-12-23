@@ -117,6 +117,7 @@ type api struct {
 	finishes     uploadFinishes
 	sources      *sources.Client
 	notices      *notices.Sender
+	mails        chan struct{} // books being sent by email
 	ready        readiness
 }
 
@@ -166,6 +167,8 @@ var routes = []route{
 	{"GET", "/api/me/koreader", user, (*api).koreaderAccount},
 	{"POST", "/api/me/koreader", user, (*api).createKoreaderKey},
 	{"DELETE", "/api/me/koreader", user, (*api).removeKoreaderKey},
+	{"GET", "/api/me/kindle", user, (*api).myKindle},
+	{"PUT", "/api/me/kindle", user, (*api).setMyKindle},
 	{"PATCH", "/api/me/devices/{id}", user, (*api).renameDevice},
 	{"DELETE", "/api/me/devices/{id}", user, (*api).revokeDevice},
 	{"GET", "/api/me/settings", user, (*api).getSettings},
@@ -220,6 +223,7 @@ var routes = []route{
 	{"GET", "/api/books/{id}/progress", user, (*api).getProgress},
 	{"PUT", "/api/books/{id}/progress", user, (*api).setProgress},
 	{"GET", "/api/books/{id}/koreader", user, (*api).bookKoreader},
+	{"POST", "/api/books/{id}/kindle", user, (*api).sendToKindle},
 	{"GET", "/api/books/{id}/highlights", user, (*api).highlights},
 	{"PUT", "/api/books/{id}/highlights/{highlightId}", user, (*api).putHighlight},
 	{"PUT", "/api/books/{id}/collection", user, (*api).setCollection},
@@ -278,6 +282,8 @@ var routes = []route{
 	{"GET", "/api/admin/sources/{name}/search", editor, (*api).adminSearchSource},
 	{"GET", "/api/admin/sources/{name}/matches/{id}", editor, (*api).adminSourceMatch},
 	{"GET", "/api/admin/sources/{name}/matches/{id}/cover", editor, (*api).adminSourceCover},
+	{"GET", "/api/admin/mail", admin, (*api).adminMail},
+	{"PUT", "/api/admin/mail", admin, (*api).adminSetMail},
 	{"GET", "/api/admin/notices", admin, (*api).adminNotices},
 	{"PUT", "/api/admin/notices", admin, (*api).adminSetNotices},
 	{"POST", "/api/admin/notices/test", admin, (*api).adminTestNotices},
@@ -363,6 +369,7 @@ func New(opts Options) http.Handler {
 		sources:      sources.New(opts.Online),
 	}
 	a.notices = newNotices(a, opts.Online)
+	a.mails = make(chan struct{}, 3)
 	if opts.Scanner != nil {
 		opts.Scanner.OnAdded(a.booksArrived)
 	}
