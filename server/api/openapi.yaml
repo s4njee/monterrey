@@ -364,6 +364,26 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/me/koreader:
+    get:
+      operationId: getKoreader
+      summary: Whether KOReader can sign in to sync places, and as whom
+      responses:
+        "200": { $ref: "#/components/responses/Koreader" }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createKoreaderPassword
+      summary: Make a password for KOReader's progress sync, in place of any other
+      description: The password is shown once. It works only on `/kosync` routes. Changing the account's password removes it.
+      responses:
+        "200": { $ref: "#/components/responses/Koreader" }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeKoreaderPassword
+      summary: Stop KOReader signing in. The places it sent stay.
+      responses:
+        "200": { $ref: "#/components/responses/Koreader" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/me/devices/{id}:
     patch:
       operationId: renameDevice
@@ -977,6 +997,33 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Progress" }
         "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/books/{id}/koreader:
+    get:
+      operationId: getKoreaderPlace
+      summary: Where KOReader last was in this very file, as a Locator to open
+      description: >-
+        Files are matched by KOReader's partial MD5. An EPUB's place is found by its path in the
+        chapter, else by how far through the book it is. It never changes the reader's own progress.
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200":
+          description: The place, or null
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [place]
+                properties:
+                  place:
+                    type: [object, "null"]
+                    required: [device, updatedAt, percentage, locator]
+                    properties:
+                      device: { type: string }
+                      updatedAt: { type: integer, description: Unix milliseconds when the server received it }
+                      percentage: { type: number, minimum: 0, maximum: 1, description: As KOReader counts it }
+                      locator: { type: object }
         "404": { $ref: "#/components/responses/Error" }
 
   /api/books/{id}/highlights:
@@ -2463,8 +2510,64 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
 
+  /kosync/healthcheck:
+    get:
+      operationId: koreaderHealth
+      summary: KOReader progress sync is served here
+      security: []
+      responses:
+        "200": { description: "`{\"state\":\"OK\"}`" }
+  /kosync/users/create:
+    post:
+      operationId: koreaderRegister
+      summary: Always refused, with a message that says to make a password under Account
+      security: []
+      responses:
+        "402": { description: "KOReader's error shape, `code` and `message`" }
+  /kosync/users/auth:
+    get:
+      operationId: koreaderAuth
+      summary: Check the username and KOReader password
+      security: [{ koreaderUser: [], koreaderKey: [] }]
+      responses:
+        "200": { description: "`{\"authorized\":\"OK\"}`" }
+        "401": { description: "KOReader's error shape, `code` and `message`" }
+  /kosync/syncs/progress:
+    put:
+      operationId: koreaderPutPlace
+      summary: Keep the last place sent for a file
+      security: [{ koreaderUser: [], koreaderKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document, progress, percentage]
+              properties:
+                document: { type: string, description: "The file's partial MD5" }
+                progress: { type: [string, number], description: "A page number, or a path into an EPUB" }
+                percentage: { type: number, minimum: 0, maximum: 1 }
+                device: { type: string }
+                device_id: { type: string }
+      responses:
+        "200": { description: "`document`, and `timestamp` in Unix seconds" }
+        "401": { description: "KOReader's error shape, `code` and `message`" }
+        "403": { description: "KOReader's error shape, `code` and `message`" }
+  /kosync/syncs/progress/{document}:
+    get:
+      operationId: koreaderGetPlace
+      summary: The last place sent for a file, or an empty object
+      security: [{ koreaderUser: [], koreaderKey: [] }]
+      parameters: [{ name: document, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: "`document`, `progress`, `percentage`, `device`, `device_id` and `timestamp`" }
+        "401": { description: "KOReader's error shape, `code` and `message`" }
+
 components:
   securitySchemes:
+    koreaderUser: { type: apiKey, in: header, name: x-auth-user }
+    koreaderKey: { type: apiKey, in: header, name: x-auth-key, description: The MD5 of the KOReader password }
     bearer: { type: http, scheme: bearer, description: A device token or an OPDS-only token on OPDS routes }
     session: { type: apiKey, in: cookie, name: monterrey_session }
     opdsBasic: { type: http, scheme: basic, description: Account username and account password or catalog token }
@@ -2526,6 +2629,21 @@ components:
               code: { type: string, description: "From an authenticator app, or a recovery code" }
               secret: { type: string, description: "Only to set up: the one answered before" }
   responses:
+    Koreader:
+      description: The username to use, and the KOReader password's dates, or null without one
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [username, key]
+            properties:
+              username: { type: string }
+              key:
+                type: [object, "null"]
+                properties:
+                  createdAt: { type: integer }
+                  lastUsedAt: { type: integer }
+              password: { type: string, description: Only in the answer to the request that made it }
     Recognition:
       description: Text recognition on a PDF
       content:

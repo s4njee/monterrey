@@ -1287,10 +1287,16 @@ The app needs a server before it can show a book. The desktop doesn't.
   *23 December 2026:* **Offline** in the menu. Removing the last book, or signing out, leaves nothing.
 
 **B12.2 — KOReader (P1, M)** · was F5.2, OPDS-11, SRV-27, SA-5
-- [ ] E-readers running KOReader save their place to Cafe, and Cafe opens nearby. Books are matched
+- [x] E-readers running KOReader save their place to Cafe, and Cafe opens nearby. Books are matched
   by the file's hash.
-- [ ] The desktop can use any KOReader sync server for local books.
-- [ ] Start with a manual "use this place", because automatic sync can undo progress.
+- [x] The desktop can use any KOReader sync server for local books.
+- [x] Start with a manual "use this place", because automatic sync can undo progress.
+
+*Done 23 December 2026:* the cases in `design/koreader.json` hold the server and the desktop to the same
+hashes and places. Places go one way, from KOReader to Cafe, except that the desktop can send a local
+book's place to its sync server. Tried with a temporary server in Chromium (`web/e2e/koreader.mjs`, which
+speaks KOReader's protocol) and in the desktop's window on Linux. Not tried with KOReader itself on an
+e-reader, or in the app on a device.
 
 **B12.3 — Kindle and Kobo (P2, M)** · was F5.3, SRV-27
 - [ ] Send a book to a Kindle by email through the admin's own mail server.

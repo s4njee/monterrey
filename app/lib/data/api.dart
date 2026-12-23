@@ -765,6 +765,9 @@ class MonterreyApi {
   Future<Json> progress(String id) =>
       _request<Json>('${bookPath(id)}/progress');
 
+  /// Where KOReader was in this book's file (B12.2), or null.
+  Future<Json?> koreaderPlace(String id) async =>
+      (await _request<Json>('${bookPath(id)}/koreader'))['place'] as Json?;
   Future<Json> updateProgress(String id, Json data) =>
       _request<Json>('${bookPath(id)}/progress', method: 'PUT', data: data);
 

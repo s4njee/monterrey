@@ -185,6 +185,9 @@ Cafe serves an [OPDS](https://specs.opds.io/opds-1.2.html) catalog at `/opds`, i
 comics. Apps such as KOReader can browse, search and download from your library, signed in with
 your password or a catalog token you can revoke.
 
+E-readers with KOReader can also send Cafe your place in a book. The book's page then offers to open
+there. Nothing moves until you choose it.
+
 ### The desktop app
 
 [Cafe Desktop](desktop/README.md) reads EPUB, PDF, CBZ, CBR, CB7, CBT and folders of images from
@@ -318,6 +321,23 @@ Every setting is an environment variable, described in [.env.example](.env.examp
 - **Text from scans:** an admin can have a scanned PDF's text read, under **Page text** in the
   browser. The Docker image has [Tesseract](https://github.com/tesseract-ocr/tesseract) for this,
   with English; [deploy.md](deploy.md#text-from-scanned-pdfs) says how to add languages.
+
+</details>
+
+<details>
+<summary><b>KOReader's progress sync</b></summary>
+
+<br>
+
+Make a KOReader password under **Account → KOReader**. In KOReader, open **Progress sync**, set the
+custom sync server to your server's address followed by `/kosync`, and log in with your Cafe username
+and that password. Leave the document matching method on **Binary**: books are matched by their file,
+so the e-reader needs the same file, such as one downloaded from Cafe's catalog.
+
+The book's page on the web, in the app and on the desktop shows the place KOReader sent, with **Use
+this place**. Places go one way: Cafe doesn't send its own place to the e-reader. For books that are
+only on your computer, the desktop signs in to any KOReader sync server under **Settings → Storage &
+Sync**, and can send its place there too.
 
 </details>
 

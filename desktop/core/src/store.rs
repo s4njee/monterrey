@@ -227,6 +227,9 @@ struct StateFile {
     /// OPDS catalogs the reader added (SA-1), oldest first. Passwords are in the keychain.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     catalogs: Vec<crate::opds::SavedCatalog>,
+    /// The KOReader sync server for books on this computer (B12.2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    koreader: Option<crate::koreader::Account>,
     /// Saved filters, shelves, the order of collections and goals, by "kind/id" (B10.3, B10.5).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     items: BTreeMap<String, UserItem>,
@@ -1492,6 +1495,14 @@ impl Store {
 
     pub(crate) fn set_manga_country(&self, country: &str) -> Result<(), String> {
         self.update_state(|s| s.manga.country = country.to_string())
+    }
+
+    pub(crate) fn koreader(&self) -> Option<crate::koreader::Account> {
+        self.state.lock().ok().and_then(|s| s.koreader.clone())
+    }
+
+    pub(crate) fn set_koreader(&self, account: Option<crate::koreader::Account>) -> Result<(), String> {
+        self.update_state(|s| s.koreader = account)
     }
 
     pub(crate) fn catalogs(&self) -> Vec<crate::opds::SavedCatalog> {

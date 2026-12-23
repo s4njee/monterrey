@@ -72,6 +72,8 @@ Desktop-only endpoints are under `/api/local/`.
 | `POST /api/local/server/downloads/remove-finished` | Deletes the downloaded copies of finished books |
 | `PUT /api/local/server/downloads/limit` `{limit}` | Sets the storage limit in bytes (0: none); finished books go first, oldest finished first |
 | `DELETE /api/local/server/downloads/{id}` `{confirmPath}` | Deletes only the managed downloaded copy at the confirmed path |
+| `GET` / `PUT` / `DELETE /api/local/koreader` `{url, user, password, create?}` | The KOReader sync server for books on this computer. The password's MD5, all its protocol sends, goes to the keychain |
+| `GET /api/books/{id}/koreader`, `POST` | Where KOReader was in the book, and sending your place there. A server book's is asked of the server |
 
 Data lives in the app data folder (`~/.local/share/dev.monterrey.desktop/` on Linux):
 `library.json`, `state.json`, `covers/`, and for a server `server.json` (account without the

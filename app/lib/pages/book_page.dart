@@ -17,6 +17,7 @@ import 'diary.dart';
 import 'download_widgets.dart';
 import 'reader_page.dart';
 import 'reading_marks_sheet.dart';
+import 'koreader_place.dart';
 import 'series_page.dart';
 
 class BookPage extends StatefulWidget {
@@ -436,6 +437,18 @@ class _BookPageState extends State<BookPage> {
                 ),
             ],
           ),
+          if (session.api case final api? when !widget.offline)
+            KoreaderPlace(
+              api: api,
+              book: book,
+              onOpen: (locator) => unawaited(
+                _read(
+                  book,
+                  startAt: locator,
+                  stream: book.comic && !session.downloaded(book),
+                ),
+              ),
+            ),
         ],
       );
       final artwork = BookArt(
