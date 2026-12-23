@@ -34,10 +34,13 @@ if [[ -n ${SSH_CONNECTION:-} ]]; then
 fi
 
 cd "$APP_DIR"
-# Sign with your team. This only edits the Mac's copy; the repo stays team-neutral.
+# Sign the app and its widget with your team, under your bundle ID, and in an app group of
+# that name. This only edits the Mac's copy; the repo stays team-neutral.
 PBX=ios/Runner.xcodeproj/project.pbxproj
+sed -i '' "s/dev\.monterrey\.monterrey/$BUNDLE/g" "$PBX" ios/Runner/Runner.entitlements ios/Runner/SceneDelegate.swift \
+  ios/ContinueWidget/ContinueWidget.entitlements ios/ContinueWidget/ContinueWidget.swift
 sed -i '' '/DEVELOPMENT_TEAM = /d' "$PBX"
-sed -i '' "s/\(PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE;\)/\1\\
+sed -i '' "s/\(PRODUCT_BUNDLE_IDENTIFIER = .*;\)/\1\\
 				DEVELOPMENT_TEAM = $TEAM;/" "$PBX"
 
 say "Building $BUNDLE (release)"

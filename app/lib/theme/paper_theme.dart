@@ -44,6 +44,45 @@ class PaperTheme extends ThemeExtension<PaperTheme> {
     isNight: true,
   );
 
+  /// For e-ink screens (B12.7): black on pure white, without shadows. The few
+  /// greys are for what can't be a line or text.
+  static const eInk = PaperTheme(
+    colors: PaperColors(
+      bg: _white,
+      surface: _white,
+      ink: _black,
+      textBody: _black,
+      textSecondary: _black,
+      textTertiary: _black,
+      textFaint: _black,
+      line: _black,
+      lineStrong: _black,
+      lineButton: _black,
+      track: Color(0xFFAAAAAA),
+      accent: _black,
+      onAccent: _white,
+      progressSoft: Color(0xFF555555),
+      highlight: Color(0xFFDDDDDD),
+      dropCap: _black,
+      sheet: _white,
+      sheetBorder: _black,
+      handle: _black,
+      fillSubtle: Color(0xFFEEEEEE),
+      accentSoft: Color(0xFFDDDDDD),
+      glow: Color(0x00000000),
+    ),
+    shadows: PaperShadows(
+      coverGrid: PaperShadow([]),
+      coverCard: PaperShadow([]),
+      coverHero: PaperShadow([]),
+      sheet: PaperShadow([]),
+      thumb: PaperShadow([]),
+    ),
+    isNight: false,
+  );
+  static const _white = Color(0xFFFFFFFF);
+  static const _black = Color(0xFF000000);
+
   /// This theme with [accent] (chosen in Settings) in place of its own.
   PaperTheme accented(AppAccent accent, {bool highContrast = false}) =>
       copyWith(

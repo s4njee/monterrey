@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../data/keep_ready.dart';
 import '../data/models.dart';
 import '../data/series.dart';
 import '../data/session.dart';
@@ -14,6 +15,7 @@ import 'book_actions.dart';
 import 'book_page.dart';
 import 'choose_books.dart';
 import 'common.dart';
+import 'download_widgets.dart';
 import 'reader_page.dart';
 import 'shelf_items.dart';
 
@@ -212,6 +214,9 @@ class _SeriesPageState extends State<SeriesPage> {
     );
   }
 
+  ReadySource _ready(SeriesDetail series) =>
+      ReadySource(ReadyKind.series, widget.id, series.name);
+
   Widget _heading(String name, List<Book> books) {
     final have = name == 'Specials'
         ? ''
@@ -297,6 +302,9 @@ class _SeriesPageState extends State<SeriesPage> {
                   onPressed: () =>
                       unawaited(downloadBooks(context, session, series.items)),
                 ),
+              if (session.authenticated &&
+                  (!series.done || session.keepsReady(_ready(series))))
+                KeepReadyChip(session: session, source: _ready(series)),
               PillButton.secondary(
                 label: series.done
                     ? 'Mark all as not started'

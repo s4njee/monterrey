@@ -6,6 +6,7 @@ import { ContentsList } from '../components/ContentsList'
 import { isSettingsShortcut, openDesktopSettings } from '../desktopSettings'
 import { OPENED_ANCHOR, OpenResultsContext } from '../desktopOpen'
 import { desktop, onCommand } from '../platform'
+import { EInkRefresh } from './EInkRefresh'
 import { MarkCorner } from './MarkCorner'
 import { MarksPanel, type ReaderMarks } from './MarksPanel'
 import { ReaderDialog } from './ReaderDialog'
@@ -584,5 +585,6 @@ export function ReaderShell(props: Props) {
     {panel === 'notes' && notes && <ReaderDialog title="Notes and highlights" close={closeReaderDialog}>
       {notes(closeReaderDialog)}
     </ReaderDialog>}
+    <EInkRefresh page={page} />
   </main>
 }

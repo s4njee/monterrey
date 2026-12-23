@@ -1,6 +1,8 @@
 // Thin client for the Monterrey API (server/api/openapi.yaml).
 // The web app uses the session cookie; writes carry the CSRF header the server requires.
 
+import { serverAway } from './offline/rules'
+
 export class ApiError extends Error {
   status: number
   /** The rest of the server's answer, when it had one. */
@@ -12,7 +14,38 @@ export class ApiError extends Error {
   }
 }
 
+/** Books kept for offline (offline/kept.ts), which answer when the server can't be reached. */
+type Offline = {
+  /** Whether there's a copy to go on with, so a slow server isn't waited for. */
+  holds(path: string): boolean
+  instead(method: string, path: string, body?: unknown): Promise<{ value: unknown } | undefined>
+  saw(method: string, path: string, value: unknown): void
+}
+let offline: Offline | undefined
+export const setOffline = (books: Offline) => { offline = books }
+const patience = 8000
+
 export async function api<T>(method: string, path: string, body?: unknown, options?: Pick<RequestInit, 'keepalive' | 'signal'>): Promise<T> {
+  if (!offline?.holds(path)) return request<T>(method, path, body, options)
+  let slow: ReturnType<typeof setTimeout> | undefined
+  try {
+    const answer = request<T>(method, path, body, options)
+    const value = await (method !== 'GET' ? answer : Promise.race([answer, new Promise<never>((_, reject) => {
+      slow = setTimeout(() => reject(new TypeError('The server didn’t answer in time.')), patience)
+    })]))
+    offline.saw(method, path, value)
+    return value
+  } catch (error) {
+    if (options?.signal?.aborted || (error instanceof ApiError ? !serverAway(error.status) : !(error instanceof TypeError))) throw error
+    const kept = await offline.instead(method, path, body)
+    if (!kept) throw error
+    return kept.value as T
+  } finally {
+    clearTimeout(slow)
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown, options?: Pick<RequestInit, 'keepalive' | 'signal'>): Promise<T> {
   const file = body instanceof Blob
   const res = await fetch(path, {
     ...options,
@@ -47,7 +80,7 @@ export function errorMessage(status: number, data: unknown, statusText: string) 
   const error = (data as { error?: unknown } | null)?.error
   if (typeof error === 'string' && error) return error
   if (status === 413) return 'This file is too large to send through the connection to the server. Copy it into the server\'s books folder instead.'
-  if (status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 530))
+  if (serverAway(status))
     return 'The server isn\'t reachable right now. Try again in a minute.'
   return statusText || `The request failed (HTTP ${status}).`
 }

@@ -274,6 +274,10 @@ class MonterreyApi {
     data: {'name': name},
   );
 
+  /// Signs a session or device out, or revokes a catalog token.
+  Future<void> signOutDevice(int id) =>
+      _request<Object?>('/api/me/devices/$id', method: 'DELETE');
+
   /// Changes the signed-in user's password. The server then revokes every token,
   /// this one included, and answers with a new one, as [login] does. An older
   /// server doesn't: the caller signs in again with [next] when this is null.

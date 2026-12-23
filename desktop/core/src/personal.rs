@@ -30,6 +30,14 @@ impl UserItem {
     pub fn deleted(&self) -> bool {
         self.value["deleted"] == true
     }
+
+    /// A filter by one of this computer's folders, which means nothing to a server.
+    pub fn only_here(&self) -> bool {
+        self.value["query"].as_str().is_some_and(|query| {
+            let query = crate::util::query_pairs(query);
+            query.contains_key("folder") || query.contains_key("source")
+        })
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -277,6 +285,18 @@ impl Store {
                 }
             }
             true
+        })
+    }
+
+    /// Puts the items of the account that's now in use in place of the last one's, which
+    /// it returns (B12.5). A filter by one of this computer's folders stays.
+    pub(crate) fn swap_items(&self, items: Vec<UserItem>) -> Result<Vec<UserItem>, String> {
+        self.update_state(|s| {
+            let (stay, leave): (BTreeMap<_, _>, _) =
+                std::mem::take(&mut s.items).into_iter().partition(|(_, item)| item.only_here());
+            s.items = stay;
+            s.items.extend(items.into_iter().map(|item| (format!("{}/{}", item.kind, item.id), item)));
+            leave.into_values().collect()
         })
     }
 

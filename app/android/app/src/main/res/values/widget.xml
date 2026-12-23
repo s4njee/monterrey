@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Continue reading widget (B12.7). The colours are design/tokens.json's paper. -->
+<resources>
+    <string name="continue_reading">Continue reading</string>
+    <string name="continue_nothing">Open a book in Cafe</string>
+    <string name="continue_description">The book you’re reading, and how far you are.</string>
+    <color name="widget_paper">#F5EEE1</color>
+    <color name="widget_ink">#3B2A1E</color>
+    <color name="widget_secondary">#715D4C</color>
+    <color name="widget_accent">#9E4721</color>
+    <color name="widget_track">#DCCDB4</color>
+</resources>
