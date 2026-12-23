@@ -20,7 +20,7 @@ type Link = { title: string; href: string; about?: string; count?: number }
 type Format = { kind: string; href: string; label: string; size?: number }
 type Entry = {
   id: string; title: string; authors: string[]; summary?: string; cover?: string; open?: string
-  formats: Format[]; otherFormats?: string[]; related?: Link[]
+  formats: Format[]; otherFormats?: string[]; related?: Link[]; progress?: number; resume?: boolean
 }
 type Page = {
   title: string; url: string; navigation: Link[]; entries: Entry[]
@@ -417,8 +417,13 @@ function CatalogView({ catalog, url, q, link, actions, onNavigate, onRead }: {
         <GalleryCover title={entry.title} author={entry.authors[0]}
           lazySrc={entry.cover ? `${base}/cover?${new URLSearchParams({ url: entry.cover })}` : undefined} />
         <div className={gallery.details}>
+          {entry.resume && <p className="t-eyebrow">Continue</p>}
           <h3 className="t-card-title" dir="auto">{entry.title}</h3>
           {entry.authors.length > 0 && <p dir="auto">{entry.authors.join(', ')}</p>}
+          {entry.progress ? <p className={styles.progress}>
+            <progress max={100} value={entry.progress} aria-hidden="true" />
+            {entry.progress === 100 ? 'Finished' : `${entry.progress}% read`}
+          </p> : null}
           {entry.summary && !detail && <p className={styles.summary} dir="auto">{entry.summary}</p>}
           {entry.formats.length === 0 && entry.otherFormats?.length
             ? <p>Not in a format Monterrey reads ({entry.otherFormats.join(', ')}).</p> : null}

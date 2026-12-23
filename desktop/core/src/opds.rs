@@ -183,6 +183,12 @@ pub(crate) struct Entry {
     /// OPDS page streaming (OPDS-PSE), for reading a comic without downloading it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pages: Option<Pages>,
+    /// How much of it was read on the other server, in percent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub progress: Option<u8>,
+    /// Kavita puts the book to go on with first, before its place in the list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resume: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -1104,6 +1110,8 @@ fn fetch(url: &Url, auth: Option<&Auth>, accept: &str, limit: u64, out: &mut dyn
     // Whether the catalog has asked for a sign-in during this request.
     let mut asked = false;
     let mut signed = false;
+    // What the first refusal said. The one after a wrong password may say less.
+    let mut described: Option<Ask> = None;
     loop {
         let mut request = agent(limit > FEED_LIMIT).get(current.as_str()).header("Accept", accept);
         let auth = auth.filter(|a| a.origin == current.origin());
@@ -1160,8 +1168,10 @@ fn fetch(url: &Url, auth: Option<&Auth>, accept: &str, limit: u64, out: &mut dyn
             }
             if status == 401 && auth.is_some_and(|a| a.answer(&challenges, asked)) {
                 asked = true;
+                described = Some(ask);
                 continue;
             }
+            let ask = described.filter(|first| ask.title.is_empty() && !first.title.is_empty()).unwrap_or(ask);
             return Err(Failure::SignIn(Box::new(ask)));
         }
         if !(200..300).contains(&status) {
@@ -1403,6 +1413,13 @@ fn format_label(mime: &str, title: &str) -> String {
     }
 }
 
+/// Kavita's link titles are file names as they'd be in an address.
+fn unescaped(title: &str) -> String {
+    let encoded = title.contains("%20") && !title.contains(' ');
+    let pair = if encoded { format!("t={}", title.replace('+', "%2B")) } else { String::new() };
+    url::form_urlencoded::parse(pair.as_bytes()).next().map_or_else(|| title.to_string(), |(_, t)| t.into_owned())
+}
+
 fn acquisition(rel: &str) -> bool {
     rel == "http://opds-spec.org/acquisition"
         || rel == "http://opds-spec.org/acquisition/open-access"
@@ -1423,6 +1440,8 @@ struct RawLink {
     title: String,
     length: Option<u64>,
     count: Option<u64>,
+    /// The last page read, in a page stream's link.
+    last_read: Option<u64>,
 }
 
 #[derive(Default)]
@@ -1444,6 +1463,9 @@ impl Builder {
         } else if rel("http://vaemendis.net/opds-pse/stream") {
             // The address is a template ({pageNumber}, {maxWidth}): keep its braces.
             if let (Some(count), Some(resolved)) = (link.count.filter(|&c| c > 0), resolve(base, &link.href)) {
+                if let Some(page) = link.last_read {
+                    self.entry.progress = Some((page.min(count) * 100 / count) as u8);
+                }
                 self.entry.pages = Some(Pages { href: resolved.replace("%7B", "{").replace("%7D", "}"), count });
             }
         } else if link.rel.iter().any(|r| acquisition(r)) {
@@ -1451,7 +1473,7 @@ impl Builder {
                 rel("http://opds-spec.org/acquisition/sample") || rel("http://opds-spec.org/acquisition/preview");
             match kind_of(&link.mime, &href) {
                 Some(kind) => {
-                    let mut label = link.title.trim().to_string();
+                    let mut label = unescaped(link.title.trim());
                     if label.is_empty() {
                         label = kind.to_uppercase();
                     }
@@ -1498,8 +1520,30 @@ impl Builder {
         self.formats.sort_by_key(|(order, f)| (*order >= 1000, rank(f), *order));
         self.entry.formats = self.formats.into_iter().map(|(_, f)| f).collect();
         self.entry.title = self.entry.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        self.entry.read_marks();
         self.entry.summary = tidy(&self.entry.summary);
         self.entry
+    }
+}
+
+impl Entry {
+    /// Kavita writes progress into titles: "Continue Reading from: ◑ Saga - Issue #4".
+    fn read_marks(&mut self) {
+        let mut title = self.title.as_str();
+        for prefix in ["Continue Reading from: ", "Continue From: "] {
+            if let Some(rest) = title.strip_prefix(prefix) {
+                (title, self.resume) = (rest, true);
+            }
+        }
+        let marks = [("⭘", 0), ("◔", 25), ("◑", 50), ("◕", 75), ("⬤", 100)];
+        if let Some((rest, percent)) = marks.iter().find_map(|(mark, n)| Some((title.strip_prefix(mark)?, *n))) {
+            title = rest.trim_start_matches('\u{fe0e}').trim_start();
+            // The page stream's own count is closer than a quarter.
+            self.progress.get_or_insert(percent);
+        }
+        if !title.is_empty() {
+            self.title = title.to_string();
+        }
     }
 }
 
@@ -1678,7 +1722,8 @@ fn finish_capture(kind: Capture, value: String, feed: &mut Feed, entry: &mut Opt
             }
         }
         (Capture::Summary { html, .. }, Some(b)) => {
-            let text = if html { plain_text(&value) } else { value };
+            // Komga escapes line breaks in text it doesn't call HTML.
+            let text = if html || value.contains("<br") { plain_text(&value) } else { value };
             if !text.trim().is_empty() {
                 b.entry.summary = text;
             }
@@ -1706,6 +1751,7 @@ fn atom_link(e: &BytesStart, path: &[String], feed: &mut Feed, entry: &mut Optio
         title: a.get("title").cloned().unwrap_or_default(),
         length: a.get("length").and_then(|n| n.parse().ok()),
         count: a.get("count").and_then(|n| n.parse().ok()),
+        last_read: a.get("lastRead").and_then(|n| n.parse().ok()),
     };
     match (path.len(), entry.as_mut()) {
         (3, Some(builder)) => builder.link(base, link),
@@ -1812,6 +1858,9 @@ fn json_section(value: &Value, base: &Url, feed: &mut Feed) {
         builder.entry.id = metadata["identifier"].as_str().unwrap_or_default().to_string();
         builder.entry.title = localized(&metadata["title"]);
         builder.entry.authors = contributors(&metadata["author"]);
+        if builder.entry.authors.is_empty() {
+            builder.entry.authors = contributors(&metadata["contributor"]);
+        }
         builder.entry.summary = metadata["description"].as_str().map(plain_text).unwrap_or_default();
         for link in json_links(publication) {
             if link.rel.is_empty() && link.mime.contains("opds-publication") {
@@ -1852,6 +1901,7 @@ fn json_links(value: &Value) -> impl Iterator<Item = RawLink> + '_ {
             title: l["title"].as_str().unwrap_or_default().to_string(),
             length: l["properties"]["size"].as_u64(),
             count: l["properties"]["numberOfItems"].as_u64(),
+            last_read: None,
         })
     })
 }

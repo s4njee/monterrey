@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://www.w3.org/2005/Atom">
+  <updated>2026-12-23T20:34:32</updated>
+  <id>series-15</id>
+  <title>Notes and Links - Storyline</title>
+  <icon>/api/opds/example-key/favicon</icon>
+  <author>
+    <name>Kavita</name>
+    <uri>https://www.kavitareader.com</uri>
+  </author>
+  <link rel="self" type="application/atom+xml;profile=opds-catalog;kind=acquisition" href="/api/opds/example-key/series/15" />
+  <link rel="start" type="application/atom+xml;profile=opds-catalog;kind=navigation" href="/api/opds/example-key" />
+  <link rel="search" type="application/opensearchdescription+xml" href="/api/opds/example-key/search" />
+  <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/series-cover?seriesId=15&amp;apiKey=example-key" />
+  <entry>
+    <updated>2026-12-23T20:34:32</updated>
+    <id>16</id>
+    <title>⭘ Notes and Links - Notes and Links</title>
+    <summary>File Type: epub+zip - 9.27 KB</summary>
+    <extent xmlns="http://purl.org/dc/terms/">9.27 KB</extent>
+    <format xmlns="http://purl.org/dc/terms/format">Epub</format>
+    <content type="text">application/epub+zip</content>
+    <link rel="http://opds-spec.org/image" type="image/jpeg" href="/api/image/volume-cover?volumeId=15&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/image/thumbnail" type="image/jpeg" href="/api/image/volume-cover?volumeId=15&amp;apiKey=example-key" />
+    <link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="/api/opds/example-key/series/15/volume/15/chapter/16/download/notes-and-links.epub" title="notes-and-links.epub" p5:count="3" xmlns:p5="http://vaemendis.net/opds-pse/ns" />
+    <author>
+      <name>Ada Fixture</name>
+      <uri>http://opds-spec.org/author/1</uri>
+    </author>
+  </entry>
+</feed>

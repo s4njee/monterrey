@@ -151,6 +151,48 @@ fn kavita_comics_have_archives_page_streams_and_search_templates() {
 }
 
 #[test]
+fn real_catalogs_read_as_the_shared_cases_say() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/opds");
+    let list = folder.join("cases.json");
+    let mut shared: Value = serde_json::from_slice(&fs::read(&list).unwrap()).unwrap();
+    let update = std::env::var_os("UPDATE_OPDS_CASES").is_some();
+    for case in shared["cases"].as_array_mut().unwrap() {
+        let body = fs::read(folder.join(case["file"].as_str().unwrap())).unwrap();
+        let url = base(case["url"].as_str().unwrap());
+        let mut feed = parse(&body, case["type"].as_str().unwrap(), &url).unwrap();
+        let read = serde_json::to_value(&feed).unwrap();
+        if update {
+            case["feed"] = read;
+        } else {
+            assert_eq!(read, case["feed"], "{}", case["name"]);
+        }
+        Keys::of(&url).hide_feed(&mut feed);
+        assert!(!serde_json::to_string(&feed).unwrap().contains("example-key"), "{}", case["name"]);
+    }
+    if update {
+        fs::write(&list, serde_json::to_string_pretty(&shared).unwrap() + "\n").unwrap();
+    }
+}
+
+#[test]
+fn kavita_progress_shows_as_progress() {
+    let entry = |title: &str, read: &str| {
+        let feed = format!(
+            r#"<feed xmlns="http://www.w3.org/2005/Atom" xmlns:p5="http://vaemendis.net/opds-pse/ns"><entry><title>{title}</title>
+            <link rel="http://opds-spec.org/acquisition/open-access" type="application/x-cbz" href="/1.cbz" title="Sample%20Series%20001.cbz"/>
+            <link rel="http://vaemendis.net/opds-pse/stream" type="image/jpeg" href="/p?n={{pageNumber}}" p5:count="8" {read}/></entry></feed>"#
+        );
+        parse(feed.as_bytes(), "", &base("http://nas.local/")).unwrap().entries.remove(0)
+    };
+    let resume = entry("Continue Reading from: ◑ Sample Series - Issue #1", r#"p5:lastRead="3""#);
+    assert_eq!((resume.title.as_str(), resume.progress, resume.resume), ("Sample Series - Issue #1", Some(37), true));
+    assert_eq!(resume.formats[0].label, "Sample Series 001.cbz");
+    let unread = entry("⭘ Sample Series - Issue #2", "");
+    assert_eq!((unread.title.as_str(), unread.progress, unread.resume), ("Sample Series - Issue #2", Some(0), false));
+    assert_eq!(entry("Saga", "").progress, None);
+}
+
+#[test]
 fn opds2_feeds_read_navigation_publications_and_groups() {
     let feed =
         parse(OPDS2.as_bytes(), "application/opds+json", &base("https://books.example.org/opds/v2/catalog")).unwrap();

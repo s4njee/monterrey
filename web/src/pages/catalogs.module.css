@@ -197,3 +197,15 @@ a.rowTitle:hover {
 .rowEdit .form {
   margin-block: 12px 0;
 }
+
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.progress progress {
+  inline-size: 72px;
+  block-size: 4px;
+  accent-color: var(--color-accent);
+}
