@@ -14,6 +14,7 @@ import { FontsSection } from './FontsSection'
 import { BookUploads } from './BookUploads'
 import { DevicesTable } from './DevicesTable'
 import { KavitaSection } from './KavitaSection'
+import { OfflineSection } from './OfflinePage'
 import { InviteLink } from '../components/InviteLink'
 import { LibrariesSection } from './LibrariesSection'
 import { LibraryCare } from './LibraryCare'
@@ -336,6 +337,7 @@ export function AdminPage({ me }: { me: User }) {
         }} />
       </section>
 
+      <OfflineSection />
       <CatalogAccess onCreate={reload} />
       <section>
         <h2 className="t-section-title">Your devices</h2>

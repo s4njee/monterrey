@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "Cafe",
+  "short_name": "Cafe",
+  "description": "Your books and comics, from your own server.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#F5EEE1",
+  "theme_color": "#F5EEE1",
+  "categories": [
+    "books"
+  ],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

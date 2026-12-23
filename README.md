@@ -58,8 +58,8 @@ have.
   and warmth for night reading, and controls that step out of the way.
 - **Comics and manga as first-class books.** Spreads, right-to-left reading, a vertical strip
   for webtoons, and one book per issue for long runs.
-- **Works offline.** Downloaded books open anywhere, and what you do offline is sent when you're
-  back.
+- **Works offline.** Downloaded books open anywhere, in the apps and in the browser, and what you
+  do offline is sent when you're back.
 
 Code name: **Monterrey**, which is the name you'll still see in the code, commands and settings
 (`MONTERREY_*`).
@@ -247,7 +247,10 @@ files, adds readers, resets passwords and signs out devices.
 
 ### 3. Read everywhere
 
-- **In a browser:** you're already there.
+- **In a browser:** you're already there. **Account → Install and read offline** says how to install
+  Cafe as an app of its own, and **Keep for offline** on a book's page stores it in the browser.
+  Both need https, or a browser on the server's own computer
+  ([deploy.md](deploy.md#installing-from-the-browser-and-reading-offline)).
 - **On a phone or tablet:** build the app with Flutter ([app/README.md](app/README.md)). It finds
   your server on your home network, so you only need to sign in.
 - **On a computer:** see [Cafe Desktop](desktop/README.md).

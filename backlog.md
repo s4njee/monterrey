@@ -69,7 +69,7 @@ account on someone else's server.
 | Reading history as a CSV | — | ✅ | ✅ | |
 | Editing metadata | — | ✅ admins | ◐ local books, one at a time | |
 | Read aloud | — | — | — | B15.5 |
-| Offline reading | ✅ | — | ✅ | B12.1 |
+| Offline reading | ✅ | ✅ over https; not seen in Safari | ✅ | B12.1 |
 | Keyboard | ✅ | ✅ | ✅ | B5.1 |
 | OPDS catalogs from other servers | — | — | ✅ | B13.3 |
 
@@ -1084,7 +1084,7 @@ Today a series is a name and a number on each book.
 - [x] **A series page on every client:** Continue, volumes and issues in order with specials apart,
   Mark all as read, and Download.
   *22 December 2026:* seen in Chrome, through the desktop's own server in Chrome, and in the app on the
-  Android emulator at tablet and phone sizes. The browser has no Download, because it keeps no books
+  Android emulator at tablet and phone sizes. The browser has no Download; it keeps single books
   (B12.1).
 - [x] **The grid can show series instead of books,** per library.
   *22 December 2026:* on for comic and manga libraries and off for books. Comics in no series would have
@@ -1277,9 +1277,14 @@ The app needs a server before it can show a book. The desktop doesn't.
 
 **B12.1 — Install the web app and read offline (P1, L)** · was F8.1, SRV-20
 - [ ] Cafe installs from Chrome, Edge and Safari with its own icon.
-- [ ] **Keep for offline** stores a book in the browser. Your place and notes go to the server when
+  *23 December 2026:* Chromium reports nothing in the way of installing it. Left: installing it from
+  Chrome, Edge and Safari on a real computer, iPad and phone, over https.
+- [x] **Keep for offline** stores a book in the browser. Your place and notes go to the server when
   you're back, by the app's rules.
-- [ ] A list shows offline books and their sizes, with Remove.
+  *23 December 2026:* in Chromium with an EPUB, a PDF and a comic, the server gone and back
+  (`web/e2e/offline.mjs`). Needs https or localhost. Not seen in Safari or Firefox.
+- [x] A list shows offline books and their sizes, with Remove.
+  *23 December 2026:* **Offline** in the menu. Removing the last book, or signing out, leaves nothing.
 
 **B12.2 — KOReader (P1, M)** · was F5.2, OPDS-11, SRV-27, SA-5
 - [ ] E-readers running KOReader save their place to Cafe, and Cafe opens nearby. Books are matched
