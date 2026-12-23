@@ -176,14 +176,18 @@ fn save_diary(s: &mut StateFile, book: &str, kind: &str, id: &str, at: i64, valu
     diary[&key].clone()
 }
 
-/// The newer of each review and reading wins. `book` files them under another book.
-pub(super) fn merge_diary(state: &mut BookState, incoming: BTreeMap<String, SyncItem>, book: Option<&str>) {
+/// The newer of each mark, review and reading wins. `book` files them under another book.
+pub(super) fn merge_items(
+    items: &mut BTreeMap<String, SyncItem>,
+    incoming: BTreeMap<String, SyncItem>,
+    book: Option<&str>,
+) {
     for (key, mut item) in incoming {
-        if state.diary.get(&key).is_none_or(|old| old.updated_at < item.updated_at) {
+        if items.get(&key).is_none_or(|old| old.updated_at < item.updated_at) {
             if let Some(book) = book {
                 item.book_id = book.into();
             }
-            state.diary.insert(key, item);
+            items.insert(key, item);
         }
     }
 }

@@ -14,10 +14,3 @@ export function pagedCommand(key: string, shifted: boolean) {
   if (shifted && key !== '+') return undefined
   return pagedCommands.find(({ keys }) => (keys as readonly string[]).includes(key.toLowerCase()))?.action
 }
-
-export function pageFromInput(value: string, total: number): number | undefined {
-  const text = value.trim()
-  if (!/^[0-9]+$/.test(text)) return undefined
-  const page = Number(text)
-  return Number.isSafeInteger(page) && page >= 1 && page <= total ? page : undefined
-}

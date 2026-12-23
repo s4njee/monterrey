@@ -69,7 +69,7 @@ fn get_json(core: &Core, path: &str) -> Value {
 }
 
 #[test]
-fn local_bookmarks_survive_restart_and_removal_for_each_format() {
+fn marks_survive_restart_and_removal_for_each_format() {
     let profile = Profile::new();
     let call = |core: &Core, method: &str, path: &str, body: Value| {
         core.handle(&Request { method, path, query: "", body: &serde_json::to_vec(&body).unwrap() })
@@ -98,22 +98,45 @@ fn local_bookmarks_survive_restart_and_removal_for_each_format() {
                 204
             );
         }
-        let path = format!("/api/local/books/{id}/bookmarks");
+        let path = format!("/api/books/{id}/marks");
+        let mark = format!("{path}/first");
         assert_eq!(get_json(&core, &path), json!([]));
-        assert_eq!(call(&core, "POST", &path, json!({"locator": {}})).status, 400);
         let locator = json!({"href": href, "type": kind, "locations": {"position": 2}});
-        let added = call(&core, "POST", &path, json!({"locator": locator}));
-        assert_eq!(added.status, 200, "{name}");
-        let added: Value = serde_json::from_slice(&added.body).unwrap();
-        let again = call(&core, "POST", &path, json!({"locator": locator}));
-        assert_eq!(serde_json::from_slice::<Value>(&again.body).unwrap(), added);
+        let saved = json!({"kind": "bookmark", "locator": locator, "note": " Here ", "createdAt": 5, "updatedAt": 5});
+        let with = |key: &str, value: Value| {
+            let mut body = saved.clone();
+            body[key] = value;
+            body
+        };
+        for refused in
+            [with("locator", json!({})), with("kind", json!("quote")), with("note", json!("x".repeat(16001)))]
+        {
+            assert_eq!(call(&core, "PUT", &mark, refused).status, 400, "{name}");
+        }
+        let mut empty = with("kind", json!("pageNote"));
+        empty["note"] = json!("  ");
+        assert_eq!(call(&core, "PUT", &mark, empty).status, 400, "{name}: a page note needs its text");
+        assert_eq!(call(&core, "PUT", &format!("{path}/a%20b"), saved.clone()).status, 400);
+        if !name.ends_with(".epub") {
+            let past = json!({"href": href, "type": kind, "locations": {"position": 900}});
+            assert_eq!(call(&core, "PUT", &mark, with("locator", past)).status, 400, "{name}");
+        }
+        assert_eq!(call(&core, "PUT", &mark, saved.clone()).status, 200, "{name}");
+        assert_eq!(call(&core, "PUT", &mark, with("updatedAt", json!(4))).status, 200, "an older change loses");
         drop(core);
         let core = profile.open();
-        assert_eq!(get_json(&core, &path), json!([added]), "{name}");
-        let item = format!("{path}/{}", added["id"].as_str().unwrap());
-        assert_eq!(call(&core, "DELETE", &item, Value::Null).status, 204);
+        let marks = get_json(&core, &path);
+        assert_eq!(marks.as_array().unwrap().len(), 1, "{name}");
+        assert_eq!((&marks[0]["id"], &marks[0]["updatedAt"]), (&json!("first"), &json!(5)));
+        assert_eq!(
+            marks[0]["value"],
+            json!({"kind": "bookmark", "deleted": false, "locator": locator, "note": "Here", "createdAt": 5})
+        );
+        let gone = json!({"kind": "bookmark", "deleted": true, "updatedAt": 6});
+        assert_eq!(call(&core, "PUT", &mark, gone).status, 200);
         drop(core);
-        assert_eq!(get_json(&profile.open(), &path), json!([]));
+        let marks = get_json(&profile.open(), &path);
+        assert_eq!(marks[0]["value"], json!({"kind": "bookmark", "deleted": true}), "removals sync too");
     }
 }
 

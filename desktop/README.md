@@ -56,8 +56,6 @@ Desktop-only endpoints are under `/api/local/`.
 | `POST /api/local/books/<id>/hide` | Hides a local book without deleting the file or its reading state |
 | `GET /api/local/catalog/facets`, `GET` / `PUT /api/local/catalog/searches` | Lists available tags and series, and reads or updates saved searches |
 | `POST /api/local/library/backup`, `/restore`, `/reveal` | Opens the native save or open dialog, or shows the book in the file manager |
-| `GET /api/local/books/<id>/bookmarks` | Lists the book's bookmarks saved on this computer |
-| `POST /api/local/books/<id>/bookmarks` `{locator}` / `DELETE /api/local/books/<id>/bookmarks/<bookmark-id>` | Saves or removes a bookmark without changing reading progress |
 | `GET /api/local/server` | Server account, connection state, last sync, changes waiting |
 | `GET /api/local/server/discover` | Servers found on the network (mDNS) |
 | `POST /api/local/server/sign-in` `{address, away?, name?, username, password}` | Signs in with the device flow, trying home then away; the token goes to the keychain |
@@ -274,8 +272,11 @@ in, zoom out, or reset. The modified View menu shortcuts still zoom the whole wi
 
 In any format, press **B**, choose the bookmark icon, or open **Sidebar → Bookmarks**.
 Choose **Add bookmark** to save the current place. Move to another place and add another
-bookmark for the same book. Click a bookmark to return to it, or remove it from the list.
-Bookmarks stay on this computer in `state.json` and are included in library backups.
+bookmark for the same book. Click a bookmark to return to it, **Name** it, or remove it from the
+list. A marked page shows a sign in its corner.
+Bookmarks and the notes on a page are kept in `state.json`, are included in library backups, and
+sync with the server's copy of the book. Those of a book that is only on this computer stay here.
+Bookmarks and page notes from before they synced are sent the first time the app syncs.
 
 Right-click or double-click a word in an EPUB or a PDF with selectable text to look it up. In an
 EPUB, **Look up** is still available after selecting a word or short phrase. If you have added

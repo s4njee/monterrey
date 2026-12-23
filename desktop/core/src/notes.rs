@@ -1,8 +1,10 @@
 //! Desktop notes share the quotes database and its edition identity, while
 //! retaining their own anchors, revisions and deletion records.
+use std::collections::BTreeSet;
+
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
     model::{Book, Kind},
@@ -27,6 +29,33 @@ pub(crate) enum Target {
 }
 
 impl Target {
+    /// Where a page note is, as the readers save it.
+    pub fn place(&self, book: &Book) -> Option<Value> {
+        let Self::Page { page, locator } = self else { return None };
+        if locator.is_some() {
+            return locator.clone();
+        }
+        let page = *page as usize;
+        let total = page as f64 / book.page_count.max(page) as f64;
+        Some(match book.kind {
+            Kind::Epub => {
+                let mut before = 0;
+                let file = book.spine.iter().find(|file| {
+                    before += file.positions;
+                    page <= before
+                })?;
+                let within = page - 1 - (before - file.positions);
+                json!({"href": file.href, "type": "application/xhtml+xml", "locations": {"position": page,
+                    "progression": within as f64 / file.positions as f64,
+                    "totalProgression": (page - 1) as f64 / book.page_count.max(page) as f64}})
+            }
+            Kind::Pdf => json!({"href": "publication.pdf", "type": "application/pdf", "locations": {"position": page,
+                "fragments": [format!("page={page}")], "progression": 0, "totalProgression": total}}),
+            _ => json!({"href": format!("page-{page}"), "type": "image/jpeg",
+                "locations": {"position": page, "progression": 0, "totalProgression": total}}),
+        })
+    }
+
     pub fn valid(&self, kind: Kind, pages: usize) -> bool {
         match self {
             Self::Text { text, anchor } => anchor.valid(text, kind, pages),
@@ -146,6 +175,37 @@ impl Quotes {
             )
             .map(|_| ())
             .map_err(|_| UNAVAILABLE.into())
+    }
+
+    /// Every note on a page, with the key of its book. New ones are marks (B4.2).
+    pub fn page_notes(&self) -> Result<Vec<(String, Note)>, String> {
+        let slot = self.lock()?;
+        let mut statement = slot
+            .as_ref()
+            .unwrap()
+            .prepare("SELECT book_key,id,body,target,created_at,updated_at FROM notes WHERE deleted=0")
+            .map_err(|_| UNAVAILABLE)?;
+        let mut notes = statement
+            .query_map([], |row| Ok((row.get(0)?, read(row, 1)?)))
+            .map_err(|_| UNAVAILABLE)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|_| UNAVAILABLE)?;
+        notes.retain(|(_, note)| matches!(note.target, Target::Page { .. }));
+        Ok(notes)
+    }
+
+    pub fn remove_notes(&self, of: &BTreeSet<(String, String)>) -> Result<(), String> {
+        let slot = self.lock()?;
+        for (key, id) in of {
+            slot.as_ref()
+                .unwrap()
+                .execute(
+                    "UPDATE notes SET deleted=1,updated_at=max(updated_at+1,?3) WHERE book_key=?1 AND id=?2",
+                    params![key, id, now_ms()],
+                )
+                .map_err(|_| UNAVAILABLE)?;
+        }
+        Ok(())
     }
 
     pub fn notes_snapshot(&self) -> Result<Vec<NoteBackup>, String> {

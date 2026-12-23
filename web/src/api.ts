@@ -178,6 +178,10 @@ export type BookDetail = BookSummary & {
   publisher?: string
   credits?: Credits
   minutesLeft: number
+  /** The reading speed the times are counted with; an older server doesn't say. */
+  wordsPerMinute?: number
+  /** A PDF's page numbers as printed, one per page, when they differ from 1, 2, 3 (B4.1). */
+  pageLabels?: string[]
   wordCount: number
   highlights: number
   contents: Chapter[] | null

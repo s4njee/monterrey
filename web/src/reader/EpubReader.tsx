@@ -37,6 +37,16 @@ import { useQuotes } from './useQuotes'
 import { useBookNotes } from './useBookNotes'
 import { applyView, defaultView, saveView, savedView, setPages, zoomStep, type FixedFit, type FixedView } from './fixedLayout'
 import { ReaderShell } from './ReaderShell'
+import { insideBook, watchEpubTaps, type Picture } from './epubTaps'
+import { elementNamed, footnoteIn, parseMarkup, splitHref } from './footnotes'
+import { ImageViewer } from './ImageViewer'
+import { NotePanel } from './NotePanel'
+import { useJumpBack } from './jumpBack'
+import { PrintPageList, type PageListEntry } from './printedPages'
+import { placeMarkers, screenReport, screenSpan } from './screenReport'
+import { markPlace, markShown, type ShownPage } from './marks'
+import { useMarks } from './useMarks'
+import { placeBook } from './readingPlace'
 import type { BookReaderView } from './types'
 import styles from './reader.module.css'
 
@@ -44,12 +54,19 @@ type Entry = { id: string; path: string; title?: string; error?: string }
 type Highlight = { id: string; updatedAt: number; value: { locator?: unknown; color?: string; note?: string; deleted?: boolean } }
 type Draft = { id: string; updatedAt: number; locator: Locator; note: string; color: string }
 type PublicationPosition = { positions: unknown[] }
+/** Somewhere to go back to, and its printed page if the book has them. */
+type Place = { locator: Locator; printed?: string }
+type FrameNote = { text: string; target?: Locator }
 
 const highlightGroup = 'monterrey-highlights'
 const quoteGroup = 'monterrey-quotes'
 const noteJumpGroup = 'monterrey-note-jump'
 const searchGroup = 'monterrey-search'
 const noop = () => {}
+const pictureFile = /\.(avif|gif|jpe?g|png|svg|webp)$/i
+const samePlace = (a: Place, b: Place) => normalizeHref(a.locator.href) === normalizeHref(b.locator.href) &&
+  a.locator.locations.position === b.locator.locations.position &&
+  Math.abs((a.locator.locations.progression ?? 0) - (b.locator.locations.progression ?? 0)) < 0.0005
 // Reduce Motion: turn pages without the slide.
 const animatedTurns = () => !matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -154,6 +171,9 @@ async function jsonAt(url: string | URL, signal: AbortSignal) {
 export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const bookId = reader?.book.id
   const apiPath = bookId ? bookPath(bookId) : undefined
+  /** Readium gives each frame its file's address as the base. */
+  const fileIn = useCallback((doc: Document) => insideBook(doc.baseURI, '',
+    new URL(`${apiPath ?? ''}/pub/manifest.json`, location.href).href), [apiPath])
   const progress = reader?.progress
   const saved = reader?.initial
   const startChapter = reader?.start.chapter
@@ -184,8 +204,20 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   // Search from the selection menu: the words, and a count that opens the panel.
   const [searchFor, setSearchFor] = useState({ text: '', request: 0 })
   const [language, setLanguage] = useState<string>()
+  // What the page shows: the printed page and, for marks, how much of the file. Read after it has
+  // painted, and again once a reflow has settled.
+  const [shown, setShown] = useState<{ printed?: string; page?: ShownPage }>({})
+  const [settled, setSettled] = useState(0)
+  const pageList = useRef<PrintPageList | undefined>(undefined)
+  const pageListEntries = useRef<PageListEntry[]>([])
+  const [printedLabels, setPrintedLabels] = useState<readonly string[]>([])
+  const back = useJumpBack<Place>(samePlace)
+  const jumping = useRef(0)
+  const [note, setNote] = useState<FrameNote>()
+  const [picture, setPicture] = useState<Picture>()
   const quotes = useQuotes(bookId)
-  const bookNotes = useBookNotes(bookId)
+  const marks = useMarks(bookId)
+  const bookNotes = useBookNotes(bookId, marks)
   const wordLookup = useWordLookup(language, bookId)
   const onWordMenu = useEffectEvent((event: MouseEvent, root: Element) => wordLookup.context(event, root, (range) => {
     const frame = root.ownerDocument.defaultView?.frameElement as HTMLIFrameElement | null
@@ -200,6 +232,31 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   }))
   const onWordDouble = useEffectEvent((event: MouseEvent, root: Element) => wordLookup.double(event, root))
   const dismissWordMenu = wordLookup.dismiss
+  const arrived = useEffectEvent((l: Locator) => { if (!jumping.current) back.arrived({ locator: l }) })
+  /** A link in the text: a note opens over the page, anything else in the book is a jump. */
+  const onLink = useEffectEvent(async (href: string, doc: Document, signal: AbortSignal) => {
+    const file = fileIn(doc)
+    if (!apiPath || file === undefined) return
+    const root = new URL(`${apiPath}/pub/manifest.json`, location.href).href
+    const inside = insideBook(href, file, root)
+    if (inside === undefined) return
+    const [path, fragment] = splitHref(inside)
+    if (pictureFile.test(path)) {
+      setPicture({ src: new URL(inside, root).href, caption: '' })
+      return
+    }
+    const target = atChapter(allPositions.current, fragment ? `${path}#${fragment}` : path)
+    let text: string | undefined
+    if (fragment) {
+      const sameFile = splitHref(file)[0] === path
+      const other = sameFile ? doc : await fetch(new URL(inside, root), { signal, credentials: 'same-origin' })
+        .then(async (response) => response.ok ? parseMarkup(await response.text()) : undefined).catch(() => undefined)
+      if (signal.aborted) return
+      text = other && footnoteIn(other, inside, doc)
+    }
+    if (text) setNote({ text, target })
+    else if (target) void jumpTo(target)
+  })
   const [draft, setDraft] = useState<Draft>()
   const [saving, setSaving] = useState(false)
   const [finish, setFinish] = useState(false)
@@ -227,7 +284,10 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     const done = () => {
       if (revision !== preferencesRevision.current) return
       window.clearTimeout(release.current)
-      release.current = window.setTimeout(() => { resizing.current = false }, 300)
+      release.current = window.setTimeout(() => {
+        resizing.current = false
+        setSettled((n) => n + 1)
+      }, 300)
     }
     if (anchor && navigator && nav.current === navigator) {
       navigator.go(anchor, false, (found) => {
@@ -424,6 +484,10 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     container.current.appendChild(host)
     const stopWordLookup = desktop && apiPath ? watchEpubWords(host,
       (event, root) => onWordMenu(event, root), (event, root) => onWordDouble(event, root), dismissWordMenu) : undefined
+    const stopTaps = apiPath && !fixed ? watchEpubTaps(host, {
+      link: (href, doc) => { void onLink(href, doc, signal) },
+      picture: (picture) => setPicture(picture),
+    }) : undefined
     let pendingAnchor = 0
     const remember = (l: Locator) => {
       if (fixed) {
@@ -469,6 +533,9 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       void publicationNamesFont(publication).then((names) => { if (!signal.aborted) setBookFont(names) }, () => {})
       const positions = rawPositions.positions.map(Locator.deserialize).filter((p): p is Locator => !!p)
       allPositions.current = positions
+      pageListEntries.current = ((rawManifest as { pageList?: PageListEntry[] }).pageList ?? []).filter((entry) => entry?.href)
+      pageList.current = new PrintPageList(pageListEntries.current, manifest.readingOrder.items.map((link) => link.href))
+      setPrintedLabels(pageList.current.isEmpty ? [] : pageList.current.labels)
       const manual = new URLSearchParams(location.search).get('loc')
       const resource = startLocator && positions.find((p) => normalizeHref(p.href) === normalizeHref(startLocator.href))
       const searchTarget = resource && Locator.deserialize({ ...startLocator, href: resource.href, type: resource.type })
@@ -490,6 +557,9 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           const frame = view.frameElement
           if (frame) frame.setAttribute('title', view.document.title || 'Book text')
           if (!fixed) markZoom(view.document)
+          const file = fileIn(view.document)
+          if (!fixed && file) placeMarkers(view.document, (pageList.current?.idsIn(file) ?? [])
+            .map((id) => elementNamed(view.document, id)).filter((element) => element !== undefined))
           if (desktop && !fixed) {
             fontReady(view.document)
             // Keep long prose and table cell content usable at large text
@@ -507,6 +577,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           if (signal.aborted || (!fixed && resizing.current)) return
           setLocator(l)
           remember(l)
+          arrived(l)
           const page = l.locations.position
           // A forward turn of 1–3 pages is reading time; jumps and back turns aren't.
           if (active && page && previousPosition && page > previousPosition && page - previousPosition <= 3 && turnedAt) {
@@ -610,6 +681,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     return () => {
       controller.abort()
       stopWordLookup?.()
+      stopTaps?.()
       window.cancelAnimationFrame(pendingAnchor)
       window.clearTimeout(release.current)
       jumpingToText.current = false
@@ -621,7 +693,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       void navigator?.destroy().catch(() => {})
       host.remove()
     }
-  }, [id, apiPath, loadHighlights, progress, saved, startChapter, startPage, startLocator, revision, rtl, showView, fixed, userNavigation, dismissWordMenu])
+  }, [id, apiPath, loadHighlights, progress, saved, startChapter, startPage, startLocator, revision, rtl, showView, fixed, userNavigation, dismissWordMenu, fileIn])
 
   // Width changes (the settings sidebar, rotation, window resizes) reflow the
   // book; once the size settles, go back to where the reader was.
@@ -744,6 +816,13 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         resolve(false)
         return
       }
+      if (fixed && ok) {
+        // Readium reports fixed pages turned to, but not ones it is sent to.
+        const at = navigator.currentLocator
+        stableLocator.current = at
+        setLocator(at)
+        if (record) progress?.observe(at.serialize() as ReadingLocator)
+      }
       if (exact) {
         jumpingToText.current = false
         if (ok) {
@@ -753,15 +832,80 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         }
         // The SDK attaches its page listeners after invoking this callback.
         // Ignore the first viewport update so it cannot replace the quote.
-        release.current = window.setTimeout(() => { resizing.current = false }, 300)
+        release.current = window.setTimeout(() => {
+          resizing.current = false
+          setSettled((n) => n + 1)
+        }, 300)
       }
       resolve(ok)
     }))
   }
 
+  /** Goes somewhere else in the book, keeping the way back to here (B4.1). */
+  async function jumpTo(destination: Locator, keep = true) {
+    const navigator = nav.current
+    if (!navigator) return false
+    const from = here()
+    if (keep && from) back.left(from)
+    jumping.current++
+    const ok = await goTo(destination)
+    // Positions reported while the page settles are not where the reader turned to.
+    window.setTimeout(() => {
+      jumping.current--
+      const now = nav.current === navigator ? navigator.currentLocator : undefined
+      if (now && !jumping.current) back.arrived({ locator: now })
+    }, 400)
+    return ok
+  }
+
+  function goBack() {
+    const place = back.target
+    if (!place) return
+    back.taken()
+    void jumpTo(place.locator, false)
+  }
+
   function jumpChapter(chapter: Chapter) {
     const target = atChapter(allPositions.current, chapter.href, chapter.startPosition)
-    if (target) void goTo(target)
+    if (target) void jumpTo(target)
+  }
+
+  /** The place a printed page starts. */
+  function printedPlace(index: number) {
+    const [file, id] = splitHref(pageListEntries.current[index]?.href ?? '')
+    return atChapter(allPositions.current, id ? `${file}#${id}` : file)
+  }
+
+  const shownHref = locator?.href
+  useEffect(() => {
+    if (!ready || !shownHref) return
+    const frame = window.requestAnimationFrame(() => {
+      const pages = pageList.current
+      if (fixed) {
+        const files = nav.current?.viewport.readingOrder.map(normalizeHref) ?? []
+        setShown({
+          printed: pages?.ofFile(shownHref),
+          page: { positions: allPositions.current.flatMap((p, i) => files.includes(normalizeHref(p.href)) ? [p.locations.position ?? i + 1] : []) },
+        })
+        return
+      }
+      const view = [...container.current?.querySelectorAll<HTMLIFrameElement>('iframe') ?? []].find((iframe) =>
+        iframe.style.visibility !== 'hidden' && iframe.getAttribute('aria-hidden') !== 'true' &&
+        !!iframe.contentDocument && normalizeHref(fileIn(iframe.contentDocument) ?? '') === normalizeHref(shownHref))
+      const win = view?.contentWindow, doc = view?.contentDocument
+      if (!win || !doc?.body) return
+      setShown({
+        printed: pages && !pages.isEmpty ? pages.onScreen(shownHref, screenReport(win, doc)) : undefined,
+        page: { href: shownHref, ...screenSpan(win, doc) },
+      })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [ready, locator, shownHref, settled, fixed, fileIn])
+
+  /** Where the reader is: the first words on the page, so a mark finds them at any text size. */
+  function here(): Place | undefined {
+    const at = stableLocator.current ?? nav.current?.currentLocator
+    return at && { locator: at, printed: shown.printed }
   }
 
   async function markFinished() {
@@ -782,6 +926,9 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   if (reader) {
     const chapters = reader.book.contents ?? []
     const offer = reader.offer
+    const marksHere = marks.marks?.filter((mark) => markShown(shown.page, mark.locator)) ?? []
+    /** A place in words: its printed page when it's the one being shown. */
+    const placeName = (at: ReadingLocator) => markPlace(at, chapters, [])
     const notes = highlights.filter((item) => !item.value.deleted && (!desktop || String(item.value.note ?? '').trim()))
     return <ReaderShell title={reader.book.title || title} back={reader.back} page={page} total={total}
       rememberKey={reader.book.id}
@@ -795,19 +942,20 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         removeQuote: (quote) => void quotes.remove(quote),
         openQuote: (quote) => {
           const target = quote.anchor.format === 'epub' ? Locator.deserialize(quote.anchor.locator) : undefined
-          if (target) void goTo(target).then((ok) => { if (!ok) setAnnotationError('Could not find this quote in the current edition.') })
+          if (target) void jumpTo(target).then((ok) => { if (!ok) setAnnotationError('Could not find this quote in the current edition.') })
         },
         notes: {
           state: bookNotes, title: reader.book.title || title,
-          pageTarget: (page) => ({
-            kind: 'page', page, locator: allPositions.current[page - 1]?.serialize() as ReadingLocator | undefined,
+          pageTarget: (at) => ({
+            kind: 'page', page: at,
+            locator: (at === page ? stableLocator.current ?? locator : allPositions.current[at - 1])?.serialize() as ReadingLocator | undefined,
           }),
           go: ({ target }) => {
             const destination = target.kind === 'page'
               ? Locator.deserialize(target.locator) ?? allPositions.current[target.page - 1]
               : target.anchor.format === 'epub' ? Locator.deserialize(target.anchor.locator) : undefined
             if (!destination) return
-            void goTo(destination).then((ok) => {
+            void jumpTo(destination).then((ok) => {
               if (!ok) { setAnnotationError('Could not find the note’s location in this edition.'); return }
               setAnnotationError('')
               nav.current?.applyDecorations(target.kind === 'text' ? [{
@@ -818,21 +966,30 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           },
         },
       } : undefined}
-      bookmarks={desktop ? {
-        bookId: reader.book.id,
-        current: locator?.serialize() as ReadingLocator | undefined,
+      marks={apiPath ? {
+        state: marks, here: marksHere, place: placeName,
+        current: ready && locator ? () => (stableLocator.current ?? locator).serialize() as ReadingLocator : undefined,
         jump: async (target) => {
           const destination = Locator.deserialize(target)
           if (!destination) return false
-          const ok = await goTo(destination)
+          const ok = await jumpTo(destination)
           if (ok && reader.offer) reader.resolve(false)
           return ok
         },
       } : undefined}
+      jumpBack={back.target && {
+        label: `Back to page ${back.target.printed ?? back.target.locator.locations.position ?? ''}`.trim(), go: goBack,
+      }}
+      printed={shown.printed} place={placeBook(reader.book, total || reader.book.pageCount)}
+      progress={locator?.locations.totalProgression ?? 0}
+      goTo={printedLabels.length ? { labels: printedLabels, go: (index) => {
+        const target = printedPlace(index)
+        if (target) void jumpTo(target)
+      } } : undefined}
       palette={palette} warmth={warmthTint(settings.warmth)}
       seek={(next) => {
         const target = allPositions.current[next - 1]
-        if (target) void goTo(target)
+        if (target) void jumpTo(target)
       }}
       seekPreview={(next) => chapters.findLast((chapter) => chapter.startPosition > 0 && chapter.startPosition <= next)?.title}
       contents={chapters.length ? { chapters, jump: jumpChapter } : undefined}
@@ -842,7 +999,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         const target = Locator.deserialize(result.locator)
         if (!target) return
         close()
-        void goTo(target).then((ok) => {
+        void jumpTo(target).then((ok) => {
           // Mark the match until the next search (decorations re-anchor on the text context).
           if (ok) nav.current?.applyDecorations([{
             id: 'search-hit', locator: target,
@@ -854,7 +1011,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         title={reader.book.title} authors={reader.book.authors}
         go={(item) => {
           const anchor = Locator.deserialize(item.value.locator)
-          if (anchor) void goTo(anchor)
+          if (anchor) void jumpTo(anchor)
           close()
         }}
         edit={(item) => openNote(item as Highlight)} /> : undefined}
@@ -960,6 +1117,12 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       {passages && <PassageDialog passages={passages} close={() => setPassages(undefined)} apply={applyPassage} />}
       {quotes.error && <span className="visually-hidden" role="alert">{quotes.error}</span>}
       {wordLookup.overlay}
+      {note && <NotePanel text={note.text} close={() => setNote(undefined)} go={note.target && (() => {
+        const target = note.target
+        setNote(undefined)
+        if (target) void jumpTo(target)
+      })} />}
+      {picture && <ImageViewer key={picture.src} picture={picture} close={() => setPicture(undefined)} />}
       {draft && <HighlightDialog existing={draft.updatedAt > 0} quote={draft.locator.text?.highlight} note={draft.note} color={draft.color}
         change={(next) => setDraft({ ...draft, ...next })} close={() => setDraft(undefined)}
         save={() => { void saveHighlight(draft) }} remove={() => { void saveHighlight(draft, true) }}

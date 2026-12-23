@@ -1,5 +1,19 @@
 import 'dart:convert';
 
+/// How much of its file the screen shows, from 0 to 1, in what the page
+/// reported (screen-span.js); null when it didn't say.
+double? screenSpan(Object? report) {
+  if (report is! String || !report.startsWith(PrintPageList._prefix)) {
+    return null;
+  }
+  try {
+    final marks = jsonDecode(report.substring(PrintPageList._prefix.length));
+    return ((marks as Map)['span'] as num?)?.toDouble();
+  } on FormatException {
+    return null;
+  }
+}
+
 /// An EPUB's page list: where each page of the print edition starts (B4.3).
 class PrintPageList {
   /// [pages] are the list's entries, as (href, number); [files] are the
@@ -47,6 +61,8 @@ class PrintPageList {
       return null;
     }
     int? before;
+    // Reported without its ids: how much of the file the screen shows only.
+    if (marks['before'] is! List) return null;
     for (final id in marks['before'] as List) {
       if ((before = starts[id]) != null) break;
     }

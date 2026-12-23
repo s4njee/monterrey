@@ -2,11 +2,19 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { desktop } from '../platform'
 import type { BookNote, NoteTarget } from './bookNotesData'
+import type { Mark } from './marks'
+import type { MarksState } from './useMarks'
 
 const changedKey = 'monterrey.book-notes-revision'
 type Draft = { id?: string; target: NoteTarget; body: string; pageInput?: string }
 
-export function useBookNotes(id?: string) {
+const pageNote = (mark: Mark): BookNote => ({
+  id: mark.id, body: mark.note, createdAt: mark.createdAt, updatedAt: mark.updatedAt,
+  target: { kind: 'page', page: mark.locator.locations?.position ?? 0, locator: mark.locator },
+})
+
+/** The desktop's notes: those on text stay on this computer, and page notes are marks, which sync (B4.2). */
+export function useBookNotes(id: string | undefined, marks: MarksState) {
   const path = desktop && id ? `/api/local/books/${encodeURIComponent(id)}/notes` : undefined
   const [rows, setRows] = useState<{ path: string; notes: BookNote[] }>()
   const [localDraft, setLocalDraft] = useState<{ path: string; draft: Draft }>()
@@ -17,6 +25,7 @@ export function useBookNotes(id?: string) {
   const [revision, reload] = useState(0)
   const working = useRef(false)
   const draft = localDraft?.path === path ? localDraft?.draft : undefined
+  const markOf = (noteId?: string) => marks.marks?.find((mark) => mark.id === noteId && mark.kind === 'pageNote')
 
   useEffect(() => {
     if (!path) return
@@ -61,13 +70,26 @@ export function useBookNotes(id?: string) {
   }
   async function save(target?: NoteTarget) {
     if (!path || !draft?.body.trim() || working.current) return
+    const at = target ?? draft.target
+    if (at.kind === 'page') {
+      const mark = markOf(draft.id)
+      working.current = true
+      setError('')
+      const saved = mark ? await marks.write(mark, draft.body)
+        : at.locator ? await marks.add('pageNote', at.locator, draft.body) : false
+      working.current = false
+      if (!saved) { if (!at.locator) setError('This page is not ready for a note yet.'); return }
+      setLocalDraft(undefined)
+      setNotice(draft.id ? 'Note updated.' : 'Note saved.')
+      return
+    }
     working.current = true
     setBusy(true)
     setError('')
     try {
       const reply = draft.id
         ? await api<BookNote>('PUT', `${path}/${draft.id}`, { body: draft.body })
-        : await api<BookNote>('POST', path, { body: draft.body, target: target ?? draft.target })
+        : await api<BookNote>('POST', path, { body: draft.body, target: at })
       setRows((old) => ({ path, notes: [reply, ...(old?.path === path ? old.notes : []).filter((note) => note.id !== reply.id)] }))
       setLocalDraft(undefined)
       setNotice(draft.id ? 'Note updated.' : 'Note saved.')
@@ -77,6 +99,12 @@ export function useBookNotes(id?: string) {
   }
   async function remove(note: BookNote) {
     if (!path || working.current) return false
+    const mark = markOf(note.id)
+    if (mark) {
+      const removed = await marks.remove(mark)
+      if (removed) setNotice('Note removed.')
+      return removed
+    }
     working.current = true
     setBusy(true)
     setError('')
@@ -90,7 +118,10 @@ export function useBookNotes(id?: string) {
     finally { working.current = false; setBusy(false) }
   }
 
-  return { items: rows?.path === path ? rows?.notes : undefined, draft, busy, request, error, notice,
+  const own = rows?.path === path ? rows?.notes : undefined
+  const items = own && marks.marks && [...own, ...marks.marks.filter((mark) => mark.kind === 'pageNote').map(pageNote)]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+  return { items, draft, busy: busy || marks.saving, request, error: error || marks.error, notice,
     begin, setBody, setPageInput, save, cancel, remove }
 }
 

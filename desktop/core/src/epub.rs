@@ -150,17 +150,21 @@ impl Epub {
             meta.sort_title = crate::util::sort_title(&meta.title);
         }
 
+        // The printed page numbers (B4.1). A list that can't be read isn't a reason to refuse the book.
+        let mut page_list = Vec::new();
         let nav = items.values().find(|i| i.properties.split_whitespace().any(|p| p == "nav"));
         if let Some(nav) = nav {
             if let Some(text) = read_markup(&mut zip, &nav.href)? {
-                meta.toc = nav_toc(&text, &parent_dir(&nav.href))?;
+                meta.toc = nav_list(&text, &parent_dir(&nav.href), "toc")?;
+                page_list = nav_list(&text, &parent_dir(&nav.href), "page-list").unwrap_or_default();
             }
         } else if let Some(ncx) = ncx_id
             .and_then(|id| items.get(&id))
             .or_else(|| items.values().find(|i| i.media_type == "application/x-dtbncx+xml"))
             && let Some(text) = read_markup(&mut zip, &ncx.href)?
         {
-            meta.toc = ncx_toc(&text, &parent_dir(&ncx.href))?;
+            meta.toc = ncx_list(&text, &parent_dir(&ncx.href), "navPoint")?;
+            page_list = ncx_list(&text, &parent_dir(&ncx.href), "pageTarget").unwrap_or_default();
         }
         let mut targets = HashMap::new();
         fragment_targets(&meta.toc, &mut targets);
@@ -251,6 +255,9 @@ impl Epub {
             "resources": resources,
             "toc": toc_json(&meta.toc),
         });
+        if !page_list.is_empty() {
+            manifest["pageList"] = toc_json(&page_list);
+        }
         if let Some(layout) = layout {
             manifest["metadata"]["layout"] = json!(layout);
         }
@@ -837,8 +844,8 @@ fn first_attr(xml: &str, tag: &[u8], attr: &str) -> Option<String> {
     }
 }
 
-/// EPUB 3 nav: the `<nav epub:type="toc">` list, nested `ol > li > a`.
-fn nav_toc(xhtml: &str, dir: &str) -> Result<Vec<TocEntry>, String> {
+/// EPUB 3 nav: the list of the `<nav>` whose `epub:type` is `kind`, nested `ol > li > a`.
+fn nav_list(xhtml: &str, dir: &str, kind: &str) -> Result<Vec<TocEntry>, String> {
     let mut reader = Reader::from_str(xhtml);
     let mut in_toc = 0usize;
     let mut stack: Vec<Vec<TocEntry>> = Vec::new();
@@ -849,7 +856,7 @@ fn nav_toc(xhtml: &str, dir: &str) -> Result<Vec<TocEntry>, String> {
             Ok(Event::Start(e)) => {
                 let name = e.local_name().as_ref().to_vec();
                 if name == b"nav" {
-                    if in_toc > 0 || attrs(&e).get("type").is_some_and(|t| t.split_whitespace().any(|t| t == "toc")) {
+                    if in_toc > 0 || attrs(&e).get("type").is_some_and(|t| t.split_whitespace().any(|t| t == kind)) {
                         in_toc += 1;
                     }
                 } else if in_toc > 0 {
@@ -916,8 +923,8 @@ fn nav_toc(xhtml: &str, dir: &str) -> Result<Vec<TocEntry>, String> {
     Ok(stack.into_iter().next().unwrap_or_default())
 }
 
-/// EPUB 2 NCX: nested navPoints with navLabel/text and content@src.
-fn ncx_toc(xml: &str, dir: &str) -> Result<Vec<TocEntry>, String> {
+/// EPUB 2 NCX: nested navPoints (or the printed pages' pageTargets) with navLabel/text and content@src.
+fn ncx_list(xml: &str, dir: &str, entry: &str) -> Result<Vec<TocEntry>, String> {
     let mut reader = Reader::from_str(xml);
     let mut stack: Vec<(TocEntry, Vec<TocEntry>)> = vec![(TocEntry::default(), Vec::new())];
     let mut in_text = false;
@@ -935,7 +942,7 @@ fn ncx_toc(xml: &str, dir: &str) -> Result<Vec<TocEntry>, String> {
     loop {
         match reader.read_event() {
             Ok(Event::Start(e)) => match e.local_name().as_ref() {
-                b"navPoint" => {
+                name if name == entry.as_bytes() => {
                     if stack.len() > MAX_TOC_DEPTH {
                         return Err("This EPUB table of contents is nested too deeply.".into());
                     }
@@ -954,7 +961,7 @@ fn ncx_toc(xml: &str, dir: &str) -> Result<Vec<TocEntry>, String> {
             Ok(Event::GeneralRef(r)) if in_text => append(&mut stack, &entity(&r)),
             Ok(Event::End(e)) => match e.local_name().as_ref() {
                 b"text" => in_text = false,
-                b"navPoint" if stack.len() > 1 => {
+                name if name == entry.as_bytes() && stack.len() > 1 => {
                     let (mut entry, children) = stack.pop().unwrap();
                     entry.title = collapse(&entry.title);
                     entry.children = children;
@@ -985,8 +992,25 @@ mod tests {
     fn bounds_navigation_tree_depth_before_building_a_nested_toc() {
         let nested =
             format!("<nav type='toc'>{}{}</nav>", "<ol>".repeat(MAX_TOC_DEPTH + 1), "</ol>".repeat(MAX_TOC_DEPTH + 1));
-        assert!(nav_toc(&nested, "").unwrap_err().contains("nested too deeply"));
+        assert!(nav_list(&nested, "", "toc").unwrap_err().contains("nested too deeply"));
         let nested = format!("{}{}", "<navPoint>".repeat(MAX_TOC_DEPTH + 1), "</navPoint>".repeat(MAX_TOC_DEPTH + 1));
-        assert!(ncx_toc(&nested, "").unwrap_err().contains("nested too deeply"));
+        assert!(ncx_list(&nested, "", "navPoint").unwrap_err().contains("nested too deeply"));
+    }
+
+    #[test]
+    fn lists_the_printed_pages_of_both_kinds_of_epub() {
+        let nav = "<nav epub:type='toc'><ol><li><a href='c.xhtml'>One</a></li></ol></nav>\
+            <nav epub:type='page-list'><ol><li><a href='c.xhtml#p1'>iv</a></li><li><a href='c.xhtml#p2'>5</a></li></ol></nav>";
+        let ncx = "<ncx><navMap><navPoint><navLabel><text>One</text></navLabel><content src='c.xhtml'/></navPoint></navMap>\
+            <pageList><pageTarget value='4'><navLabel><text>iv</text></navLabel><content src='c.xhtml#p1'/></pageTarget>\
+            <pageTarget><navLabel><text>5</text></navLabel><content src='c.xhtml#p2'/></pageTarget></pageList></ncx>";
+        for (toc, pages) in [
+            (nav_list(nav, "t/", "toc"), nav_list(nav, "t/", "page-list")),
+            (ncx_list(ncx, "t/", "navPoint"), ncx_list(ncx, "t/", "pageTarget")),
+        ] {
+            assert_eq!(toc_json(&toc.unwrap()), json!([{"href": "t/c.xhtml", "title": "One"}]));
+            let expected = json!([{"href": "t/c.xhtml#p1", "title": "iv"}, {"href": "t/c.xhtml#p2", "title": "5"}]);
+            assert_eq!(toc_json(&pages.unwrap()), expected);
+        }
     }
 }

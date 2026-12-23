@@ -9,7 +9,9 @@ import 'package:material_ui/material_ui.dart';
 import '../data/api.dart';
 import '../data/models.dart';
 import '../data/reading_defaults.g.dart';
+import '../data/reading_marks.dart';
 import '../data/reading_settings.dart';
+import '../data/reading_sync.dart';
 import '../data/sync_journal.dart';
 import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
@@ -801,12 +803,26 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   /// The print edition's page numbers, when the EPUB has a page list (PR-5).
   List<String> get printPages => _printed.labels;
 
+  double? _span;
+
+  /// The page being shown, to know which marks are on it (B4.2).
+  ShownPage shownPage(Json locator) {
+    if (book.fixed) return ShownPage.pages([?locatorPosition(locator)]);
+    final start = ((locator['locations'] as Json?)?['progression'] as num? ?? 0)
+        .toDouble();
+    return ShownPage.text(locatorHref(locator), start, switch (_span) {
+      final span? => start + span,
+      null => null,
+    });
+  }
+
   /// [locator] with the printed page on the screen (B4.3) in place of
   /// Readium's own guess, or of what printed-page.js reported.
   Json _withPrintedPage(Locator locator) {
     final json = locator.toJson();
     final locations = json['locations'];
     if (locations is! Json) return json;
+    _span = screenSpan(locations['physicalPage']);
     final page = book.fixed
         ? _printed.ofFile(locator.href)
         : _printed.onScreen(locator.href, locations['physicalPage']);

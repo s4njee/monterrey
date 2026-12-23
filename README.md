@@ -136,9 +136,18 @@ or open your bookmarks, notes and quotes.
 
 ### Highlights, notes and bookmarks
 
-Select text to **highlight** it in a choice of colours or add a **note**. Bookmark any page, add
-notes to a page, look up a word, and search inside the book. In the app, every note from every book is
+Select text to **highlight** it in a choice of colours or add a **note**. Bookmark any page and name
+the bookmark, add notes to a page, look up a word, and search inside the book. Bookmarks and page
+notes sync between the app, the web and the desktop, and a marked page shows a sign in its corner. In
+the app, every note from every book is
 on one page, and exports as Markdown.
+
+### Find your way
+
+Footnotes open over the page, and a **Back** button returns you after a link, a chapter or a search
+result. Page numbers match the printed book when the file has them. Contents shows each chapter's page
+and how long it takes to read. Tap a picture to see it full screen, and tap the corner of the footer to
+choose what it says: pages left, time left in the chapter or the book, the percentage, or nothing.
 
 ### Pick up where you left off
 

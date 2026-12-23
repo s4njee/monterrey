@@ -54,9 +54,11 @@ export async function openPdf(id: string, signal: AbortSignal, onReadError: (err
   }
   // Small PDFs can be fully cached. Check the source even when page turns need no more ranges.
   if (local) monitor = window.setTimeout(() => { void verifyFile() }, 3000)
+  const labels = await doc.getPageLabels().catch(() => null)
   let outline: Promise<PdfOutlineEntry[]> | undefined
   return {
     manifest,
+    pageLabels: labels ?? undefined,
     outline: () => outline ??= readPdfOutline(doc, signal).catch(() => []),
     find: pdfFinder(doc),
     pageText: async (number) => pdfText(await (await doc.getPage(number)).getTextContent()).value,

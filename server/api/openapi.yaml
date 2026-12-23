@@ -850,6 +850,19 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /api/books/{id}/marks:
+    get:
+      operationId: getMarks
+      summary: Read the bookmarks and page notes in a book, including deletions
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200":
+          description: Mark records
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
+        "404": { $ref: "#/components/responses/Error" }
+
   /api/books/{id}/marks/{markId}:
     put:
       operationId: putMark
@@ -867,7 +880,7 @@ paths:
               properties:
                 kind: { type: string, enum: [bookmark, pageNote] }
                 locator: { type: object, description: Readium Locator; required unless deleted }
-                note: { type: string, maxLength: 16000, description: Required for a page note }
+                note: { type: string, maxLength: 16000, description: 'A page note''s text, which it must have, or a bookmark''s name' }
                 createdAt: { type: integer, description: Client Unix milliseconds }
                 updatedAt: { type: integer, description: Client Unix milliseconds }
                 deleted: { type: boolean }
@@ -2693,7 +2706,12 @@ components:
             identifiers: { type: array, items: { type: string } }
             wordCount: { type: integer }
             printPageCount: { type: integer }
-            minutesLeft: { type: integer, description: At 250 words per minute; 0 for comics and PDFs }
+            minutesLeft: { type: integer, description: At wordsPerMinute; 0 for comics and PDFs }
+            wordsPerMinute: { type: number, description: "The reader's measured speed, or 250" }
+            pageLabels:
+              type: array
+              items: { type: string }
+              description: A PDF's page numbers as printed, one per page; absent when it has none
             highlights: { type: integer }
             contents:
               type: array

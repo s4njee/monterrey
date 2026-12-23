@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -238,4 +239,48 @@ func TestRenameDevice(t *testing.T) {
 	web.json("POST", "/api/admin/users", map[string]any{"username": "reader", "password": pw}, 201, nil)
 	other := app.device("reader", pw)
 	other.json("PATCH", device, map[string]any{"name": "Mine"}, 404, nil)
+}
+
+// The web reader lists a book's own bookmarks and page notes, in any format (B4.2).
+func TestMarksOfABook(t *testing.T) {
+	app := newApp(t, false, nil)
+	web := app.setupAdmin()
+	root := app.sc.Roots()[0].Path
+	catalogComic(t, filepath.Join(root, "One.cbz"), "", "", "")
+	catalogComic(t, filepath.Join(root, "Two.cbz"), "", "", "")
+	app.rescan(t)
+	books := booksByTitle(web)
+	path := "/api/books/" + books["One"] + "/marks"
+	place := json.RawMessage(`{"href":"2.png","type":"image/png","locations":{"position":1}}`)
+	at := nowMs() - 1000
+	mark := map[string]any{"kind": "bookmark", "locator": place, "note": "The fight", "createdAt": at, "updatedAt": at}
+	web.json("PUT", path+"/b1", mark, 200, nil)
+	web.json("PUT", "/api/books/"+books["Two"]+"/marks/b2", mark, 200, nil)
+	web.json("PUT", path+"/n1", map[string]any{"kind": "pageNote", "locator": place, "note": "x", "createdAt": at, "updatedAt": at}, 200, nil)
+	web.json("PUT", path+"/n1", map[string]any{"kind": "pageNote", "deleted": true, "updatedAt": at + 1}, 200, nil)
+
+	list := func(c *client) string {
+		var items []store.SyncItem
+		c.json("GET", path, nil, 200, &items)
+		out := ""
+		for _, item := range items {
+			var v struct {
+				Kind, Note string
+				Deleted    bool
+			}
+			if err := json.Unmarshal(item.Value, &v); err != nil {
+				t.Fatal(err)
+			}
+			out += fmt.Sprintf("%s %s %q %v;", item.ID, v.Kind, v.Note, v.Deleted)
+		}
+		return out
+	}
+	if got := list(web); got != `b1 bookmark "The fight" false;n1 pageNote "" true;` {
+		t.Fatalf("marks = %s", got)
+	}
+	web.json("POST", "/api/admin/users", map[string]any{"username": "bob", "password": pw}, 201, nil)
+	if got := list(app.device("bob", pw)); got != "" {
+		t.Fatalf("another reader sees %s", got)
+	}
+	web.json("GET", "/api/books/none/marks", nil, 404, nil)
 }

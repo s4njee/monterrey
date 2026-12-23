@@ -73,6 +73,9 @@
     const kind = bookPage() ? 'EPUB' : pdfPage() ? 'PDF' : 'COMIC'
     const id = location.pathname.split('/').at(-1)
     const path = '/api/local/books/' + id + '/notes'
+    // Notes on a page are marks (B4.2); notes on text stay with the quotes.
+    const pageNotes = async () => (await saved('/api/books/' + id + '/marks'))
+      .filter(({ value }) => value.kind === 'pageNote' && !value.deleted)
     if (!sidebar()) button('Sidebar', document)?.click()
     const notesTab = await until(() => sidebar()?.querySelector('[role=tab][id$="-Notes"]'), 'Notes tab did not appear')
     if (globalThis.bookNoteSmokeRestart) {
@@ -81,8 +84,8 @@
       row.click()
       await until(() => document.querySelector('[aria-label="Go to page"]')?.value === '2', 'Page note did not jump to page 2')
       const initial = await saved(path)
-      const page = initial.find((note) => note.target.kind === 'page')
-      assert(page?.target.page === 2, 'The saved page target changed')
+      const page = (await pageNotes())[0]
+      assert(page?.value.locator.locations.position === 2, 'The saved page target changed')
       if (kind !== 'COMIC') {
         assert(initial.some((note) => note.target.kind === 'text' && note.body === textBody), 'The text note did not survive restart')
         noteButtons().find((node) => node.textContent.includes(textBody)).click()
@@ -95,7 +98,7 @@
       const edited = await until(() => noteButtons().find((node) => node.textContent.includes('Edited reading note.')), 'The edit was not reflected in the list')
       button('Remove this note', edited.closest('li')).click()
       ;(await until(() => button('Remove note', edited.closest('li')), 'The delete confirmation did not appear')).click()
-      await until(async () => !(await saved(path)).some((note) => note.id === page.id), 'The removed note still exists in the Notes API')
+      await until(async () => !(await pageNotes()).length, 'The removed page note is still there')
       assert(kind === 'COMIC' || (await saved(path)).some((note) => note.body === textBody), 'Removing a page note removed the other note')
     } else {
       assert((await fetch(path, { method: 'POST', body: '{}' })).status === 403, 'Adding notes did not require an app request header')
@@ -110,7 +113,7 @@
       ;(await until(() => !button('Save note', form)?.disabled && button('Save note', form), 'Page note could not be saved')).click()
       await until(() => noteButtons().some((node) => node.textContent.includes(pageBody)), 'The page note was not listed')
       const items = await saved(path)
-      assert(items.some(({ body, target }) => body === pageBody && target.kind === 'page' && target.page === 2), 'The page note target was not stored')
+      assert((await pageNotes()).some(({ value }) => value.note === pageBody && value.locator.locations.position === 2), 'The page note target was not stored')
       if (words) assert(items.some(({ body, target }) => body === textBody && target.kind === 'text' && target.text === words), 'The text note target was not stored')
       let exported
       const request = window.fetch

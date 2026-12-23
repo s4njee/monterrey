@@ -91,6 +91,8 @@ if (scenario === 'fixed') {
     const link = doc.querySelector('#note-reference a')
     assert(link.getAttribute('href')?.endsWith('notes.xhtml#local-note'), 'Authored footnote destination was removed')
     link.click()
+    // A note opens over the page (B4.1); the book's own page of notes is a step further.
+    ;(await until(() => button('Go to note'), 'The footnote did not open over the page')).click()
     const note = await until(() => {
       const chapter = pageWith('#footnote-text')
       const text = chapter?.querySelector('#footnote-text')

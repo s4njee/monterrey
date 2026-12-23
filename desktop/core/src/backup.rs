@@ -1,4 +1,4 @@
-use super::{BookState, Bookmark, ComicView, LibraryFile, StateFile, Store};
+use super::{BookState, ComicView, LibraryFile, StateFile, Store};
 use crate::archive::{MAX_ENTRY, Zip, read_bounded};
 use crate::cache::component;
 use crate::catalog::{Versioned, valid_cover_id, valid_shelf};
@@ -164,6 +164,9 @@ impl Store {
         if !words.is_empty() {
             self.quotes.restore_words(words)?;
         }
+        let books: Vec<_> = library.books.values().cloned().collect();
+        drop((current_state, library));
+        self.adopt_page_notes(&books)?;
         Ok(summary)
     }
 }
@@ -268,29 +271,11 @@ fn merge_library(current: &mut LibraryFile, incoming: LibraryFile) {
     merge_versioned(&mut current.saved_searches, incoming.saved_searches);
 }
 
-pub(super) fn merge_local_marks(
-    current: &mut BookState,
-    bookmarks: BTreeMap<String, Bookmark>,
-    deletions: BTreeMap<String, i64>,
-    view: Option<ComicView>,
-    at: i64,
-) {
+pub(super) fn merge_comic_view(current: &mut BookState, view: Option<ComicView>, at: i64) {
     if current.comic_view.is_none() || current.comic_view_updated_at < at {
         current.comic_view = view.filter(ComicView::valid);
         current.comic_view_updated_at = at;
     }
-    for (id, at) in deletions {
-        let value = current.bookmark_deletions.entry(id).or_default();
-        *value = (*value).max(at);
-    }
-    for (id, bookmark) in bookmarks {
-        if current.bookmarks.get(&id).is_none_or(|old| old.created_at < bookmark.created_at) {
-            current.bookmarks.insert(id, bookmark);
-        }
-    }
-    current
-        .bookmarks
-        .retain(|id, bookmark| current.bookmark_deletions.get(id).is_none_or(|at| *at < bookmark.created_at));
 }
 
 pub(super) fn merge_collection(state: &mut StateFile, name: String, id: String, deleted: bool, at: i64) {
@@ -317,7 +302,8 @@ pub(super) fn merge_collection(state: &mut StateFile, name: String, id: String, 
 
 fn merge_state(current: &mut StateFile, incoming: StateFile) {
     current.seq = current.seq.max(incoming.seq);
-    for (id, book) in incoming.books {
+    for (id, mut book) in incoming.books {
+        book.keep_bookmarks(&id);
         let st = current.books.entry(id).or_default();
         if book.status_updated_at > st.status_updated_at {
             st.status = book.status;
@@ -334,8 +320,9 @@ fn merge_state(current: &mut StateFile, incoming: StateFile) {
                 st.highlights.insert(id, highlight);
             }
         }
-        super::personal::merge_diary(st, book.diary, None);
-        merge_local_marks(st, book.bookmarks, book.bookmark_deletions, book.comic_view, book.comic_view_updated_at);
+        super::personal::merge_items(&mut st.marks, book.marks, None);
+        super::personal::merge_items(&mut st.diary, book.diary, None);
+        merge_comic_view(st, book.comic_view, book.comic_view_updated_at);
     }
     if let Some(settings) = incoming.settings
         && current.settings.as_ref().is_none_or(|s| s.updated_at < settings.updated_at)

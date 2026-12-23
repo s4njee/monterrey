@@ -236,11 +236,15 @@ class PaperListRow extends StatefulWidget {
   const PaperListRow({
     super.key,
     required this.title,
+    this.detail,
     this.trailing,
     this.onTap,
   });
 
   final String title;
+
+  /// A quieter line under the title.
+  final String? detail;
   final String? trailing;
   final VoidCallback? onTap;
 
@@ -269,9 +273,19 @@ class _PaperListRowState extends State<PaperListRow> {
         child: Row(
           children: [
             Expanded(
-              child: Text(
-                widget.title,
-                style: PaperText.listItem.copyWith(color: c.ink),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title,
+                    style: PaperText.listItem.copyWith(color: c.ink),
+                  ),
+                  if (widget.detail case final detail?)
+                    Text(
+                      detail,
+                      style: PaperText.caption.copyWith(color: c.textTertiary),
+                    ),
+                ],
               ),
             ),
             if (widget.trailing != null)

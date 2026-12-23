@@ -435,7 +435,6 @@ async function openBookmarks() {
   const trigger = await until(() => query('button[aria-label="Bookmarks"]:enabled'), 'Bookmarks button')
   trigger.click()
   const pane = await until(() => query('[data-book-sidebar] [aria-label="Saved bookmarks"]'), 'Bookmarks tab')
-  if (!pane.textContent.includes('don’t sync with the server')) throw new Error('Local bookmark scope is not shown')
   return pane
 }
 

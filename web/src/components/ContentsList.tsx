@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { Chapter } from '../api'
+import { chapterLength, type PlaceBook } from '../reader/readingPlace'
 import styles from './ContentsList.module.css'
 
 type Branch = { chapter: Chapter; children: Branch[] }
@@ -17,16 +18,25 @@ function nest(chapters: Chapter[]) {
   return root
 }
 
-function ContentsBranch({ branch, render, current }: { branch: Branch; render: RenderChapter; current?: Chapter }) {
+type ListProps = {
+  render: RenderChapter
+  /** What a chapter's length is counted from (B4.4). */
+  book: PlaceBook
+  /** A page's number as the book prints it, where that's known. */
+  printed?: (page: number) => string | undefined
+}
+
+function ContentsBranch({ branch, current, ...list }: ListProps & { branch: Branch; current?: Chapter }) {
   const { chapter, children } = branch
   const [expanded, setExpanded] = useState(false)
   const active = current ? current === chapter : chapter.state === 'current'
-  const caption = active ? 'Current' : chapter.state === 'read' ? 'Read' :
-    chapter.pages > 0 ? `${chapter.pages} pp.` : ''
+  const start = chapter.startPosition
+  const caption = [active ? 'Current' : chapter.state === 'read' ? 'Read' : '',
+    start > 0 && `Page ${list.printed?.(start) ?? start}`, chapterLength(list.book, chapter.pages)].filter(Boolean).join(' · ')
   return (
     <li>
       <div className={styles.row} data-active={active || undefined}>
-        {render(chapter)}
+        {list.render(chapter)}
         {caption && <span className={styles.caption}>{caption}</span>}
         {children.length > 0 && <button
           type="button" className={styles.expand}
@@ -36,7 +46,7 @@ function ContentsBranch({ branch, render, current }: { branch: Branch; render: R
         >{expanded ? '−' : '+'}</button>}
       </div>
       {expanded && <ul className={styles.children}>
-        {children.map((child, index) => <ContentsBranch key={index} branch={child} render={render} current={current} />)}
+        {children.map((child, index) => <ContentsBranch key={index} {...list} branch={child} current={current} />)}
       </ul>}
     </li>
   )
@@ -44,9 +54,9 @@ function ContentsBranch({ branch, render, current }: { branch: Branch; render: R
 
 type RenderChapter = (chapter: Chapter) => ReactNode
 
-export function ContentsList({ chapters, render, page }: { chapters: Chapter[]; render: RenderChapter; page?: number }) {
+export function ContentsList({ chapters, page, ...list }: ListProps & { chapters: Chapter[]; page?: number }) {
   const current = page ? chapters.findLast((chapter) => chapter.startPosition > 0 && chapter.startPosition <= page) : undefined
   return <ul className={styles.list}>
-    {nest(chapters).map((branch, index) => <ContentsBranch key={index} branch={branch} render={render} current={current} />)}
+    {nest(chapters).map((branch, index) => <ContentsBranch key={index} {...list} branch={branch} current={current} />)}
   </ul>
 }
