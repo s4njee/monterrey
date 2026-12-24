@@ -991,9 +991,16 @@ impl Core {
     /// Highlights and page notes from every book (B7.1), as the server lists them, and
     /// whether each book's sync.
     fn all_notes(&self) -> Response {
+        match self.notes_of_all() {
+            Ok(books) => Response::json(&json!({"books": books})).no_store(),
+            Err(error) => Response::error(507, &error).no_store(),
+        }
+    }
+
+    pub(crate) fn notes_of_all(&self) -> Result<Vec<Value>, String> {
         let books = self.all_books();
-        if let Err(error) = self.adopt_notes(&books) {
-            return Response::error(507, &error).no_store();
+        if !self.store.profile().only_read() {
+            self.adopt_notes(&books)?;
         }
         let live = |items: BTreeMap<String, SyncItem>, page_notes: bool| -> Vec<SyncItem> {
             let mut items: Vec<_> = items
@@ -1027,7 +1034,7 @@ impl Core {
             ));
         }
         found.sort_by(|a, b| a.0.cmp(&b.0));
-        Response::json(&json!({"books": found.into_iter().map(|(_, book)| book).collect::<Vec<_>>()})).no_store()
+        Ok(found.into_iter().map(|(_, book)| book).collect())
     }
 
     fn put_mark(&self, b: &Book, id: &str, body: &Value) -> Response {

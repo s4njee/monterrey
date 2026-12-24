@@ -4,6 +4,8 @@
 //!
 //!   monterrey [book.epub | document.pdf | comic.cbz | comic.cbr | folder]…
 //!
+//! `--add`, `--list`, `--export-notes` and `--backup` work without a window (`cli.rs`).
+//!
 //! Files given on the command line or dropped on a window are added to the
 //! library and opened; folders become library folders. A second start hands its
 //! files to the running app. Without files, the windows open at
@@ -16,6 +18,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod cli;
 mod copy_actions;
 mod diagnostics;
 mod font_actions;
@@ -127,6 +130,12 @@ fn main() {
         }
         false
     };
+    if !probe_active {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        if let Some(code) = cli::run(&args, &context.config().identifier) {
+            std::process::exit(code);
+        }
+    }
     keep_menu_in_window();
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     // Already running: it opens the files (or comes forward) instead.
@@ -147,6 +156,12 @@ fn main() {
         builder
     } else {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if args.get(1).is_some_and(|arg| arg == "--add") {
+                let paths = forwarded_paths(args.into_iter().skip(1).filter(|arg| arg != "--").collect(), &cwd);
+                let app = app.clone();
+                std::thread::spawn(move || added_elsewhere(&app, &paths));
+                return;
+            }
             app.state::<StartupOpens>().dispatch(app, forwarded_paths(args, &cwd));
         }))
     };
@@ -234,7 +249,11 @@ fn main() {
             #[cfg(unix)]
             if !probe_active {
                 let handle = app.handle().clone();
-                single::listen(move |message| handle.state::<StartupOpens>().dispatch(&handle, message.paths));
+                let adding = handle.clone();
+                single::listen(
+                    move |message| handle.state::<StartupOpens>().dispatch(&handle, message.paths),
+                    move |paths| added_elsewhere(&adding, &paths),
+                );
             }
 
             let args: Vec<_> = args.into_iter().chain(app.state::<StartupOpens>().read_pending()).collect();
@@ -393,6 +412,16 @@ fn opened_elsewhere(app: &AppHandle, paths: &[PathBuf]) {
         core.add_paths(paths)
     };
     deliver_open(app, None, report, true);
+}
+
+/// `monterrey --add` while the app is open: the books join the library, and nothing opens.
+fn added_elsewhere(app: &AppHandle, paths: &[PathBuf]) -> cli::Added {
+    let report = app.state::<Arc<Core>>().add_library_paths(paths);
+    if report.has_failures() {
+        app.state::<Arc<Diagnostics>>().record("open-failed");
+    }
+    library_changed(app);
+    cli::Added { added: !report.has_failures(), text: cli::told(&report) }
 }
 
 fn open_dropped(app: &AppHandle, label: &str, paths: &[PathBuf]) {

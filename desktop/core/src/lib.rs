@@ -3,6 +3,7 @@
 
 pub mod api;
 mod archive;
+mod book_list;
 mod book_text;
 mod browse;
 mod browser_sign_in;
@@ -28,6 +29,7 @@ mod koreader;
 pub mod manga;
 pub mod model;
 mod mounts;
+mod note_export;
 mod notes;
 mod opds;
 pub mod open;

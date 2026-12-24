@@ -2459,6 +2459,7 @@ version = "1.0.0"
 dependencies = [
  "apple-native-keyring-store",
  "dbus-secret-service-keyring-store",
+ "dirs",
  "keyring-core",
  "libc",
  "monterrey-core",

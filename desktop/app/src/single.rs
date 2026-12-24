@@ -11,6 +11,9 @@ use std::path::PathBuf;
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct Message {
     pub paths: Vec<PathBuf>,
+    /// `--add`: only add them, and say what came of it (cli.rs).
+    #[serde(default)]
+    pub add: bool,
 }
 
 #[cfg(unix)]
@@ -23,6 +26,7 @@ mod imp {
     use sha2::{Digest, Sha256};
 
     use super::Message;
+    use crate::cli::Added;
 
     fn socket_path() -> PathBuf {
         let data = std::env::var_os("XDG_DATA_HOME")
@@ -41,7 +45,7 @@ mod imp {
         let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         let paths = paths.iter().map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone())).collect();
-        let Ok(line) = serde_json::to_string(&Message { paths }) else { return false };
+        let Ok(line) = serde_json::to_string(&Message { paths, add: false }) else { return false };
         if writeln!(stream, "{line}").is_err() {
             return false;
         }
@@ -50,8 +54,25 @@ mod imp {
         BufReader::new(stream).read_line(&mut answer).is_ok_and(|n| n > 0)
     }
 
-    /// Listens for later starts; `on_message` runs on a background thread.
-    pub fn listen(on_message: impl Fn(Message) + Send + 'static) {
+    /// Has a running app add `paths` without opening them. None when none is running.
+    pub fn add(paths: &[PathBuf]) -> Option<Added> {
+        let mut stream = UnixStream::connect(socket_path()).ok()?;
+        let line = serde_json::to_string(&Message { paths: paths.to_vec(), add: true }).ok()?;
+        writeln!(stream, "{line}").ok()?;
+        // A large folder can take minutes to look through.
+        let mut answer = String::new();
+        BufReader::new(stream).read_line(&mut answer).ok().filter(|n| *n > 0)?;
+        // A version from before `--add` opened them, and only says that it did.
+        Some(serde_json::from_str(&answer).unwrap_or(Added { added: true, text: "Opened in Monterrey.\n".into() }))
+    }
+
+    /// Listens for later starts; `on_message` runs on a background thread, and `on_add` on
+    /// one for each request, with its answer.
+    pub fn listen(
+        on_message: impl Fn(Message) + Send + 'static,
+        on_add: impl Fn(Vec<PathBuf>) -> Added + Send + Sync + 'static,
+    ) {
+        let on_add = std::sync::Arc::new(on_add);
         let path = socket_path();
         let _ = std::fs::remove_file(&path); // a stale socket from a crash
         let Ok(listener) = UnixListener::bind(&path) else { return };
@@ -62,6 +83,15 @@ mod imp {
                 if reader.read_line(&mut line).is_ok()
                     && let Ok(message) = serde_json::from_str::<Message>(&line)
                 {
+                    if message.add {
+                        let on_add = on_add.clone();
+                        std::thread::spawn(move || {
+                            let mut answer = serde_json::to_vec(&on_add(message.paths)).unwrap_or_default();
+                            answer.push(b'\n');
+                            let _ = (&stream).write_all(&answer);
+                        });
+                        continue;
+                    }
                     let _ = (&stream).write_all(b"ok\n");
                     on_message(message);
                 }
@@ -70,4 +100,4 @@ mod imp {
     }
 }
 
-pub use imp::{forward, listen};
+pub use imp::{add, forward, listen};

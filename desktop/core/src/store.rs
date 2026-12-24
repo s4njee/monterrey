@@ -313,21 +313,31 @@ pub(crate) struct FolderInfo {
 
 impl Store {
     pub fn open(data_dir: PathBuf, cache_dir: PathBuf) -> Self {
-        let profile = Arc::new(Profile::new(data_dir));
+        Self::with_profile(Profile::new(data_dir), cache_dir)
+    }
+
+    /// Opens a profile without changing anything in it, also while the app has it open.
+    pub fn open_to_read(data_dir: PathBuf, cache_dir: PathBuf) -> Self {
+        Self::with_profile(Profile::to_read(data_dir), cache_dir)
+    }
+
+    fn with_profile(profile: Profile, cache_dir: PathBuf) -> Self {
+        let profile = Arc::new(profile);
         let library: LibraryFile = profile.load(ProfileFile::Library);
         let mut state: StateFile = profile.load(ProfileFile::Reading);
         for (id, book) in &mut state.books {
             book.keep_bookmarks(id);
         }
         let quotes = Quotes::new(profile.dir());
-        if !profile.blocked() && !library.books.is_empty() {
+        let changes = !profile.only_read();
+        if changes && !profile.blocked() && !library.books.is_empty() {
             let _ = quotes.register(library.books.values());
         }
         let converter = Arc::new(Converter::new(profile.dir().join("converted")));
         let ids = library.books.keys().cloned().collect();
         let aliases = library.books.values().filter_map(|b| b.server_id.clone()).collect();
         let store = Self {
-            cache: Arc::new(Cache::open(cache_dir, ids, aliases, !profile.blocked())),
+            cache: Arc::new(Cache::open(cache_dir, ids, aliases, changes && !profile.blocked())),
             profile,
             library: Mutex::new(library),
             folder_ops: Mutex::default(),
@@ -335,7 +345,7 @@ impl Store {
             quotes,
             converter,
         };
-        if !store.profile.blocked() {
+        if changes && !store.profile.blocked() {
             store.keep_searches();
             let _ = store.adopt_notes(&store.books());
             store.converter.sweep(&store.books().into_iter().map(|b| b.fingerprint).collect());

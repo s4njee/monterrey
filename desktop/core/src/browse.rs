@@ -199,7 +199,7 @@ fn series_order(a: &Book, b: &Book) -> Ordering {
         .then_with(|| title_key(a).cmp(&title_key(b)))
 }
 
-fn sort_rows(rows: &mut [Row], sort: &str) {
+pub(crate) fn sort_rows(rows: &mut [Row], sort: &str) {
     match sort {
         "published" => rows.sort_by(|(a, _), (b, _)| {
             (a.year.is_none(), a.year, a.month.unwrap_or(0))
