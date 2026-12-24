@@ -1607,9 +1607,18 @@ opened, which is fixed. Not measured: a real library, a Raspberry Pi or NAS, Saf
 - [ ] With VoiceOver and TalkBack, find, open and read a book from page to page without help. Every
   control says its name and value. Record the walk-through.
 
+  24 December 2026: tests go through the same screens as B15.2 and fail on a control without a name or
+  a value, and one turns a book's pages as a screen reader does. The walk-through is written in
+  [docs/accessibility.md](docs/accessibility.md). Open: doing it on a real iPhone or iPad with
+  VoiceOver and an Android phone with TalkBack.
+
 **B15.2 — Large text and small phones (P0, M)** · was R7.2, A1.7, S5.7.1
-- [ ] Every screen, the reader included, works on an iPhone SE-size phone and at 200% text with
+- [x] Every screen, the reader included, works on an iPhone SE-size phone and at 200% text with
   nothing cut off.
+
+  24 December 2026: tests lay out 29 screens and sheets, a comic in the reader among them, at
+  320 × 568 points, and at 375 × 667 with 200% text, and fail when something overflows or is cut
+  off. Not looked at on a real small phone.
 
 **B15.3 — The web for everyone (P1, M)** · was SRV-19
 - [x] Everything works by keyboard with visible focus. CI checks the library, reader and panels
@@ -1626,18 +1635,36 @@ opened, which is fixed. Not measured: a real library, a Raspberry Pi or NAS, Saf
 **B15.4 — Screen readers on the desktop (P1, S)** · was desktop A11Y-1, SD3.3, THM, TXT
 Orca passed on Linux.
 - [ ] VoiceOver and Narrator pass on the installed app, including Settings, themes and type.
-- [ ] Orca passes again for the theme and settings work added since.
+- [x] Orca passes again for the theme and settings work added since.
+
+  24 December 2026: Orca 46 on the Linux window read EPUBs, PDFs and comics, every control in
+  Settings, and the themes. What it can't do with WebKitGTK is in
+  [docs/accessibility.md](docs/accessibility.md).
 
 **B15.5 — Read aloud (P1, L)** · was F6.1, PAR-6, desktop TTS-1
-- [ ] Spike first: which voices does each client have, WebKitGTK included?
+- [x] Spike first: which voices does each client have, WebKitGTK included?
+
+  24 December 2026: [docs/spikes/read-aloud.md](docs/spikes/read-aloud.md). WebKitGTK has none, so
+  the Linux desktop asks the computer's own speech service.
 - [ ] The sentence being read is highlighted and pages turn, for EPUBs and text PDFs. Speed, voice
   and a sleep timer work the same on every client.
 - [ ] The app keeps reading with the screen locked, with lock-screen and headphone controls.
-- [ ] System voices only, so no text leaves the device.
+
+  24 December 2026: both are built on every client, with shared cases in `design/read-aloud.json`,
+  and tried in Chromium and the Linux desktop window. Open: hearing the app on a real iPhone and
+  Android phone, locked and with headphones, and the Mac and Windows desktop.
+- [x] System voices only, so no text leaves the device.
+
+  24 December 2026: voices that need a network, which some browsers and phones list, are never
+  offered or used.
 
 **B15.6 — Books with sound (P2, L)** · New
 - [ ] Audio and video inside an EPUB play in place on every client.
 - [ ] EPUBs with recorded narration highlight the text as it plays.
+
+  24 December 2026: both are built on every client, with shared cases in `design/narration.json`,
+  and tried in Chromium and the Linux desktop window. Open: trying them in the app on a real iPhone
+  and Android phone, in Safari, and in the Mac and Windows desktop.
 
 ---
 

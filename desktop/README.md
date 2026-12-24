@@ -175,7 +175,14 @@ The reader works with Tab, Shift+Tab, Enter and Escape. In **Select passage**, c
 paragraph or select words with Shift and the arrow keys, then Tab to Highlight, Note or Search.
 With Orca in browse mode, use the paragraph picker and the labelled controls. In **Reading settings**,
 comics and PDFs have Zoom in, Zoom out and Reset zoom. Tab to the page area and use the arrow keys
-to pan after zooming. [Installed Orca smoke test](tools/orca-smoke-linux.sh)
+to pan after zooming. [Installed Orca smoke test](tools/orca-smoke-linux.sh).
+More about screen readers: [docs/accessibility.md](../docs/accessibility.md).
+
+**Read aloud** (R) reads an EPUB or a PDF with text, marks each sentence and turns the pages. On Linux
+it uses the computer's speech service, Speech Dispatcher: install `speech-dispatcher` with a voice such
+as `espeak-ng` if the button says there is no voice. macOS and Windows use the system's voices. An EPUB
+with recorded narration plays that instead. WebKitGTK plays sound and film through GStreamer, so a format
+that stays silent needs its GStreamer plugin.
 
 Open **Settings** from the library header, **Edit → Settings** on Linux and Windows,
 or **Monterrey → Settings** on macOS. Use Ctrl+, (Cmd+, on macOS) from any screen.

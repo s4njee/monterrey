@@ -1783,6 +1783,9 @@ paths:
     get:
       operationId: getManifest
       summary: EPUB as a Readium Web Publication Manifest (web reader)
+      description: |
+        A chapter with recorded narration (an EPUB media overlay) lists its SMIL file under the
+        `alternate` of its `readingOrder` link, with type `application/smil+xml`.
       parameters: [{ $ref: "#/components/parameters/BookID" }]
       responses:
         "200": { description: RWPM, content: { application/webpub+json: {} } }
@@ -1791,12 +1794,15 @@ paths:
     get:
       operationId: getResource
       summary: A resource of the web publication, or ~readium/positions.json
+      description: Answers byte ranges, which players ask for to move about in sound and film.
       parameters:
         - { $ref: "#/components/parameters/BookID" }
         - { name: path, in: path, required: true, schema: { type: string } }
       responses:
         "200": { description: Resource }
+        "206": { description: The part asked for with a Range header }
         "404": { description: Not found }
+        "416": { description: The range is outside the resource }
 
   /api/admin/users:
     get:
