@@ -348,6 +348,9 @@ class _SelectionBarState extends State<SelectionBar> {
                   switch (to) {
                     case 'collection':
                       return addToCollection(context, session, books);
+                    case 'private':
+                      await session.private.mark(true, books: books);
+                      return true;
                     case 'list':
                       return addToList(context, session, books);
                     default:
@@ -368,6 +371,11 @@ class _SelectionBarState extends State<SelectionBar> {
                     value: 'list',
                     child: Text('Add to reading list'),
                   ),
+                  if (session.private.on)
+                    const PopupMenuItem(
+                      value: 'private',
+                      child: Text('Make private'),
+                    ),
                   if (collection != null)
                     PopupMenuItem(
                       value: 'remove',

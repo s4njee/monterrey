@@ -19,6 +19,8 @@ use crate::util::{attrs, now_ms, random_id};
 
 const MOST_ENTRIES: usize = 5000;
 const MISSING: &str = "A book that isn't available to you";
+/// Stands in for a book kept private, while that's locked (the server's privateEntry).
+pub(crate) const PRIVATE: &str = "A private book";
 
 /// The time a change was made, when it can be one.
 fn changed_at(body: &Value) -> Option<i64> {
@@ -446,10 +448,14 @@ impl Core {
         let mut found: Vec<Row> = Vec::new();
         let mut cover = Value::Null;
         let mut finished = 0;
+        let hidden = self.hidden_ids();
         let items: Vec<Value> = list
             .entries
             .iter()
             .map(|e| {
+                if hidden.contains(&e.book_id) {
+                    return json!({"bookId": e.book_id, "series": PRIVATE, "book": null});
+                }
                 let mut entry = json!(e);
                 entry["book"] = Value::Null;
                 if let Some(b) = books.get(&e.book_id) {
@@ -560,7 +566,7 @@ impl Core {
             return Err(Response::error(400, "a reading list needs a name of at most 200 characters"));
         }
         if !body["entries"].is_null() {
-            let Ok(entries) = serde_json::from_value::<Vec<ListEntry>>(body["entries"].clone()) else {
+            let Ok(mut entries) = serde_json::from_value::<Vec<ListEntry>>(body["entries"].clone()) else {
                 return Err(Response::error(
                     400,
                     "each entry needs its book, or the series and number it's looked for by",
@@ -574,6 +580,12 @@ impl Core {
                     400,
                     "each entry needs its book, or the series and number it's looked for by",
                 ));
+            }
+            // A private book is sent back as it was shown.
+            for e in entries.iter_mut().filter(|e| e.series == PRIVATE) {
+                if let Some(kept) = list.entries.iter().find(|kept| kept.book_id == e.book_id) {
+                    *e = kept.clone();
+                }
             }
             list.entries = entries;
         }

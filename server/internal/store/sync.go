@@ -224,7 +224,7 @@ type Word struct {
 func (s *Store) Words(ctx context.Context, userID int64) ([]Word, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.seq, i.book_id, i.kind, i.item_id, i.updated_at, i.payload, b.title
 		FROM sync_items i JOIN books b ON b.id = i.book_id
-		WHERE i.user_id = ? AND i.kind = 'word' AND json_extract(i.payload, '$.deleted') IS NOT 1 AND `+visibleTo(userID)+`
+		WHERE i.user_id = ? AND i.kind = 'word' AND json_extract(i.payload, '$.deleted') IS NOT 1 AND `+listed(ctx, userID)+`
 		ORDER BY json_extract(i.payload, '$.createdAt') DESC, i.seq DESC`, userID)
 	if err != nil {
 		return nil, err

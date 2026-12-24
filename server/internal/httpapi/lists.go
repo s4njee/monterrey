@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -26,6 +27,9 @@ type listSummary struct {
 	UpdatedAt   int64     `json:"updatedAt"`
 	Cover       *coverURL `json:"cover"`
 }
+
+// privateEntry stands in for a book its reader keeps private, while that's locked.
+const privateEntry = "A private book"
 
 type listEntry struct {
 	store.ListEntry
@@ -50,8 +54,15 @@ func (a *api) describeList(r *http.Request, l *store.ReadingList) (listDetail, e
 	if err != nil {
 		return d, err
 	}
+	hidden, err := a.Store.LockedAway(r.Context(), ids)
+	if err != nil {
+		return d, err
+	}
 	var found []store.BookWithState
 	for _, e := range l.Entries {
+		if hidden[e.BookID] {
+			e = store.ListEntry{BookID: e.BookID, Series: privateEntry}
+		}
 		entry := listEntry{ListEntry: e}
 		if b := books[e.BookID]; b != nil {
 			s := summarize(b)
@@ -149,6 +160,7 @@ func (a *api) applyList(r *http.Request, l *store.ReadingList, req listRequest) 
 		}
 		l.Shared = *req.Shared
 	}
+	before := l.Entries
 	l.Entries = nil
 	if req.Entries != nil {
 		if len(*req.Entries) > store.MaxListEntries {
@@ -164,6 +176,12 @@ func (a *api) applyList(r *http.Request, l *store.ReadingList, req listRequest) 
 			}
 			if e.BookID == "" {
 				continue
+			}
+			if e.Series == privateEntry { // sent back as it was shown
+				if at := slices.IndexFunc(before, func(b store.ListEntry) bool { return b.BookID == e.BookID }); at >= 0 {
+					l.Entries[i] = before[at]
+					continue
+				}
 			}
 			if _, err := a.Store.BookForUser(r.Context(), currentUser(r).ID, e.BookID); err != nil && e.Series == "" {
 				l.Entries[i].Series = "A book that isn't available to you"

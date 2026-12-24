@@ -128,7 +128,30 @@ try {
   assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('monterrey.unsent')).length), 0)
   ok('places and marks arrive, with the time they were made')
 
+  const change = async (method, path, data) => assert.ok((await ctx.request.fetch(`${base}/api/me/private${path}`,
+    { method, data, headers: { 'X-Monterrey-CSRF': '1' } })).ok())
+  await change('PUT', '', { new: '2468' })
+  await change('PATCH', '', { private: true, books: [epub.id] })
   await page.goto(base + '/offline')
+  const listed = page.getByRole('link', { name: epub.title, exact: true })
+  await listed.waitFor()
+  await until('the kept copy to be marked', () => page.evaluate(() => localStorage.getItem('monterrey.offline').includes('"private":true')))
+  await change('POST', '/lock')
+  await page.reload()
+  await page.getByText('Private books kept here').waitFor()
+  await page.getByRole('link', { name: comic.title, exact: true }).waitFor()
+  assert.equal(await listed.count(), 0)
+  await shot('private')
+  away = true
+  await page.reload()
+  await page.getByText('That needs the server').waitFor()
+  assert.equal(await listed.count(), 0)
+  away = false
+  await change('POST', '/off', { pin: '2468' })
+  ok('a private book is listed only while it is unlocked')
+
+  await page.goto(base + '/offline')
+  await listed.waitFor()
   for (const book of books) await page.getByRole('button', { name: `Remove ${book.title}` }).click()
   await page.getByText('No books are kept').waitFor()
   await until('everything to be removed', () => page.evaluate(async () =>

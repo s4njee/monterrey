@@ -29,6 +29,7 @@ mod opds;
 pub mod open;
 pub mod pdf;
 mod personal_api;
+mod private;
 pub mod profile;
 pub mod quotes;
 mod rar;

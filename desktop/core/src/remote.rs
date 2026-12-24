@@ -121,7 +121,8 @@ impl Client {
     ) -> Result<ureq::http::Response<ureq::Body>, Error> {
         let mut builder = ureq::http::Request::builder().method(method).uri(format!("{}{path}", self.base));
         if let Some(t) = &self.token {
-            builder = builder.header("Authorization", format!("Bearer {t}"));
+            // Everything is asked for, private books too: this computer hides them itself.
+            builder = builder.header("Authorization", format!("Bearer {t}")).header("X-Monterrey-Private", "include");
         }
         for &(name, value) in headers {
             builder = builder.header(name, value);

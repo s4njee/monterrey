@@ -10,7 +10,7 @@ import (
 func (s *Store) ContinueReading(ctx context.Context, userID int64) (*BookWithState, error) {
 	var id string
 	err := s.DB.QueryRowContext(ctx, `SELECT ub.book_id FROM user_books ub JOIN books b ON b.id = ub.book_id
-		WHERE ub.user_id = ? AND ub.last_opened_at IS NOT NULL AND COALESCE(ub.status, '') NOT IN ('finished', 'stopped') AND b.missing_since IS NULL AND `+visibleTo(userID)+`
+		WHERE ub.user_id = ? AND ub.last_opened_at IS NOT NULL AND COALESCE(ub.status, '') NOT IN ('finished', 'stopped') AND b.missing_since IS NULL AND `+listed(ctx, userID)+`
 		ORDER BY ub.last_opened_at DESC, ub.opened_updated_at DESC, b.id LIMIT 1`, userID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -28,7 +28,7 @@ func (s *Store) ContinueReading(ctx context.Context, userID int64) (*BookWithSta
 // StatusCounts returns how many accessible books the user has per status.
 func (s *Store) StatusCounts(ctx context.Context, userID int64) (map[string]int, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT ub.status, COUNT(*) FROM user_books ub JOIN books b ON b.id = ub.book_id
-		WHERE ub.user_id = ? AND ub.status IS NOT NULL AND b.missing_since IS NULL AND `+visibleTo(userID)+` GROUP BY ub.status`,
+		WHERE ub.user_id = ? AND ub.status IS NOT NULL AND b.missing_since IS NULL AND `+listed(ctx, userID)+` GROUP BY ub.status`,
 		userID)
 	if err != nil {
 		return nil, err
@@ -56,7 +56,7 @@ func (s *Store) Collections(ctx context.Context, userID int64) ([]CollectionSumm
 	rows, err := s.DB.QueryContext(ctx, `SELECT c.item_id, COUNT(*)
 		FROM sync_items c JOIN books b ON b.id = c.book_id
 		WHERE c.user_id = ? AND c.kind = 'collection' AND b.missing_since IS NULL
-		AND json_extract(c.payload, '$.deleted') IS NOT 1 AND `+visibleTo(userID)+`
+		AND json_extract(c.payload, '$.deleted') IS NOT 1 AND `+listed(ctx, userID)+`
 		GROUP BY c.item_id ORDER BY c.item_id COLLATE NOCASE, c.item_id`, userID)
 	if err != nil {
 		return nil, err

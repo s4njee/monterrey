@@ -302,6 +302,9 @@ Every setting is an environment variable, described in [.env.example](.env.examp
 - **Signing in:** a password, with a code from an authenticator app if you like, or an OpenID Connect
   provider such as Authentik, Authelia, Keycloak or Pocket ID
   ([how](deploy.md#single-sign-on)).
+- **Private shelves:** any reader can choose a PIN and keep books or libraries out of home, search,
+  history and statistics on all their devices [until they unlock them](deploy.md#private-shelves). The
+  app can also ask for Face ID, a fingerprint or the device's passcode before it opens.
 - **Uploads:** set `MONTERREY_UPLOADS_DIR=/data/uploads` to drop EPUB, PDF and comic files into
   Admin, or into **Account** for readers who may add books, up to 512 MiB each. They go in parts, and carry on after a dropped connection or a page
   reload. Duplicates are refused by fingerprint.
@@ -334,6 +337,13 @@ Add your server's address followed by `/opds` in a reader's catalog settings: `/
 clients and comic page streaming, `/opds/v2/` for OPDS 2.0. Sign in with your Cafe username and
 password, or create a catalog token under **Account → Catalog access (OPDS)** and paste it as the
 password. Tokens only work on the read-only catalog, and can be revoked under **Your devices**.
+
+For your own scripts, **Account → Tokens for scripts** makes a token for the [HTTP
+API](server/api/openapi.yaml), read-only or read and write:
+
+```bash
+curl -H "Authorization: Bearer cafe_…" http://localhost:8080/api/books
+```
 
 Search runs on the server with [SQLite FTS5](https://www.sqlite.org/fts5.html). It indexes the text
 of EPUBs and PDFs locally, with no outside service. Scanned PDFs and image comics match by their

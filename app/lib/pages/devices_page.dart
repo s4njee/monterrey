@@ -73,11 +73,16 @@ class _DevicesPageState extends State<DevicesPage> {
   }
 
   Future<void> _signOut(Json device) async {
-    final token = device['scope'] == 'opds';
+    final scope = device['scope'];
+    final token = scope != null;
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(token ? 'Revoke catalog token' : 'Sign out device'),
+        title: Text(switch (scope) {
+          null => 'Sign out device',
+          'opds' => 'Revoke catalog token',
+          _ => 'Revoke script token',
+        }),
         content: Text(
           token
               ? 'Reading apps that use “${_name(device)}” will lose your library.'
@@ -110,6 +115,7 @@ class _DevicesPageState extends State<DevicesPage> {
 
   IconData _icon(Json device) => switch (device) {
     {'scope': 'opds'} => Icons.rss_feed,
+    {'scope': _?} => Icons.terminal,
     {'kind': 'session'} => Icons.language,
     {'platform': 'linux' || 'macos' || 'windows'} => Icons.computer_outlined,
     _ => Icons.tablet_outlined,
@@ -118,6 +124,8 @@ class _DevicesPageState extends State<DevicesPage> {
   String _details(Json device) {
     final kind = switch (device) {
       {'scope': 'opds'} => 'Catalog token',
+      {'scope': 'read'} => 'Script token, read only',
+      {'scope': _?} => 'Script token, read and write',
       {'kind': 'session'} => 'Browser',
       _ => 'App',
     };
@@ -162,7 +170,7 @@ class _DevicesPageState extends State<DevicesPage> {
                       PopupMenuItem(
                         value: _signOut,
                         child: Text(
-                          device['scope'] == 'opds' ? 'Revoke' : 'Sign out',
+                          device['scope'] != null ? 'Revoke' : 'Sign out',
                         ),
                       ),
                   ],

@@ -797,6 +797,93 @@ fn series_and_personal_data_sync_with_a_server() {
     send("POST", "/api/local/server/sign-out", Value::Null);
 }
 
+#[test]
+fn private_books_are_hidden_until_the_pin() {
+    let (Ok(address), Ok(admin), Ok(admin_password)) = (
+        std::env::var("MONTERREY_TEST_SERVER"),
+        std::env::var("MONTERREY_TEST_USER"),
+        std::env::var("MONTERREY_TEST_PASSWORD"),
+    ) else {
+        eprintln!("skipped: set MONTERREY_TEST_SERVER, MONTERREY_TEST_USER and MONTERREY_TEST_PASSWORD");
+        return;
+    };
+    let login = json!({"username": admin, "password": admin_password, "client": "device", "deviceName": "B14.10 test"});
+    let reply = Client::new(&address, None).json("POST", "/api/auth/login", Some(&login)).unwrap();
+    let admin = Client::new(&address, reply["token"].as_str().map(String::from));
+    let user = format!("private-{}", std::process::id());
+    let password = format!("{user}-password");
+    let account = json!({"username": user, "password": password, "isAdmin": false});
+    let user_id = admin.json("POST", "/api/admin/users", Some(&account)).unwrap()["id"].as_i64().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Store::open(dir.path().join("data"), dir.path().join("cache")));
+    let signed = call(
+        &core,
+        "POST",
+        "/api/local/server/sign-in",
+        json!({"address": address, "username": user, "password": password}),
+    );
+    assert_eq!(signed.status, 200);
+
+    let total = || json(&call(&core, "GET", "/api/books?limit=500", Value::Null))["total"].as_u64().unwrap();
+    let all = total();
+    let list = json(&call(&core, "GET", "/api/books?sort=title&limit=500", Value::Null));
+    // A book whose title no other has, to look for in what's listed.
+    let book = list["items"].as_array().unwrap().iter().find(|b| b["format"] == "epub").unwrap().clone();
+    let id = book["id"].as_str().unwrap();
+    call(&core, "PUT", &format!("/api/books/{id}/state"), json!({"status": "finished"}));
+    let entries = json!([{"bookId": id, "series": "Kept quiet", "number": "4"}]);
+    let made = json(&call(&core, "POST", "/api/lists", json!({"name": "Mine", "entries": entries})));
+    let mine = format!("/api/lists/{}", made["id"].as_str().unwrap());
+
+    let state = || json(&call(&core, "GET", "/api/me/private", Value::Null));
+    assert_eq!(state(), json!({"on": false, "unlocked": false}));
+    assert_eq!(call(&core, "PATCH", "/api/me/private", json!({"private": true, "books": [id]})).status, 409);
+    assert_eq!(call(&core, "PUT", "/api/me/private", json!({"new": "2468"})).status, 200);
+    assert_eq!(call(&core, "PATCH", "/api/me/private", json!({"private": true, "books": [id]})).status, 200);
+    assert_eq!(state(), json!({"on": true, "unlocked": true, "books": [id], "libraries": []}));
+    assert_eq!(total(), all);
+
+    call(&core, "POST", "/api/me/private/lock", Value::Null);
+    assert_eq!(state(), json!({"on": true, "unlocked": false}));
+    assert_eq!(total(), all - 1);
+    // A sync, which asks for everything, brings nothing back and loses nothing.
+    core.sync_now(true).unwrap();
+    for path in [
+        "/api/home",
+        "/api/home/shelves",
+        "/api/books?limit=500",
+        "/api/series",
+        "/api/browse/author",
+        "/api/me/history?of=all",
+        "/api/me/stats",
+        "/api/lists",
+        mine.as_str(),
+    ] {
+        let body = String::from_utf8(call(&core, "GET", path, Value::Null).body).unwrap();
+        assert!(!body.contains(id) || path == mine, "{path}: {body}");
+        assert!(!body.contains("Kept quiet"), "{path}: {body}");
+    }
+    assert_eq!(call(&core, "GET", &format!("/api/books/{id}"), Value::Null).status, 200);
+    let shown = json(&call(&core, "GET", &mine, Value::Null));
+    assert_eq!(shown["items"][0]["series"], "A private book");
+    assert_eq!(
+        call(&core, "PATCH", &mine, json!({"entries": [{"bookId": id, "series": "A private book"}]})).status,
+        200
+    );
+
+    assert_eq!(call(&core, "PATCH", "/api/me/private", json!({"private": false, "books": [id]})).status, 403);
+    assert_eq!(call(&core, "POST", "/api/me/private/unlock", json!({"pin": "0000"})).status, 403);
+    assert_eq!(total(), all - 1);
+    assert_eq!(call(&core, "POST", "/api/me/private/unlock", json!({"pin": "2468"})).status, 200);
+    assert_eq!(total(), all);
+    assert_eq!(json(&call(&core, "GET", &mine, Value::Null))["items"][0]["series"], "Kept quiet");
+
+    let off = call(&core, "POST", "/api/me/private/off", json!({"password": password}));
+    assert_eq!(json(&off), json!({"on": false, "unlocked": false}));
+    assert_eq!(total(), all);
+    admin.json("DELETE", &format!("/api/admin/users/{user_id}"), None).unwrap();
+}
+
 /// B12.5: two accounts signed in at once, each with its own books, shelves, downloads and
 /// unsent changes. `MONTERREY_TEST_SERVER_2` is another server with the same administrator.
 #[test]
@@ -863,12 +950,26 @@ fn several_servers() {
     core.sync_now(true).unwrap();
     assert_eq!(status(&core)["downloaded"], 1);
 
+    // Private on the first server (B14.10): it stays out of sight on the second too.
+    let pin = json!({"new": "2468", "pin": "2468"});
+    assert_eq!(call(&core, "PUT", "/api/me/private", pin.clone()).status, 200);
+    let hide = |core: &Core, private: bool| {
+        assert_eq!(call(core, "PATCH", "/api/me/private", json!({"private": private, "books": [mine]})).status, 200);
+    };
+    hide(&core, true);
+    let lists = |core: &Core| {
+        let list = json(&call(core, "GET", "/api/books?limit=500", Value::Null));
+        list["items"].as_array().unwrap().iter().any(|b| b["id"] == mine.as_str())
+    };
+    assert!(lists(&core), "unlocked");
+
     // The second server's books come in place of the first's, whose download can still be read.
     let there = sign_in(&core, &second, "Friend");
     assert_eq!(there["account"]["name"], "Friend");
     assert_eq!(there["others"][0]["name"], "Home");
     assert_eq!(there["downloaded"], 0, "the download is the other server's");
     assert_eq!(shelves(&core), Vec::<String>::new(), "shelves stay with their server");
+    assert!(!lists(&core), "private to the other account");
     shelf(&core, "friend");
     let theirs = find(&json(&call(&core, "GET", "/api/books?source=server&limit=500", Value::Null)));
     assert_ne!(mine, theirs);
@@ -900,6 +1001,10 @@ fn several_servers() {
     assert_eq!(back["others"][0]["pending"], 1);
     assert_eq!(back["downloaded"], 1);
     assert_eq!(shelves(&core), ["home"]);
+    assert!(!lists(&core), "locked again");
+    assert_eq!(call(&core, "PUT", "/api/me/private", pin).status, 200);
+    assert!(lists(&core));
+    hide(&core, false);
     assert_eq!(call(&core, "POST", "/api/local/server/switch", json!({"key": "nobody"})).status, 404);
     drop(core);
     let core = open();

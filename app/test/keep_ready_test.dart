@@ -258,6 +258,21 @@ void main() {
       expect(session.readySources, isEmpty);
     });
 
+    test('a series that is private stays kept, unnamed while locked', () async {
+      await session.setKeepsReady(saga, true);
+      session.private
+        ..on = true
+        ..notifyListeners();
+      expect(session.readySources, isEmpty);
+      // The server says the same of it as of one that has gone.
+      session.fake.gone = true;
+      await session.keepReady();
+      expect(session.keepsReady(saga), isTrue);
+      expect(session.readySources, isEmpty);
+      session.private.on = false;
+      expect(session.readySources.single.name, 'Saga');
+    });
+
     test('a list in its own order, a collection by series', () async {
       await session.setKeepsReady(
         const ReadySource(ReadyKind.list, 'l', 'Best of'),

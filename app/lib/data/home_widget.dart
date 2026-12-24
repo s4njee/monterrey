@@ -37,15 +37,18 @@ class HomeWidget {
         }
         unawaited(refresh());
       });
+      session.private.addListener(() => unawaited(placeChanged()));
     }
   }
 
-  /// Hands the widget the book as it is now, or nothing once signed out.
+  /// Hands the widget the book as it is now, or nothing once signed out. A
+  /// private book never shows there, unlocked or not: the home screen has no
+  /// lock of the app's (B14.10).
   Future<void> refresh() async {
     final session = _shown;
     final book = session?.continueReading.value;
     Map<String, Object?>? shown;
-    if (session != null && book != null) {
+    if (session != null && book != null && !session.private.isPrivate(book)) {
       final now = session.withLocalState(book);
       final cover = await session.cover(now);
       // Something else was opened, or signed out of, meanwhile.
