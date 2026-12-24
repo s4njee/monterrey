@@ -1,0 +1,3487 @@
+{
+ "GET /healthz": {
+  "status": 200,
+  "data": {
+   "plain": "ok"
+  }
+ },
+ "GET /api/info": {
+  "status": 200,
+  "data": {
+   "allowRegistration": false,
+   "apiVersion": 1,
+   "commit": "",
+   "service": "monterrey",
+   "singleSignOn": "",
+   "version": "dev"
+  }
+ },
+ "POST /api/auth/login": {
+  "status": 200,
+  "data": {
+   "user": {
+    "id": 1,
+    "username": "ada",
+    "isAdmin": true,
+    "disabled": false,
+    "createdAt": 1798077729,
+    "libraryIds": [],
+    "canDownload": true,
+    "canUpload": true,
+    "canEdit": true,
+    "maxAge": null,
+    "hideUnrated": true,
+    "twoFactor": false
+   },
+   "token": "3t8wyuPrB2zA04EBOfM60tuJolcXQdHR6HSJb3_Kbdg",
+   "device": {
+    "id": 22,
+    "kind": "device",
+    "name": "Test",
+    "platform": "linux",
+    "createdAt": 1798079207,
+    "lastUsedAt": 1798079207
+   }
+  }
+ },
+ "GET /api/me/settings": {
+  "status": 200,
+  "data": {
+   "settings": {
+    "pageTheme": "auto"
+   },
+   "version": 2,
+   "updatedAt": 1798078283718
+  }
+ },
+ "GET /api/me": {
+  "status": 200,
+  "data": {
+   "counts": {
+    "finished": 1,
+    "reading": 2,
+    "stopped": 0,
+    "want": 0
+   },
+   "readingSpeed": {
+    "measured": false,
+    "samples": 0,
+    "wordsPerMinute": 250
+   },
+   "user": {
+    "id": 1,
+    "username": "ada",
+    "isAdmin": true,
+    "disabled": false,
+    "createdAt": 1798077729,
+    "libraryIds": [],
+    "canDownload": true,
+    "canUpload": true,
+    "canEdit": true,
+    "maxAge": null,
+    "hideUnrated": true,
+    "twoFactor": false
+   }
+  }
+ },
+ "GET /api/me/kindle": {
+  "status": 200,
+  "data": {
+   "from": "",
+   "address": ""
+  }
+ },
+ "GET /api/dictionaries": {
+  "status": 200,
+  "data": {
+   "dictionaries": []
+  }
+ },
+ "GET /api/sync": {
+  "status": 200,
+  "data": {
+   "changes": [
+    {
+     "seq": 1,
+     "bookId": "52d8757186f356bc7d6b",
+     "kind": "reading",
+     "id": "48056b280401e3f5dd2b",
+     "updatedAt": 1798077959415,
+     "value": {
+      "deleted": false,
+      "startedAt": 1798077959415
+     }
+    },
+    {
+     "seq": 11,
+     "bookId": "fdace8afc69987dc837b",
+     "kind": "reading",
+     "id": "f176d5a07bce38aa25b5",
+     "updatedAt": 1798077973059,
+     "value": {
+      "deleted": false,
+      "startedAt": 1798077973059
+     }
+    },
+    {
+     "seq": 113,
+     "bookId": "fdace8afc69987dc837b",
+     "kind": "book",
+     "id": "",
+     "updatedAt": 1798078289419,
+     "value": {
+      "locator": {
+       "href": "Sample Series 002/pages/2.jpg",
+       "type": "image/jpeg",
+       "locations": {
+        "position": 2,
+        "progression": 0,
+        "totalProgression": 0.4
+       }
+      },
+      "totalProgression": 0.4,
+      "progressUpdatedAt": 1798078289419,
+      "receivedAt": 1798078290873,
+      "deviceId": 13,
+      "deviceName": "Chrome on Linux",
+      "status": "reading",
+      "statusUpdatedAt": 1798078288616,
+      "lastOpenedAt": 1798078288,
+      "openedUpdatedAt": 1798078288616
+     }
+    },
+    {
+     "seq": 117,
+     "bookId": "52d8757186f356bc7d6b",
+     "kind": "highlight",
+     "id": "h1",
+     "updatedAt": 1798078656769,
+     "value": {
+      "color": "sage",
+      "deleted": false,
+      "locator": {
+       "href": "OEBPS/one.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 1,
+        "progression": 0.1,
+        "totalProgression": 0.05
+       },
+       "text": {
+        "highlight": "nobody had corrected it since the harbour silted up"
+       }
+      },
+      "note": "Compare with the chart in chapter two, which was drawn later",
+      "tags": [
+       "harbour"
+      ]
+     }
+    },
+    {
+     "seq": 118,
+     "bookId": "52d8757186f356bc7d6b",
+     "kind": "mark",
+     "id": "m1",
+     "updatedAt": 1798078656769,
+     "value": {
+      "createdAt": 1798078656769,
+      "deleted": false,
+      "kind": "bookmark",
+      "locator": {
+       "href": "OEBPS/one.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 1,
+        "progression": 0.1,
+        "totalProgression": 0.05
+       },
+       "text": {
+        "highlight": "nobody had corrected it since the harbour silted up"
+       }
+      },
+      "note": ""
+     }
+    },
+    {
+     "seq": 119,
+     "bookId": "fdace8afc69987dc837b",
+     "kind": "mark",
+     "id": "m2",
+     "updatedAt": 1798078656769,
+     "value": {
+      "createdAt": 1798078656769,
+      "deleted": false,
+      "kind": "pageNote",
+      "locator": {
+       "href": "2",
+       "type": "image/png",
+       "locations": {
+        "position": 2
+       }
+      },
+      "note": "Look at the sky here",
+      "tags": [
+       "nature"
+      ]
+     }
+    },
+    {
+     "seq": 120,
+     "bookId": "52d8757186f356bc7d6b",
+     "kind": "book",
+     "id": "",
+     "updatedAt": 1798078656781,
+     "value": {
+      "locator": {
+       "href": "OEBPS/one.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "fragments": [],
+        "progression": 0,
+        "totalProgression": 0,
+        "position": 1
+       },
+       "text": {
+        "after": "apter1. The tide table hung by the door, and nobody had corr",
+        "before": "1 Tides",
+        "highlight": "The first note is at the foot of this ch"
+       }
+      },
+      "totalProgression": 0,
+      "progressUpdatedAt": 1798078291668,
+      "receivedAt": 1798078291872,
+      "deviceId": 13,
+      "deviceName": "Chrome on Linux",
+      "status": "reading",
+      "statusUpdatedAt": 1798078656781,
+      "lastOpenedAt": 1798078291,
+      "openedUpdatedAt": 1798078291709
+     }
+    },
+    {
+     "seq": 121,
+     "bookId": "64c1ee20093ea19ac5e7",
+     "kind": "reading",
+     "id": "723805451e49f5b46d99",
+     "updatedAt": 1798078656785,
+     "value": {
+      "deleted": false,
+      "startedAt": 1798077968989,
+      "finishedAt": 1798078656785
+     }
+    },
+    {
+     "seq": 122,
+     "bookId": "64c1ee20093ea19ac5e7",
+     "kind": "book",
+     "id": "",
+     "updatedAt": 1798078656785,
+     "value": {
+      "locator": {
+       "href": "publication.pdf",
+       "type": "application/pdf",
+       "locations": {
+        "position": 2,
+        "fragments": [
+         "page=2"
+        ],
+        "progression": 0,
+        "totalProgression": 0.16666666666666666
+       }
+      },
+      "totalProgression": 0.16666666666666666,
+      "progressUpdatedAt": 1798078285292,
+      "receivedAt": 1798078287927,
+      "deviceId": 13,
+      "deviceName": "Chrome on Linux",
+      "status": "finished",
+      "statusUpdatedAt": 1798078656785,
+      "lastOpenedAt": 1798078284,
+      "openedUpdatedAt": 1798078284568
+     }
+    },
+    {
+     "seq": 123,
+     "bookId": "64c1ee20093ea19ac5e7",
+     "kind": "review",
+     "id": "",
+     "updatedAt": 1798078656769,
+     "value": {
+      "deleted": false,
+      "rating": 4,
+      "text": "Clear and short."
+     }
+    },
+    {
+     "seq": 124,
+     "bookId": "64c1ee20093ea19ac5e7",
+     "kind": "reading",
+     "id": "r1",
+     "updatedAt": 1798078656769,
+     "value": {
+      "deleted": false,
+      "finishedAt": 1798078656769,
+      "startedAt": 1797078656769
+     }
+    },
+    {
+     "seq": 125,
+     "bookId": "52d8757186f356bc7d6b",
+     "kind": "word",
+     "id": "silt",
+     "updatedAt": 1798078663008,
+     "value": {
+      "box": 0,
+      "createdAt": 1798078663008,
+      "deleted": false,
+      "due": 0,
+      "language": "en",
+      "meaning": "Filled or blocked with silt",
+      "sentence": "nobody had corrected it since the harbour silted up",
+      "word": "silted"
+     }
+    }
+   ],
+   "hasMore": false,
+   "history": "7e4e68d4c85be8c71a93",
+   "nextCursor": 125
+  }
+ },
+ "GET /api/fonts": {
+  "status": 200,
+  "data": {
+   "fonts": []
+  }
+ },
+ "GET /api/books": {
+  "status": 200,
+  "data": {
+   "items": [
+    {
+     "id": "52d8757186f356bc7d6b",
+     "format": "epub",
+     "title": "Notes and Links",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 3,
+     "fingerprint": "5ae7d3292dbd5cd2f19ba9ce1b8e3c19",
+     "fileSize": 9496,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/52d8757186f356bc7d6b/cover?size=sm&v=tqj1nl",
+      "medium": "/api/books/52d8757186f356bc7d6b/cover?size=md&v=tqj1nl"
+     },
+     "state": {
+      "status": "reading",
+      "totalProgression": 0,
+      "lastOpenedAt": 1798078291,
+      "locator": {
+       "href": "OEBPS/one.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "fragments": [],
+        "progression": 0,
+        "totalProgression": 0,
+        "position": 1
+       },
+       "text": {
+        "after": "apter1. The tide table hung by the door, and nobody had corr",
+        "before": "1 Tides",
+        "highlight": "The first note is at the foot of this ch"
+       }
+      }
+     }
+    },
+    {
+     "id": "fdace8afc69987dc837b",
+     "format": "cbz",
+     "title": "Sample Series #2",
+     "authors": [],
+     "series": "Sample Series",
+     "seriesIndex": 2,
+     "seriesId": "72d17f9e554ab3e716df",
+     "year": 2026,
+     "pageCount": 5,
+     "fingerprint": "300a39dde7123ceb8c3ef78a8893fa4a",
+     "fileSize": 253693,
+     "readingDirection": "ltr",
+     "libraryId": 2,
+     "cover": {
+      "small": "/api/books/fdace8afc69987dc837b/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/fdace8afc69987dc837b/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "status": "reading",
+      "totalProgression": 0.4,
+      "lastOpenedAt": 1798078288,
+      "locator": {
+       "href": "Sample Series 002/pages/2.jpg",
+       "type": "image/jpeg",
+       "locations": {
+        "position": 2,
+        "progression": 0,
+        "totalProgression": 0.4
+       }
+      }
+     }
+    },
+    {
+     "id": "64c1ee20093ea19ac5e7",
+     "format": "pdf",
+     "title": "A Small Field Guide",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "year": 2019,
+     "pageCount": 12,
+     "fingerprint": "383b67942fcd6141e82513d9b8e4c4db",
+     "fileSize": 23785,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/64c1ee20093ea19ac5e7/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/64c1ee20093ea19ac5e7/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "status": "finished",
+      "totalProgression": 0.16666666666666666,
+      "lastOpenedAt": 1798078284,
+      "locator": {
+       "href": "publication.pdf",
+       "type": "application/pdf",
+       "locations": {
+        "position": 2,
+        "fragments": [
+         "page=2"
+        ],
+        "progression": 0,
+        "totalProgression": 0.16666666666666666
+       }
+      }
+     }
+    },
+    {
+     "id": "2cc61a3ec2fb9b0eb81f",
+     "format": "cbz",
+     "title": "Manga Fixture #1: Right to Left",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "series": "Manga Fixture",
+     "seriesIndex": 1,
+     "seriesId": "2b6ca8a004041c2c6f75",
+     "year": 2026,
+     "pageCount": 6,
+     "fingerprint": "241bc93154febb20e817b19329b2806a",
+     "fileSize": 97953,
+     "readingDirection": "rtl",
+     "libraryId": 2,
+     "cover": {
+      "small": "/api/books/2cc61a3ec2fb9b0eb81f/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/2cc61a3ec2fb9b0eb81f/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "c8e78aa720aa2895a6ad",
+     "format": "pdf",
+     "title": "Page Labels",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 12,
+     "fingerprint": "864bb70ef0fa767fd9a3262c5e6facb2",
+     "fileSize": 24536,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/c8e78aa720aa2895a6ad/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/c8e78aa720aa2895a6ad/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "fcc95cc244fce12fdad0",
+     "format": "cbz",
+     "title": "Sample Series #1: The First One",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "series": "Sample Series",
+     "seriesIndex": 1,
+     "seriesId": "72d17f9e554ab3e716df",
+     "year": 2026,
+     "pageCount": 8,
+     "fingerprint": "315a60a942cea8353262f8f4ab24fdc0",
+     "fileSize": 201882,
+     "readingDirection": "ltr",
+     "libraryId": 2,
+     "cover": {
+      "small": "/api/books/fcc95cc244fce12fdad0/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/fcc95cc244fce12fdad0/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "bb85e244a1220ea3c0c0",
+     "format": "pdf",
+     "title": "untitled",
+     "authors": [],
+     "pageCount": 3,
+     "fingerprint": "2493e20c661d230393d377c1ec28b9ac",
+     "fileSize": 5813,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/bb85e244a1220ea3c0c0/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/bb85e244a1220ea3c0c0/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "86142f5e034f7a93ccd6",
+     "format": "cbz",
+     "title": "wide-page",
+     "authors": [],
+     "pageCount": 3,
+     "fingerprint": "cd9e5b285577daedd244818c7a0be71d",
+     "fileSize": 582391,
+     "readingDirection": "ltr",
+     "libraryId": 2,
+     "cover": {
+      "small": "/api/books/86142f5e034f7a93ccd6/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/86142f5e034f7a93ccd6/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "43cfca8aaf42d6979614",
+     "format": "epub",
+     "title": "A Book With a Cover",
+     "subtitle": "A Generated Fixture",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 3,
+     "fingerprint": "1c6768a7c83e5872da30c412b161f249",
+     "fileSize": 9917,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/43cfca8aaf42d6979614/cover?size=sm&v=tqj1no",
+      "medium": "/api/books/43cfca8aaf42d6979614/cover?size=md&v=tqj1no"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "0b91c2353524bf6e8ec9",
+     "format": "epub",
+     "title": "A Fox in the Grass",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 9,
+     "fingerprint": "9b32d1ac7b726c779f19b0b7e7b7cebd",
+     "fileSize": 48062,
+     "readingDirection": "ltr",
+     "layout": "fixed",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/0b91c2353524bf6e8ec9/cover?size=sm&v=tqj1no",
+      "medium": "/api/books/0b91c2353524bf6e8ec9/cover?size=md&v=tqj1no"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "c2a9c6a9156b4d2da299",
+     "format": "epub",
+     "title": "Printed Pages",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 4,
+     "fingerprint": "895622276d90974146a80f4d72032031",
+     "fileSize": 4905,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": null,
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "2cbe71796fea2813bd35",
+     "format": "epub",
+     "title": "Sections in One File",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 2,
+     "fingerprint": "725209c0293cda854ba3625fafdf7170",
+     "fileSize": 2275,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": null,
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "d1a67a3bf93ee33aa072",
+     "format": "epub",
+     "title": "Textbook Features",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 4,
+     "fingerprint": "4b5e8788794a0ef7038ed456cd50c365",
+     "fileSize": 10891,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/d1a67a3bf93ee33aa072/cover?size=sm&v=tqj1no",
+      "medium": "/api/books/d1a67a3bf93ee33aa072/cover?size=md&v=tqj1no"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "7c851fa31a38e225c807",
+     "format": "epub",
+     "title": "كتاب تجريبي",
+     "subtitle": "A Generated Fixture",
+     "authors": [
+      "مؤلف تجريبي"
+     ],
+     "pageCount": 3,
+     "fingerprint": "cfdd80887549f06836a34f343f887aba",
+     "fileSize": 2688,
+     "readingDirection": "rtl",
+     "libraryId": 1,
+     "cover": null,
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "7805f6d8d58ccb90d286",
+     "format": "epub",
+     "title": "A Book Without a Cover",
+     "subtitle": "A Generated Fixture",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 3,
+     "fingerprint": "d73f3146f958bd5e1364e4ccacde5edc",
+     "fileSize": 2662,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": null,
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "abf9add46ce6f603e593",
+     "format": "epub",
+     "title": "An EPUB 2 Fixture",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "series": "Fixtures",
+     "seriesIndex": 2,
+     "seriesId": "b1de8f6ee8a8713ca779",
+     "year": 1899,
+     "pageCount": 3,
+     "fingerprint": "08498f8ac0f2c044a07504d6225c3f2a",
+     "fileSize": 2748,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": null,
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "fe32f48c6e9d8786628e",
+     "format": "epub",
+     "title": "Manga Fixture: Fixed Layout",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 9,
+     "fingerprint": "a34edbae518cac8fa2a5b045cbb73962",
+     "fileSize": 57665,
+     "readingDirection": "rtl",
+     "layout": "fixed",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/fe32f48c6e9d8786628e/cover?size=sm&v=tqj1nl",
+      "medium": "/api/books/fe32f48c6e9d8786628e/cover?size=md&v=tqj1nl"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    }
+   ],
+   "nextCursor": "",
+   "total": 17
+  }
+ },
+ "GET /api/me/private": {
+  "status": 200,
+  "data": {
+   "on": false,
+   "unlocked": false
+  }
+ },
+ "GET /api/libraries": {
+  "status": 200,
+  "data": [
+   {
+    "id": 1,
+    "name": "Books",
+    "books": 13,
+    "kind": "books",
+    "onHome": true,
+    "cover": null
+   },
+   {
+    "id": 2,
+    "name": "Comics",
+    "books": 4,
+    "kind": "books",
+    "onHome": true,
+    "cover": null
+   }
+  ]
+ },
+ "GET /api/home": {
+  "status": 200,
+  "data": {
+   "continueReading": {
+    "book": {
+     "id": "52d8757186f356bc7d6b",
+     "format": "epub",
+     "title": "Notes and Links",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 3,
+     "fingerprint": "5ae7d3292dbd5cd2f19ba9ce1b8e3c19",
+     "fileSize": 9496,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/52d8757186f356bc7d6b/cover?size=sm&v=tqj1nl",
+      "medium": "/api/books/52d8757186f356bc7d6b/cover?size=md&v=tqj1nl"
+     },
+     "state": {
+      "status": "reading",
+      "totalProgression": 0,
+      "lastOpenedAt": 1798078291,
+      "locator": {
+       "href": "OEBPS/one.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "fragments": [],
+        "progression": 0,
+        "totalProgression": 0,
+        "position": 1
+       },
+       "text": {
+        "after": "apter1. The tide table hung by the door, and nobody had corr",
+        "before": "1 Tides",
+        "highlight": "The first note is at the foot of this ch"
+       }
+      }
+     }
+    },
+    "chapter": "1 Tides",
+    "minutesLeftInChapter": 6
+   },
+   "counts": {
+    "finished": 1,
+    "reading": 2,
+    "stopped": 0,
+    "want": 0
+   },
+   "shelf": [
+    {
+     "id": "52d8757186f356bc7d6b",
+     "format": "epub",
+     "title": "Notes and Links",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 3,
+     "fingerprint": "5ae7d3292dbd5cd2f19ba9ce1b8e3c19",
+     "fileSize": 9496,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/52d8757186f356bc7d6b/cover?size=sm&v=tqj1nl",
+      "medium": "/api/books/52d8757186f356bc7d6b/cover?size=md&v=tqj1nl"
+     },
+     "state": {
+      "status": "reading",
+      "totalProgression": 0,
+      "lastOpenedAt": 1798078291,
+      "locator": {
+       "href": "OEBPS/one.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "fragments": [],
+        "progression": 0,
+        "totalProgression": 0,
+        "position": 1
+       },
+       "text": {
+        "after": "apter1. The tide table hung by the door, and nobody had corr",
+        "before": "1 Tides",
+        "highlight": "The first note is at the foot of this ch"
+       }
+      }
+     }
+    },
+    {
+     "id": "fdace8afc69987dc837b",
+     "format": "cbz",
+     "title": "Sample Series #2",
+     "authors": [],
+     "series": "Sample Series",
+     "seriesIndex": 2,
+     "seriesId": "72d17f9e554ab3e716df",
+     "year": 2026,
+     "pageCount": 5,
+     "fingerprint": "300a39dde7123ceb8c3ef78a8893fa4a",
+     "fileSize": 253693,
+     "readingDirection": "ltr",
+     "libraryId": 2,
+     "cover": {
+      "small": "/api/books/fdace8afc69987dc837b/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/fdace8afc69987dc837b/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "status": "reading",
+      "totalProgression": 0.4,
+      "lastOpenedAt": 1798078288,
+      "locator": {
+       "href": "Sample Series 002/pages/2.jpg",
+       "type": "image/jpeg",
+       "locations": {
+        "position": 2,
+        "progression": 0,
+        "totalProgression": 0.4
+       }
+      }
+     }
+    },
+    {
+     "id": "64c1ee20093ea19ac5e7",
+     "format": "pdf",
+     "title": "A Small Field Guide",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "year": 2019,
+     "pageCount": 12,
+     "fingerprint": "383b67942fcd6141e82513d9b8e4c4db",
+     "fileSize": 23785,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/64c1ee20093ea19ac5e7/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/64c1ee20093ea19ac5e7/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "status": "finished",
+      "totalProgression": 0.16666666666666666,
+      "lastOpenedAt": 1798078284,
+      "locator": {
+       "href": "publication.pdf",
+       "type": "application/pdf",
+       "locations": {
+        "position": 2,
+        "fragments": [
+         "page=2"
+        ],
+        "progression": 0,
+        "totalProgression": 0.16666666666666666
+       }
+      }
+     }
+    },
+    {
+     "id": "2cc61a3ec2fb9b0eb81f",
+     "format": "cbz",
+     "title": "Manga Fixture #1: Right to Left",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "series": "Manga Fixture",
+     "seriesIndex": 1,
+     "seriesId": "2b6ca8a004041c2c6f75",
+     "year": 2026,
+     "pageCount": 6,
+     "fingerprint": "241bc93154febb20e817b19329b2806a",
+     "fileSize": 97953,
+     "readingDirection": "rtl",
+     "libraryId": 2,
+     "cover": {
+      "small": "/api/books/2cc61a3ec2fb9b0eb81f/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/2cc61a3ec2fb9b0eb81f/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "c8e78aa720aa2895a6ad",
+     "format": "pdf",
+     "title": "Page Labels",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 12,
+     "fingerprint": "864bb70ef0fa767fd9a3262c5e6facb2",
+     "fileSize": 24536,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/c8e78aa720aa2895a6ad/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/c8e78aa720aa2895a6ad/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "fcc95cc244fce12fdad0",
+     "format": "cbz",
+     "title": "Sample Series #1: The First One",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "series": "Sample Series",
+     "seriesIndex": 1,
+     "seriesId": "72d17f9e554ab3e716df",
+     "year": 2026,
+     "pageCount": 8,
+     "fingerprint": "315a60a942cea8353262f8f4ab24fdc0",
+     "fileSize": 201882,
+     "readingDirection": "ltr",
+     "libraryId": 2,
+     "cover": {
+      "small": "/api/books/fcc95cc244fce12fdad0/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/fcc95cc244fce12fdad0/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "bb85e244a1220ea3c0c0",
+     "format": "pdf",
+     "title": "untitled",
+     "authors": [],
+     "pageCount": 3,
+     "fingerprint": "2493e20c661d230393d377c1ec28b9ac",
+     "fileSize": 5813,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/bb85e244a1220ea3c0c0/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/bb85e244a1220ea3c0c0/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "86142f5e034f7a93ccd6",
+     "format": "cbz",
+     "title": "wide-page",
+     "authors": [],
+     "pageCount": 3,
+     "fingerprint": "cd9e5b285577daedd244818c7a0be71d",
+     "fileSize": 582391,
+     "readingDirection": "ltr",
+     "libraryId": 2,
+     "cover": {
+      "small": "/api/books/86142f5e034f7a93ccd6/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/86142f5e034f7a93ccd6/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "43cfca8aaf42d6979614",
+     "format": "epub",
+     "title": "A Book With a Cover",
+     "subtitle": "A Generated Fixture",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 3,
+     "fingerprint": "1c6768a7c83e5872da30c412b161f249",
+     "fileSize": 9917,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/43cfca8aaf42d6979614/cover?size=sm&v=tqj1no",
+      "medium": "/api/books/43cfca8aaf42d6979614/cover?size=md&v=tqj1no"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "0b91c2353524bf6e8ec9",
+     "format": "epub",
+     "title": "A Fox in the Grass",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 9,
+     "fingerprint": "9b32d1ac7b726c779f19b0b7e7b7cebd",
+     "fileSize": 48062,
+     "readingDirection": "ltr",
+     "layout": "fixed",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/0b91c2353524bf6e8ec9/cover?size=sm&v=tqj1no",
+      "medium": "/api/books/0b91c2353524bf6e8ec9/cover?size=md&v=tqj1no"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "c2a9c6a9156b4d2da299",
+     "format": "epub",
+     "title": "Printed Pages",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 4,
+     "fingerprint": "895622276d90974146a80f4d72032031",
+     "fileSize": 4905,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": null,
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "2cbe71796fea2813bd35",
+     "format": "epub",
+     "title": "Sections in One File",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 2,
+     "fingerprint": "725209c0293cda854ba3625fafdf7170",
+     "fileSize": 2275,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": null,
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "d1a67a3bf93ee33aa072",
+     "format": "epub",
+     "title": "Textbook Features",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 4,
+     "fingerprint": "4b5e8788794a0ef7038ed456cd50c365",
+     "fileSize": 10891,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/d1a67a3bf93ee33aa072/cover?size=sm&v=tqj1no",
+      "medium": "/api/books/d1a67a3bf93ee33aa072/cover?size=md&v=tqj1no"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "7c851fa31a38e225c807",
+     "format": "epub",
+     "title": "كتاب تجريبي",
+     "subtitle": "A Generated Fixture",
+     "authors": [
+      "مؤلف تجريبي"
+     ],
+     "pageCount": 3,
+     "fingerprint": "cfdd80887549f06836a34f343f887aba",
+     "fileSize": 2688,
+     "readingDirection": "rtl",
+     "libraryId": 1,
+     "cover": null,
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "7805f6d8d58ccb90d286",
+     "format": "epub",
+     "title": "A Book Without a Cover",
+     "subtitle": "A Generated Fixture",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 3,
+     "fingerprint": "d73f3146f958bd5e1364e4ccacde5edc",
+     "fileSize": 2662,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": null,
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "abf9add46ce6f603e593",
+     "format": "epub",
+     "title": "An EPUB 2 Fixture",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "series": "Fixtures",
+     "seriesIndex": 2,
+     "seriesId": "b1de8f6ee8a8713ca779",
+     "year": 1899,
+     "pageCount": 3,
+     "fingerprint": "08498f8ac0f2c044a07504d6225c3f2a",
+     "fileSize": 2748,
+     "readingDirection": "ltr",
+     "libraryId": 1,
+     "cover": null,
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "fe32f48c6e9d8786628e",
+     "format": "epub",
+     "title": "Manga Fixture: Fixed Layout",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "pageCount": 9,
+     "fingerprint": "a34edbae518cac8fa2a5b045cbb73962",
+     "fileSize": 57665,
+     "readingDirection": "rtl",
+     "layout": "fixed",
+     "libraryId": 1,
+     "cover": {
+      "small": "/api/books/fe32f48c6e9d8786628e/cover?size=sm&v=tqj1nl",
+      "medium": "/api/books/fe32f48c6e9d8786628e/cover?size=md&v=tqj1nl"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    }
+   ],
+   "total": 17
+  }
+ },
+ "GET /api/home/shelves": {
+  "status": 200,
+  "data": {
+   "shelves": [
+    {
+     "id": "continue",
+     "name": "Continue reading",
+     "query": "status=reading",
+     "books": [
+      {
+       "id": "52d8757186f356bc7d6b",
+       "format": "epub",
+       "title": "Notes and Links",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "pageCount": 3,
+       "fingerprint": "5ae7d3292dbd5cd2f19ba9ce1b8e3c19",
+       "fileSize": 9496,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": {
+        "small": "/api/books/52d8757186f356bc7d6b/cover?size=sm&v=tqj1nl",
+        "medium": "/api/books/52d8757186f356bc7d6b/cover?size=md&v=tqj1nl"
+       },
+       "state": {
+        "status": "reading",
+        "totalProgression": 0,
+        "lastOpenedAt": 1798078291,
+        "locator": {
+         "href": "OEBPS/one.xhtml",
+         "type": "application/xhtml+xml",
+         "locations": {
+          "fragments": [],
+          "progression": 0,
+          "totalProgression": 0,
+          "position": 1
+         },
+         "text": {
+          "after": "apter1. The tide table hung by the door, and nobody had corr",
+          "before": "1 Tides",
+          "highlight": "The first note is at the foot of this ch"
+         }
+        }
+       }
+      },
+      {
+       "id": "fdace8afc69987dc837b",
+       "format": "cbz",
+       "title": "Sample Series #2",
+       "authors": [],
+       "series": "Sample Series",
+       "seriesIndex": 2,
+       "seriesId": "72d17f9e554ab3e716df",
+       "year": 2026,
+       "pageCount": 5,
+       "fingerprint": "300a39dde7123ceb8c3ef78a8893fa4a",
+       "fileSize": 253693,
+       "readingDirection": "ltr",
+       "libraryId": 2,
+       "cover": {
+        "small": "/api/books/fdace8afc69987dc837b/cover?size=sm&v=tqj1nr",
+        "medium": "/api/books/fdace8afc69987dc837b/cover?size=md&v=tqj1nr"
+       },
+       "state": {
+        "status": "reading",
+        "totalProgression": 0.4,
+        "lastOpenedAt": 1798078288,
+        "locator": {
+         "href": "Sample Series 002/pages/2.jpg",
+         "type": "image/jpeg",
+         "locations": {
+          "position": 2,
+          "progression": 0,
+          "totalProgression": 0.4
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "ondeck",
+     "name": "On deck",
+     "query": ""
+    },
+    {
+     "id": "added",
+     "name": "Recently added",
+     "query": "sort=added",
+     "books": [
+      {
+       "id": "2cc61a3ec2fb9b0eb81f",
+       "format": "cbz",
+       "title": "Manga Fixture #1: Right to Left",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "series": "Manga Fixture",
+       "seriesIndex": 1,
+       "seriesId": "2b6ca8a004041c2c6f75",
+       "year": 2026,
+       "pageCount": 6,
+       "fingerprint": "241bc93154febb20e817b19329b2806a",
+       "fileSize": 97953,
+       "readingDirection": "rtl",
+       "libraryId": 2,
+       "cover": {
+        "small": "/api/books/2cc61a3ec2fb9b0eb81f/cover?size=sm&v=tqj1nr",
+        "medium": "/api/books/2cc61a3ec2fb9b0eb81f/cover?size=md&v=tqj1nr"
+       },
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "c8e78aa720aa2895a6ad",
+       "format": "pdf",
+       "title": "Page Labels",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "pageCount": 12,
+       "fingerprint": "864bb70ef0fa767fd9a3262c5e6facb2",
+       "fileSize": 24536,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": {
+        "small": "/api/books/c8e78aa720aa2895a6ad/cover?size=sm&v=tqj1nr",
+        "medium": "/api/books/c8e78aa720aa2895a6ad/cover?size=md&v=tqj1nr"
+       },
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "fcc95cc244fce12fdad0",
+       "format": "cbz",
+       "title": "Sample Series #1: The First One",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "series": "Sample Series",
+       "seriesIndex": 1,
+       "seriesId": "72d17f9e554ab3e716df",
+       "year": 2026,
+       "pageCount": 8,
+       "fingerprint": "315a60a942cea8353262f8f4ab24fdc0",
+       "fileSize": 201882,
+       "readingDirection": "ltr",
+       "libraryId": 2,
+       "cover": {
+        "small": "/api/books/fcc95cc244fce12fdad0/cover?size=sm&v=tqj1nr",
+        "medium": "/api/books/fcc95cc244fce12fdad0/cover?size=md&v=tqj1nr"
+       },
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "fdace8afc69987dc837b",
+       "format": "cbz",
+       "title": "Sample Series #2",
+       "authors": [],
+       "series": "Sample Series",
+       "seriesIndex": 2,
+       "seriesId": "72d17f9e554ab3e716df",
+       "year": 2026,
+       "pageCount": 5,
+       "fingerprint": "300a39dde7123ceb8c3ef78a8893fa4a",
+       "fileSize": 253693,
+       "readingDirection": "ltr",
+       "libraryId": 2,
+       "cover": {
+        "small": "/api/books/fdace8afc69987dc837b/cover?size=sm&v=tqj1nr",
+        "medium": "/api/books/fdace8afc69987dc837b/cover?size=md&v=tqj1nr"
+       },
+       "state": {
+        "status": "reading",
+        "totalProgression": 0.4,
+        "lastOpenedAt": 1798078288,
+        "locator": {
+         "href": "Sample Series 002/pages/2.jpg",
+         "type": "image/jpeg",
+         "locations": {
+          "position": 2,
+          "progression": 0,
+          "totalProgression": 0.4
+         }
+        }
+       }
+      },
+      {
+       "id": "64c1ee20093ea19ac5e7",
+       "format": "pdf",
+       "title": "A Small Field Guide",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "year": 2019,
+       "pageCount": 12,
+       "fingerprint": "383b67942fcd6141e82513d9b8e4c4db",
+       "fileSize": 23785,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": {
+        "small": "/api/books/64c1ee20093ea19ac5e7/cover?size=sm&v=tqj1nr",
+        "medium": "/api/books/64c1ee20093ea19ac5e7/cover?size=md&v=tqj1nr"
+       },
+       "state": {
+        "status": "finished",
+        "totalProgression": 0.16666666666666666,
+        "lastOpenedAt": 1798078284,
+        "locator": {
+         "href": "publication.pdf",
+         "type": "application/pdf",
+         "locations": {
+          "position": 2,
+          "fragments": [
+           "page=2"
+          ],
+          "progression": 0,
+          "totalProgression": 0.16666666666666666
+         }
+        }
+       }
+      },
+      {
+       "id": "bb85e244a1220ea3c0c0",
+       "format": "pdf",
+       "title": "untitled",
+       "authors": [],
+       "pageCount": 3,
+       "fingerprint": "2493e20c661d230393d377c1ec28b9ac",
+       "fileSize": 5813,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": {
+        "small": "/api/books/bb85e244a1220ea3c0c0/cover?size=sm&v=tqj1nr",
+        "medium": "/api/books/bb85e244a1220ea3c0c0/cover?size=md&v=tqj1nr"
+       },
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "86142f5e034f7a93ccd6",
+       "format": "cbz",
+       "title": "wide-page",
+       "authors": [],
+       "pageCount": 3,
+       "fingerprint": "cd9e5b285577daedd244818c7a0be71d",
+       "fileSize": 582391,
+       "readingDirection": "ltr",
+       "libraryId": 2,
+       "cover": {
+        "small": "/api/books/86142f5e034f7a93ccd6/cover?size=sm&v=tqj1nr",
+        "medium": "/api/books/86142f5e034f7a93ccd6/cover?size=md&v=tqj1nr"
+       },
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "43cfca8aaf42d6979614",
+       "format": "epub",
+       "title": "A Book With a Cover",
+       "subtitle": "A Generated Fixture",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "pageCount": 3,
+       "fingerprint": "1c6768a7c83e5872da30c412b161f249",
+       "fileSize": 9917,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": {
+        "small": "/api/books/43cfca8aaf42d6979614/cover?size=sm&v=tqj1no",
+        "medium": "/api/books/43cfca8aaf42d6979614/cover?size=md&v=tqj1no"
+       },
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "0b91c2353524bf6e8ec9",
+       "format": "epub",
+       "title": "A Fox in the Grass",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "pageCount": 9,
+       "fingerprint": "9b32d1ac7b726c779f19b0b7e7b7cebd",
+       "fileSize": 48062,
+       "readingDirection": "ltr",
+       "layout": "fixed",
+       "libraryId": 1,
+       "cover": {
+        "small": "/api/books/0b91c2353524bf6e8ec9/cover?size=sm&v=tqj1no",
+        "medium": "/api/books/0b91c2353524bf6e8ec9/cover?size=md&v=tqj1no"
+       },
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "c2a9c6a9156b4d2da299",
+       "format": "epub",
+       "title": "Printed Pages",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "pageCount": 4,
+       "fingerprint": "895622276d90974146a80f4d72032031",
+       "fileSize": 4905,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": null,
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "2cbe71796fea2813bd35",
+       "format": "epub",
+       "title": "Sections in One File",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "pageCount": 2,
+       "fingerprint": "725209c0293cda854ba3625fafdf7170",
+       "fileSize": 2275,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": null,
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "d1a67a3bf93ee33aa072",
+       "format": "epub",
+       "title": "Textbook Features",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "pageCount": 4,
+       "fingerprint": "4b5e8788794a0ef7038ed456cd50c365",
+       "fileSize": 10891,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": {
+        "small": "/api/books/d1a67a3bf93ee33aa072/cover?size=sm&v=tqj1no",
+        "medium": "/api/books/d1a67a3bf93ee33aa072/cover?size=md&v=tqj1no"
+       },
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "7c851fa31a38e225c807",
+       "format": "epub",
+       "title": "كتاب تجريبي",
+       "subtitle": "A Generated Fixture",
+       "authors": [
+        "مؤلف تجريبي"
+       ],
+       "pageCount": 3,
+       "fingerprint": "cfdd80887549f06836a34f343f887aba",
+       "fileSize": 2688,
+       "readingDirection": "rtl",
+       "libraryId": 1,
+       "cover": null,
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "7805f6d8d58ccb90d286",
+       "format": "epub",
+       "title": "A Book Without a Cover",
+       "subtitle": "A Generated Fixture",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "pageCount": 3,
+       "fingerprint": "d73f3146f958bd5e1364e4ccacde5edc",
+       "fileSize": 2662,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": null,
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "abf9add46ce6f603e593",
+       "format": "epub",
+       "title": "An EPUB 2 Fixture",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "series": "Fixtures",
+       "seriesIndex": 2,
+       "seriesId": "b1de8f6ee8a8713ca779",
+       "year": 1899,
+       "pageCount": 3,
+       "fingerprint": "08498f8ac0f2c044a07504d6225c3f2a",
+       "fileSize": 2748,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": null,
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "fe32f48c6e9d8786628e",
+       "format": "epub",
+       "title": "Manga Fixture: Fixed Layout",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "pageCount": 9,
+       "fingerprint": "a34edbae518cac8fa2a5b045cbb73962",
+       "fileSize": 57665,
+       "readingDirection": "rtl",
+       "layout": "fixed",
+       "libraryId": 1,
+       "cover": {
+        "small": "/api/books/fe32f48c6e9d8786628e/cover?size=sm&v=tqj1nl",
+        "medium": "/api/books/fe32f48c6e9d8786628e/cover?size=md&v=tqj1nl"
+       },
+       "state": {
+        "totalProgression": 0
+       }
+      },
+      {
+       "id": "52d8757186f356bc7d6b",
+       "format": "epub",
+       "title": "Notes and Links",
+       "authors": [
+        "Ada Fixture"
+       ],
+       "pageCount": 3,
+       "fingerprint": "5ae7d3292dbd5cd2f19ba9ce1b8e3c19",
+       "fileSize": 9496,
+       "readingDirection": "ltr",
+       "libraryId": 1,
+       "cover": {
+        "small": "/api/books/52d8757186f356bc7d6b/cover?size=sm&v=tqj1nl",
+        "medium": "/api/books/52d8757186f356bc7d6b/cover?size=md&v=tqj1nl"
+       },
+       "state": {
+        "status": "reading",
+        "totalProgression": 0,
+        "lastOpenedAt": 1798078291,
+        "locator": {
+         "href": "OEBPS/one.xhtml",
+         "type": "application/xhtml+xml",
+         "locations": {
+          "fragments": [],
+          "progression": 0,
+          "totalProgression": 0,
+          "position": 1
+         },
+         "text": {
+          "after": "apter1. The tide table hung by the door, and nobody had corr",
+          "before": "1 Tides",
+          "highlight": "The first note is at the foot of this ch"
+         }
+        }
+       }
+      }
+     ]
+    },
+    {
+     "id": "updated",
+     "name": "Recently updated series",
+     "query": "sort=added&view=series",
+     "series": [
+      {
+       "id": "2b6ca8a004041c2c6f75",
+       "name": "Manga Fixture",
+       "libraryId": 2,
+       "library": "Comics",
+       "kind": "books",
+       "books": 1,
+       "finished": 0,
+       "started": 0,
+       "progression": 0,
+       "firstYear": 2026,
+       "lastYear": 2026,
+       "updatedAt": 1798077735,
+       "readingDirection": "rtl",
+       "cover": {
+        "small": "/api/books/2cc61a3ec2fb9b0eb81f/cover?size=sm&v=tqj1nr",
+        "medium": "/api/books/2cc61a3ec2fb9b0eb81f/cover?size=md&v=tqj1nr"
+       }
+      },
+      {
+       "id": "72d17f9e554ab3e716df",
+       "name": "Sample Series",
+       "libraryId": 2,
+       "library": "Comics",
+       "kind": "books",
+       "books": 2,
+       "finished": 0,
+       "started": 1,
+       "progression": 0.2,
+       "firstYear": 2026,
+       "lastYear": 2026,
+       "updatedAt": 1798077735,
+       "lastOpenedAt": 1798078288,
+       "readingDirection": "ltr",
+       "cover": {
+        "small": "/api/books/fcc95cc244fce12fdad0/cover?size=sm&v=tqj1nr",
+        "medium": "/api/books/fcc95cc244fce12fdad0/cover?size=md&v=tqj1nr"
+       }
+      },
+      {
+       "id": "b1de8f6ee8a8713ca779",
+       "name": "Fixtures",
+       "libraryId": 1,
+       "library": "Books",
+       "kind": "books",
+       "books": 1,
+       "finished": 0,
+       "started": 0,
+       "progression": 0,
+       "firstYear": 1899,
+       "lastYear": 1899,
+       "updatedAt": 1798077729,
+       "readingDirection": "ltr",
+       "cover": null
+      }
+     ]
+    },
+    {
+     "id": "want",
+     "name": "Want to read",
+     "query": "status=want"
+    }
+   ]
+  }
+ },
+ "GET /api/books/52d8757186f356bc7d6b": {
+  "status": 200,
+  "data": {
+   "id": "52d8757186f356bc7d6b",
+   "format": "epub",
+   "title": "Notes and Links",
+   "authors": [
+    "Ada Fixture"
+   ],
+   "pageCount": 3,
+   "fingerprint": "5ae7d3292dbd5cd2f19ba9ce1b8e3c19",
+   "fileSize": 9496,
+   "readingDirection": "ltr",
+   "libraryId": 1,
+   "cover": {
+    "small": "/api/books/52d8757186f356bc7d6b/cover?size=sm&v=tqj1nl",
+    "medium": "/api/books/52d8757186f356bc7d6b/cover?size=md&v=tqj1nl"
+   },
+   "state": {
+    "status": "reading",
+    "totalProgression": 0,
+    "lastOpenedAt": 1798078291,
+    "locator": {
+     "href": "OEBPS/one.xhtml",
+     "type": "application/xhtml+xml",
+     "locations": {
+      "fragments": [],
+      "progression": 0,
+      "totalProgression": 0,
+      "position": 1
+     },
+     "text": {
+      "after": "apter1. The tide table hung by the door, and nobody had corr",
+      "before": "1 Tides",
+      "highlight": "The first note is at the foot of this ch"
+     }
+    }
+   },
+   "language": "en",
+   "identifiers": [
+    "urn:uuid:5d7c2f0e-9a51-4b1e-8f6a-0c0ffee70003"
+   ],
+   "wordCount": 3655,
+   "contents": [
+    {
+     "title": "1 Tides",
+     "href": "OEBPS/one.xhtml",
+     "level": 0,
+     "startPosition": 1,
+     "pages": 1,
+     "state": "current"
+    },
+    {
+     "title": "2 Lamps",
+     "href": "OEBPS/two.xhtml",
+     "level": 0,
+     "startPosition": 2,
+     "pages": 1,
+     "state": "unread"
+    },
+    {
+     "title": "Notes",
+     "href": "OEBPS/notes.xhtml",
+     "level": 0,
+     "startPosition": 3,
+     "pages": 1,
+     "state": "unread"
+    }
+   ],
+   "minutesLeft": 15,
+   "wordsPerMinute": 250,
+   "highlights": 1,
+   "file": {
+    "name": "notes-and-links.epub",
+    "size": 9496,
+    "library": "Books"
+   },
+   "links": {
+    "file": "/api/books/52d8757186f356bc7d6b/file",
+    "manifest": "/api/books/52d8757186f356bc7d6b/pub/manifest.json"
+   }
+  }
+ },
+ "GET /api/books/52d8757186f356bc7d6b/koreader": {
+  "status": 200,
+  "data": {
+   "place": null
+  }
+ },
+ "GET /api/books/fdace8afc69987dc837b": {
+  "status": 200,
+  "data": {
+   "id": "fdace8afc69987dc837b",
+   "format": "cbz",
+   "title": "Sample Series #2",
+   "authors": [],
+   "series": "Sample Series",
+   "seriesIndex": 2,
+   "seriesId": "72d17f9e554ab3e716df",
+   "year": 2026,
+   "pageCount": 5,
+   "fingerprint": "300a39dde7123ceb8c3ef78a8893fa4a",
+   "fileSize": 253693,
+   "readingDirection": "ltr",
+   "libraryId": 2,
+   "cover": {
+    "small": "/api/books/fdace8afc69987dc837b/cover?size=sm&v=tqj1nr",
+    "medium": "/api/books/fdace8afc69987dc837b/cover?size=md&v=tqj1nr"
+   },
+   "state": {
+    "status": "reading",
+    "totalProgression": 0.4,
+    "lastOpenedAt": 1798078288,
+    "locator": {
+     "href": "Sample Series 002/pages/2.jpg",
+     "type": "image/jpeg",
+     "locations": {
+      "position": 2,
+      "progression": 0,
+      "totalProgression": 0.4
+     }
+    }
+   },
+   "identifiers": [],
+   "wordCount": 0,
+   "contents": [],
+   "minutesLeft": 0,
+   "wordsPerMinute": 250,
+   "highlights": 0,
+   "file": {
+    "name": "Sample Series 002.cbz",
+    "size": 253693,
+    "library": "Comics"
+   },
+   "links": {
+    "file": "/api/books/fdace8afc69987dc837b/file",
+    "pages": "/api/books/fdace8afc69987dc837b/pages"
+   }
+  }
+ },
+ "GET /api/books/fdace8afc69987dc837b/koreader": {
+  "status": 200,
+  "data": {
+   "place": null
+  }
+ },
+ "GET /api/me/tracker": {
+  "status": 200,
+  "data": {
+   "connectPage": "",
+   "name": "",
+   "expiresAt": 0,
+   "refused": false,
+   "series": []
+  }
+ },
+ "GET /api/series/72d17f9e554ab3e716df": {
+  "status": 200,
+  "data": {
+   "id": "72d17f9e554ab3e716df",
+   "name": "Sample Series",
+   "libraryId": 2,
+   "library": "Comics",
+   "kind": "books",
+   "books": 2,
+   "finished": 0,
+   "started": 1,
+   "progression": 0.2,
+   "firstYear": 2026,
+   "lastYear": 2026,
+   "updatedAt": 1798077735,
+   "lastOpenedAt": 1798078288,
+   "readingDirection": "ltr",
+   "cover": {
+    "small": "/api/books/fcc95cc244fce12fdad0/cover?size=sm&v=tqj1nr",
+    "medium": "/api/books/fcc95cc244fce12fdad0/cover?size=md&v=tqj1nr"
+   },
+   "description": "A generated comic used to test the CBZ pipeline.",
+   "continue": {
+    "id": "fdace8afc69987dc837b",
+    "format": "cbz",
+    "title": "Sample Series #2",
+    "authors": [],
+    "series": "Sample Series",
+    "seriesIndex": 2,
+    "seriesId": "72d17f9e554ab3e716df",
+    "year": 2026,
+    "pageCount": 5,
+    "fingerprint": "300a39dde7123ceb8c3ef78a8893fa4a",
+    "fileSize": 253693,
+    "readingDirection": "ltr",
+    "libraryId": 2,
+    "cover": {
+     "small": "/api/books/fdace8afc69987dc837b/cover?size=sm&v=tqj1nr",
+     "medium": "/api/books/fdace8afc69987dc837b/cover?size=md&v=tqj1nr"
+    },
+    "state": {
+     "status": "reading",
+     "totalProgression": 0.4,
+     "lastOpenedAt": 1798078288,
+     "locator": {
+      "href": "Sample Series 002/pages/2.jpg",
+      "type": "image/jpeg",
+      "locations": {
+       "position": 2,
+       "progression": 0,
+       "totalProgression": 0.4
+      }
+     }
+    }
+   },
+   "items": [
+    {
+     "id": "fcc95cc244fce12fdad0",
+     "format": "cbz",
+     "title": "Sample Series #1: The First One",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "series": "Sample Series",
+     "seriesIndex": 1,
+     "seriesId": "72d17f9e554ab3e716df",
+     "year": 2026,
+     "pageCount": 8,
+     "fingerprint": "315a60a942cea8353262f8f4ab24fdc0",
+     "fileSize": 201882,
+     "readingDirection": "ltr",
+     "libraryId": 2,
+     "cover": {
+      "small": "/api/books/fcc95cc244fce12fdad0/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/fcc95cc244fce12fdad0/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "totalProgression": 0
+     }
+    },
+    {
+     "id": "fdace8afc69987dc837b",
+     "format": "cbz",
+     "title": "Sample Series #2",
+     "authors": [],
+     "series": "Sample Series",
+     "seriesIndex": 2,
+     "seriesId": "72d17f9e554ab3e716df",
+     "year": 2026,
+     "pageCount": 5,
+     "fingerprint": "300a39dde7123ceb8c3ef78a8893fa4a",
+     "fileSize": 253693,
+     "readingDirection": "ltr",
+     "libraryId": 2,
+     "cover": {
+      "small": "/api/books/fdace8afc69987dc837b/cover?size=sm&v=tqj1nr",
+      "medium": "/api/books/fdace8afc69987dc837b/cover?size=md&v=tqj1nr"
+     },
+     "state": {
+      "status": "reading",
+      "totalProgression": 0.4,
+      "lastOpenedAt": 1798078288,
+      "locator": {
+       "href": "Sample Series 002/pages/2.jpg",
+       "type": "image/jpeg",
+       "locations": {
+        "position": 2,
+        "progression": 0,
+        "totalProgression": 0.4
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ "GET /api/browse/author": {
+  "status": 200,
+  "data": {
+   "items": [
+    {
+     "name": "Ada Fixture",
+     "books": 13
+    },
+    {
+     "name": "مؤلف تجريبي",
+     "books": 1
+    }
+   ],
+   "total": 2
+  }
+ },
+ "GET /api/lists": {
+  "status": 200,
+  "data": [
+   {
+    "id": "9502c6aeb623c5ce7b52",
+    "name": "Reading for the winter holidays",
+    "owner": "ada",
+    "mine": true,
+    "shared": false,
+    "entries": 3,
+    "books": 2,
+    "finished": 0,
+    "updatedAt": 1798078656,
+    "cover": {
+     "small": "/api/books/52d8757186f356bc7d6b/cover?size=sm&v=tqj1nl",
+     "medium": "/api/books/52d8757186f356bc7d6b/cover?size=md&v=tqj1nl"
+    }
+   }
+  ]
+ },
+ "GET /api/lists/9502c6aeb623c5ce7b52": {
+  "status": 200,
+  "data": {
+   "id": "9502c6aeb623c5ce7b52",
+   "name": "Reading for the winter holidays",
+   "owner": "ada",
+   "mine": true,
+   "shared": false,
+   "entries": 3,
+   "books": 2,
+   "finished": 0,
+   "updatedAt": 1798078656,
+   "cover": {
+    "small": "/api/books/52d8757186f356bc7d6b/cover?size=sm&v=tqj1nl",
+    "medium": "/api/books/52d8757186f356bc7d6b/cover?size=md&v=tqj1nl"
+   },
+   "continue": {
+    "id": "52d8757186f356bc7d6b",
+    "format": "epub",
+    "title": "Notes and Links",
+    "authors": [
+     "Ada Fixture"
+    ],
+    "pageCount": 3,
+    "fingerprint": "5ae7d3292dbd5cd2f19ba9ce1b8e3c19",
+    "fileSize": 9496,
+    "readingDirection": "ltr",
+    "libraryId": 1,
+    "cover": {
+     "small": "/api/books/52d8757186f356bc7d6b/cover?size=sm&v=tqj1nl",
+     "medium": "/api/books/52d8757186f356bc7d6b/cover?size=md&v=tqj1nl"
+    },
+    "state": {
+     "status": "reading",
+     "totalProgression": 0,
+     "lastOpenedAt": 1798078291,
+     "locator": {
+      "href": "OEBPS/one.xhtml",
+      "type": "application/xhtml+xml",
+      "locations": {
+       "fragments": [],
+       "progression": 0,
+       "totalProgression": 0,
+       "position": 1
+      },
+      "text": {
+       "after": "apter1. The tide table hung by the door, and nobody had corr",
+       "before": "1 Tides",
+       "highlight": "The first note is at the foot of this ch"
+      }
+     }
+    }
+   },
+   "items": [
+    {
+     "bookId": "52d8757186f356bc7d6b",
+     "series": "",
+     "number": "",
+     "volume": "",
+     "year": "",
+     "book": {
+      "id": "52d8757186f356bc7d6b",
+      "format": "epub",
+      "title": "Notes and Links",
+      "authors": [
+       "Ada Fixture"
+      ],
+      "pageCount": 3,
+      "fingerprint": "5ae7d3292dbd5cd2f19ba9ce1b8e3c19",
+      "fileSize": 9496,
+      "readingDirection": "ltr",
+      "libraryId": 1,
+      "cover": {
+       "small": "/api/books/52d8757186f356bc7d6b/cover?size=sm&v=tqj1nl",
+       "medium": "/api/books/52d8757186f356bc7d6b/cover?size=md&v=tqj1nl"
+      },
+      "state": {
+       "status": "reading",
+       "totalProgression": 0,
+       "lastOpenedAt": 1798078291,
+       "locator": {
+        "href": "OEBPS/one.xhtml",
+        "type": "application/xhtml+xml",
+        "locations": {
+         "fragments": [],
+         "progression": 0,
+         "totalProgression": 0,
+         "position": 1
+        },
+        "text": {
+         "after": "apter1. The tide table hung by the door, and nobody had corr",
+         "before": "1 Tides",
+         "highlight": "The first note is at the foot of this ch"
+        }
+       }
+      }
+     }
+    },
+    {
+     "bookId": "fdace8afc69987dc837b",
+     "series": "",
+     "number": "",
+     "volume": "",
+     "year": "",
+     "book": {
+      "id": "fdace8afc69987dc837b",
+      "format": "cbz",
+      "title": "Sample Series #2",
+      "authors": [],
+      "series": "Sample Series",
+      "seriesIndex": 2,
+      "seriesId": "72d17f9e554ab3e716df",
+      "year": 2026,
+      "pageCount": 5,
+      "fingerprint": "300a39dde7123ceb8c3ef78a8893fa4a",
+      "fileSize": 253693,
+      "readingDirection": "ltr",
+      "libraryId": 2,
+      "cover": {
+       "small": "/api/books/fdace8afc69987dc837b/cover?size=sm&v=tqj1nr",
+       "medium": "/api/books/fdace8afc69987dc837b/cover?size=md&v=tqj1nr"
+      },
+      "state": {
+       "status": "reading",
+       "totalProgression": 0.4,
+       "lastOpenedAt": 1798078288,
+       "locator": {
+        "href": "Sample Series 002/pages/2.jpg",
+        "type": "image/jpeg",
+        "locations": {
+         "position": 2,
+         "progression": 0,
+         "totalProgression": 0.4
+        }
+       }
+      }
+     }
+    },
+    {
+     "bookId": "",
+     "series": "Lost Issue",
+     "number": "9",
+     "volume": "",
+     "year": "1984",
+     "book": null
+    }
+   ]
+  }
+ },
+ "GET /api/me/items": {
+  "status": 200,
+  "data": []
+ },
+ "GET /api/me/stats": {
+  "status": 200,
+  "data": {
+   "year": 2026,
+   "total": {
+    "seconds": 1882,
+    "pages": 22,
+    "finished": 2
+   },
+   "days": [
+    {
+     "day": "2026-12-23",
+     "seconds": 1860,
+     "pages": 22
+    },
+    {
+     "day": "2026-12-24",
+     "seconds": 22,
+     "pages": 0
+    }
+   ],
+   "years": [
+    {
+     "year": 2026,
+     "seconds": 1882,
+     "pages": 22,
+     "finished": 2
+    }
+   ],
+   "currentStreak": 2,
+   "longestStreak": 2,
+   "authors": [
+    {
+     "name": "Ada Fixture",
+     "books": 2,
+     "seconds": 1882
+    }
+   ],
+   "finished": [
+    {
+     "bookId": "64c1ee20093ea19ac5e7",
+     "title": "A Small Field Guide",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "startedAt": 1798077968989,
+     "finishedAt": 1798078656785
+    },
+    {
+     "bookId": "64c1ee20093ea19ac5e7",
+     "title": "A Small Field Guide",
+     "authors": [
+      "Ada Fixture"
+     ],
+     "startedAt": 1797078656769,
+     "finishedAt": 1798078656769
+    }
+   ]
+  }
+ },
+ "GET /api/manga": {
+  "status": 200,
+  "data": {
+   "countries": [
+    "AU",
+    "CA",
+    "GB",
+    "IE",
+    "IN",
+    "NZ",
+    "PH",
+    "SG",
+    "US",
+    "ZA"
+   ],
+   "country": "",
+   "follows": [],
+   "series": [
+    {
+     "id": 30013,
+     "title": "One Piece",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=One%20Piece"
+     },
+     "anilist": "https://anilist.co/manga/30013",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 101517,
+     "title": "Jujutsu Kaisen",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Jujutsu%20Kaisen"
+     },
+     "anilist": "https://anilist.co/manga/101517",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 85486,
+     "title": "My Hero Academia",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=My%20Hero%20Academia"
+     },
+     "anilist": "https://anilist.co/manga/85486",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 105778,
+     "title": "Chainsaw Man",
+     "publisher": "Shueisha · Shonen Jump+",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Chainsaw%20Man"
+     },
+     "anilist": "https://anilist.co/manga/105778",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 108556,
+     "title": "Spy x Family",
+     "publisher": "Shueisha · Shonen Jump+",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Spy%20x%20Family"
+     },
+     "anilist": "https://anilist.co/manga/108556",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 169355,
+     "title": "Kagurabachi",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Kagurabachi"
+     },
+     "anilist": "https://anilist.co/manga/169355",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 125828,
+     "title": "Sakamoto Days",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Sakamoto%20Days"
+     },
+     "anilist": "https://anilist.co/manga/125828",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 132029,
+     "title": "Dandadan",
+     "publisher": "Shueisha · Shonen Jump+",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Dandadan"
+     },
+     "anilist": "https://anilist.co/manga/132029",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 132182,
+     "title": "Blue Box",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Blue%20Box"
+     },
+     "anilist": "https://anilist.co/manga/132182",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 114791,
+     "title": "Undead Unluck",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Undead%20Unluck"
+     },
+     "anilist": "https://anilist.co/manga/114791",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 120760,
+     "title": "Kaiju No. 8",
+     "publisher": "Shueisha · Shonen Jump+",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Kaiju%20No.%208"
+     },
+     "anilist": "https://anilist.co/manga/120760",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 86123,
+     "title": "Black Clover",
+     "publisher": "Shueisha · Jump GIGA",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Black%20Clover"
+     },
+     "anilist": "https://anilist.co/manga/86123",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 168468,
+     "title": "Boruto: Two Blue Vortex",
+     "publisher": "Shueisha · V Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Boruto%3A%20Two%20Blue%20Vortex"
+     },
+     "anilist": "https://anilist.co/manga/168468",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 86508,
+     "title": "Dragon Ball Super",
+     "publisher": "Shueisha · V Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Dragon%20Ball%20Super"
+     },
+     "anilist": "https://anilist.co/manga/86508",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 117195,
+     "title": "Oshi no Ko",
+     "publisher": "Shueisha · Weekly Young Jump",
+     "services": [
+      "MANGA Plus"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates"
+     },
+     "anilist": "https://anilist.co/manga/117195",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 144866,
+     "title": "Akane-banashi",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Akane-banashi"
+     },
+     "anilist": "https://anilist.co/manga/144866",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 180752,
+     "title": "Ichi the Witch",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Ichi%20the%20Witch"
+     },
+     "anilist": "https://anilist.co/manga/180752",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 111149,
+     "title": "Mission: Yozakura Family",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Mission%3A%20Yozakura%20Family"
+     },
+     "anilist": "https://anilist.co/manga/111149",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 128896,
+     "title": "Witch Watch",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Witch%20Watch"
+     },
+     "anilist": "https://anilist.co/manga/128896",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 128666,
+     "title": "The Elusive Samurai",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=The%20Elusive%20Samurai"
+     },
+     "anilist": "https://anilist.co/manga/128666",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 100994,
+     "title": "Hell's Paradise: Jigokuraku",
+     "publisher": "Shueisha · Shonen Jump+",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Hell%27s%20Paradise%3A%20Jigokuraku"
+     },
+     "anilist": "https://anilist.co/manga/100994",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 87216,
+     "title": "Demon Slayer: Kimetsu no Yaiba",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Demon%20Slayer%3A%20Kimetsu%20no%20Yaiba"
+     },
+     "anilist": "https://anilist.co/manga/87216",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 30011,
+     "title": "Naruto",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Naruto"
+     },
+     "anilist": "https://anilist.co/manga/30011",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 30012,
+     "title": "Bleach",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Bleach"
+     },
+     "anilist": "https://anilist.co/manga/30012",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 98416,
+     "title": "Dr. Stone",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Dr.%20Stone"
+     },
+     "anilist": "https://anilist.co/manga/98416",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 87423,
+     "title": "The Promised Neverland",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=The%20Promised%20Neverland"
+     },
+     "anilist": "https://anilist.co/manga/87423",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 65243,
+     "title": "Haikyu!!",
+     "publisher": "Shueisha · Weekly Shonen Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Haikyu%21%21"
+     },
+     "anilist": "https://anilist.co/manga/65243",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 74347,
+     "title": "One-Punch Man",
+     "publisher": "Shueisha · Tonari no Young Jump",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=One-Punch%20Man"
+     },
+     "anilist": "https://anilist.co/manga/74347",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 86635,
+     "title": "Kaguya-sama: Love Is War",
+     "publisher": "Shueisha · Weekly Young Jump",
+     "services": [
+      "MANGA Plus"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates"
+     },
+     "anilist": "https://anilist.co/manga/86635",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 43492,
+     "title": "Blue Exorcist",
+     "publisher": "Shueisha · Jump SQ",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Blue%20Exorcist"
+     },
+     "anilist": "https://anilist.co/manga/43492",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 101938,
+     "title": "Rurouni Kenshin: Hokkaido Arc",
+     "publisher": "Shueisha · Jump SQ",
+     "services": [
+      "MANGA Plus",
+      "VIZ Shonen Jump"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates",
+      "VIZ Shonen Jump": "https://www.viz.com/search?search=Rurouni%20Kenshin%3A%20Hokkaido%20Arc"
+     },
+     "anilist": "https://anilist.co/manga/101938",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 63327,
+     "title": "Tokyo Ghoul",
+     "publisher": "Shueisha · Weekly Young Jump",
+     "services": [
+      "MANGA Plus"
+     ],
+     "links": {
+      "MANGA Plus": "https://mangaplus.shueisha.co.jp/updates"
+     },
+     "anilist": "https://anilist.co/manga/63327",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 53390,
+     "title": "Attack on Titan",
+     "publisher": "Kodansha · Bessatsu Shonen Magazine",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/53390",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 106130,
+     "title": "Blue Lock",
+     "publisher": "Kodansha · Weekly Shonen Magazine",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/106130",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 102988,
+     "title": "Tokyo Revengers",
+     "publisher": "Kodansha · Weekly Shonen Magazine",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/102988",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 86310,
+     "title": "Fire Force",
+     "publisher": "Kodansha · Weekly Shonen Magazine",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/86310",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 74485,
+     "title": "The Seven Deadly Sins",
+     "publisher": "Kodansha · Weekly Shonen Magazine",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/74485",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 30598,
+     "title": "Fairy Tail",
+     "publisher": "Kodansha · Weekly Shonen Magazine",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/30598",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 144946,
+     "title": "Gachiakuta",
+     "publisher": "Kodansha · Weekly Shonen Magazine",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/144946",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 135083,
+     "title": "Wind Breaker",
+     "publisher": "Kodansha · Magazine Pocket",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/135083",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 122063,
+     "title": "Shangri-La Frontier",
+     "publisher": "Kodansha · Weekly Shonen Magazine",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/122063",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 30642,
+     "title": "Vinland Saga",
+     "publisher": "Kodansha · Monthly Afternoon",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/30642",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 30664,
+     "title": "Akira",
+     "publisher": "Kodansha · Young Magazine",
+     "services": [
+      "K MANGA"
+     ],
+     "links": {
+      "K MANGA": "https://kmanga.kodansha.com/"
+     },
+     "anilist": "https://anilist.co/manga/30664",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 118586,
+     "title": "Frieren: Beyond Journey's End",
+     "publisher": "Shogakukan · Weekly Shonen Sunday",
+     "services": [
+      "VIZ Shonen Sunday"
+     ],
+     "links": {
+      "VIZ Shonen Sunday": "https://www.viz.com/search?search=Frieren%3A%20Beyond%20Journey%27s%20End"
+     },
+     "anilist": "https://anilist.co/manga/118586",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 97852,
+     "title": "Komi Can't Communicate",
+     "publisher": "Shogakukan · Weekly Shonen Sunday",
+     "services": [
+      "VIZ Shonen Sunday"
+     ],
+     "links": {
+      "VIZ Shonen Sunday": "https://www.viz.com/search?search=Komi%20Can%27t%20Communicate"
+     },
+     "anilist": "https://anilist.co/manga/97852",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 31061,
+     "title": "Case Closed (Detective Conan)",
+     "publisher": "Shogakukan · Weekly Shonen Sunday",
+     "services": [
+      "VIZ Shonen Sunday"
+     ],
+     "links": {
+      "VIZ Shonen Sunday": "https://www.viz.com/search?search=Case%20Closed%20%28Detective%20Conan%29"
+     },
+     "anilist": "https://anilist.co/manga/31061",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 105398,
+     "title": "Solo Leveling",
+     "publisher": "D&C Media (Korean webtoon)",
+     "services": [
+      "Tapas"
+     ],
+     "links": {
+      "Tapas": "https://tapas.io/search?q=Solo%20Leveling"
+     },
+     "anilist": "https://anilist.co/manga/105398",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 85143,
+     "title": "Tower of God",
+     "publisher": "Naver (Korean webtoon)",
+     "services": [
+      "WEBTOON"
+     ],
+     "links": {
+      "WEBTOON": "https://www.webtoons.com/en/search?keyword=Tower%20of%20God"
+     },
+     "anilist": "https://anilist.co/manga/85143",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 119257,
+     "title": "Omniscient Reader",
+     "publisher": "Naver (Korean webtoon)",
+     "services": [
+      "WEBTOON"
+     ],
+     "links": {
+      "WEBTOON": "https://www.webtoons.com/en/search?keyword=Omniscient%20Reader"
+     },
+     "anilist": "https://anilist.co/manga/119257",
+     "cover": true,
+     "followed": false
+    },
+    {
+     "id": 86848,
+     "title": "Lookism",
+     "publisher": "Naver (Korean webtoon)",
+     "services": [
+      "WEBTOON"
+     ],
+     "links": {
+      "WEBTOON": "https://www.webtoons.com/en/search?keyword=Lookism"
+     },
+     "anilist": "https://anilist.co/manga/86848",
+     "cover": true,
+     "followed": false
+    }
+   ],
+   "services": [
+    {
+     "name": "MANGA Plus",
+     "about": "Shueisha's official reader. Free chapters worldwide, mostly the first and latest few.",
+     "home": "https://mangaplus.shueisha.co.jp/updates",
+     "regions": null,
+     "available": true
+    },
+    {
+     "name": "VIZ Shonen Jump",
+     "about": "VIZ's Shonen Jump. Latest three chapters free in 10 countries; older chapters for members.",
+     "home": "https://www.viz.com/shonenjump",
+     "regions": [
+      "US",
+      "CA",
+      "GB",
+      "IE",
+      "AU",
+      "NZ",
+      "ZA",
+      "PH",
+      "SG",
+      "IN"
+     ],
+     "available": true
+    },
+    {
+     "name": "K MANGA",
+     "about": "Kodansha's K MANGA. Some chapters free; check its regions.",
+     "home": "https://kmanga.kodansha.com/",
+     "regions": null,
+     "available": true
+    },
+    {
+     "name": "VIZ Shonen Sunday",
+     "about": "VIZ's Shonen Sunday chapters. Check which are free.",
+     "home": "https://www.viz.com/shonen-sunday",
+     "regions": [
+      "US",
+      "CA",
+      "GB",
+      "IE",
+      "AU",
+      "NZ",
+      "ZA",
+      "PH",
+      "SG",
+      "IN"
+     ],
+     "available": true
+    },
+    {
+     "name": "Tapas",
+     "about": "Tapas. Free episodes; newer ones may cost ink.",
+     "home": "https://tapas.io/",
+     "regions": null,
+     "available": true
+    },
+    {
+     "name": "WEBTOON",
+     "about": "WEBTOON. Free episodes; newer ones may cost coins.",
+     "home": "https://www.webtoons.com/en/",
+     "regions": null,
+     "available": true
+    }
+   ]
+  }
+ },
+ "GET /api/comics": {
+  "status": 200,
+  "data": {
+   "canDownload": false,
+   "shelves": [
+    {
+     "id": "pepper-and-carrot",
+     "title": "Pepper&Carrot",
+     "about": "A young witch and her cat, in short stories for all ages. New episodes still appear.",
+     "page": "https://www.peppercarrot.com/en/",
+     "source": "peppercarrot.com",
+     "licence": {
+      "name": "CC BY 4.0",
+      "url": "https://creativecommons.org/licenses/by/4.0/"
+     },
+     "followable": true,
+     "followed": false,
+     "unavailable": true,
+     "items": []
+    },
+    {
+     "id": "early-comics",
+     "title": "Early comics",
+     "about": "Newspaper strips and picture stories from before 1931, shown as they were printed. Some draw people in ways that are insulting now.",
+     "page": "https://archive.org/",
+     "source": "Internet Archive",
+     "licence": {
+      "name": "Public domain",
+      "url": "https://creativecommons.org/publicdomain/mark/1.0/"
+     },
+     "followable": false,
+     "followed": false,
+     "unavailable": false,
+     "items": [
+      {
+       "id": "little-nemo",
+       "title": "Little Nemo in Slumberland, 1905–1914",
+       "author": "Winsor McCay",
+       "year": 1905,
+       "page": "https://archive.org/details/LittleNemo1905-14FromWinsorMccayAsCbz",
+       "size": 295457942,
+       "new": false
+      },
+      {
+       "id": "bringing-up-father",
+       "title": "Bringing Up Father, First Series",
+       "author": "George McManus",
+       "year": 1919,
+       "page": "https://archive.org/details/BringingUpFatherSeries1",
+       "size": 85335233,
+       "new": false
+      },
+      {
+       "id": "seaman-si",
+       "title": "Seaman Si",
+       "author": "Perce Pearce",
+       "year": 1918,
+       "page": "https://archive.org/details/seamansiadventur00pear",
+       "size": 6220645,
+       "new": false
+      },
+      {
+       "id": "max-and-maurice",
+       "title": "Max and Maurice",
+       "author": "Wilhelm Busch",
+       "year": 1898,
+       "page": "https://archive.org/details/maxmauricejuveni00busc",
+       "size": 5538777,
+       "new": false
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "GET /api/catalogs": {
+  "status": 200,
+  "data": {
+   "canAdd": true,
+   "canKeep": false,
+   "catalogs": [],
+   "suggestions": [
+    {
+     "name": "Project Gutenberg",
+     "url": "https://www.gutenberg.org/ebooks.opds/",
+     "about": "More than 75,000 free ebooks, most of them classics in the public domain.",
+     "user": ""
+    },
+    {
+     "name": "Standard Ebooks",
+     "url": "https://standardebooks.org/feeds/opds",
+     "about": "Carefully produced public-domain ebooks. The catalog is for members of their Patrons Circle: sign in with your Patrons Circle email address and leave the password empty.",
+     "user": "Patrons Circle email address"
+    }
+   ]
+  }
+ },
+ "GET /api/me/devices": {
+  "status": 200,
+  "data": [
+   {
+    "id": 22,
+    "kind": "device",
+    "name": "Test",
+    "platform": "linux",
+    "createdAt": 1798079207,
+    "lastUsedAt": 1798079207,
+    "current": true
+   },
+   {
+    "id": 21,
+    "kind": "device",
+    "name": "Test",
+    "platform": "linux",
+    "createdAt": 1798078976,
+    "lastUsedAt": 1798078976,
+    "current": false
+   },
+   {
+    "id": 20,
+    "kind": "device",
+    "name": "Test",
+    "platform": "linux",
+    "createdAt": 1798078915,
+    "lastUsedAt": 1798078915,
+    "current": false
+   },
+   {
+    "id": 19,
+    "kind": "device",
+    "name": "Test",
+    "platform": "linux",
+    "createdAt": 1798078869,
+    "lastUsedAt": 1798078869,
+    "current": false
+   },
+   {
+    "id": 18,
+    "kind": "device",
+    "name": "Test",
+    "platform": "linux",
+    "createdAt": 1798078716,
+    "lastUsedAt": 1798078716,
+    "current": false
+   },
+   {
+    "id": 17,
+    "kind": "session",
+    "name": "Browser",
+    "platform": "web",
+    "createdAt": 1798078663,
+    "lastUsedAt": 1798078663,
+    "expiresAt": 1800670663,
+    "current": false
+   },
+   {
+    "id": 16,
+    "kind": "session",
+    "name": "Browser",
+    "platform": "web",
+    "createdAt": 1798078656,
+    "lastUsedAt": 1798078656,
+    "expiresAt": 1800670656,
+    "current": false
+   },
+   {
+    "id": 15,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078370,
+    "lastUsedAt": 1798078370,
+    "expiresAt": 1800670370,
+    "current": false
+   },
+   {
+    "id": 14,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078324,
+    "lastUsedAt": 1798078324,
+    "expiresAt": 1800670324,
+    "current": false
+   },
+   {
+    "id": 12,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078277,
+    "lastUsedAt": 1798078277,
+    "expiresAt": 1800670277,
+    "current": false
+   },
+   {
+    "id": 13,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078277,
+    "lastUsedAt": 1798078277,
+    "expiresAt": 1800670277,
+    "current": false
+   },
+   {
+    "id": 11,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078257,
+    "lastUsedAt": 1798078257,
+    "expiresAt": 1800670257,
+    "current": false
+   },
+   {
+    "id": 10,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078247,
+    "lastUsedAt": 1798078247,
+    "expiresAt": 1800670247,
+    "current": false
+   },
+   {
+    "id": 9,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078238,
+    "lastUsedAt": 1798078238,
+    "expiresAt": 1800670238,
+    "current": false
+   },
+   {
+    "id": 8,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078180,
+    "lastUsedAt": 1798078180,
+    "expiresAt": 1800670180,
+    "current": false
+   },
+   {
+    "id": 7,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078152,
+    "lastUsedAt": 1798078152,
+    "expiresAt": 1800670152,
+    "current": false
+   },
+   {
+    "id": 6,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078125,
+    "lastUsedAt": 1798078125,
+    "expiresAt": 1800670125,
+    "current": false
+   },
+   {
+    "id": 5,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078103,
+    "lastUsedAt": 1798078103,
+    "expiresAt": 1800670103,
+    "current": false
+   },
+   {
+    "id": 4,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078067,
+    "lastUsedAt": 1798078067,
+    "expiresAt": 1800670067,
+    "current": false
+   },
+   {
+    "id": 3,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798078029,
+    "lastUsedAt": 1798078029,
+    "expiresAt": 1800670029,
+    "current": false
+   },
+   {
+    "id": 2,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798077958,
+    "lastUsedAt": 1798077958,
+    "expiresAt": 1800669958,
+    "current": false
+   },
+   {
+    "id": 1,
+    "kind": "session",
+    "name": "Chrome on Linux",
+    "platform": "web",
+    "createdAt": 1798077751,
+    "lastUsedAt": 1798077751,
+    "expiresAt": 1800669751,
+    "current": false
+   }
+  ]
+ },
+ "GET /api/browse/language": {
+  "status": 200,
+  "data": {
+   "items": [
+    {
+     "name": "ar",
+     "books": 1
+    },
+    {
+     "name": "en",
+     "books": 8
+    },
+    {
+     "name": "ja",
+     "books": 1
+    }
+   ],
+   "total": 3
+  }
+ },
+ "GET /api/books/device-7c9f9ad844583a9b9772f02f7bfb7419/progress": {
+  "status": 404,
+  "data": {
+   "error": "not found"
+  }
+ },
+ "PUT /api/books/device-7c9f9ad844583a9b9772f02f7bfb7419/state": {
+  "status": 404,
+  "data": {
+   "error": "not found"
+  }
+ },
+ "PUT /api/books/device-7c9f9ad844583a9b9772f02f7bfb7419/progress": {
+  "status": 404,
+  "data": {
+   "error": "not found"
+  }
+ },
+ "GET /api/books/device-7c9f9ad844583a9b9772f02f7bfb7419/next": {
+  "status": 404,
+  "data": {
+   "error": "not found"
+  }
+ }
+}

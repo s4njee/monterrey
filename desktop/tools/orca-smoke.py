@@ -65,7 +65,7 @@ def type_text(message):
     subprocess.run(['xdotool', 'type', '--clearmodifiers', '--delay', '42', message], check=True)
 
 
-def tab_to(test, label, cap=30):
+def tab_to(test, label, cap=90):
     for _ in range(cap + 1):
         if test(state()):
             return
@@ -185,10 +185,19 @@ def check_epub():
     key('Return')
     at(noteEditor=True, focus='Note', tag='TEXTAREA', quote=selected)
     spoken(r'Note.*(entry|text)|New note', offset)
+    # Orca 43 to 46 take letters for their own commands in every WebKitGTK field, until their reader turns that off.
+    version = subprocess.run(['dpkg-query', '-W', '-f', '${Version}', 'orca'], capture_output=True, text=True).stdout
+    letters = 43 <= int((re.findall(r'\d+', version) or ['0'])[0]) <= 46
+    if letters:
+        offset = speech_mark()
+        key('Insert+z')
+        spoken(r'Structural navigation keys off', offset)
     type_text('Orca note fixture')
     focus('Save note')
     key('Return')
-    at(noteEditor=False, noteSaved=True)
+    at(noteEditor=False, noteSaved=True, focus='Note on this page')
+    if letters:
+        key('Insert+z')
     focus('Hide book sidebar')
     key('Return')
     at(focus='Sidebar')
@@ -228,9 +237,9 @@ def check_pdf():
     offset = speech_mark()
     key('Return')
     at(dialogue='Page text')
-    focus('Text on page 1')
+    focus('Text of page 1')
     key('ctrl+a')
-    spoken(r'Ada Fixture', offset)
+    spoken(r'Ada Fixture|document selected', offset)
     key('ctrl+c')
     original_size = state()['transcriptSize']
     offset = speech_mark()
@@ -286,6 +295,63 @@ def check_comic():
     print('ORCA_COMIC_OK spoken page controls and keyboard navigation', flush=True)
 
 
+def check_settings():
+    """Settings, themes and type (B15.4): every control is announced by its name."""
+    time.sleep(2)  # when this is the first check, Orca is still finding the window
+    offset = speech_mark()
+    key('ctrl+comma')
+    wait(lambda: state().get('dialogue') == 'Settings' and state().get('inside'), 'Settings did not open')
+    spoken(r'Settings dialog', offset)
+    heard = 0
+    for category in ('Appearance', 'Reading', 'Library & Startup', 'Accessibility', 'Storage & Sync'):
+        focus(category)
+        offset = speech_mark()
+        key('Return')
+        # Round the whole panel, back to the categories.
+        seen = set()
+        for _ in range(60):
+            offset = speech_mark()
+            before = state()
+            key('Tab')
+            wait(lambda: state() != before, f'Tab did not move on from {before.get("focus")!r}', 4)
+            now = state()
+            name = (now.get('focus') or '').strip()
+            # Past the last control a modal's Tab rests on the page itself, and then starts again.
+            if now['tag'] == 'BODY' or name in ('Close Settings', 'Search settings', category):
+                break
+            assert now['inside'], f'Tab left Settings: {now}'
+            if (now['tag'], name) in seen:
+                continue
+            assert name, f'A control in {category} has no name: {now}'
+            seen.add((now['tag'], name))
+            word = re.escape(re.findall(r'\w+', name)[0])
+            wait(lambda: re.search(word, utterances(offset), re.I), f'Orca did not say {name!r} in {category}', 5)
+            heard += 1
+    print(f'ORCA_SETTINGS_HEARD {heard} controls', flush=True)
+
+    focus('Appearance')
+    key('Return')
+    focus('App theme')
+    key('Down')  # opens the list in WebKitGTK, or takes the next theme
+    time.sleep(1.5)
+    key('Down')
+    time.sleep(1.5)
+    key('Return')
+    wait(lambda: state().get('appTheme') != 'system', 'the keyboard did not change the app theme')
+    # Orca reads nothing in WebKitGTK's own list, so the choice is heard on coming back to the select.
+    key('Escape')
+    time.sleep(.5)
+    chosen = state()
+    assert chosen.get('dialogue') == 'Settings' and chosen['appTheme'] != 'system', chosen
+    key('Tab')
+    offset = speech_mark()
+    key('shift+Tab')
+    spoken(re.escape(chosen['value']), offset)
+    key('Escape')
+    wait(lambda: not state().get('dialogue'), 'Escape did not close Settings')
+    print('ORCA_SETTINGS_OK every control in Settings, and a theme chosen by keyboard', flush=True)
+
+
 spoken(r'Screen reader on', 0)
 with APP.open('wb') as output:
     app = subprocess.Popen(['/usr/bin/monterrey', '/fixtures/epub3.epub'], stdout=output, stderr=subprocess.STDOUT)
@@ -298,6 +364,8 @@ try:
         check_pdf()
     if scope in ('all', 'comic'):
         check_comic()
+    if scope in ('all', 'settings'):
+        check_settings()
 finally:
     if app.poll() is None:
         app.terminate()

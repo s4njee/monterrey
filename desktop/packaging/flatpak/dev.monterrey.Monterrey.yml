@@ -28,6 +28,8 @@ finish-args:
   - --filesystem=/mnt
   # The server sign-in is kept in the keyring (Secret Service).
   - --talk-name=org.freedesktop.secrets
+  # Read aloud speaks through the desktop's own speech service.
+  - --filesystem=xdg-run/speech-dispatcher:ro
 modules:
   - name: monterrey
     buildsystem: simple

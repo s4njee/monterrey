@@ -2,9 +2,9 @@
 # Real keyboard events and Orca's own speech output on the installed app.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-package=$(realpath "${1:?usage: orca-smoke-linux.sh <pdf-spike.deb> [epub|pdf|comic]}")
+package=$(realpath "${1:?usage: orca-smoke-linux.sh <pdf-spike.deb> [epub|pdf|comic|settings]}")
 scope=${2:-all}
-case $scope in all|epub|pdf|comic) ;; *) exit 2 ;; esac
+case $scope in all|epub|pdf|comic|settings) ;; *) exit 2 ;; esac
 image=monterrey-orca-linux:22.04
 if ! docker image inspect "$image" >/dev/null 2>&1; then
     docker build -q -t "$image" - <<'IMAGE'
@@ -42,7 +42,7 @@ runuser -u runner -- dbus-run-session -- xvfb-run -a -s '-screen 0 1440x1000x24'
     python3 /tmp/orca-line-log.py -e speech -d braille --debug-file /test/orca.log >/test/orca-stdout.log 2>&1 &
     screen_reader=$!
     trap "kill $screen_reader 2>/dev/null || true" EXIT
-    if ! timeout 160s python3 /steps.py; then
+    if ! timeout 320s python3 /steps.py; then
         for log in /test/orca-stdout.log /test/app.log /test/orca.log; do
             if [[ -f "$log" ]]; then tail -n 22 "$log"; fi
         done

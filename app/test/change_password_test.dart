@@ -54,7 +54,7 @@ void main() {
       next,
     );
     await tester.enterText(
-      find.widgetWithText(TextField, 'Confirm new password'),
+      find.widgetWithText(TextField, 'Repeat password'),
       confirm,
     );
     await tester.tap(find.byType(PillButton));

@@ -131,7 +131,8 @@ List<String> dictionaryForms(String term) {
 
 const sentenceMaxLength = 300;
 
-final _stop = RegExp(
+/// How a sentence ends.
+final sentenceStop = RegExp(
   r'''(?:(?:(?<!\b(?:Mr|Mrs|Ms|Dr|St|Prof|[A-Z]))\.|[!?…])[.!?…]*["'”’»)\]]*(?=\s|$)|[。！？]+[」』”’）]*)''',
   unicode: true,
 );
@@ -143,13 +144,13 @@ String sentenceAround(String before, String word, String after) {
   var left = before.split(_paragraph).last.replaceAll(_spaces, ' ');
   var right = after.split(_paragraph).first.replaceAll(_spaces, ' ');
   var start = 0;
-  for (final match in _stop.allMatches(left)) {
+  for (final match in sentenceStop.allMatches(left)) {
     if (match.end < left.length || RegExp(r'[。！？」』）]$').hasMatch(match[0]!)) {
       start = match.end;
     }
   }
   left = left.substring(start).trimLeft();
-  final end = _stop.firstMatch(right);
+  final end = sentenceStop.firstMatch(right);
   if (end != null) right = right.substring(0, end.end);
   right = right.trimRight();
   if (left.length + word.length + right.length > sentenceMaxLength) {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { notePage, type BookNote, type NoteTarget } from './bookNotesData'
 import { NoteField, NoteText } from '../components/NoteText'
 import { Tags } from '../components/Tags'
@@ -25,6 +25,13 @@ export function BookNotes({ notes, current, total, legacy }: {
   const [exported, setExported] = useState(false)
   const [exportError, setExportError] = useState('')
   const { names } = useColorNames()
+  // The editor goes away with the focus in it, when a note is saved or cancelled.
+  const add = useRef<HTMLButtonElement>(null)
+  const editing = !!state.draft, edited = useRef(editing)
+  useEffect(() => {
+    if (edited.current && !editing && (!document.activeElement || document.activeElement === document.body)) add.current?.focus({ preventScroll: true })
+    edited.current = editing
+  }, [editing])
   async function save() {
     if (!state.items?.length || exporting) return
     setExporting(true)
@@ -36,7 +43,7 @@ export function BookNotes({ notes, current, total, legacy }: {
     finally { setExporting(false) }
   }
   return <div className={styles.bookNotes}>
-    {!state.draft && <button type="button" className={styles.control} aria-label="Note on this page" disabled={state.busy || !total || !current}
+    {!state.draft && <button ref={add} type="button" className={styles.control} aria-label="Note on this page" disabled={state.busy || !total || !current}
       onClick={() => state.begin(notes.pageTarget(current))}>+ Note on this page</button>}
     {state.draft && <NoteEditor key={state.draft.id ?? 'new-' + state.request} notes={notes} total={total} />}
     {state.notice && <p role="status">{state.notice}</p>}
@@ -86,7 +93,11 @@ function NoteEditor({ notes, total }: { notes: ReaderNotes; total: number }) {
   const pageInput = draft.pageInput ?? (page ? String(page) : '')
   const choosePage = !draft.id && draft.target.kind === 'page'
   const validPage = !choosePage || (Number.isInteger(Number(pageInput)) && Number(pageInput) >= 1 && Number(pageInput) <= total)
-  return <form className={styles.noteEditor} aria-label={draft.id ? 'Edit note' : 'New note'} onSubmit={(event) => {
+  // Opened from a dialog, the field can't take the focus until the dialog has gone, and WebKit then
+  // drops it. This runs once it has gone, and has given the focus back.
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => { form.current?.querySelector('textarea')?.focus({ preventScroll: true }) }, [])
+  return <form ref={form} className={styles.noteEditor} aria-label={draft.id ? 'Edit note' : 'New note'} onSubmit={(event) => {
     event.preventDefault()
     if (validPage) void state.save(choosePage ? notes.pageTarget(Number(pageInput)) : undefined)
   }}>

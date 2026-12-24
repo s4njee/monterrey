@@ -1,0 +1,46 @@
+{
+  "$comment": "Read aloud (backlog B15.5). The web and desktop reader (web/src/reader/readAloudRules.ts) and the app (app/lib/reader/read_aloud_rules.dart) run these cases. A sentence ends as in design/lookup.json, but not before a small letter, and one longer than maxSentence is split after a comma or a space. Voices that need a network are never offered, because the text would leave the device.",
+  "speeds": [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3],
+  "timers": [5, 10, 15, 30, 45, 60],
+  "maxSentence": 400,
+  "sentences": [
+    {"name": "three sentences", "text": "The lamp was lit. Was it late? It was!", "sentences": ["The lamp was lit.", "Was it late?", "It was!"]},
+    {"name": "a title isn't the end", "text": "Mr. Fox met Dr. Hen. They spoke.", "sentences": ["Mr. Fox met Dr. Hen.", "They spoke."]},
+    {"name": "initials", "text": "J. R. Ward wrote it. I read it.", "sentences": ["J. R. Ward wrote it.", "I read it."]},
+    {"name": "what's said goes on", "text": "“Stop!” he said. “Why?” asked the fox.", "sentences": ["“Stop!” he said.", "“Why?” asked the fox."]},
+    {"name": "short forms before a small letter", "text": "Bring food, e.g. bread. Then go.", "sentences": ["Bring food, e.g. bread.", "Then go."]},
+    {"name": "figures", "text": "It cost 3.50 then. Now it is 4.", "sentences": ["It cost 3.50 then.", "Now it is 4."]},
+    {"name": "line breaks and space around", "text": "  The lamp\nwas lit.   It\tburned. ", "sentences": ["The lamp\nwas lit.", "It\tburned."]},
+    {"name": "Japanese", "text": "灯をともした。海は静かだった。「おやすみ。」", "sentences": ["灯をともした。", "海は静かだった。", "「おやすみ。」"]},
+    {"name": "no end", "text": "Chapter One", "sentences": ["Chapter One"]},
+    {"name": "nothing to say", "text": " … \n * * * ", "sentences": []}
+  ],
+  "speakable": [
+    {"name": "spaces are tidied", "text": " The  lamp\n was lit. ", "speak": "The lamp was lit."},
+    {"name": "soft hyphens go", "text": "light\u00adhouse", "speak": "lighthouse"},
+    {"name": "nothing but marks", "text": "* * *", "speak": ""},
+    {"name": "figures are said", "text": "1914", "speak": "1914"}
+  ],
+  "voices": [
+    {"id": "us", "name": "Ann", "language": "en-US", "network": false},
+    {"id": "gb", "name": "Bea", "language": "en-GB", "network": false},
+    {"id": "cloud", "name": "Cloud", "language": "en-GB", "network": true},
+    {"id": "fr", "name": "Claire", "language": "fr_FR", "network": false}
+  ],
+  "offered": [
+    {"name": "the book's language", "language": "en", "offered": ["us", "gb"]},
+    {"name": "the other way of writing it", "language": "FR-ca", "offered": ["fr"]},
+    {"name": "none for it: every voice of the device", "language": "ja", "offered": ["us", "gb", "fr"]},
+    {"name": "a book that doesn't say", "language": null, "offered": ["us", "gb", "fr"]}
+  ],
+  "chosen": [
+    {"name": "the one chosen before", "language": "en-US", "saved": "gb", "voice": "gb"},
+    {"name": "the same country first", "language": "en-GB", "saved": null, "voice": "gb"},
+    {"name": "otherwise the first", "language": "en-AU", "saved": null, "voice": "us"},
+    {"name": "a book without a country gets the device's", "language": "en", "device": "en_GB", "saved": null, "voice": "gb"},
+    {"name": "a country without a voice gets the device's", "language": "en-AU", "device": "en-GB", "saved": null, "voice": "gb"},
+    {"name": "the device's country in another language", "language": "en", "device": "fr-FR", "saved": null, "voice": "us"},
+    {"name": "one that's gone", "language": "en-GB", "saved": "old", "voice": "gb"},
+    {"name": "one that needs a network", "language": "en-US", "saved": "cloud", "voice": "us"}
+  ]
+}

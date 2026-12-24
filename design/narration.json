@@ -1,0 +1,58 @@
+{
+  "about": "A book's own recording of its text (backlog B15.6): what the web reader, the desktop and the app make of an EPUB's SMIL files. Tested by web/src/reader/narration.test.ts and app/test/narration_test.dart.",
+  "clocks": [
+    { "text": "5:34:31.396", "seconds": 20071.396 },
+    { "text": "0:01:05.5", "seconds": 65.5 },
+    { "text": "01:05", "seconds": 65 },
+    { "text": "7.75h", "seconds": 27900 },
+    { "text": "13min", "seconds": 780 },
+    { "text": "2345ms", "seconds": 2.345 },
+    { "text": " 12.345s ", "seconds": 12.345 },
+    { "text": "12.345", "seconds": 12.345 },
+    { "text": "npt=12.345s", "seconds": 12.345 },
+    { "text": "", "seconds": null },
+    { "text": "soon", "seconds": null }
+  ],
+  "files": [
+    {
+      "name": "clips in reading order, whatever they're nested in",
+      "path": "OEBPS/text/ch1.smil",
+      "smil": "<smil xmlns=\"http://www.w3.org/ns/SMIL\" xmlns:epub=\"http://www.idpf.org/2007/ops\" version=\"3.0\"><head/><body><par id=\"a\"><text src=\"ch1.xhtml#h\"/><audio src=\"../audio/one%20more.mp3\" clipBegin=\"0:00:00.000\" clipEnd=\"0:00:02.500\"/></par><seq epub:textref=\"ch1.xhtml#s\" epub:type=\"bodymatter chapter\"><par><text src=\"ch1.xhtml#w1\"/><audio src=\"../audio/one%20more.mp3\" clipBegin=\"2.5s\" clipEnd=\"4000ms\"/></par><seq><par><text src=\"ch1.xhtml#w2\"/><audio src=\"../audio/one%20more.mp3\" clipBegin=\"4s\" clipEnd=\"5s\"/></par></seq></seq><par><text src=\"ch1.xhtml#w3\"/><audio src=\"../audio/one%20more.mp3\" clipBegin=\"5s\" clipEnd=\"6s\"/></par></body></smil>",
+      "clips": [
+        { "href": "OEBPS/text/ch1.xhtml", "id": "h", "audio": "OEBPS/audio/one more.mp3", "begin": 0, "end": 2.5 },
+        { "href": "OEBPS/text/ch1.xhtml", "id": "w1", "audio": "OEBPS/audio/one more.mp3", "begin": 2.5, "end": 4 },
+        { "href": "OEBPS/text/ch1.xhtml", "id": "w2", "audio": "OEBPS/audio/one more.mp3", "begin": 4, "end": 5 },
+        { "href": "OEBPS/text/ch1.xhtml", "id": "w3", "audio": "OEBPS/audio/one more.mp3", "begin": 5, "end": 6 }
+      ]
+    },
+    {
+      "name": "without times a recording is played whole, and words without one are left out",
+      "path": "ch1.smil",
+      "smil": "<smil xmlns=\"http://www.w3.org/ns/SMIL\" version=\"3.0\"><body><par><text src=\"ch1.xhtml#p1\"/><audio src=\"p1.mp3\"/></par><par><text src=\"ch1.xhtml#p2\"/></par><par><text src=\"ch1.xhtml\"/><audio src=\"all.mp3\" clipBegin=\"3s\"/></par><par><text src=\"ch1.xhtml#p3\"/><audio src=\"p3.mp3\" clipBegin=\"3s\" clipEnd=\"3s\"/></par></body></smil>",
+      "clips": [
+        { "href": "ch1.xhtml", "id": "p1", "audio": "p1.mp3", "begin": 0, "end": null },
+        { "href": "ch1.xhtml", "id": "", "audio": "all.mp3", "begin": 3, "end": null }
+      ]
+    },
+    {
+      "name": "page and note numbers aren't read out",
+      "path": "ch1.smil",
+      "smil": "<smil xmlns=\"http://www.w3.org/ns/SMIL\" xmlns:epub=\"http://www.idpf.org/2007/ops\" version=\"3.0\"><body><par epub:type=\"pagebreak\"><text src=\"ch1.xhtml#page4\"/><audio src=\"a.mp3\" clipBegin=\"0s\" clipEnd=\"1s\"/></par><par><text src=\"ch1.xhtml#p1\"/><audio src=\"a.mp3\" clipBegin=\"1s\" clipEnd=\"2s\"/></par><par epub:type=\"noteref\"><text src=\"ch1.xhtml#n1\"/><audio src=\"a.mp3\" clipBegin=\"2s\" clipEnd=\"3s\"/></par></body></smil>",
+      "clips": [
+        { "href": "ch1.xhtml", "id": "p1", "audio": "a.mp3", "begin": 1, "end": 2 }
+      ]
+    },
+    {
+      "name": "nothing outside the book is played",
+      "path": "ch1.smil",
+      "smil": "<smil xmlns=\"http://www.w3.org/ns/SMIL\" version=\"3.0\"><body><par><text src=\"ch1.xhtml#p1\"/><audio src=\"https://example.org/a.mp3\"/></par><par><text src=\"ch1.xhtml#p2\"/><audio src=\"../../a.mp3\"/></par></body></smil>",
+      "clips": []
+    },
+    {
+      "name": "a file that isn't narration",
+      "path": "ch1.smil",
+      "smil": "<html><body><par/></body>",
+      "clips": []
+    }
+  ]
+}
