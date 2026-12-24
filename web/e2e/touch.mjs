@@ -103,6 +103,7 @@ async function run(name, flow) {
       const cover = page.locator(`a[href*="${printed.id}"]`).first()
       await cover.waitFor()
       await page.waitForLoadState('networkidle') // the shelf moves as its last parts arrive
+      await cover.scrollIntoViewIfNeeded()
       await settle()
       await cover.tap()
       await page.waitForURL((url) => url.pathname.includes(printed.id))
@@ -178,6 +179,10 @@ async function run(name, flow) {
       assert.equal(await moved(third), second, 'a tap 27% from the other side did not turn back')
       await tap(behind)
       assert.equal(await moved(second), first, 'a tap at the other side did not turn back')
+      // A short book has said by now that it's at its end, and the controls stay while it asks.
+      const later = page.getByRole('button', { name: 'Later', exact: true })
+      if (await later.count()) await later.tap()
+      await settle()
       for (const across of [0.36, 0.64]) {
         await tap(across)
         await shown(false, `after a tap ${across * 100}% across`)

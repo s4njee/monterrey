@@ -57,6 +57,9 @@ import { placeBook } from './readingPlace'
 import type { BookReaderView } from './types'
 import styles from './reader.module.css'
 
+/** What heard a tap: the book's page, its frame, or a button at the page's side. */
+type TapSource = 'page' | 'frame' | 'side'
+
 type Entry = { id: string; path: string; title?: string; error?: string }
 type PublicationPosition = { positions: unknown[] }
 /** Somewhere to go back to, and its printed page if the book has them. */
@@ -361,16 +364,16 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const toggleControls = useRef<(() => void) | null>(null)
   // Safari gives a tap beside a button to that button as well. Between the book's frame and the
   // buttons at the page's sides, that would turn two pages for one tap.
-  const lastTap = useRef<{ from: 'page' | 'side'; at: number }>(undefined)
-  function newTap(from: 'page' | 'side') {
+  const lastTap = useRef<{ from: TapSource; at: number }>(undefined)
+  function newTap(from: TapSource) {
     const last = lastTap.current, at = performance.now()
     if (last && last.from !== from && at - last.at < 400) return false
     lastTap.current = { from, at }
     return true
   }
   /** A finger's tap `x` pixels across a page `width` wide, on the book or beside it (B2.8). */
-  function tapAt(x: number, width: number) {
-    if (!newTap('page')) return
+  function tapAt(x: number, width: number, from: TapSource = 'page') {
+    if (!newTap(from)) return
     // Taps don't turn text that scrolls, or a fixed page that's larger than the screen.
     const turns = fixed ? !fixedScrolls : settings.layout !== 'scroll'
     const zone = turns ? tapZone(x, width, rtl) : 'controls'
@@ -378,7 +381,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     else turn(zone === 'forward' ? 1 : -1)
   }
   const tapped = useEffectEvent(tapAt)
-  const touched = useRef(false)
+  const touched = useRef<{ x: number; y: number }>(undefined)
   const initialPreferences = useEffectEvent(() => {
     appliedPreferences.current = preferencesKey
     return preferencesFor(palette, settings, bookId ? columns : undefined, fontSize, fixed, typography, localFont?.family, gutter)
@@ -1131,7 +1134,18 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       <div ref={container} className={styles.epub} data-columns={columns} data-layout={fixed ? 'fixed' : undefined}
         role="region" aria-label="Book text" tabIndex={fixedScrolls ? 0 : undefined} data-reader-pan={fixedScrolls ? '' : undefined}
         // Beside the book's own frames, such as the space around a fixed page.
-        onPointerDown={(event) => { touched.current = event.pointerType === 'touch' }}
+        onPointerDown={(event) => {
+          touched.current = event.pointerType === 'touch' ? { x: event.clientX, y: event.clientY } : undefined
+        }}
+        // A chapter that has only just come up: Safari gives the first touch on it to the frame
+        // instead of the page inside, which would otherwise never know of it.
+        onPointerUp={(event) => {
+          const from = touched.current
+          if (!ready || !from || !(event.target instanceof HTMLIFrameElement) ||
+            Math.hypot(event.clientX - from.x, event.clientY - from.y) > 10) return
+          const page = event.currentTarget.getBoundingClientRect()
+          tapAt(event.clientX - page.left, page.width, 'frame')
+        }}
         onClick={(event) => {
           if (!ready || !touched.current) return
           const page = event.currentTarget.getBoundingClientRect()
