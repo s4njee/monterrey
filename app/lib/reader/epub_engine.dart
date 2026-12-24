@@ -8,6 +8,7 @@ import 'package:flutter_readium/flutter_readium.dart' hide Chapter;
 import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
+import '../data/book_file.dart';
 import '../data/models.dart';
 import '../data/reading_defaults.g.dart';
 import '../data/reading_marks.dart';
@@ -18,12 +19,16 @@ import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
 import '../data/server_fonts.dart';
 import 'book_fonts.dart';
+import 'device_voice.dart';
 import 'ios_page_script.dart';
+import 'narration.dart';
 import 'page_files.dart';
 import 'page_taps.dart';
 import 'print_page_list.dart';
+import 'read_aloud.dart';
 import 'reader_engine.dart';
 import 'reading_aids.dart';
+import 'readium_aloud.dart';
 import 'fixed_layout.dart';
 import 'page_turns.dart';
 import 'pencil.dart';
@@ -104,7 +109,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   late EPUBPreferences _preferences;
   String _applied = '';
   late PaperColors _colors;
-  late ReadingSettings _settings;
+  ReadingSettings _settings = const ReadingSettings();
   late double _textScale;
   Size _window = Size.zero;
 
@@ -233,6 +238,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     bool restart,
   ) async {
     namesFont = await epubNamesFont(file);
+    _narration = await epubNarration(file.path);
     controls.addListener(_turnAtChapterEdge);
     _colors = colors;
     _settings = _asRead(settings);
@@ -282,7 +288,12 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
         : restart || book.locator == null
         ? null
         : Locator.fromJson(book.locator!);
-    _subscriptions.add(_readium.onErrorEvent.listen(failed));
+    _subscriptions.add(
+      _readium.onErrorEvent.listen((error) {
+        // A sentence that couldn't be read aloud isn't a book that can't be.
+        if (error.codeEnum.category != ReadiumErrorCategory.tts) failed(error);
+      }),
+    );
     _subscriptions.add(
       _readium.onReaderStatusChanged.listen((status) {
         if (status == ReadiumReaderStatus.ready) {
@@ -301,6 +312,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
       _readium.onTextLocatorChanged.listen((locator) {
         _locatorNow = locator;
         if (!_ready) return;
+        _tellShown(locator);
         _tellTapZones(); // a page just loaded doesn't know them yet
         tellAids();
         if (!_settling || _anchor == null) {
@@ -481,6 +493,120 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   /// The book's language (a BCP 47 tag), for looking words up.
   String? get language => _publication.metadata.languages.firstOrNull;
 
+  /// The recording of its text that came with the book (B15.6): the SMIL file
+  /// of each chapter that has one.
+  Map<String, String> _narration = const {};
+  static const _aloudGroup = 'monterrey-aloud';
+  static const _aloudTint = Color(0x66E0A04A);
+
+  /// Reads the book aloud from the page being shown (B15.5).
+  ReadAloud aloud({
+    required AloudChoices choices,
+    required String? deviceLanguage,
+  }) {
+    unawaited(
+      _pagesChannel.invokeMethod<void>('quiet').catchError((Object _) {}),
+    );
+    if (_narration.isEmpty) {
+      return ReadiumAloud(
+        readium: _readium,
+        tint: _aloudTint,
+        language: language,
+        choices: choices,
+        deviceLanguage: deviceLanguage,
+      );
+    }
+    final recordings = _recordings ??= NarrationFiles(_path);
+    final chapters = <String, Set<String>>{};
+    for (final chapter in book.contents) {
+      final (file, id) = _place(chapter.href);
+      if (id.isNotEmpty) (chapters[file] ??= {}).add(id);
+    }
+    return SentenceAloud(
+      source: NarratedSentences(
+        smil: _narration,
+        files: [
+          for (final link in _publication.readingOrder) _place(link.href).$1,
+        ],
+        chapters: chapters,
+        read: (path) => epubText(_path, path),
+        sound: recordings.path,
+        here: () => (
+          file: _place(_locatorNow?.href ?? '').$1,
+          progression: _locatorNow?.locations?.progression ?? 0,
+          ids: _ids,
+        ),
+        shown: _showNarrated,
+      ),
+      device: DeviceVoice(),
+      title: book.title,
+      author: book.author,
+      language: language,
+      choices: choices,
+    );
+  }
+
+  NarrationFiles? _recordings;
+
+  /// What starts on the screen, when the page has said (screen-span.js).
+  Set<String>? _ids;
+
+  /// A file in the book and the id in it, unescaped.
+  static (String, String) _place(String href) {
+    String plain(String text) {
+      try {
+        return Uri.decodeComponent(text);
+      } on ArgumentError {
+        return text;
+      }
+    }
+
+    final at = href.indexOf('#');
+    return at < 0
+        ? (plain(href), '')
+        : (plain(href.substring(0, at)), plain(href.substring(at + 1)));
+  }
+
+  /// Marks the words being played, on their page.
+  Future<void> _showNarrated(Clip? clip) async {
+    if (_closed) return;
+    if (clip == null) return _readium.applyDecorations(_aloudGroup, const []);
+    final at = _locatorNow;
+    final file = Uri(path: clip.href).toString();
+    final there =
+        at != null &&
+        _place(at.href).$1 == clip.href &&
+        (book.fixed || clip.id.isEmpty || (_ids?.contains(clip.id) ?? false));
+    if (!there) {
+      // Words the recording has and the page doesn't are still played.
+      await _readium
+          .goByLink(
+            Link(
+              href: clip.id.isEmpty
+                  ? file
+                  : '$file#${Uri.encodeComponent(clip.id)}',
+            ),
+            _publication,
+          )
+          .catchError((Object _) => false);
+    }
+    await _readium.applyDecorations(_aloudGroup, [
+      if (clip.id.isNotEmpty)
+        ReaderDecoration(
+          id: 'read-aloud',
+          locator: Locator(
+            href: file,
+            type: 'application/xhtml+xml',
+            locations: Locations(fragments: [clip.id]),
+          ),
+          style: ReaderDecorationStyle(
+            style: DecorationStyle.highlight,
+            tint: _aloudTint,
+          ),
+        ),
+    ]);
+  }
+
   @override
   int get pageCount => _positions.isEmpty ? book.pageCount : _positions.length;
 
@@ -645,6 +771,8 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
         publication: _publication,
         initialLocator: _initial,
         shouldShowControls: controls,
+        // Without this the book's text is hidden from VoiceOver and TalkBack (B15.1).
+        allowScreenReaderNavigation: true,
         loadingWidget: const Center(child: CircularProgressIndicator()),
         fontFamilyDeclarations: [
           ..._fonts,
@@ -852,6 +980,20 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     _tellAgain = Timer(const Duration(milliseconds: 600), tell);
   }
 
+  String? _toldShown;
+
+  /// Has the players of the pages that aren't shown stop (media.js).
+  void _tellShown(Locator at) {
+    final (file, _) = _place(at.href);
+    if (file == _toldShown) return;
+    final first = _toldShown == null;
+    _toldShown = file;
+    if (first) return;
+    unawaited(
+      _pagesChannel.invokeMethod<void>('shown', file).catchError((Object _) {}),
+    );
+  }
+
   /// Behind the reader view, so it only gets taps and swipes on the margins
   /// beside the text or the fixed-layout pages.
   Widget _margins({required bool paged}) => PageMargins(
@@ -1001,6 +1143,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     final locations = json['locations'];
     if (locations is! Json) return json;
     _span = screenSpan(locations['physicalPage']);
+    _ids = screenIds(locations['physicalPage']);
     final page = book.fixed
         ? _printed.ofFile(locator.href)
         : _printed.onScreen(locator.href, locations['physicalPage']);
@@ -1185,6 +1328,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     _aidAgain?.cancel();
     _layout.dispose();
     dispose();
+    await _recordings?.clear();
     if (_opened) await _readium.closePublication();
   }
 }

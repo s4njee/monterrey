@@ -367,6 +367,20 @@ button.avatar {
   color: var(--color-ink);
   font: 400 14px var(--font-sans);
 }
+.notice.release {
+  margin: var(--space-s12) 0;
+}
+.release summary {
+  margin-top: var(--space-s8);
+  cursor: pointer;
+}
+.checkRow {
+  display: flex;
+  gap: var(--space-s8);
+  align-items: baseline;
+  margin-top: var(--space-s12);
+  font: 400 14px var(--font-sans);
+}
 .facts {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -386,7 +400,14 @@ button.avatar {
   overflow-wrap: anywhere;
 }
 @media (max-width: 600px) {
-  .facts {
+  .checkRow {
+  display: flex;
+  gap: var(--space-s8);
+  align-items: baseline;
+  margin-top: var(--space-s12);
+  font: 400 14px var(--font-sans);
+}
+.facts {
     grid-template-columns: 1fr;
     gap: 2px;
   }
@@ -509,7 +530,7 @@ button.avatar {
   .table td:nth-child(2) {
     display: none;
   }
-  .table .rowActions {
+  .rowActions {
     white-space: normal;
   }
 }
@@ -1160,7 +1181,6 @@ a.primaryButton {
 }
 .libraryPicker button[aria-pressed='true'] .libraryCount {
   color: inherit;
-  opacity: 0.8;
 }
 .libraryCount {
   margin-left: 4px;

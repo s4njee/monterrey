@@ -12,6 +12,11 @@ info:
 
     Errors are `{"error": "message"}` with a 4xx/5xx status.
 
+    **Versions.** The app and the desktop send `X-Monterrey-Client: app/1.2.3` or
+    `desktop/1.2.3`. Any `/api` route except `/api/info` answers a version too old for this
+    server with 426 and `{"error": "message", "oldest": "1.2.0"}`, where `oldest` is the
+    first version that works. Other clients needn't send the header.
+
     `server/internal/httpapi` checks in a test that every route here exists in the
     server, and the other way round.
 servers:
@@ -1783,6 +1788,9 @@ paths:
     get:
       operationId: getManifest
       summary: EPUB as a Readium Web Publication Manifest (web reader)
+      description: |
+        A chapter with recorded narration (an EPUB media overlay) lists its SMIL file under the
+        `alternate` of its `readingOrder` link, with type `application/smil+xml`.
       parameters: [{ $ref: "#/components/parameters/BookID" }]
       responses:
         "200": { description: RWPM, content: { application/webpub+json: {} } }
@@ -1791,12 +1799,15 @@ paths:
     get:
       operationId: getResource
       summary: A resource of the web publication, or ~readium/positions.json
+      description: Answers byte ranges, which players ask for to move about in sound and film.
       parameters:
         - { $ref: "#/components/parameters/BookID" }
         - { name: path, in: path, required: true, schema: { type: string } }
       responses:
         "200": { description: Resource }
+        "206": { description: The part asked for with a Range header }
         "404": { description: Not found }
+        "416": { description: The range is outside the resource }
 
   /api/admin/users:
     get:
@@ -2446,7 +2457,7 @@ paths:
       summary: The server's housekeeping, with each task's last and next run (admin)
       responses:
         "200":
-          description: A scan for each library, then the backup, covers, search index and page cache
+          description: A scan for each library, then the backup, its copy off the machine, covers, search index, page cache and the check for a newer release
           content:
             application/json:
               schema:
@@ -2520,6 +2531,14 @@ paths:
                       last: { $ref: "#/components/schemas/Backup" }
                       lastError: { type: string }
                       stale: { type: boolean }
+                  copies:
+                    description: Copying backups off the machine; null without MONTERREY_BACKUP_COMMAND
+                    nullable: true
+                    type: object
+                    properties:
+                      last: { type: integer, description: "Unix seconds, when the last copy started; missing before the first" }
+                      error: { type: string, description: Why the last copy failed }
+                  update: { $ref: "#/components/schemas/Updates" }
                   totals:
                     type: object
                     properties:
@@ -2534,6 +2553,20 @@ paths:
                       browsers: { type: integer, description: Signed-in browsers }
                   warnings: { type: array, items: { type: string } }
         "401": { $ref: "#/components/responses/Error" }
+  /api/admin/updates:
+    put:
+      operationId: adminSetUpdates
+      summary: Turn the daily check for a newer release on or off (admin)
+      description: |
+        The server asks GitHub for Cafe's newest release, which tells GitHub the server's
+        address. What it found is in `/api/admin/status`. To ask now, start the `updates` task.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [check], properties: { check: { type: boolean } } } } }
+      responses:
+        "200": { description: How it's set, content: { application/json: { schema: { $ref: "#/components/schemas/Updates" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { description: "MONTERREY_UPDATE_CHECK=false turned it off", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/admin/backups:
     post:
       operationId: adminBackup
@@ -3556,7 +3589,7 @@ components:
       required: [id, kind, every]
       properties:
         id: { type: string }
-        kind: { type: string, enum: [scan, backup, covers, search, cache] }
+        kind: { type: string, enum: [scan, backup, copy, covers, search, cache, updates] }
         libraryId: { type: integer, description: "A scan's library" }
         library: { type: string }
         every: { type: integer, description: Seconds between runs; 0 runs only when started }
@@ -3590,6 +3623,21 @@ components:
         name: { type: string }
         size: { type: integer }
         createdAt: { type: integer }
+    Updates:
+      type: object
+      nullable: true
+      properties:
+        check: { type: boolean, description: Whether the server checks for a newer release once a day }
+        fixed: { type: boolean, description: "MONTERREY_UPDATE_CHECK=false decided that" }
+        newer:
+          type: object
+          nullable: true
+          description: A release newer than this server
+          properties:
+            version: { type: string }
+            page: { type: string, description: Its page on GitHub }
+            notes: { type: string, description: "What's new, in Markdown, breaking changes first" }
+            publishedAt: { type: string }
     Error:
       type: object
       properties: { error: { type: string } }

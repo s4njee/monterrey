@@ -21,6 +21,9 @@ Writes into DEST/Books and DEST/Comics:
                           caption render; the 14-column table and the long code line (today they
                           break up on a tablet); inline and display MathML; a bordered sidebar
 
+  sound-and-film.epub     recorded narration (B15.6; a tone of its own for each sentence, silence between
+                          them) in two chapters, then a chapter with a sound, a film and a missing sound
+
 Books/Fixtures/Broken and Comics/Broken hold files no reader can open (backlog-v1.md L7.2).
 A scan must list each with a reason and carry on; every client must show a message:
   empty.epub              zero bytes
@@ -36,9 +39,11 @@ Requires Pillow (`python3 -m pip install pillow`) to draw comic pages.
 
 import io
 import itertools
+import math
 import os
 import shutil
 import sys
+import wave
 import zipfile
 import zlib
 from datetime import datetime, timezone
@@ -61,7 +66,9 @@ def _write_epub(path, files, *, mimetype_first=True):
         if mimetype_first:
             z.writestr(zipfile.ZipInfo("mimetype"), "application/epub+zip", compress_type=zipfile.ZIP_STORED)
         for name, data in files:
-            z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
+            # Sound and film are packed already.
+            how = zipfile.ZIP_STORED if name.endswith((".mp4", ".wav", ".webm")) else zipfile.ZIP_DEFLATED
+            z.writestr(zipfile.ZipInfo(name), data, compress_type=how)
 
 
 CONTAINER = """<?xml version="1.0" encoding="UTF-8"?>
@@ -435,6 +442,81 @@ def notes_and_links(dest):
         ("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf), ("OEBPS/nav.xhtml", page("Contents", nav)),
         ("OEBPS/images/chart.png", _figure_png()),
     ] + [(f"OEBPS/{href}", page(title, body)) for href, title, body in chapters])
+
+
+def _tones(count, length=1.2, rate=8000):
+    """A WAV with a tone for each sentence, a little higher every time, and where each one is."""
+    sound = bytearray()
+    clips = []
+    for i in range(count):
+        step = 2 * math.pi * 220 * 2 ** (i % 13 / 12) / rate
+        begin = len(sound) / rate
+        sound += bytes(128 + round(40 * math.sin(step * n)) for n in range(round(length * rate)))
+        clips.append((begin, len(sound) / rate))
+        sound += bytes([128]) * (rate // 10)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(1)
+        w.setframerate(rate)
+        w.writeframes(bytes(sound))
+    return out.getvalue(), clips
+
+
+def sound_and_film(dest):
+    """A book that is read out by its own recording, and has players in its pages (B15.6)."""
+    head = ('<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml" '
+            'xmlns:epub="http://www.idpf.org/2007/ops" lang="en"><head><title>{0}</title></head><body><h1 id="h">{0}</h1>')
+    files, items, spine, toc = [], [], [], []
+
+    def add(name, title, body, narrated=False):
+        files.append((f"OEBPS/{name}.xhtml", head.format(title) + body + "</body></html>"))
+        overlay = f' media-overlay="{name}-smil"' if narrated else ""
+        items.append(f'<item id="{name}" href="{name}.xhtml" media-type="application/xhtml+xml"{overlay}/>')
+        spine.append(f'<itemref idref="{name}"/>')
+        toc.append(f'<li><a href="{name}.xhtml">{title}</a></li>')
+
+    add("front", "Before the Recording", "<p>Nobody recorded this page.</p>")
+    for number, title in enumerate(("The Bell Buoy", "The Long Swell"), 1):
+        name = f"part{number}"
+        ids = ["h"] + [f"s{i}" for i in range(1, 25)]
+        said = [f"Sentence {i} of part {number} is about the bell out on the water, which rang whenever the swell came in "
+                f"from the west and nobody was there to hear it." for i in range(1, 25)]
+        body = "".join("<p>" + " ".join(f'<span id="s{i + 1}">{said[i]}</span>' for i in range(at, at + 3)) + "</p>"
+                       for at in range(0, 24, 3))
+        add(name, title, body, narrated=True)
+        sound, clips = _tones(len(ids))
+        pars = "".join(f'<par id="p{i}"><text src="../{name}.xhtml#{id}"/><audio src="../sound/{name}%20read.wav" '
+                       f'clipBegin="{begin:.3f}s" clipEnd="{end:.3f}s"/></par>' for i, (id, (begin, end)) in enumerate(zip(ids, clips)))
+        files += [
+            (f"OEBPS/smil/{name}.smil", '<smil xmlns="http://www.w3.org/ns/SMIL" xmlns:epub="http://www.idpf.org/2007/ops" '
+             f'version="3.0"><body><seq epub:textref="../{name}.xhtml" epub:type="bodymatter">{pars}</seq></body></smil>'),
+            (f"OEBPS/sound/{name} read.wav", sound),
+        ]
+        items += [f'<item id="{name}-smil" href="smil/{name}.smil" media-type="application/smil+xml"/>',
+                  f'<item id="{name}-sound" href="sound/{name}%20read.wav" media-type="audio/x-wav"/>']
+    here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media")
+    for kind in ("mp4", "webm"):
+        with open(os.path.join(here, f"film.{kind}"), "rb") as f:
+            files.append((f"OEBPS/film/film.{kind}", f.read()))
+        items.append(f'<item id="{kind}" href="film/film.{kind}" media-type="video/{kind}"/>')
+    add("players", "Sound and Film",
+        '<p>A sound:</p><audio id="sound" controls="controls" src="sound/part1%20read.wav"></audio><p>A film:</p>'
+        '<video id="film" controls="controls" width="240" height="180"><source src="film/film.mp4" type="video/mp4"/>'
+        '<source src="film/film.webm" type="video/webm"/></video>'
+        '<p>And one that is missing:</p><audio id="missing" controls="controls" src="sound/none.mp3"></audio>')
+    add("after", "After the Film", "<p>The last page is a quiet one.</p>")
+    opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="id">urn:uuid:5d7c2f0e-9a51-4b1e-8f6a-0c0ffee70004</dc:identifier>
+<dc:title>Sound and Film</dc:title><dc:creator>Ada Fixture</dc:creator><dc:language>en</dc:language>
+<meta property="dcterms:modified">2026-12-24T00:00:00Z</meta><meta property="media:duration">65s</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>{"".join(items)}</manifest>
+<spine>{"".join(spine)}</spine></package>"""
+    nav = head.format("Contents") + f'<nav epub:type="toc"><ol>{"".join(toc)}</ol></nav></body></html>'
+    _write_epub(os.path.join(dest, "sound-and-film.epub"),
+                [("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf), ("OEBPS/nav.xhtml", nav)] + files)
 
 
 def corrupt(dest):
@@ -834,6 +916,7 @@ def main():
     textbook_features(books)
     printed_pages(books)
     notes_and_links(books)
+    sound_and_film(books)
     pdf_page_labels(books)
 
     cbz_with_comicinfo(comics)

@@ -162,6 +162,16 @@ result. Page numbers match the printed book when the file has them. Contents sho
 and how long it takes to read. Tap a picture or a drawing to see it full screen, and tap the corner of the footer to
 choose what it says: pages left, time left in the chapter or the book, the percentage, or nothing.
 
+### Listen, or have it read to you
+
+Choose **Read aloud** in an EPUB, or a PDF with text, and Cafe reads from the page you're on, marks each
+sentence and turns the pages. Set the speed, the voice and a sleep timer. It uses the voices already on
+your device and never one that needs a network, so no text leaves it. In the app it goes on with the
+screen locked, with controls there and on your headphones. An EPUB with its own recorded narration plays
+that instead, and sound and film inside a book play on the page.
+
+Cafe is made to work with a [screen reader, by keyboard and in large text](docs/accessibility.md).
+
 ### Pick up where you left off
 
 Your place, shelves, highlights, notes and collections stay in step between devices. If another
@@ -339,7 +349,7 @@ Every setting is an environment variable, described in [.env.example](.env.examp
 |---|---|
 | `/books` | Your books, read-only. Libraries are picked from the folders in it (`MONTERREY_LIBRARY_ROOT`) |
 | `/data/monterrey.db` | SQLite database: readers, books and reading state |
-| `/data/backups` | Nightly database backups, 14 kept (`MONTERREY_BACKUP_INTERVAL`, `MONTERREY_BACKUP_KEEP`) |
+| `/data/backups` | Nightly database backups, 14 kept (`MONTERREY_BACKUP_INTERVAL`, `MONTERREY_BACKUP_KEEP`), and a copy from before each update that changes the database |
 | `/data/covers`, `/data/cache` | Covers and resized comic pages, rebuilt on demand if deleted |
 
 - **Libraries in settings:** `MONTERREY_LIBRARIES=Books=/books/Books,Comics=/books/Comics` fixes
@@ -372,6 +382,10 @@ Every setting is an environment variable, described in [.env.example](.env.examp
   run, starts one now, and has the server's recent log. `/readyz` and an optional `/metrics` are for
   [monitoring](deploy.md#watching-the-server).
 - **Backups:** `monterrey backup` and `monterrey restore` run from the same binary.
+  `MONTERREY_BACKUP_COMMAND` [copies each backup off the machine](deploy.md#backups).
+- **Updates:** **Admin** shows when a newer release is out and what changed. The desktop can too, once
+  that's turned on in its settings. The server's database is backed up before a new version changes
+  it, and put back if that fails. See [Updating](deploy.md#updating).
 - **Text from scans:** an admin can have a scanned PDF's text read, under **Page text** in the
   browser. The Docker image has [Tesseract](https://github.com/tesseract-ocr/tesseract) for this,
   with English; [deploy.md](deploy.md#text-from-scanned-pdfs) says how to add languages.
@@ -483,6 +497,7 @@ make web-dev          # Vite dev server, proxying /api to :8080
 make app-run          # the app on a connected device or emulator
 make desktop-run      # the desktop reader
 make test             # Go, web and Flutter tests (the Go tests need the sample library)
+make web-accessibility  # WCAG 2.2 AA and keyboard checks of the web app in Chrome
 make lint             # token check, go vet + staticcheck, tsc + oxlint, flutter analyze
 make ci-local         # every CI job in fresh containers, against a clean checkout
 ```
@@ -509,11 +524,13 @@ everything, and a reading loop that survives bad files, bad networks and expired
 | **5. Written down, then tagged** | An install guide that matches the release, then `v1.0.0` | Next |
 
 Every story is in [backlog-v1.md](backlog-v1.md). After that, [backlog.md](backlog.md) holds the
-work toward a full-featured reader: series, reading lists, read aloud, PDF highlights, and the same
+work toward a full-featured reader: series, reading lists, PDF highlights, and the same
 reading tools on every client.
 
 ## Documentation
 
+- **[docs/accessibility.md](docs/accessibility.md):** Cafe with a screen reader, by keyboard and in large text,
+  and how it's checked
 - **[deploy.md](deploy.md):** the server on a home machine, a Raspberry Pi behind a Cloudflare
   Tunnel, or a rented server behind Caddy, plus backups and troubleshooting
 - **[app/README.md](app/README.md):** building and using the phone and tablet app

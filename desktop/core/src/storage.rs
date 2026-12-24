@@ -32,6 +32,7 @@ const DATA: [(&str, &[&str]); 9] = [
             "servers.json.bak",
             "windows.json",
             "windows.json.bak",
+            "updates.json",
         ],
     ),
     ("notes", &["quotes.sqlite3", "quotes.sqlite3-wal", "quotes.sqlite3-shm", "quotes.sqlite3-journal"]),

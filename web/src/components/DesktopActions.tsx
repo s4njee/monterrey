@@ -214,6 +214,7 @@ const shortcuts: [string, [string, string][]][] = [
     ['Backspace', 'Back to where you were before a jump'],
     ['S', 'Select a passage in an EPUB, then Shift+arrow keys to select text'],
     ['S (PDF)', 'Read or copy the current page as text'],
+    ['R', 'Read aloud, and pause it'],
     ['A', 'Reading settings'],
     ['+ −', 'Larger and smaller text in an EPUB'],
     ['0', 'Text size as in your settings'],

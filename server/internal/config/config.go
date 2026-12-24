@@ -78,11 +78,15 @@ type Config struct {
 
 	BackupInterval time.Duration // MONTERREY_BACKUP_INTERVAL, default 24h; 0 turns scheduled backups off
 	BackupKeep     int           // MONTERREY_BACKUP_KEEP, default 14 backups in DATA_DIR/backups
-	PageCache      int64         // MONTERREY_PAGE_CACHE, default 2GB of resized comic pages; 0 keeps none
-	MetricsToken   string        // MONTERREY_METRICS_TOKEN, optional; opens /metrics to whoever sends it
-	MinFree        int64         // MONTERREY_MIN_FREE, default 1GB; below it uploads stop and pages aren't cached
-	EbookConvert   string        // MONTERREY_EBOOK_CONVERT, Calibre's ebook-convert, for Kindle and FB2 books; default: the one installed
-	Tesseract      string        // MONTERREY_TESSERACT, the program that reads scans; default: tesseract, if it's in PATH
+	// BackupCommand runs after each backup (MONTERREY_BACKUP_COMMAND, optional), to copy it
+	// off the machine: a program and its arguments, where {file} is the backup.
+	BackupCommand []string
+	UpdateCheck   bool   // MONTERREY_UPDATE_CHECK, default true; false never asks GitHub for a newer release
+	PageCache     int64  // MONTERREY_PAGE_CACHE, default 2GB of resized comic pages; 0 keeps none
+	MetricsToken  string // MONTERREY_METRICS_TOKEN, optional; opens /metrics to whoever sends it
+	MinFree       int64  // MONTERREY_MIN_FREE, default 1GB; below it uploads stop and pages aren't cached
+	EbookConvert  string // MONTERREY_EBOOK_CONVERT, Calibre's ebook-convert, for Kindle and FB2 books; default: the one installed
+	Tesseract     string // MONTERREY_TESSERACT, the program that reads scans; default: tesseract, if it's in PATH
 }
 
 // Error names the offending environment variable.
@@ -227,6 +231,14 @@ func Load(getenv func(string) string) (Config, error) {
 		c.BackupKeep = n
 	}
 
+	if v := get("MONTERREY_BACKUP_COMMAND", ""); v != "" {
+		words, err := splitWords(v)
+		if err != nil || len(words) == 0 || words[0] == "" {
+			return c, &Error{"MONTERREY_BACKUP_COMMAND", "…", "must be a program and its arguments, with every quote closed"}
+		}
+		c.BackupCommand = words
+	}
+
 	sizes := []struct {
 		key, def string
 		dst      *int64
@@ -251,6 +263,7 @@ func Load(getenv func(string) string) (Config, error) {
 		{"MONTERREY_ALLOW_REGISTRATION", "false", &c.AllowRegistration},
 		{"MONTERREY_DISCOVERY", "true", &c.Discovery},
 		{"MONTERREY_OIDC_CREATE_READERS", "false", &c.OIDCCreateReaders},
+		{"MONTERREY_UPDATE_CHECK", "true", &c.UpdateCheck},
 	}
 	for _, b := range bools {
 		v := get(b.key, b.def)
@@ -261,6 +274,51 @@ func Load(getenv func(string) string) (Config, error) {
 		*b.dst = parsed
 	}
 	return c, nil
+}
+
+// splitWords splits a command into words as a shell does, with '…', "…" and backslashes, but
+// nothing else a shell does: there is none in the server's image.
+func splitWords(s string) ([]string, error) {
+	var words []string
+	var word strings.Builder
+	var quote rune
+	in, escaped := false, false // in a word; after a backslash
+	for _, r := range s {
+		switch {
+		case escaped:
+			if quote == '"' && r != '"' && r != '\\' {
+				word.WriteByte('\\')
+			}
+			word.WriteRune(r)
+			escaped = false
+		case r == '\\' && quote != '\'':
+			in, escaped = true, true
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				word.WriteRune(r)
+			}
+		case r == '\'' || r == '"':
+			in, quote = true, r
+		case r == ' ' || r == '\t' || r == '\n':
+			if in {
+				words = append(words, word.String())
+				word.Reset()
+				in = false
+			}
+		default:
+			in = true
+			word.WriteRune(r)
+		}
+	}
+	if quote != 0 || escaped {
+		return nil, fmt.Errorf("unfinished quote")
+	}
+	if in {
+		words = append(words, word.String())
+	}
+	return words, nil
 }
 
 func defaultName() string {

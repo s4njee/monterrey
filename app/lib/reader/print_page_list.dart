@@ -2,13 +2,20 @@ import 'dart:convert';
 
 /// How much of its file the screen shows, from 0 to 1, in what the page
 /// reported (screen-span.js); null when it didn't say.
-double? screenSpan(Object? report) {
+double? screenSpan(Object? report) =>
+    (_screenReport(report)?['span'] as num?)?.toDouble();
+
+/// The ids that start on the screen, or null when it didn't say.
+Set<String>? screenIds(Object? report) =>
+    (_screenReport(report)?['ids'] as List?)?.whereType<String>().toSet();
+
+Map<String, dynamic>? _screenReport(Object? report) {
   if (report is! String || !report.startsWith(PrintPageList._prefix)) {
     return null;
   }
   try {
-    final marks = jsonDecode(report.substring(PrintPageList._prefix.length));
-    return ((marks as Map)['span'] as num?)?.toDouble();
+    return jsonDecode(report.substring(PrintPageList._prefix.length))
+        as Map<String, dynamic>;
   } on FormatException {
     return null;
   }

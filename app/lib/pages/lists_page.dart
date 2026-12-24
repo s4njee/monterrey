@@ -361,7 +361,7 @@ class _ListPageState extends State<ListPage> {
     final next = _next;
     return Scaffold(
       appBar: AppBar(
-        title: Text(list?.name ?? 'Reading list'),
+        title: FittedHeading(list?.name ?? 'Reading list'),
         actions: [
           if (_editing)
             TextButton(

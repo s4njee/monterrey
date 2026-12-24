@@ -187,7 +187,7 @@ abstract final class PaperWarmth {
 const List<(Color, Color)> coverPalette = [
   (Color(0xFFC9A27A), Color(0xFF3B2414)),
   (Color(0xFF2F4A52), Color(0xFFE8DCC4)),
-  (Color(0xFF7D8A5A), Color(0xFFF3EAD6)),
+  (Color(0xFF5F6B42), Color(0xFFF3EAD6)),
   (Color(0xFF8C2F2A), Color(0xFFF5DCC8)),
   (Color(0xFFE3CFA8), Color(0xFF5A3520)),
   (Color(0xFF4A3A5A), Color(0xFFEFDCC8)),

@@ -42,7 +42,7 @@ server-lint: ## go vet + staticcheck
 	cd server && $(GO) vet ./... && $(GO) run $(STATICCHECK) ./...
 
 # --- web ------------------------------------------------------------------------
-.PHONY: web-dev web-test web-lint web-build
+.PHONY: web-dev web-test web-lint web-build web-accessibility
 web/node_modules: web/package-lock.json
 	cd web && npm ci
 	@touch $@
@@ -55,6 +55,9 @@ web-test: web/node_modules ## Vitest
 
 web-lint: web/node_modules ## Typecheck + oxlint
 	cd web && npm run typecheck && npm run lint
+
+web-accessibility: web-build ## WCAG 2.2 AA and keyboard checks in Chrome (CHROME names another browser)
+	web/e2e/accessibility.sh
 
 web-build: web/node_modules ## Production build into web/dist
 	cd web && npm run build
@@ -104,10 +107,10 @@ desktop-run: web-build ## Run Monterrey Desktop (release build) with the files i
 	cd desktop && cargo run --release -p monterrey-desktop -- $(ARGS)
 
 desktop-test: ## Rust core tests (reads tools/sample-library if downloaded)
-	cd desktop && cargo test -p monterrey-core
+	cd desktop && cargo test -p monterrey-core -p monterrey-pictures
 
 desktop-lint: ## rustfmt + clippy for the desktop crates
-	cd desktop && cargo fmt --check && cargo clippy -p monterrey-core -p monterrey-desktop -- -D warnings
+	cd desktop && cargo fmt --check && cargo clippy -p monterrey-core -p monterrey-pictures -p monterrey-desktop -- -D warnings
 
 desktop-bundle: web/node_modules ## Build the .deb and .rpm for this machine (cargo tauri build)
 	cd desktop/app && cargo tauri build

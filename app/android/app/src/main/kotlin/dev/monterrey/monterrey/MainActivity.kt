@@ -38,6 +38,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
+import org.json.JSONObject
 import org.json.JSONTokener
 
 class MainActivity : FlutterFragmentActivity() {
@@ -59,6 +60,8 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+        voice?.close()
+        voice = BookVoice(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         widget = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.monterrey/widget").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -130,6 +133,14 @@ class MainActivity : FlutterFragmentActivity() {
                                 null,
                             )
                         }
+                        result.success(null)
+                    }
+                    // Players in the book's pages (B15.6, media.js).
+                    "shown", "quiet" -> {
+                        val path = (call.arguments as? String)?.let(JSONObject::quote)
+                        val script = if (path != null) "window.__cafeShown && __cafeShown($path)"
+                        else "window.__cafeQuiet && __cafeQuiet()"
+                        webViews(window.decorView) { it.evaluateJavascript(script, null) }
                         result.success(null)
                     }
                     // Scrolls vertical text by a screen (vertical-taps.js);
@@ -235,7 +246,12 @@ class MainActivity : FlutterFragmentActivity() {
         takeBook(intent)
     }
 
+    /** Reads PDFs aloud (B15.5). */
+    private var voice: BookVoice? = null
+
     override fun onDestroy() {
+        voice?.close()
+        voice = null
         copying.shutdown()
         super.onDestroy()
     }

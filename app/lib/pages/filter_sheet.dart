@@ -195,14 +195,24 @@ class _FilterSheetState extends State<FilterSheet> {
     final language = _filters['language'];
     final chips = _filters.chips;
     final gap = const SizedBox(height: 12);
-    Widget pair(Widget a, Widget b) => Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: a),
-        const SizedBox(width: 12),
-        Expanded(child: b),
-      ],
-    );
+    // One under the other where half the width is too little for the words.
+    final narrow =
+        MediaQuery.sizeOf(context).width /
+            MediaQuery.textScalerOf(context).scale(1) <
+        360;
+    Widget pair(Widget a, Widget b) => narrow
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [a, const SizedBox(height: 12), b],
+          )
+        : Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: a),
+              const SizedBox(width: 12),
+              Expanded(child: b),
+            ],
+          );
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.75,
@@ -270,6 +280,7 @@ class _FilterSheetState extends State<FilterSheet> {
               decoration: const InputDecoration(
                 labelText: 'Name',
                 helperText: 'Type part of a name, and choose it.',
+                helperMaxLines: 3,
               ),
               onSubmitted: (_) => submit(),
             ),

@@ -16,6 +16,7 @@ flate2 = "1.1"
 # The secret of a sign-in in the browser (browser_sign_in.rs).
 getrandom = "0.4"
 # Comic pages and covers: decode, downscale, re-encode as JPEG.
+monterrey-pictures = { path = "../pictures" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 imagesize = "0.14"
 lzma-rust2 = { version = "0.23", default-features = false, features = ["std", "xz"] }

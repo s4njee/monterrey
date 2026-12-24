@@ -45,6 +45,9 @@
     await waitFor(async () => (await current())?.format === 'epub' && [...document.querySelectorAll('iframe')].some((frame) => {
       try { return frame.contentDocument?.body?.innerText.trim().length > 0 } catch { return false }
     }), 'rendered EPUB from a warm file-open event')
+    // The reader records the opening once it's ready, just after the text shows. The next file
+    // is opened at the line below, and would close it before that.
+    await waitFor(async () => (await current())?.state?.lastOpenedAt, 'EPUB last-opened time')
     await log('MACOS_SMOKE_EPUB')
 
     for (const [format, extension] of [['CBZ', '.cbz'], ['CBR', '.cbr']]) {

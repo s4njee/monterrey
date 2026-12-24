@@ -33,6 +33,10 @@ import { useMedia } from './useMedia'
 import { epubColumns, SPREAD_QUERY, TEXT_SPREAD_QUERY } from './spreads'
 import { lookupTerm } from './lookup'
 import { useWordLookup } from './useWordLookup'
+import { epubSource, type EpubPages } from './epubAloud'
+import { useReadAloud } from './useReadAloud'
+import { narrationOf, narrationSource } from './narration'
+import { pauseMedia, watchBookMedia } from './bookMedia'
 import { selectedSentence, watchEpubWords } from './wordLookup'
 import { sentenceAround } from './sentence'
 import { useQuotes } from './useQuotes'
@@ -68,6 +72,7 @@ type FrameNote = { text: string; target?: Locator }
 const highlightGroup = 'monterrey-highlights'
 const noteJumpGroup = 'monterrey-note-jump'
 const searchGroup = 'monterrey-search'
+const aloudGroup = 'monterrey-aloud'
 const noop = () => {}
 const pictureFile = /\.(avif|gif|jpe?g|png|svg|webp)$/i
 const samePlace = (a: Place, b: Place) => normalizeHref(a.locator.href) === normalizeHref(b.locator.href) &&
@@ -208,6 +213,8 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   // painted, and again once a reflow has settled.
   const [shown, setShown] = useState<{ printed?: string; page?: ShownPage }>({})
   const [settled, setSettled] = useState(0)
+  /** The recording that came with the book: the SMIL file of each chapter that has one (B15.6). */
+  const narration = useRef(new Map<string, string>())
   const pageList = useRef<PrintPageList | undefined>(undefined)
   const pageListEntries = useRef<PageListEntry[]>([])
   const [printedLabels, setPrintedLabels] = useState<readonly string[]>([])
@@ -501,6 +508,8 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       link: (href, doc) => { void onLink(href, doc, signal) },
       picture: (picture) => setPicture(picture),
     }) : undefined
+    const book = new URL(`${apiPath}/pub/`, location.href).href
+    const stopMedia = apiPath ? watchBookMedia(host, (url) => url.startsWith(book)) : undefined
     let pendingAnchor = 0
     const remember = (l: Locator) => {
       if (fixed) {
@@ -535,6 +544,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       const fonts = isolated?.fonts ?? `${location.origin}/fonts/`
       webAssets = !desktop && apiPath ? webPublication(manifestUrl, signal) : undefined
       const publication = new Publication({ manifest, fetcher: (isolated ?? webAssets)?.fetcher ?? new HttpFetcher(undefined, manifestUrl) })
+      narration.current = narrationOf(manifest.readingOrder)
       setBookFont(undefined)
       void publicationNamesFont(publication).then((names) => { if (!signal.aborted) setBookFont(names) }, () => {})
       const positions = rawPositions.positions.map(Locator.deserialize).filter((p): p is Locator => !!p)
@@ -690,6 +700,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       controller.abort()
       stopWordLookup?.()
       stopTaps?.()
+      stopMedia?.()
       window.cancelAnimationFrame(pendingAnchor)
       window.clearTimeout(release.current)
       jumpingToText.current = false
@@ -969,6 +980,42 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     }
   }
 
+  // What read aloud asks of the book, always as it is now: it outlives many page turns.
+  const aloudTint = palette.isDark ? 'rgba(224, 160, 74, 0.42)' : 'rgba(224, 160, 74, 0.38)'
+  const aloudPages: EpubPages = {
+    language,
+    positions: () => allPositions.current,
+    here: () => nav.current?.currentLocator ?? locator,
+    page: (href) => [...container.current?.querySelectorAll<HTMLIFrameElement>('iframe') ?? []].find((iframe) =>
+      iframe.style.visibility !== 'hidden' && iframe.getAttribute('aria-hidden') !== 'true' && !!iframe.contentDocument?.body &&
+      normalizeHref(fileIn(iframe.contentDocument) ?? '') === normalizeHref(href))?.contentDocument ?? undefined,
+    go: (to) => goTo(to),
+    mark: (at) => nav.current?.applyDecorations(at ? [{
+      id: 'read-aloud', locator: at, style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: aloudTint },
+    }] : [], aloudGroup),
+    chapters: reader?.book.contents ?? [],
+  }
+  const latestAloud = useRef(aloudPages)
+  useEffect(() => { latestAloud.current = aloudPages })
+  const aloud = useReadAloud(apiPath && ready ? () => {
+    const now = () => latestAloud.current
+    pauseMedia(container.current)
+    const pages: EpubPages = {
+      get language() { return now().language }, get chapters() { return now().chapters },
+      positions: () => now().positions(), here: () => now().here(), page: (href) => now().page(href),
+      go: (to) => now().go(to), mark: (at) => now().mark(at),
+    }
+    if (!narration.current.size) return Promise.resolve(epubSource(pages))
+    const url = (path: string) => new URL(`${apiPath}/pub/${path.split('/').map(encodeURIComponent).join('/')}`, location.href).href
+    return Promise.resolve(narrationSource(pages, narration.current, {
+      url, read: async (path) => {
+        const response = await fetch(url(path), { credentials: 'same-origin' })
+        if (!response.ok) throw new Error('The book’s recording could not be opened.')
+        return response.text()
+      },
+    }))
+  } : undefined)
+
   const page = locator?.locations.position ?? Math.round((locator?.locations.totalProgression ?? 0) * total)
   if (reader) {
     const chapters = reader.book.contents ?? []
@@ -978,10 +1025,11 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     /** A place in words: its printed page when it's the one being shown. */
     const placeName = (at: ReadingLocator) => markPlace(at, chapters, [])
     return <ReaderShell title={reader.book.title || title} back={reader.back} page={page} total={total}
-      rememberKey={reader.book.id}
+      rememberKey={reader.book.id} aloud={aloud}
       ready={ready} rtl={rtl} textSize={fixed ? undefined : stepSize} wheelTurns={fixed ? !fixedScrolls : settings.layout !== 'scroll'} turn={turn}
       ruler={rulerLines ? moveRuler : undefined}
-      autoScroll={scrolls && aids.scroll ? <AutoScroll target={() => shownDocument()?.scrollingElement} next={() => turn(1)} /> : undefined}
+      // Reading aloud moves the page itself.
+      autoScroll={scrolls && aids.scroll && !aloud?.on ? <AutoScroll target={() => shownDocument()?.scrollingElement} next={() => turn(1)} /> : undefined}
       selectPassage={ready && apiPath ? selectPassage : undefined}
       selectionActive={Boolean(selection || draft)}
       bookSidebar={desktop ? {
@@ -1031,7 +1079,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         label: `Back to page ${back.target.printed ?? back.target.locator.locations.position ?? ''}`.trim(), go: goBack,
       }}
       printed={shown.printed} place={placeBook(reader.book, total || reader.book.pageCount)}
-      progress={locator?.locations.totalProgression ?? 0}
+      progress={locator?.locations.totalProgression ?? 0} chapterProgress={fixed ? undefined : locator?.locations.progression}
       goTo={printedLabels.length ? { labels: printedLabels, go: (index) => {
         const target = printedPlace(index)
         if (target) void jumpTo(target)

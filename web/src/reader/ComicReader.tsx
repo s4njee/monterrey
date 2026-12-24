@@ -33,6 +33,8 @@ import { useRecognition } from './recognition'
 import { serverFinder } from './pdfText'
 import { presentationCapabilities } from './typography'
 import type { PdfHit } from './pdfText'
+import { pdfSource, type PdfPages } from './pdfAloud'
+import { useReadAloud } from './useReadAloud'
 import { useWordLookup } from './useWordLookup'
 import { useQuotes } from './useQuotes'
 import { notePage } from './bookNotesData'
@@ -150,6 +152,8 @@ export default function ComicReader(props: BookReaderView) {
   const [paged, setPaged] = useState<PagedBook>()
   const [pdfQuery, setPdfQuery] = useState('')
   const [pdfMatch, setPdfMatch] = useState<PdfHit>()
+  /** What read aloud is saying (B15.5). */
+  const [spoken, setSpoken] = useState<PdfHit>()
   const [password, setPassword] = useState<{ attempt: number; incorrect: boolean; submit: (value: string) => void; cancel: () => void }>()
   const [passwordCancelled, setPasswordCancelled] = useState(false)
   const manifest = paged?.manifest
@@ -708,9 +712,36 @@ export default function ComicReader(props: BookReaderView) {
     return { text: scan?.text ?? own, recognised: scan?.source === 'recognised' }
   }), [fileText, readUpTo, book.id])
   const labels = pageLabels(book.pageLabels ?? paged?.pageLabels, pageCount)
+  const markedOn = (page: number) => spoken?.page === page ? spoken : pdfMatch?.page === page ? pdfMatch : undefined
+  const pageRuns = paged?.pageRuns
+  const aloudPages: PdfPages = {
+    language: book.language, total: pageCount,
+    here: () => (visible[0] ?? index) + 1,
+    text: async (page) => {
+      const own = await pageRuns!(page)
+      if (own.value.trim() || !readUpTo) return own
+      // A scan's page: the words the server read on it, which it can't point to.
+      const { text } = await api<{ text: string }>('GET', `${bookPath(book.id)}/text/${page}`)
+      return { value: text, runs: [] }
+    },
+    show: (said) => {
+      setSpoken(said?.hit)
+      if (said && !visible.includes(said.page - 1)) moveTo(said.page - 1)
+    },
+    chapter: (page) => book.contents?.findLast((chapter) => chapter.startPosition > 0 && chapter.startPosition <= page)?.href,
+  }
+  const latestAloud = useRef(aloudPages)
+  useEffect(() => { latestAloud.current = aloudPages })
+  const aloud = useReadAloud(ready && pageRuns ? () => {
+    const now = () => latestAloud.current
+    return Promise.resolve(pdfSource({
+      language: now().language, total: now().total, here: () => now().here(), text: (page) => now().text(page),
+      show: (said) => now().show(said), chapter: (page) => now().chapter(page),
+    }))
+  } : undefined)
   const locatorAt = (page: number) => paged && pages[page - 1] ? paged.locator(pages[page - 1], page - 1, pageCount) : undefined
   const notesBook = { ...book, contents: book.contents ?? [], pageCount, pageLabels: labels, highlights: kept.live, marks: marks.records }
-  return <PdfMarks.Provider value={highlights.marks}><ReaderShell title={book.title} back={props.back} backLabel={book.stream?.name} rememberKey={book.id}
+  return <PdfMarks.Provider value={highlights.marks}><ReaderShell title={book.title} back={props.back} backLabel={book.stream?.name} rememberKey={book.id} aloud={aloud}
     bookSidebar={desktop && !book.stream ? {
       syncs: syncsWith(book),
       printed: (page) => labels[page - 1],
@@ -996,7 +1027,7 @@ export default function ComicReader(props: BookReaderView) {
       </svg>}
       {ready && (layout === 'scroll' ? <div className={styles.comicScroll} ref={scrollPages} style={{ width: scrollWidth }}>
         {pages.map((page, i) => <Fragment key={page.index}>
-          {paged?.renderPage(page, scrollFit(page), Math.abs(i - index) > 2, pdfMatch?.page === i + 1 ? pdfMatch : undefined,
+          {paged?.renderPage(page, scrollFit(page), Math.abs(i - index) > 2, markedOn(i + 1),
             i === index ? upscale.url : undefined)}
         </Fragment>)}
       </div> : <div className={styles.comicStage} data-paired={visible.length === 2 || undefined}
@@ -1004,7 +1035,7 @@ export default function ComicReader(props: BookReaderView) {
         data-panel={typeof shownPart === 'string' ? undefined : `${Math.min(part, parts.length - 1) + 1} of ${parts.length}`}>
         {displayOrder(visible, rtl).map((number) => <Fragment key={number}>
           {paged?.renderPage(shown(number), fit(shown(number), visible.length), false,
-            pdfMatch?.page === number + 1 ? pdfMatch : undefined, number === index ? upscale.url : undefined)}
+            markedOn(number + 1), number === index ? upscale.url : undefined)}
         </Fragment>)}
       </div>)}
     </div>

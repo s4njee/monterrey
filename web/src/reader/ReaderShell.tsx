@@ -1,4 +1,6 @@
-import { contrast, contrastingInk } from '../colors'
+import { mediaAt } from './bookMedia'
+import { contrast, contrastingInk, legibleColor, mixColor } from '../colors'
+import { readerThemes } from '../styles/tokens'
 import { pageColorDefaults } from './readingDefaults'
 import { useContext, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Chapter } from '../api'
@@ -14,6 +16,7 @@ import { arrowStep, useInputSettings } from '../inputSettings'
 import { pagedCommand, textSizeKey } from './pagedShortcuts'
 import { findPage, pagesHint, type FoundPage, type PrintedPages } from './printedPages'
 import { footerShown, footerText, nextFooter, savedFooter, saveFooter, type PlaceBook } from './readingPlace'
+import { SpeakerIcon, type ReaderAloud } from './useReadAloud'
 import { apart, pinchStep, swipeStep } from './swipe'
 import { useMedia } from './useMedia'
 import styles from './reader.module.css'
@@ -74,6 +77,8 @@ type Props = {
   place: PlaceBook
   /** How far through the book the page is, from 0 to 1. */
   progress: number
+  /** How far through its chapter the screen is, where one numbered page can take several turns. */
+  chapterProgress?: number
   /** Page palette, separate from the desktop chrome. */
   palette?: { bg: string; ink: string; isDark: boolean }
   /** Warmth wash over the page (CSS colour), if any. */
@@ -81,6 +86,8 @@ type Props = {
   /** Remembers per book (this key) whether the settings sidebar was open. */
   rememberKey?: string
   bookSidebar?: BookSidebarContent
+  /** Reads the book aloud (B15.5). */
+  aloud?: ReaderAloud
 }
 
 function sidebarKey(key: string) {
@@ -189,7 +196,7 @@ export function ReaderShell(props: Props) {
   const lastWheel = useRef(0)
   const wheelDistance = useRef(0)
   const input = useInputSettings()
-  const keepChrome = !desktop || !ready || Boolean(panel || notice || props.selectionActive || scrub !== undefined || (bookSidebar && bookSidebarOpen))
+  const keepChrome = !desktop || !ready || Boolean(panel || notice || props.selectionActive || props.aloud?.bar || scrub !== undefined || (bookSidebar && bookSidebarOpen))
 
   const [searchRequest, setSearchRequest] = useState(props.searchRequest)
   if (props.searchRequest !== searchRequest) {
@@ -321,6 +328,8 @@ export function ReaderShell(props: Props) {
     // The sidebar isn't modal: pages still turn while it's open.
     if (panel && !sidebar) return
     if (textInput(event.target)) return
+    // A player in the book plays, seeks and turns its sound up with these.
+    if ((key === ' ' || key === 'enter' || key.startsWith('arrow') || key === 'home' || key === 'end') && mediaAt(event.target)) return
     // Focused scroll regions use browser arrow navigation to pan a zoomed page.
     if (key.startsWith('arrow') && (event.target as Element | null)?.closest?.('[data-reader-pan]')) return
     if ((key.startsWith('arrow') || key === 'home' || key === 'end') &&
@@ -357,6 +366,7 @@ export function ReaderShell(props: Props) {
     else if (key === 'b' && props.marks && ready && !event.repeat) openMarks()
     else if (key === 's' && props.pageText && !event.repeat) openReaderDialog('text')
     else if (key === 's' && props.selectPassage && !event.repeat) props.selectPassage()
+    else if (key === 'r' && props.aloud && ready && !event.repeat) props.aloud.toggle()
     else if (key === 'a' && !event.repeat) { if (sidebar) closeSettings(); else changePanel('settings') }
     else if (key === 'f' && document.fullscreenEnabled && !event.repeat) void toggleFullscreen()
     else if (ready && arrow !== undefined) { if (arrow) props.turn(arrow) }
@@ -404,9 +414,10 @@ export function ReaderShell(props: Props) {
   const swipe = useRef<{ x: number; y: number; at: number } | null>(null)
   const pinch = useRef(0)
   const handleTouchStart = useEffectEvent((event: TouchEvent) => {
+    // Dragging along a player's time isn't a swipe.
     const touch = event.touches[0], other = event.touches[1]
     pinch.current = event.touches.length === 2 && touch && other ? apart(touch, other) : 0
-    swipe.current = event.touches.length === 1 && touch ? { x: touch.clientX, y: touch.clientY, at: performance.now() } : null
+    swipe.current = event.touches.length === 1 && touch && !mediaAt(event.target) ? { x: touch.clientX, y: touch.clientY, at: performance.now() } : null
   })
   const handleTouchEnd = useEffectEvent((event: TouchEvent) => {
     const start = swipe.current
@@ -499,6 +510,14 @@ export function ReaderShell(props: Props) {
     }
   }, [])
 
+  // A numbered page can take several turns, so the place within it is said too. The space at the end
+  // makes the words new when even that is the same, or a screen reader says nothing.
+  const through = props.wheelTurns ? props.chapterProgress ?? 0 : 0
+  const [turned, setTurned] = useState({ page, through, within: false, odd: false })
+  if (ready && (turned.page !== page || turned.through !== through)) {
+    setTurned({ page, through, within: turned.page === page && through > 0, odd: !turned.odd })
+  }
+
   const displayedPage = Math.max(1, Math.min(total || 1, scrub ?? page))
   function commitSeek() {
     if (scrub === undefined) return
@@ -508,15 +527,22 @@ export function ReaderShell(props: Props) {
 
   const printed = scrub === undefined ? props.printed ?? props.printedAt?.(page) : props.printedAt?.(displayedPage)
   const pageText = printed ? `Page ${printed} · ${displayedPage} of ${total}` : `Page ${displayedPage} of ${total}`
+  const turnedPrinted = props.printed ?? props.printedAt?.(page)
+  const turnedTo = (turnedPrinted ? `Page ${turnedPrinted}, ${page} of ${total}` : `Page ${page} of ${total}`) +
+    (turned.within ? `, ${Math.round(turned.through * 100)}% of the chapter${turned.odd ? '\u00a0' : ''}` : '')
   const footerKind = footerShown(props.place, displayedPage, footer)
   const footerStatus = footerText(props.place, displayedPage, scrub === undefined ? props.progress : displayedPage / (total || 1), footer)
   const marked = props.marks?.here.some((mark) => mark.kind === 'bookmark')
 
   const palette = props.palette
+  // The controls stay legible on custom colours that are hard to read, so they can be put right (B3.8).
+  const ink = palette && (contrast(palette.ink, palette.bg) < pageColorDefaults.minContrast ? contrastingInk(palette.bg) : palette.ink)
   const paletteStyle = (palette && (desktop
     ? { '--reader-view-bg': palette.bg, '--reader-view-ink': palette.ink }
-    // The controls stay legible on custom colours that are hard to read, so they can be put right (B3.8).
-    : { '--color-bg': palette.bg, '--color-ink': contrast(palette.ink, palette.bg) < pageColorDefaults.minContrast ? contrastingInk(palette.bg) : palette.ink })) as CSSProperties | undefined
+    : { '--color-bg': palette.bg, '--color-ink': ink })) as CSSProperties | undefined
+  // The app's quieter text colour is made for Paper and Night, and is too faint on the pages between them (B15.3).
+  const chromeStyle = (palette && ink && !desktop && palette.bg !== readerThemes.paper.bg && palette.bg !== readerThemes.night.bg
+    ? { '--color-text-secondary': legibleColor(mixColor(ink, palette.bg, 0.3), ink, [palette.bg]) } : undefined) as CSSProperties | undefined
   const quickSettings = <>
     {props.settings}
     {desktop && <button className={styles.control} type="button"
@@ -528,7 +554,7 @@ export function ReaderShell(props: Props) {
     data-chrome={chromeIdle && !keepChrome ? 'idle' : undefined}
     data-theme={!desktop && palette ? (palette.isDark ? 'paper-night' : 'paper') : undefined}
     style={paletteStyle}>
-    <header className={styles.readerHeader} data-reader-chrome="">
+    <header className={styles.readerHeader} data-reader-chrome="" style={chromeStyle}>
       <div className={styles.readerLeading}>
         <a href={props.back} className={styles.back} aria-label={`Back to ${props.backLabel ?? 'book details'}`}>‹ <span>{props.backLabel ?? 'Book details'}</span></a>
         {bookSidebar && <button type="button" className={styles.control} ref={bookSidebarButton}
@@ -546,6 +572,8 @@ export function ReaderShell(props: Props) {
         {props.pageText && <button type="button" className={styles.control} title="Page text (S)"
           aria-expanded={panel === 'text'} onClick={(event) => openReaderDialog('text', event.currentTarget)}>Page text</button>}
         {props.extraControls}
+        {props.aloud && <button type="button" className={styles.control} aria-label="Read aloud" title="Read aloud (R)"
+          disabled={!ready} aria-pressed={props.aloud.on} onClick={props.aloud.toggle}><SpeakerIcon /></button>}
         {props.marks && <button type="button" className={styles.control} aria-label="Bookmarks" title="Bookmarks (B)"
           disabled={!ready} aria-expanded={bookSidebar ? bookSidebarOpen && bookTab === 'Bookmarks' : panel === 'marks'}
           aria-controls={bookSidebar && bookSidebarOpen ? 'book-sidebar' : undefined}
@@ -565,7 +593,7 @@ export function ReaderShell(props: Props) {
     <div className={styles.readingRow} data-book-sidebar-open={Boolean(bookSidebar && bookSidebarOpen) || undefined}>
     {bookSidebar && bookSidebarOpen && <BookSidebar content={bookSidebar} tab={bookTab} setTab={setBookTab}
       current={page} total={total} seek={props.seek} legacyNotes={notes ? () => openReaderDialog('notes') : undefined}
-      marks={props.marks} afterMark={afterMark} close={() => toggleBookSidebar(false)} />}
+      marks={props.marks} afterMark={afterMark} sent={`${noteRequested}-${quoteSaved}`} close={() => toggleBookSidebar(false)} />}
     <div className={styles.surface} ref={surface} data-reader-surface="">
       {children}
       {!desktop && props.warmth && <div className={styles.warmthWash} data-warmth="" style={{ background: props.warmth }} aria-hidden="true" />}
@@ -580,9 +608,12 @@ export function ReaderShell(props: Props) {
       {notice && <div className={styles.readerNotice}>{notice}</div>}
     </div>
     </div>
-    <footer className={styles.footer} data-reader-chrome="">
+    <footer className={styles.footer} data-reader-chrome="" style={chromeStyle}>
       {props.selection}
+      {props.aloud?.bar}
       <span className="visually-hidden" role="status">{props.announcement}</span>
+      {/* A page turn in words, said wherever the focus is (B15.3). The scrubber says its own value. */}
+      <span className="visually-hidden" role="status" data-page-announcement="">{!ready || total <= 0 ? 'Opening book…' : turnedTo}</span>
       {scrub !== undefined && props.seekPreview && <div className={styles.preview} aria-hidden="true">{props.seekPreview(displayedPage)}</div>}
       <input className={styles.scrubber} type="range" dir="ltr" min="1" max={total || 1}
         disabled={!ready || total <= 1} value={displayedPage} aria-label="Go to page"
@@ -591,7 +622,7 @@ export function ReaderShell(props: Props) {
         onChange={(event) => setScrub(Number(event.target.value))}
         onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek}
         onPointerCancel={() => setScrub(undefined)} />
-      <div className={styles.pageNumber} aria-live="polite">
+      <div className={styles.pageNumber}>
         {!ready || total <= 0 ? <span>Opening book…</span>
           : footerKind !== 'none' ? <button type="button" className={styles.pageJumpButton} title="Go to page (G)"
             onClick={(event) => openReaderDialog('page', event.currentTarget)}

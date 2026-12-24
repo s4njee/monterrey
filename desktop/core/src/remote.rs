@@ -10,6 +10,9 @@ use std::time::Duration;
 use serde_json::Value;
 use ureq::Agent;
 
+/// The version of the server's API spoken here (server/internal/httpapi.APIVersion).
+const API_VERSION: i64 = 1;
+
 /// Why a request failed: the network, or the server's answer.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Error {
@@ -119,7 +122,10 @@ impl Client {
         body: Option<&Value>,
         headers: &[(&str, &str)],
     ) -> Result<ureq::http::Response<ureq::Body>, Error> {
-        let mut builder = ureq::http::Request::builder().method(method).uri(format!("{}{path}", self.base));
+        let mut builder = ureq::http::Request::builder()
+            .method(method)
+            .uri(format!("{}{path}", self.base))
+            .header("X-Monterrey-Client", concat!("desktop/", env!("CARGO_PKG_VERSION")));
         if let Some(t) = &self.token {
             // Everything is asked for, private books too: this computer hides them itself.
             builder = builder.header("Authorization", format!("Bearer {t}")).header("X-Monterrey-Private", "include");
@@ -142,6 +148,22 @@ impl Client {
             }
         };
         result.map_err(|e| Error::Network(short(&e.to_string())))
+    }
+
+    /// Fails when the server speaks another version of the API. Anything else that's wrong
+    /// with it is left for the request that follows.
+    pub(crate) fn same_api(&self) -> Result<(), Error> {
+        let info = match self.json("GET", "/api/info", None) {
+            Err(e @ Error::Network(_)) => return Err(e),
+            Err(_) => return Ok(()),
+            Ok(info) => info,
+        };
+        let message = match info["apiVersion"].as_i64() {
+            Some(v) if v > API_VERSION => "This program is too old for this server. Please update Monterrey Desktop.",
+            Some(v) if v < API_VERSION => "This server is too old for this program. Please update the server.",
+            _ => return Ok(()),
+        };
+        Err(Error::Status(426, message.into()))
     }
 
     pub(crate) fn pdf_range(

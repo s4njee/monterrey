@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"monterrey/server/internal/datadir"
+	"monterrey/server/internal/release"
 	"monterrey/server/internal/tasks"
 )
 
@@ -26,7 +27,7 @@ import (
 
 type taskInfo struct {
 	ID string `json:"id"`
-	// Kind is scan, backup, covers, search or cache.
+	// Kind is scan, backup, copy, covers, search, cache or updates.
 	Kind string `json:"kind"`
 	// LibraryID and Library name a scan's library.
 	LibraryID int64  `json:"libraryId,omitempty"`
@@ -101,6 +102,9 @@ func (a *api) taskList(ctx context.Context) ([]taskInfo, error) {
 		if newest := a.Backups.Status().Last; newest != nil && (t.Last == nil || newest.CreatedAt > t.Last.StartedAt+1) {
 			t.Last = &taskRun{StartedAt: newest.CreatedAt}
 		}
+		if len(a.Backups.Command) > 0 {
+			add(taskInfo{ID: tasks.Copy, Kind: tasks.Copy}, time.Time{}, false)
+		}
 	}
 	if a.Scanner != nil {
 		add(taskInfo{ID: tasks.Covers, Kind: tasks.Covers}, time.Time{}, false)
@@ -112,6 +116,14 @@ func (a *api) taskList(ctx context.Context) ([]taskInfo, error) {
 		every = int64(a.PageCache.Every() / time.Second)
 	}
 	add(taskInfo{ID: tasks.Cache, Kind: tasks.Cache, Every: every}, next, ok)
+	if a.Updates != nil {
+		if on, err := a.Updates.On(ctx); err != nil {
+			return nil, err
+		} else if on {
+			next, ok := a.Updates.Next(ctx)
+			add(taskInfo{ID: tasks.Updates, Kind: tasks.Updates, Every: int64(release.Every / time.Second)}, next, ok)
+		}
+	}
 	return out, nil
 }
 
@@ -144,13 +156,15 @@ func (a *api) adminStartTask(w http.ResponseWriter, r *http.Request) {
 	ctx := a.Background
 	run := map[string]func() error{
 		tasks.Backup: func() error { _, err := a.Backups.Now(ctx); return err },
+		tasks.Copy:   func() error { return a.Backups.Copy(ctx) },
 		tasks.Covers: func() error {
 			return a.Tasks.Do(ctx, id, func(report func(int, int)) error { return a.Scanner.RebuildCovers(ctx, report) })
 		},
 		tasks.Search: func() error {
 			return a.Tasks.Do(ctx, id, func(func(int, int)) error { return a.Store.RebuildSearch(ctx) })
 		},
-		tasks.Cache: func() error { return a.PageCache.Clean(ctx, a.log) },
+		tasks.Cache:   func() error { return a.PageCache.Clean(ctx, a.log) },
+		tasks.Updates: func() error { return a.Updates.Check(ctx) },
 	}[id]
 	if list[i].Kind == "scan" {
 		run = func() error { _, err := a.Scanner.Scan(ctx, list[i].LibraryID); return err }

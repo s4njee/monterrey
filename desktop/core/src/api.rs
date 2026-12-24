@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 use serde_json::{Value, json};
 
+use crate::archive::Part;
 use crate::book_text::BookText;
 use crate::browse::Scope;
 use crate::comic::{Comic, ExtractionAction, PageState};
@@ -31,7 +32,9 @@ use crate::open::folder_id;
 use crate::pdf::{self, Queue};
 use crate::profile::{BLOCKED, ProfileFile};
 use crate::server::{Change, MemorySecrets, Secrets, Server, remote_as_book};
+use crate::speech::Speech;
 use crate::store::{BookState, ComicView, Progress, Store, SyncItem};
+use crate::updates::Updates;
 use crate::upscale::Upscale;
 use crate::util::{mime_for, now_ms, percent_decode, query_pairs, strip_markup};
 use crate::words::Word;
@@ -92,9 +95,11 @@ pub struct Core {
     free_comics: FreeComics,
     pub(crate) opds: Opds,
     koreader: Koreader,
+    speech: Speech,
     pub(crate) text: BookText,
     pub(crate) copies: Copies,
     pub(crate) news: News,
+    pub(crate) updates: Updates,
     /// Catalog addresses with keys in them just moved to the keychain (B13.1), so the
     /// app forgets pages it saved with them.
     pub addresses_moved: bool,
@@ -150,6 +155,7 @@ impl Core {
             text: BookText::new(store.data_dir()),
             copies: Copies::default(),
             news: News::new(store.data_dir()),
+            updates: Updates::new(store.data_dir()),
             store,
             server,
             gutenberg: Gutenberg::default(),
@@ -157,6 +163,7 @@ impl Core {
             free_comics: FreeComics::default(),
             opds,
             koreader: Koreader::new(secrets),
+            speech: Speech::default(),
             epubs: Mutex::default(),
             comics: Mutex::default(),
             pdf_queue: Mutex::default(),
@@ -382,6 +389,12 @@ impl Core {
                 let sent = (method == "PUT").then(&body);
                 self.server_call(method, req.path, sent.as_ref())
             }
+            ("GET", ["api", "local", "speech"]) => self.speech.voices(),
+            ("POST", ["api", "local", "speech"]) => self.speech.speak(&body()),
+            ("DELETE", ["api", "local", "speech"]) => {
+                self.speech.stop();
+                Response::no_content()
+            }
             ("GET", ["api", "local", "koreader"]) => self.koreader.account(&self.store),
             ("PUT", ["api", "local", "koreader"]) => self.koreader.sign_in(&self.store, &body()),
             ("DELETE", ["api", "local", "koreader"]) => self.koreader.sign_out(&self.store),
@@ -432,7 +445,7 @@ impl Core {
             }
             ("GET", ["api", "books", id, "search"]) => self.with_book(id, |b| self.search(b, &q)),
             ("GET", ["api", "books", id, "pub", rest @ ..]) => {
-                self.with_book(id, |b| self.publication(b, &rest.join("/")))
+                self.with_book(id, |b| self.publication(b, &rest.join("/"), range))
             }
             ("GET", ["api", "dictionaries"]) => {
                 Response::json(&json!({"dictionaries": self.dictionaries.list()})).no_store()
@@ -471,6 +484,9 @@ impl Core {
             ("PUT", ["api", "local", "news", id]) => self.change_subscription(id, &body()),
             ("DELETE", ["api", "local", "news", id]) => self.unsubscribe(id),
             ("POST", ["api", "local", "news", id, "now"]) => self.news_now(id),
+            ("GET", ["api", "local", "updates"]) => self.updates(),
+            ("PUT", ["api", "local", "updates"]) => self.change_updates(&body()),
+            ("POST", ["api", "local", "updates", "now"]) => self.updates_now(),
             ("GET", ["api", "local", "copies"]) => self.copies_state(),
             ("POST", ["api", "local", "copies"]) => self.start_copies(&body()),
             ("POST", ["api", "local", "copies", "preview"]) => self.preview_copies(&body()),
@@ -1542,7 +1558,7 @@ impl Core {
         Response::bytes(mime_for(&name), data).cached("max-age=86400")
     }
 
-    fn publication(&self, b: &Book, path: &str) -> Response {
+    fn publication(&self, b: &Book, path: &str, range: Option<&str>) -> Response {
         if b.kind != Kind::Epub {
             return Response::error(400, "only EPUBs are served as web publications");
         }
@@ -1559,6 +1575,25 @@ impl Core {
                 Response::json(&m)
             }
             "~readium/positions.json" => Response::json(&epub.positions),
+            // A player asks for a file piece by piece, and again for what it wasn't given.
+            href if range.is_some() && ["audio/", "video/"].iter().any(|kind| mime_for(href).starts_with(kind)) => {
+                match epub.read_part(href, range.and_then(Part::parse).unwrap_or(Part::From(0, None))) {
+                    Ok(None) => Response::error(404, "no such resource"),
+                    Ok(Some((_, size, body))) if body.is_empty() => {
+                        Response::error(416, "There is no such part of this file.")
+                            .with_header("Content-Range", format!("bytes */{size}"))
+                    }
+                    Ok(Some((start, size, body))) => {
+                        let end = start + body.len() as u64 - 1;
+                        let mut response = Response::bytes(mime_for(href), body)
+                            .with_header("Accept-Ranges", "bytes")
+                            .with_header("Content-Range", format!("bytes {start}-{end}/{size}"));
+                        response.status = 206;
+                        response
+                    }
+                    Err(error) => Response::error(422, &error),
+                }
+            }
             href => match epub.read(href) {
                 Ok(Some(body)) => Response::bytes(mime_for(href), body),
                 Ok(None) => Response::error(404, "no such resource"),

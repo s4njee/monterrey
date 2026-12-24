@@ -2,6 +2,7 @@
 
 Decisions and results: [ADR 0001](../adr/0001-readium-flutter.md) (Readium in Flutter) and
 [ADR 0002](../adr/0002-web-reader.md) (web reader). Raw output from the last run is in `out/`.
+Voices and sound in each client: [read-aloud.md](read-aloud.md).
 
 ## Prerequisites
 

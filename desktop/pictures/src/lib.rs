@@ -19,7 +19,7 @@ const MAX_PIXELS: usize = 24_000_000;
 const MAX_DECODE_ALLOC: u64 = 128 << 20;
 const MAX_RESAMPLE_SCRATCH: u64 = 32 << 20;
 
-pub(crate) fn dimensions(data: &[u8]) -> Result<Option<(u32, u32)>, String> {
+pub fn dimensions(data: &[u8]) -> Result<Option<(u32, u32)>, String> {
     dimensions_with_limit(data, MAX_PIXELS)
 }
 
@@ -36,7 +36,7 @@ fn dimensions_with_limit(data: &[u8], max_pixels: usize) -> Result<Option<(u32, 
     Ok(Some((size.width as u32, size.height as u32)))
 }
 
-pub(crate) fn require_dimensions(data: &[u8]) -> Result<(u32, u32), String> {
+pub fn require_dimensions(data: &[u8]) -> Result<(u32, u32), String> {
     dimensions(data)?.ok_or_else(|| "This image has an unreadable header.".into())
 }
 
@@ -80,9 +80,10 @@ mod tests {
 
     #[test]
     fn rejects_a_real_image_above_the_configured_pixel_limit() {
-        let archive = include_bytes!("../tests/fixtures/low-limit.cbz");
+        let archive = include_bytes!("../../core/tests/fixtures/low-limit.cbz");
         let mut zip = zip::ZipArchive::new(Cursor::new(archive)).unwrap();
-        let image = crate::archive::read_bounded(zip.by_name("1.png").unwrap(), 4096).unwrap();
+        let mut image = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name("1.png").unwrap(), &mut image).unwrap();
         assert!(dimensions_with_limit(&image, 4096).is_err());
         assert_eq!(dimensions_with_limit(&image, 4225).unwrap(), Some((65, 65)));
     }

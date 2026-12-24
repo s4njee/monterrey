@@ -120,12 +120,17 @@ The public repository's run of 9 December failed in two jobs: the Go tests (`htt
 **B1.3 — An app install that lasts (P0, M)** · was A1.2, PR-1, S6.3.1, S6.3.2
 Today an iPad build from the free Apple team stops opening after 7 days. Android release builds
 are signed with the debug key.
-- [ ] **iPad and iPhone:** choose between a paid Apple Developer account (TestFlight) and a weekly
+- [x] **iPad and iPhone:** choose between a paid Apple Developer account (TestFlight) and a weekly
   rebuild. Write the choice and its steps in [deploy.md](deploy.md).
+  *24 December 2026:* a weekly rebuild, as decided on 16 December. The steps are under
+  [iPad](deploy.md#the-7-day-limit).
 - [ ] **Android:** CI builds an APK signed with a real key. Installing it over an older one keeps
   downloads and the sign-in.
-- [ ] Moving from a debug-signed build to the new key is documented, since Android requires
-  removing the old app first.
+  *24 December 2026:* the release build signs with a key as soon as its two secrets are set; until
+  then it makes a throwaway one and signs the same way, so every build tries those steps. Still to
+  do: make the key ([how](deploy.md#android)), then install one release over another on a device.
+- [x] Moving from a debug-signed build to the new key is documented, since Android requires
+  removing the old app first. *24 December 2026:* [deploy.md](deploy.md#android).
 
 **B1.4 — A signed Linux desktop release (P0, M)** · was desktop PKG-1, REL-1, S5, SD4.1
 The four packages pass offline on X11 and Wayland from a candidate build. The signing scripts are
@@ -140,7 +145,11 @@ A universal `.dmg` builds and renders all four formats, with an ad-hoc signature
 - [ ] Signed with a Developer ID, notarized, and opened by Gatekeeper on a clean Mac.
 - [ ] Checked on macOS 15, the stated minimum: install, file picker, drag and drop, Keychain,
   menus, and Finder opening a book while the app is closed and while it's running.
-- [ ] Find out why a warm EPUB launch didn't update its last-opened time.
+- [x] Find out why a warm EPUB launch didn't update its last-opened time.
+  *24 December 2026:* the check caused it. The reader records an opening when it's ready to turn
+  pages, a moment after text shows, and the Mac check opened the next file in that moment. Leaving
+  a book as soon as text showed did the same in Chromium, and staying recorded it. On Linux a warm
+  launch records it. The Mac check now waits for the time, but hasn't run on a Mac since.
 
 **B1.6 — The desktop on Windows (P1, L)** · was desktop WIN-1, WIN-2
 An unsigned `.msi` builds in CI, and the program itself read all four formats on Windows 11.
@@ -153,23 +162,41 @@ An unsigned `.msi` builds in CI, and the program itself read all four formats on
 **B1.7 — Desktop updates (P1, M)** · was desktop UPD-1, SD4.3 · after B1.5, B1.6
 - [ ] Linux updates through its package manager or Flatpak. macOS and Windows use signed updates.
 - [ ] Checking for updates is off until the reader turns it on. A failed update leaves the old
-  version working.
+  version working. *24 December 2026:* the check is done: once a day when it's turned on in
+  Settings, or by a button, with a link to the release and what changed. It installs nothing, since
+  that needs the signing keys. Seen in the window on Linux with a stand-in for GitHub.
 
 **B1.8 — Safe server updates (P1, S)** · was SRV-3, S6.1.2
 The server already refuses a database from a newer version.
-- [ ] Before a migration, the server backs up the database and logs where. A failed migration
+- [x] Before a migration, the server backs up the database and logs where. A failed migration
   leaves the database as it was and says how to go back.
-- [ ] Admin shows when a newer release exists, with its notes. The daily check can be turned off.
-- [ ] Release notes put breaking changes first.
+- [x] Admin shows when a newer release exists, with its notes. The daily check can be turned off.
+- [x] Release notes put breaking changes first.
+
+*Done 24 December 2026* on the server and in the browser. A server from before Epic 12 was updated on
+a temporary library, refused by the older version, and taken back with the command its log gives
+(`database_test.go` also has an update that fails half way, and one with no room for the copy). Admin
+was seen in Chromium with a made-up newer release: the cloud thread couldn't reach GitHub's answer for
+`cafe`, so the real one has only been read in tests, and there's no release to find yet. The notes
+are in [docs/releases](docs/releases/README.md), and a version can't be tagged without them.
 
 **B1.9 — "Please update" instead of odd failures (P1, S)** · was V1.10, PAR-2, S6.1.2
-- [ ] The app and the desktop send their version. The server answers `426` when a client is too
+- [x] The app and the desktop send their version. The server answers `426` when a client is too
   old, and the client says to update.
+
+*Done 24 December 2026* on the server, the app and the desktop. What waits to be sent is kept until
+the update. Both also say which side to update when the API's version differs. The desktop was seen
+in its window on Linux against a server that wants a later version; the app by its tests only.
+Versions from before this don't say what they are, so the server can't refuse them.
 
 **B1.10 — Backups off the machine (P1, S)** · was V1.1
 Nightly backups stay on the same disk as the database.
-- [ ] `MONTERREY_BACKUP_COMMAND` runs after each backup, for example to copy it to a bucket or
+- [x] `MONTERREY_BACKUP_COMMAND` runs after each backup, for example to copy it to a bucket or
   another computer. A failure shows in Admin.
+
+*Done 24 December 2026.* It's tried again every hour until it works, and copies backups made from the
+command line too. Tried with rclone in a container on the image's base, copying to another folder,
+and in Chromium for a failure. Not tried with a real bucket. [How to set it up](deploy.md#backups).
 
 **B1.11 — Devices notice a restored server (P1, S)** · New
 After a restore, devices kept a sync position the server hadn't reached yet, and silently missed
@@ -488,6 +515,7 @@ The desktop has palettes you can edit and share.
   pauses. It waits a moment at a chapter's end and then goes on, and lets a finger or the wheel move
   the page meanwhile. The app keeps the screen awake while it scrolls. Checked in Chromium with a
   book and a comic; the app's comics have a test (`reading_aids_test.dart`).
+  Its bar goes away while a book is read aloud (B15.5), which moves the page too.
   Both are kept on each device. Not tried: Safari, Firefox and the desktop's window.
 
 **B3.12 — A page turn for EPUBs (P2, M)** · was R4.1, TAB-4 · after B5.5
@@ -1646,30 +1674,64 @@ opened, which is fixed. Not measured: a real library, a Raspberry Pi or NAS, Saf
 - [ ] With VoiceOver and TalkBack, find, open and read a book from page to page without help. Every
   control says its name and value. Record the walk-through.
 
+  24 December 2026: tests go through the same screens as B15.2 and fail on a control without a name or
+  a value, and one turns a book's pages as a screen reader does. The walk-through is written in
+  [docs/accessibility.md](docs/accessibility.md). Open: doing it on a real iPhone or iPad with
+  VoiceOver and an Android phone with TalkBack.
+
 **B15.2 — Large text and small phones (P0, M)** · was R7.2, A1.7, S5.7.1
-- [ ] Every screen, the reader included, works on an iPhone SE-size phone and at 200% text with
+- [x] Every screen, the reader included, works on an iPhone SE-size phone and at 200% text with
   nothing cut off.
 
+  24 December 2026: tests lay out 29 screens and sheets, a comic in the reader among them, at
+  320 × 568 points, and at 375 × 667 with 200% text, and fail when something overflows or is cut
+  off. Not looked at on a real small phone.
+
 **B15.3 — The web for everyone (P1, M)** · was SRV-19
-- [ ] Everything works by keyboard with visible focus. CI checks the library, reader and panels
+- [x] Everything works by keyboard with visible focus. CI checks the library, reader and panels
   against WCAG 2.2 AA.
+
+  24 December 2026: `make web-accessibility` opens every page, the EPUB, PDF and comic readers and
+  their panels in Chromium on a temporary server, checks them with axe in light, dark and on each
+  page colour, tabs through them, and looks for anything cut off at 320 pixels. It found and this
+  fixed: page turns within a numbered page that weren't announced, focus lost when a panel closed,
+  controls too faint on Dusk pages, and comic picture settings cut off at the side. A book's own
+  text isn't checked, because it's the publisher's.
 - [ ] VoiceOver on iPad Safari and NVDA on Firefox read a book and announce page turns.
 
 **B15.4 — Screen readers on the desktop (P1, S)** · was desktop A11Y-1, SD3.3, THM, TXT
 Orca passed on Linux.
 - [ ] VoiceOver and Narrator pass on the installed app, including Settings, themes and type.
-- [ ] Orca passes again for the theme and settings work added since.
+- [x] Orca passes again for the theme and settings work added since.
+
+  24 December 2026: Orca 46 on the Linux window read EPUBs, PDFs and comics, every control in
+  Settings, and the themes. What it can't do with WebKitGTK is in
+  [docs/accessibility.md](docs/accessibility.md).
 
 **B15.5 — Read aloud (P1, L)** · was F6.1, PAR-6, desktop TTS-1
-- [ ] Spike first: which voices does each client have, WebKitGTK included?
+- [x] Spike first: which voices does each client have, WebKitGTK included?
+
+  24 December 2026: [docs/spikes/read-aloud.md](docs/spikes/read-aloud.md). WebKitGTK has none, so
+  the Linux desktop asks the computer's own speech service.
 - [ ] The sentence being read is highlighted and pages turn, for EPUBs and text PDFs. Speed, voice
   and a sleep timer work the same on every client.
 - [ ] The app keeps reading with the screen locked, with lock-screen and headphone controls.
-- [ ] System voices only, so no text leaves the device.
+
+  24 December 2026: both are built on every client, with shared cases in `design/read-aloud.json`,
+  and tried in Chromium and the Linux desktop window. Open: hearing the app on a real iPhone and
+  Android phone, locked and with headphones, and the Mac and Windows desktop.
+- [x] System voices only, so no text leaves the device.
+
+  24 December 2026: voices that need a network, which some browsers and phones list, are never
+  offered or used.
 
 **B15.6 — Books with sound (P2, L)** · New
 - [ ] Audio and video inside an EPUB play in place on every client.
 - [ ] EPUBs with recorded narration highlight the text as it plays.
+
+  24 December 2026: both are built on every client, with shared cases in `design/narration.json`,
+  and tried in Chromium and the Linux desktop window. Open: trying them in the app on a real iPhone
+  and Android phone, in Safari, and in the Mac and Windows desktop.
 
 ---
 

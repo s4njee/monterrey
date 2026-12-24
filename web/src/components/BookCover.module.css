@@ -45,7 +45,6 @@
 .grid .author {
   font: 400 8px var(--font-sans);
   letter-spacing: 0.1em;
-  opacity: 0.8;
 }
 
 .card {
@@ -61,7 +60,6 @@
 .card .author {
   font: 400 9px var(--font-sans);
   letter-spacing: 0.12em;
-  opacity: 0.8;
 }
 
 .hero {
@@ -77,7 +75,6 @@
 .hero .author {
   font: 400 10px var(--font-sans);
   letter-spacing: 0.14em;
-  opacity: 0.85;
 }
 
 .title {

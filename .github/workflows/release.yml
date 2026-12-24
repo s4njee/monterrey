@@ -59,6 +59,9 @@ jobs:
     uses: ./.github/workflows/app-builds.yml
     with:
       version: ${{ needs.version.outputs.version }}
+    secrets: # none until the project has a key ("Android" in deploy.md)
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
     permissions:
       contents: read
       pull-requests: read
@@ -182,6 +185,7 @@ jobs:
           subject-path: release/files/cafe-*
       - name: Write the release page
         env:
+          ANDROID_SIGNED: ${{ needs.app.outputs.android-signed == 'true' }}
           IMAGE: ${{ needs.image.result == 'success' && (env.PUBLISH == 'true' && 'pushed' || 'rehearsal') || 'failed' }}
         run: |
           tools/release/notes.sh "$VERSION" "$PRERELEASE" "$GITHUB_REPOSITORY" "$IMAGE" release/missing.txt >release/notes.md

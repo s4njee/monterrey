@@ -2,7 +2,7 @@
 # with a Rust core that answers the web app's /api requests from local files.
 [workspace]
 resolver = "2"
-members = ["core", "app"]
+members = ["core", "app", "pictures"]
 # The D0 prototypes are their own workspaces.
 exclude = ["spike", "vendor/sevenz-rust2"]
 
@@ -14,7 +14,8 @@ license = "MIT"
 
 # Small by construction (plan §3). Checked by tools/size-check.sh against the
 # 20 MB bundle budget. The app's shell runs a few times a click, so the least code wins
-# there; what works through books, pictures and the database is below.
+# there, and in the core, which answers in milliseconds either way. What works through
+# pictures, archives, text and the database is below.
 [profile.release]
 opt-level = "z"
 lto = true
@@ -37,7 +38,7 @@ lzma-rust2 = { opt-level = "s" }
 md-5 = { opt-level = "s" }
 memchr = { opt-level = "s" }
 miniz_oxide = { opt-level = "s" }
-monterrey-core = { opt-level = "s" }
+monterrey-pictures = { opt-level = "s" }
 moxcms = { opt-level = "s" }
 png = { opt-level = "s" }
 quick-xml = { opt-level = "s" }

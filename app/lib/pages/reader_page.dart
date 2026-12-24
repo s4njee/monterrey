@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_readium/flutter_readium.dart'
     show Locator, ReadiumReaderWidget, TextSearchResult;
@@ -34,6 +35,8 @@ import '../reader/jump_back.dart';
 import '../reader/lookup.dart';
 import '../reader/pdf_crop.dart';
 import '../reader/pdf_engine.dart';
+import '../reader/read_aloud.dart';
+import '../reader/read_aloud_bar.dart';
 import '../reader/reader_brightness.dart';
 import '../reader/reader_clock.dart';
 import '../reader/reader_engine.dart';
@@ -127,6 +130,55 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool _started = false;
   bool _closing = false;
   Future<void> _saving = Future.value();
+
+  /// Reading the book aloud (B15.5), once it was asked for.
+  ReadAloud? _aloud;
+  static const _aloudKey = 'readAloud';
+
+  /// Whether this book can be: a comic is pictures.
+  bool _canSpeak(ReaderEngine? engine) =>
+      engine is PdfEngine || (engine is EpubEngine && !_closing);
+
+  /// Starts reading aloud from this page, or pauses it, or goes on.
+  Future<void> _readAloud(ReaderEngine engine) async {
+    if (_aloud case final ReadAloud aloud) return aloud.toggle();
+    final deviceLanguage = PlatformDispatcher.instance.locale.toLanguageTag();
+    final choices = AloudChoices.saved(
+      await session.local.setting('', _aloudKey).catchError((_) => null),
+      save: (json) => session.local.setSetting('', _aloudKey, json),
+    );
+    if (!mounted || _closing || _engine != engine || _aloud != null) return;
+    final aloud = switch (engine) {
+      final EpubEngine epub => epub.aloud(
+        choices: choices,
+        deviceLanguage: deviceLanguage,
+      ),
+      final PdfEngine pdf => pdf.aloud(
+        words: (page) async => (await _pdfWords(pdf, page))?.text ?? '',
+        choices: choices,
+        deviceLanguage: deviceLanguage,
+      ),
+      _ => null,
+    };
+    if (aloud == null) return;
+    setState(() => _aloud = aloud);
+    aloud.addListener(_aloudChanged);
+    _controls.value = true;
+    await aloud.start();
+  }
+
+  void _aloudChanged() {
+    if (mounted && !_closing) setState(() {});
+  }
+
+  Future<void> _endAloud() async {
+    final aloud = _aloud;
+    if (aloud == null) return;
+    _aloud = null;
+    aloud.removeListener(_aloudChanged);
+    if (aloud.on) await aloud.stop();
+    aloud.dispose();
+  }
 
   Session get session => widget.session;
   int get _position => locatorPosition(_locator) ?? 1;
@@ -323,6 +375,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (_failure != null) setState(() => _failure = null);
     final previous = _engine;
     if (previous != null) {
+      await _endAloud().catchError((Object _) {});
       setState(() => _engine = null);
       await WidgetsBinding.instance.endOfFrame;
       await previous.close().catchError((Object _) {});
@@ -736,6 +789,30 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     }
   }
 
+  /// The page as a screen reader finds it: named by its number, and turned by
+  /// swiping up and down on it (B15.1). A comic's page is only a picture; a
+  /// book's own text is read inside it.
+  Widget _pageArea(ReaderEngine engine) {
+    final total = engine.pageCount;
+    void turn(bool forward) =>
+        _command(forward ? ReaderCommand.forward : ReaderCommand.back);
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      excludeSemantics: engine is ComicEngine,
+      label: total > 0
+          ? turnedTo(_position.clamp(1, total), total)
+          : 'Opening book',
+      onIncrease: () => turn(true),
+      onDecrease: () => turn(false),
+      onTap: engine is ComicEngine
+          ? () => _command(ReaderCommand.controls)
+          : null,
+      onTapHint: engine is ComicEngine ? 'show or hide the controls' : null,
+      child: _view(engine),
+    );
+  }
+
   /// The engine's page, made once: a page number or a prompt that changes here
   /// doesn't build the page again in the middle of a turn (B16.5). It listens
   /// for what changes it.
@@ -767,11 +844,35 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   SystemUiMode? _bars;
 
+  /// Whether a screen reader is on: the controls stay, because a tap on the
+  /// page that brings them back is not something it can find (B15.1).
+  bool get _spoken => MediaQuery.accessibleNavigationOf(context);
+
+  /// Says where a turn led. With the page number alone, two turns in a row
+  /// inside one long page would sound as if nothing had happened.
+  void _sayPlace(Json? before, Json now) {
+    final page = locatorPosition(now), total = _engine?.pageCount ?? 0;
+    if (page == null || total <= 0) return;
+    final through = ((now['locations'] as Json?)?['progression'] as num?)
+        ?.toDouble();
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        turnedTo(
+          page.clamp(1, total),
+          total,
+          chapterProgress: page == locatorPosition(before) ? through : null,
+        ),
+        Directionality.of(context),
+      ),
+    );
+  }
+
   void _updateSystemBars() {
     // A split window can't hide the system's bars (B5.6). Asked to, Android
     // keeps the page out from under them and leaves white bands.
     final split = Platform.isAndroid && !fillsScreen(context);
-    final mode = _controls.value || split
+    final mode = _controls.value || split || _spoken
         ? SystemUiMode.edgeToEdge
         : SystemUiMode.immersiveSticky;
     if (mode == _bars) return;
@@ -984,6 +1085,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (moved) _awake.activity();
     if (moved) _undoImageTurn(before, locator);
     if (moved && before != null) _turns.value++;
+    if (moved && before != null && _spoken) _sayPlace(before, locator);
     // Back to a place by turning pages: it isn't offered any more. Not while
     // a jump is still landing, when Readium can report the old page once.
     if (DateTime.now().difference(_jumpedAt) > const Duration(seconds: 2)) {
@@ -1312,7 +1414,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _sizeTimer?.cancel();
     _controls.dispose();
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
-    unawaited(_engine?.close().catchError((Object _) {}));
+    final engine = _engine;
+    unawaited(
+      _endAloud()
+          .catchError((Object _) {})
+          .whenComplete(() => engine?.close())
+          .catchError((Object _) {}),
+    );
     super.dispose();
   }
 
@@ -1685,6 +1793,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           _controls.value = true;
           unawaited(_toggleBookmark(current));
         }
+      case ReaderCommand.aloud:
+        if (_canSpeak(engine)) {
+          _controls.value = true;
+          unawaited(_readAloud(engine));
+        }
       case ReaderCommand.settings:
         _settings();
         _focusPanel();
@@ -2009,8 +2122,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool get _ruled =>
       session.rulerLines > 0 && _engine is EpubEngine && !_book.fixed;
 
-  /// Whether the page offers to scroll by itself.
-  bool get _rolls => session.autoScroll && (_engine?.rolls ?? false);
+  /// Whether the page offers to scroll by itself. Reading aloud moves the page
+  /// too, and has its own bar there.
+  bool get _rolls =>
+      session.autoScroll &&
+      (_engine?.rolls ?? false) &&
+      !(_aloud?.on ?? false) &&
+      _aloud?.error == null;
   final _roller = GlobalKey<AutoScrollBarState>();
 
   /// Moves the ruler, or turns the page past its last line or before its first.
@@ -2308,7 +2426,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                       color: () => engine is ComicEngine
                           ? engine.backgroundColor(engine.current) ?? c.bg
                           : c.bg,
-                      child: _view(engine),
+                      child: _pageArea(engine),
                     ),
                   ),
                 ),
@@ -2512,6 +2630,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                                     _bookmarkBusy
                                 ? null
                                 : () => _toggleBookmark(current),
+                          ),
+                        if (engine != null && _canSpeak(engine))
+                          IconButton(
+                            icon: const Icon(Icons.volume_up_outlined),
+                            selectedIcon: const Icon(Icons.volume_up),
+                            isSelected: _aloud?.on ?? false,
+                            tooltip: 'Read aloud',
+                            onPressed: () => unawaited(_readAloud(engine)),
                           ),
                         if (engine is PdfEngine)
                           IconButton(
@@ -2753,30 +2879,36 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     return ValueListenableBuilder(
       valueListenable: _controls,
       builder: (context, controls, _) {
-        final shown = controls || _backFresh;
-        return IgnorePointer(
-          ignoring: !shown,
-          child: AnimatedOpacity(
-            opacity: shown ? 1 : 0,
-            duration: MediaQuery.disableAnimationsOf(context)
-                ? Duration.zero
-                : PaperMotion.chromeFade,
-            child: Material(
-              color: c.surface,
-              elevation: 2,
-              shape: StadiumBorder(side: BorderSide(color: c.line)),
-              child: InkWell(
-                customBorder: const StadiumBorder(),
-                onTap: () => unawaited(_goBack()),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 18, 10),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.undo, size: 18, color: c.accent),
-                      const SizedBox(width: 8),
-                      Text(label, style: PaperText.body.copyWith(color: c.ink)),
-                    ],
+        final shown = controls || _backFresh || _spoken;
+        return ExcludeSemantics(
+          excluding: !shown,
+          child: IgnorePointer(
+            ignoring: !shown,
+            child: AnimatedOpacity(
+              opacity: shown ? 1 : 0,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : PaperMotion.chromeFade,
+              child: Material(
+                color: c.surface,
+                elevation: 2,
+                shape: StadiumBorder(side: BorderSide(color: c.line)),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  onTap: () => unawaited(_goBack()),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 18, 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.undo, size: 18, color: c.accent),
+                        const SizedBox(width: 8),
+                        Text(
+                          label,
+                          style: PaperText.body.copyWith(color: c.ink),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -2791,10 +2923,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     child: ValueListenableBuilder(
       valueListenable: _controls,
       child: child,
-      builder: (context, visible, child) => ExcludeSemantics(
-        excluding: visible,
+      builder: (context, up, child) => ExcludeSemantics(
+        excluding: up || _spoken,
         child: AnimatedOpacity(
-          opacity: visible ? 0 : 1,
+          opacity: up || _spoken ? 0 : 1,
           duration: MediaQuery.disableAnimationsOf(context)
               ? Duration.zero
               : PaperMotion.chromeFade,
@@ -2807,20 +2939,23 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Widget _chrome(Widget child) => ValueListenableBuilder(
     valueListenable: _controls,
     child: child,
-    builder: (context, visible, child) => IgnorePointer(
-      ignoring: !visible,
-      child: ExcludeSemantics(
-        excluding: !visible,
-        child: AnimatedOpacity(
-          opacity: visible ? 1 : 0,
-          // Reduce Motion: show and hide the chrome instantly.
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : PaperMotion.chromeFade,
-          child: child,
+    builder: (context, up, child) {
+      final visible = up || _spoken;
+      return IgnorePointer(
+        ignoring: !visible,
+        child: ExcludeSemantics(
+          excluding: !visible,
+          child: AnimatedOpacity(
+            opacity: visible ? 1 : 0,
+            // Reduce Motion: show and hide the chrome instantly.
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : PaperMotion.chromeFade,
+            child: child,
+          ),
         ),
-      ),
-    ),
+      );
+    },
   );
 
   /// The printed page or pages of an EPUB at [locator] (B4.3).
@@ -2931,6 +3066,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_aloud case final ReadAloud aloud
+            when aloud.on || aloud.error != null)
+          ReadAloudBar(aloud),
         if (_dragging != null && engine is ComicEngine)
           Align(
             alignment: Alignment.center,
@@ -2953,22 +3091,30 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             thumbColor: c.accent,
             showValueIndicator: ShowValueIndicator.onDrag,
           ),
-          child: Slider(
-            min: 1,
-            max: total.toDouble(),
-            value: page.toDouble(),
-            label: _dragging != null && chapter != null
-                ? 'Page $page · ${chapter.title}'
-                : 'Page $page',
-            semanticFormatterCallback: (value) =>
-                'Page ${value.round()} of $total',
-            onChanged: total <= 1
-                ? null
-                : (value) => setState(() => _dragging = value.round()),
-            onChangeEnd: (value) {
-              setState(() => _dragging = null);
-              unawaited(_jumpFrom(() => engine.seek(value.round())));
-            },
+          child: Row(
+            children: [
+              if (_spoken) _turnButton(engine, forward: engine.rtl),
+              Expanded(
+                child: Slider(
+                  min: 1,
+                  max: total.toDouble(),
+                  value: page.toDouble(),
+                  label: _dragging != null && chapter != null
+                      ? 'Page $page · ${chapter.title}'
+                      : 'Page $page',
+                  semanticFormatterCallback: (value) =>
+                      'Page ${value.round()} of $total',
+                  onChanged: total <= 1
+                      ? null
+                      : (value) => setState(() => _dragging = value.round()),
+                  onChangeEnd: (value) {
+                    setState(() => _dragging = null);
+                    unawaited(_jumpFrom(() => engine.seek(value.round())));
+                  },
+                ),
+              ),
+              if (_spoken) _turnButton(engine, forward: !engine.rtl),
+            ],
           ),
         ),
         Row(
@@ -3008,6 +3154,18 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       ],
     );
   }
+
+  /// A button to turn the page, for a screen reader: swipes and taps on the
+  /// page are its own then.
+  Widget _turnButton(ReaderEngine engine, {required bool forward}) =>
+      IconButton(
+        tooltip: forward ? 'Next page' : 'Previous page',
+        icon: Icon(
+          forward == engine.rtl ? Icons.chevron_left : Icons.chevron_right,
+        ),
+        onPressed: () =>
+            _command(forward ? ReaderCommand.forward : ReaderCommand.back),
+      );
 
   Widget _footerButton({
     required String hint,
