@@ -13,6 +13,7 @@ enum ReaderCommand {
   bookmarks('Bookmarks'),
   notes('Notes'),
   bookmark('Add or remove a bookmark'),
+  aloud('Read aloud, or pause'),
   settings('Reading settings'),
   theme('Next page colour'),
   controls('Show or hide the controls'),
@@ -138,6 +139,7 @@ List<ReaderShortcut> readerShortcuts({required bool rtl}) => [
     primary: true,
   ),
   const ReaderShortcut(LogicalKeyboardKey.keyN, 'N', ReaderCommand.notes),
+  const ReaderShortcut(LogicalKeyboardKey.keyR, 'R', ReaderCommand.aloud),
   const ReaderShortcut(LogicalKeyboardKey.keyA, 'A', ReaderCommand.settings),
   const ReaderShortcut(LogicalKeyboardKey.keyL, 'L', ReaderCommand.theme),
   const ReaderShortcut(

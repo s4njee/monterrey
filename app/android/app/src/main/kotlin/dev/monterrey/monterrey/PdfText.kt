@@ -93,6 +93,30 @@ class PdfText(path: String) : Closeable {
         (new?.openPage(page - 1)?.use { it.textContents } ?: old?.openPage(page - 1)?.use { it.textContents })
             .orEmpty().joinToString("\n") { it.text }
 
+    /** The boxes of a part of what [page] answers, as fractions of the whole page. */
+    fun lines(page: Int, start: Int, end: Int): List<RectF> {
+        fun find(width: Int, height: Int, text: List<PdfPageTextContent>,
+            select: (SelectionBoundary, SelectionBoundary) -> PageSelection?): List<RectF> {
+            // The line ends that [page] puts between the parts aren't in the page's own text.
+            fun own(at: Int): Int {
+                var from = 0
+                var parts = 0
+                for (part in text) {
+                    from += part.text.length + 1
+                    if (at < from) break
+                    parts++
+                }
+                return at - parts
+            }
+            return select(SelectionBoundary(own(start)), SelectionBoundary(own(end)))
+                ?.selectedTextContents?.flatMap { it.bounds }.orEmpty()
+                .map { RectF(it.left / width, it.top / height, it.right / width, it.bottom / height) }
+        }
+        return new?.openPage(page - 1)?.use { find(it.width, it.height, it.textContents, it::selectContent) }
+            ?: old?.openPage(page - 1)?.use { find(it.width, it.height, it.textContents, it::selectContent) }
+            ?: emptyList()
+    }
+
     override fun close() {
         new?.close()
         old?.close()

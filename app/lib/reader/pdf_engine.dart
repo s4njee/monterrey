@@ -14,9 +14,12 @@ import '../theme/paper_theme.dart';
 import '../ui/highlight_style.dart';
 import 'page_turns.dart';
 import 'pencil.dart';
+import 'device_voice.dart';
+import 'pdf_aloud.dart';
 import 'pdf_colours.dart';
 import 'pdf_crop.dart';
 import 'pdf_position.dart';
+import 'read_aloud.dart';
 import 'reader_engine.dart';
 import 'tap_zones.dart';
 
@@ -189,6 +192,69 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
   }
 
   List<(String, int)>? _marks;
+  List<Json> _highlights = const [];
+
+  /// The mark on the sentence being read aloud (B15.5).
+  Json? _spoken;
+  static const _spokenId = 'read-aloud';
+  static const _spokenTint = Color(0x66E0A04A);
+
+  Future<void> _sendMarks() async {
+    try {
+      await _native.invokeMethod<void>('marks', {
+        'marks': [..._highlights, ?_spoken],
+      });
+    } on MissingPluginException {
+      // Tests.
+    }
+  }
+
+  /// Turns to a sentence's page and marks it there; null takes the mark away.
+  Future<void> _showSpoken(PdfSentence? said) async {
+    if (said == null) {
+      if (_spoken == null) return;
+      _spoken = null;
+      return _sendMarks();
+    }
+    if (said.page != page) await seek(said.page);
+    final lines = said.start == null
+        ? null
+        : await _native.invokeListMethod<Object?>('lines', {
+            'page': said.page,
+            'start': said.start,
+            'end': said.end,
+          });
+    _spoken = {
+      'id': _spokenId,
+      'page': said.page,
+      'colour': _spokenTint.toARGB32(),
+      'underline': false,
+      'rects': lines ?? const <Object?>[],
+    };
+    await _sendMarks();
+  }
+
+  /// Reads the pages aloud, or null when their text isn't known here. [words]
+  /// is a page's text, from the file or the server.
+  ReadAloud aloud({
+    required Future<String> Function(int page) words,
+    required AloudChoices choices,
+    required String? deviceLanguage,
+  }) => SentenceAloud<PdfSentence>(
+    source: PdfSentences(
+      total: pageCount,
+      here: () => page,
+      text: words,
+      shown: _showSpoken,
+      chapterOf: (page) => book.chapterAt(page)?.start,
+    ),
+    device: DeviceVoice(),
+    title: book.title,
+    author: book.author,
+    language: book.language,
+    choices: choices,
+    deviceLanguage: deviceLanguage,
+  );
 
   /// Draws the book's highlights that say where on their page they are (B6.5).
   Future<void> setHighlights(List<SyncRecord> records) async {
@@ -196,28 +262,23 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
     final marks = [for (final r in records) (r.id, r.updatedAt)];
     if (listEquals(marks, _marks)) return;
     _marks = marks;
-    try {
-      await _native.invokeMethod<void>('marks', {
-        'marks': [
-          for (final record in records)
-            if (record.value['locator'] case final Json locator
-                when pdfRects(locator).isNotEmpty)
-              {
-                'id': record.id,
-                'page': pdfPage(locator, pageCount) ?? 0,
-                'colour': switch (record.value['color'] as String? ?? 'paper') {
-                  final color when record.value['style'] == 'underline' =>
-                    pdfHighlightLine(color),
-                  final color => pdfHighlightTint(color),
-                }.toARGB32(),
-                'underline': record.value['style'] == 'underline',
-                'rects': pdfRects(locator),
-              },
-        ],
-      });
-    } on MissingPluginException {
-      // Tests.
-    }
+    _highlights = [
+      for (final record in records)
+        if (record.value['locator'] case final Json locator
+            when pdfRects(locator).isNotEmpty)
+          {
+            'id': record.id,
+            'page': pdfPage(locator, pageCount) ?? 0,
+            'colour': switch (record.value['color'] as String? ?? 'paper') {
+              final color when record.value['style'] == 'underline' =>
+                pdfHighlightLine(color),
+              final color => pdfHighlightTint(color),
+            }.toARGB32(),
+            'underline': record.value['style'] == 'underline',
+            'rects': pdfRects(locator),
+          },
+    ];
+    await _sendMarks();
   }
 
   /// A tap on a highlight opens it, and one beside selected text lets go of it.
@@ -227,7 +288,7 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
         'x': at.dx,
         'y': at.dy,
       });
-      if (id == null) return false;
+      if (id == null || id == _spokenId) return false;
       if (id.isNotEmpty) highlightTapped?.call(id);
       return true;
     } on MissingPluginException {

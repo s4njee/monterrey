@@ -9,6 +9,12 @@ class Book {
   String get author => (json['authors'] as List? ?? []).join(', ');
   String get format => json['format'] as String;
 
+  /// A tag like en-GB, when the file says it.
+  String? get language => switch (json['language']) {
+    final String tag when tag.isNotEmpty => tag,
+    _ => null,
+  };
+
   /// CBZ, CBR, CB7, CBT or a folder of images (B8.6): all arrive as CBZ.
   bool get comic =>
       const {'cbz', 'cbr', 'cb7', 'cbt', 'images'}.contains(format);

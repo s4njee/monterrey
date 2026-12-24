@@ -35,6 +35,8 @@ import '../reader/jump_back.dart';
 import '../reader/lookup.dart';
 import '../reader/pdf_crop.dart';
 import '../reader/pdf_engine.dart';
+import '../reader/read_aloud.dart';
+import '../reader/read_aloud_bar.dart';
 import '../reader/reader_brightness.dart';
 import '../reader/reader_clock.dart';
 import '../reader/reader_engine.dart';
@@ -126,6 +128,55 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   bool _started = false;
   bool _closing = false;
   Future<void> _saving = Future.value();
+
+  /// Reading the book aloud (B15.5), once it was asked for.
+  ReadAloud? _aloud;
+  static const _aloudKey = 'readAloud';
+
+  /// Whether this book can be: a comic is pictures.
+  bool _canSpeak(ReaderEngine? engine) =>
+      engine is PdfEngine || (engine is EpubEngine && !_closing);
+
+  /// Starts reading aloud from this page, or pauses it, or goes on.
+  Future<void> _readAloud(ReaderEngine engine) async {
+    if (_aloud case final ReadAloud aloud) return aloud.toggle();
+    final deviceLanguage = PlatformDispatcher.instance.locale.toLanguageTag();
+    final choices = AloudChoices.saved(
+      await session.local.setting('', _aloudKey).catchError((_) => null),
+      save: (json) => session.local.setSetting('', _aloudKey, json),
+    );
+    if (!mounted || _closing || _engine != engine || _aloud != null) return;
+    final aloud = switch (engine) {
+      final EpubEngine epub => epub.aloud(
+        choices: choices,
+        deviceLanguage: deviceLanguage,
+      ),
+      final PdfEngine pdf => pdf.aloud(
+        words: (page) async => (await _pdfWords(pdf, page))?.text ?? '',
+        choices: choices,
+        deviceLanguage: deviceLanguage,
+      ),
+      _ => null,
+    };
+    if (aloud == null) return;
+    setState(() => _aloud = aloud);
+    aloud.addListener(_aloudChanged);
+    _controls.value = true;
+    await aloud.start();
+  }
+
+  void _aloudChanged() {
+    if (mounted && !_closing) setState(() {});
+  }
+
+  Future<void> _endAloud() async {
+    final aloud = _aloud;
+    if (aloud == null) return;
+    _aloud = null;
+    aloud.removeListener(_aloudChanged);
+    if (aloud.on) await aloud.stop();
+    aloud.dispose();
+  }
 
   Session get session => widget.session;
   int get _position => locatorPosition(_locator) ?? 1;
@@ -311,6 +362,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (_failure != null) setState(() => _failure = null);
     final previous = _engine;
     if (previous != null) {
+      await _endAloud().catchError((Object _) {});
       setState(() => _engine = null);
       await WidgetsBinding.instance.endOfFrame;
       await previous.close().catchError((Object _) {});
@@ -1344,7 +1396,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _controls.removeListener(_updateSystemBars);
     _controls.dispose();
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
-    unawaited(_engine?.close().catchError((Object _) {}));
+    final engine = _engine;
+    unawaited(
+      _endAloud()
+          .catchError((Object _) {})
+          .whenComplete(() => engine?.close())
+          .catchError((Object _) {}),
+    );
     super.dispose();
   }
 
@@ -1701,6 +1759,11 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           // The bookmark's button shows what happened.
           _controls.value = true;
           unawaited(_toggleBookmark(current));
+        }
+      case ReaderCommand.aloud:
+        if (_canSpeak(engine)) {
+          _controls.value = true;
+          unawaited(_readAloud(engine));
         }
       case ReaderCommand.settings:
         _settings();
@@ -2419,6 +2482,14 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                                 ? null
                                 : () => _toggleBookmark(current),
                           ),
+                        if (engine != null && _canSpeak(engine))
+                          IconButton(
+                            icon: const Icon(Icons.volume_up_outlined),
+                            selectedIcon: const Icon(Icons.volume_up),
+                            isSelected: _aloud?.on ?? false,
+                            tooltip: 'Read aloud',
+                            onPressed: () => unawaited(_readAloud(engine)),
+                          ),
                         if (engine is PdfEngine)
                           IconButton(
                             icon: const Icon(Icons.article_outlined),
@@ -2846,6 +2917,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (_aloud case final ReadAloud aloud
+            when aloud.on || aloud.error != null)
+          ReadAloudBar(aloud),
         if (_dragging != null && engine is ComicEngine)
           Align(
             alignment: Alignment.center,

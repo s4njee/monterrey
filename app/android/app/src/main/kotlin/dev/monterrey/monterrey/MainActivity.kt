@@ -59,6 +59,8 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+        voice?.close()
+        voice = BookVoice(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         widget = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.monterrey/widget").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -221,7 +223,12 @@ class MainActivity : FlutterFragmentActivity() {
         takeBook(intent)
     }
 
+    /** Reads PDFs aloud (B15.5). */
+    private var voice: BookVoice? = null
+
     override fun onDestroy() {
+        voice?.close()
+        voice = null
         copying.shutdown()
         super.onDestroy()
     }

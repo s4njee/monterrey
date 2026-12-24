@@ -21,7 +21,9 @@ import 'book_fonts.dart';
 import 'ios_page_script.dart';
 import 'page_files.dart';
 import 'print_page_list.dart';
+import 'read_aloud.dart';
 import 'reader_engine.dart';
+import 'readium_aloud.dart';
 import 'fixed_layout.dart';
 import 'page_turns.dart';
 import 'pencil.dart';
@@ -264,7 +266,12 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
         : restart || book.locator == null
         ? null
         : Locator.fromJson(book.locator!);
-    _subscriptions.add(_readium.onErrorEvent.listen(failed));
+    _subscriptions.add(
+      _readium.onErrorEvent.listen((error) {
+        // A sentence that couldn't be read aloud isn't a book that can't be.
+        if (error.codeEnum.category != ReadiumErrorCategory.tts) failed(error);
+      }),
+    );
     _subscriptions.add(
       _readium.onReaderStatusChanged.listen((status) {
         if (status == ReadiumReaderStatus.ready) {
@@ -460,6 +467,25 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
 
   /// The book's language (a BCP 47 tag), for looking words up.
   String? get language => _publication.metadata.languages.firstOrNull;
+
+  /// Whether the book came with a recording of its text (B15.6).
+  bool get narrated =>
+      _publication.containsMediaOverlays ||
+      _publication.containsGuidedNavigation;
+
+  /// Reads the book aloud from the page being shown (B15.5).
+  ReadAloud aloud({
+    required AloudChoices choices,
+    required String? deviceLanguage,
+  }) => ReadiumAloud(
+    readium: _readium,
+    narrated: narrated,
+    tint: const Color(0x66E0A04A),
+    here: () => _locatorNow,
+    language: language,
+    choices: choices,
+    deviceLanguage: deviceLanguage,
+  );
 
   @override
   int get pageCount => _positions.isEmpty ? book.pageCount : _positions.length;

@@ -1,4 +1,6 @@
+import AVFoundation
 import Flutter
+import MediaPlayer
 import PDFKit
 import UIKit
 import WebKit
@@ -112,6 +114,10 @@ import WebKit
         name: "dev.monterrey/pdf", binaryMessenger: registrar.messenger())
       PdfPages.shared.chosen = { channel.invokeMethod("selected", arguments: $0) }
       channel.setMethodCallHandler(PdfPages.shared.handle)
+    }
+    // Reading a PDF aloud (B15.5). An EPUB's reader has a voice of its own.
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MonterreySpeech") {
+      BookVoice.shared.attach(registrar.messenger())
     }
     // The reader's device channel: the battery level for its clock (TAB-8),
     // which hides the status bar (0 to 100, or -1 where it isn't known, as in
@@ -251,6 +257,15 @@ class PdfPages: NSObject {
         let text = file.page(at: page)?.string ?? ""
         DispatchQueue.main.async { result(text) }
       }
+    case "lines":
+      // Where a part of that text is, line by line (B15.5).
+      let page = (arguments["page"] as? Int ?? 0) - 1
+      let start = arguments["start"] as? Int ?? 0, end = arguments["end"] as? Int ?? 0
+      guard let file = file, page >= 0, page < file.pageCount, start >= 0, end > start else { return result([]) }
+      drawing.async {
+        let lines = file.page(at: page).map { PdfPages.lines(on: $0, NSRange(location: start, length: end - start)) }
+        DispatchQueue.main.async { result(lines ?? []) }
+      }
     case "draw":
       let pages = arguments["pages"] as? [Int] ?? []
       let width = arguments["width"] as? Int ?? 200
@@ -266,6 +281,20 @@ class PdfPages: NSObject {
       }
     default:
       result(FlutterMethodNotImplemented)
+    }
+  }
+
+  /// The boxes of a part of a page's text, as fractions of the whole page.
+  private static func lines(on page: PDFPage, _ range: NSRange) -> [[Double]] {
+    guard range.location + range.length <= page.numberOfCharacters,
+      let part = page.selection(for: range)
+    else { return [] }
+    let whole = page.bounds(for: .cropBox)
+    return part.selectionsByLine().compactMap { line in
+      let place = line.bounds(for: page)
+      guard !place.isEmpty else { return nil }
+      let box = seen(place, box: whole, rotation: page.rotation)
+      return [box.minX, box.minY, box.maxX, box.maxY].map(Double.init)
     }
   }
 
@@ -719,6 +748,130 @@ func webViews() -> [WKWebView] {
     .compactMap { $0 as? UIWindowScene }
     .flatMap { $0.windows }
     .flatMap(inside)
+}
+
+/// Reads sentences aloud with the device's own voices, on with the screen locked, and hands the lock
+/// screen's and headphones' controls to the app (B15.5): lib/reader/device_voice.dart.
+class BookVoice: NSObject, AVSpeechSynthesizerDelegate {
+  static let shared = BookVoice()
+
+  private let synthesizer = AVSpeechSynthesizer()
+  private var channel: FlutterMethodChannel?
+  /// What's being said, and who is told when it's over.
+  private var saying: (utterance: AVSpeechUtterance, result: FlutterResult)?
+  private var targets: [(MPRemoteCommand, Any)] = []
+
+  func attach(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "dev.monterrey/speech", binaryMessenger: messenger)
+    channel.setMethodCallHandler { [weak self] call, result in self?.handle(call, result) }
+    self.channel = channel
+    synthesizer.delegate = self
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(rerouted(_:)), name: AVAudioSession.routeChangeNotification, object: nil)
+  }
+
+  private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+    let arguments = call.arguments as? [String: Any] ?? [:]
+    switch call.method {
+    case "voices":
+      // Every one of them speaks on the device.
+      result(
+        AVSpeechSynthesisVoice.speechVoices().map {
+          ["id": $0.identifier, "name": $0.name, "language": $0.language, "network": false] as [String: Any]
+        })
+    case "begin":
+      do {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .spokenAudio)
+        try session.setActive(true)
+      } catch {
+        return result(FlutterError(code: "unavailable", message: error.localizedDescription, details: nil))
+      }
+      MPNowPlayingInfoCenter.default().nowPlayingInfo = [
+        MPMediaItemPropertyTitle: arguments["title"] as? String ?? "",
+        MPMediaItemPropertyArtist: arguments["author"] as? String ?? "",
+      ]
+      listen()
+      result(nil)
+    case "speak":
+      stop()
+      let utterance = AVSpeechUtterance(string: arguments["text"] as? String ?? "")
+      utterance.voice = (arguments["voice"] as? String).flatMap(AVSpeechSynthesisVoice.init(identifier:))
+      let rate = AVSpeechUtteranceDefaultSpeechRate * Float(arguments["speed"] as? Double ?? 1)
+      utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, rate))
+      saying = (utterance, result)
+      synthesizer.speak(utterance)
+    case "stop":
+      stop()
+      result(nil)
+    case "playing":
+      let playing = arguments["playing"] as? Bool ?? false
+      let center = MPNowPlayingInfoCenter.default()
+      center.nowPlayingInfo?[MPNowPlayingInfoPropertyPlaybackRate] = playing ? 1.0 : 0.0
+      center.playbackState = playing ? .playing : .paused
+      result(nil)
+    case "end":
+      stop()
+      for (command, target) in targets { command.removeTarget(target) }
+      targets = []
+      MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+      // Other apps' sound may go on.
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func listen() {
+    guard targets.isEmpty else { return }
+    let center = MPRemoteCommandCenter.shared()
+    for (command, name) in [
+      (center.playCommand, "play"), (center.pauseCommand, "pause"), (center.togglePlayPauseCommand, "toggle"),
+      (center.nextTrackCommand, "next"), (center.previousTrackCommand, "previous"),
+    ] {
+      command.isEnabled = true
+      let target = command.addTarget { [weak self] _ in
+        self?.tell(name)
+        return .success
+      }
+      targets.append((command, target))
+    }
+  }
+
+  private func tell(_ command: String) {
+    DispatchQueue.main.async { self.channel?.invokeMethod("command", arguments: command) }
+  }
+
+  private func stop() {
+    if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+    finish(false)
+  }
+
+  private func finish(_ done: Bool) {
+    let over = saying
+    saying = nil
+    over?.result(done)
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    // One that was stopped may be reported after the next has begun.
+    DispatchQueue.main.async { if self.saying?.utterance === utterance { self.finish(true) } }
+  }
+
+  /// A phone call or an alarm.
+  @objc private func interrupted(_ note: Notification) {
+    let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+    if !targets.isEmpty, type == AVAudioSession.InterruptionType.began.rawValue { tell("pause") }
+  }
+
+  /// Headphones pulled out: nobody wants the book read to the whole train.
+  @objc private func rerouted(_ note: Notification) {
+    let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+    if !targets.isEmpty, reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { tell("pause") }
+  }
 }
 
 /// The main bundle, which also finds the reader's files kept on this device.

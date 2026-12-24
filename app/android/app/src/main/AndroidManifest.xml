@@ -2,6 +2,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- A fingerprint or face to open the app and private shelves (B14.10). -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Reading a PDF aloud with the screen locked (B15.5). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <application
         android:label="Cafe"
         android:allowBackup="false"
@@ -79,6 +82,10 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/continue_widget"/>
         </receiver>
+        <service
+            android:name=".BookVoiceService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <!-- Where signing in with the server's provider leads back to (B14.3). -->
         <activity
             android:name="com.linusu.flutter_web_auth_2.CallbackActivity"
@@ -109,6 +116,9 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.TRANSLATE"/>
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
         </intent>
     </queries>
 </manifest>
