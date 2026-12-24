@@ -41,6 +41,20 @@ server-test: ## Go unit tests
 server-lint: ## go vet + staticcheck
 	cd server && $(GO) vet ./... && $(GO) run $(STATICCHECK) ./...
 
+# A server with the difficult books of tools/sample-library, for one command (tools/with-test-server.sh).
+TEST_SERVER := $(CURDIR)/dist/test-server
+.PHONY: test-server browser-test parity-test
+test-server:
+	cd server && $(GO) build -tags=readium_nocloud -o $(TEST_SERVER) ./cmd/monterrey
+
+browser-test: test-server web-build ## The readers in Chromium: on phones and tablets, held places, every setting
+	tools/with-test-server.sh $(TEST_SERVER) node web/e2e/touch.mjs
+	tools/with-test-server.sh $(TEST_SERVER) node web/e2e/place-holds.mjs
+	tools/with-test-server.sh $(TEST_SERVER) node web/e2e/settings-pictures.mjs
+
+parity-test: test-server ## The server and the desktop agree on every sample EPUB
+	cd desktop && ../tools/with-test-server.sh $(TEST_SERVER) cargo test -p monterrey-core --test manifest_parity
+
 # --- web ------------------------------------------------------------------------
 .PHONY: web-dev web-test web-lint web-build
 web/node_modules: web/package-lock.json
@@ -60,7 +74,7 @@ web-build: web/node_modules ## Production build into web/dist
 	cd web && npm run build
 
 # --- app (Flutter) --------------------------------------------------------------
-.PHONY: app-test app-lint app-goldens app-run
+.PHONY: app-test app-lint app-goldens app-screens app-run
 app-test: ## Flutter tests (incl. goldens)
 	@mkdir -p $(FLUTTER_TMP)
 	cd app && TMPDIR=$(FLUTTER_TMP) flutter test
@@ -71,6 +85,10 @@ app-lint: ## flutter analyze
 app-goldens: ## Re-record golden images after an intended visual change
 	@mkdir -p $(FLUTTER_TMP)
 	cd app && TMPDIR=$(FLUTTER_TMP) flutter test --update-goldens --tags golden
+
+app-screens: test-server ## Record a test server's answers for the pictures of the app's screens
+	tools/with-test-server.sh $(TEST_SERVER) python3 -I tools/sample-library/record_screens.py \
+		app/test/fixtures/screens.json
 
 app-run: ## Run the app on a connected device/emulator
 	cd app && flutter run

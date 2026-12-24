@@ -32,6 +32,7 @@ import { fontFamily, fontFor, fontScale, fontStack, pagePalette, recordReading, 
 import { publicationNamesFont } from './bookFonts'
 import { marginChars, marginGutters } from './readingDefaults'
 import { useMedia } from './useMedia'
+import { turnVertical } from './verticalText'
 import { tapPlace, tapZone } from './tapZones'
 import { epubColumns, SPREAD_QUERY, TEXT_SPREAD_QUERY } from './spreads'
 import { lookupTerm } from './lookup'
@@ -800,6 +801,9 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   function turn(step: number) {
     clearSelection()
     userNavigation()
+    const shown = fixed ? undefined : [...container.current?.querySelectorAll('iframe') ?? []]
+      .find((frame) => frame.style.visibility !== 'hidden')?.contentWindow
+    if (shown && turnVertical(shown, step > 0)) return
     if (step > 0) nav.current?.goForward(animatedTurns(), noop)
     else nav.current?.goBackward(animatedTurns(), noop)
   }

@@ -542,11 +542,15 @@ class ReadingSettingsSheet extends StatelessWidget {
         border: Border(top: BorderSide(color: c.sheetBorder)),
         boxShadow: context.paper.shadows.sheet.outer,
       ),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(26, 12, 26, 26),
-          child: content,
+      // The rows' splashes show on this, over the sheet's own colour.
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(26, 12, 26, 26),
+            child: content,
+          ),
         ),
       ),
     );

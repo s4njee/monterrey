@@ -222,23 +222,32 @@ iPhone or a physical Android device. Whatever breaks becomes a story here.
   comics streamed and downloaded, one book per issue, and background downloads that resume.
 
 **B2.2 — A short checklist before each release (P0, S)** · was TAB-22, PAR-7, desktop TXT, EPUB-3
-- [ ] One checklist covers an iPad, an iPad mini, an iPhone, an Android tablet and phone, two
+- [x] One checklist covers an iPad, an iPad mini, an iPhone, an Android tablet and phone, two
   browsers, and the desktop on each system it ships for. Results go in a dated table in
   `docs/release-checks.md`.
-- [ ] It includes the app and the desktop signed in to one server, as in
+- [x] It includes the app and the desktop signed in to one server, as in
   [desktop/README.md](desktop/README.md#checking-parity-with-the-app), and the
   [typography checks](desktop/TYPOGRAPHY-QA.md) on macOS and Windows.
-- [ ] The server is [measured beside Kavita](docs/kavita-comparison.md#repeating-it) again (B14.8).
+- [x] The server is [measured beside Kavita](docs/kavita-comparison.md#repeating-it) again (B14.8).
+
+*Done 24 December 2026:* [docs/release-checks.md](docs/release-checks.md). Its first table is empty: no
+release has been checked with it yet.
 
 **B2.3 — The place never moves (P0, S)** · was TAB-21, R3.3
-- [ ] An automated test opens an EPUB mid-chapter, then rotates, resizes and opens the sidebar
+- [x] An automated test opens an EPUB mid-chapter, then rotates, resizes and opens the sidebar
   20 times. It ends in the paragraph where it started.
-- [ ] A PDF, a comic and a fixed-layout EPUB end on the same page, or the spread that holds it.
+- [x] A PDF, a comic and a fixed-layout EPUB end on the same page, or the spread that holds it.
   *21 December 2026:* fixed on the way: in the app on Android, opening the settings sidebar could
   leave an EPUB stopped between two columns. Readium kept a page width from partway through the
   change; `page-width.js` now passes on every resize. On the tablet emulator (landscape) the width
   was stale after 13 of 24 openings and closings before, and after none of 24 since. Page turns, an
-  uploaded font and rotation also lined up. The automated tests above are still to do.
+  uploaded font and rotation also lined up.
+
+*Done 24 December 2026:* `web/e2e/place-holds.mjs` takes all four through 20 rounds of turning the
+window, resizing it and opening the sidebar, in Chromium, and CI runs it. The desktop uses the same
+reader. In the app a widget test does it with a comic (`reader_page_test.dart`); EPUBs and PDFs are
+drawn by Readium's own views, which don't run in tests, so those are on the
+[release checklist](docs/release-checks.md).
 
 **B2.4 — The same sentence on another device (P1, S)** · was R6.2, A1.1, desktop SRV-4, SD0.2, SD2.3
 - [ ] A position saved on a real iPad opens at the same sentence on the desktop, the web and
@@ -246,15 +255,30 @@ iPhone or a physical Android device. Whatever breaks becomes a story here.
 
 **B2.5 — A reference library of difficult books (P1, M)** · was R9.1, PR-13
 `tools/sample-library` has fixtures for right-to-left, fixed layout, MathML, SVG and wide tables.
-- [ ] Add poetry, footnotes in both EPUB styles, vertical Japanese, Greek and Cyrillic, a webtoon,
+- [x] Add poetry, footnotes in both EPUB styles, vertical Japanese, Greek and Cyrillic, a webtoon,
   a manga with spreads, a CB7, a two-column PDF and a scanned one. Each has a note on what to
   look for.
+  *24 December 2026:* and Hebrew that doesn't say its pages go right to left. The notes are in
+  [tools/sample-library/README.md](tools/sample-library/README.md). Each new one was
+  opened in Chromium. That found the arrow keys skipping the rest of a chapter of vertical text in the
+  browser, which is fixed: it moves by a screen, as the app does.
+  Seen on the way, not fixed: in Literata, the breathing mark before a Greek capital is cut off when
+  the word starts a line, because the mark hangs outside the text and the page is clipped there.
 - [ ] Open a real publisher's textbook on the iPad and on Android.
 
 **B2.6 — Pictures of every setting (P2, M)** · was R9.2, S5.2.1
-- [ ] An automated run opens the reference books at three sizes, in every font, three margins and
+- [x] An automated run opens the reference books at three sizes, in every font, three margins and
   both light and dark, and compares the screenshots with approved ones.
-- [ ] Golden tests cover each app screen in both themes, at tablet and phone size.
+- [x] Golden tests cover each app screen in both themes, at tablet and phone size.
+
+*Done 24 December 2026.* `web/e2e/settings-pictures.mjs` compares poetry, the textbook, Greek and Russian
+in the four bundled fonts, on Paper and Night, in CI. Books in other scripts borrow the computer's
+fonts, so they're left out. The app's `screens_golden_test.dart` draws 21 screens from a server's
+recorded answers (`make app-screens`): the library, a book, a series, lists, notes, words,
+statistics, settings, sign-in and the comic reader among them. It leaves out the pages for free comics
+and outside catalogs, and the EPUB and PDF readers, which Readium draws. Like the other golden tests it
+runs by hand (`make app-test`), because fonts are drawn a little differently on each system.
+The settings' rows now show a splash when tapped, which their panel's colour used to hide.
 
 **B2.7 — Do the defaults hold up? (P1, S)** · was R9.3, PR-15
 - [ ] Three people read for 20 minutes on a phone, a tablet and a laptop without opening settings.
@@ -265,10 +289,24 @@ iPhone or a physical Android device. Whatever breaks becomes a story here.
 - [ ] The library and readers work in Safari on an iPhone, iPad and Mac, and in Chrome on Android:
   safe areas, browser toolbars that hide, the app's tap zones, and no accidental zoom or
   selection.
-- [ ] Playwright runs the same flows with iPhone and iPad profiles in CI.
+- [x] Playwright runs the same flows with iPhone and iPad profiles in CI.
+
+*24 December 2026:* `web/e2e/touch.mjs` signs in, opens books from the library, turns pages by tapping,
+hides the controls and turns the device, with an EPUB, Arabic, a picture book, a PDF and comics. CI
+runs it in Chromium and in WebKit. On touch screens the browser now has the app's tap zones, from the
+same cases (`design/tap-zones.json`): the sides turn pages and the middle shows or hides the controls.
+Before, on a phone, a tap near the middle turned the page too, and in comics the controls couldn't be
+hidden. Typing in a field no longer zooms the page on an iPhone, and a double tap doesn't zoom. Still
+open: Safari itself, and Chrome on a real Android phone. WebKit in CI has no browser bars or safe areas.
 
 **B2.9 — The server and desktop agree on every book (P1, M)** · was desktop EPUB-2, SD1.2.1
-- [ ] CI compares the manifests both produce for the sample EPUBs, against a running server.
+- [x] CI compares the manifests both produce for the sample EPUBs, against a running server.
+
+*Done 24 December 2026:* `desktop/core/tests/manifest_parity.rs` (`make parity-test`) compares the reading
+order, contents, printed pages, positions, languages, direction and word counts of every EPUB. It found
+two differences, fixed on the desktop: a book that doesn't say which way its pages go counted as left to
+right, so an undeclared Hebrew one turned the wrong way, and Japanese words were counted differently.
+The desktop reads each book's details again once after this update.
 
 ---
 

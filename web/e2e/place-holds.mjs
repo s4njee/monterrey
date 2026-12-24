@@ -2,7 +2,7 @@
 //   an EPUB opened mid-chapter goes through 20 rounds of turning the window to portrait, back to
 //   landscape, and opening and closing the sidebar, and ends on the passage it started on; a PDF, a
 //   comic and a fixed-layout EPUB end on the page they started on. The saved place is not rewritten
-//   along the way.
+//   along the way. Turning through a chapter of vertical text shows every line of it.
 // Requires a disposable server whose library is make_fixtures.py's; tools/with-test-server.sh starts one:
 //   tools/with-test-server.sh <server binary> node web/e2e/place-holds.mjs [rounds]
 // BROWSER=firefox|webkit picks another engine.
@@ -133,7 +133,58 @@ const pages = (forward) => async (page, book, settle) => {
   return { at: start, check: async (when) => assert.equal(await label(), start, when) }
 }
 
+/** Turning on through a chapter of vertical text shows all of it before the next one. */
+async function wholeChapter(title) {
+  const context = await browser.newContext({ storageState, viewport: landscape })
+  const page = await context.newPage()
+  try {
+    const book = items.find((book) => book.title === title)
+    assert.ok(book, `${title} is not in the library`)
+    await page.goto(`${base}/read/${book.id}?restart=1`)
+    await page.locator('input[aria-label="Go to page"]:enabled').waitFor()
+    await page.waitForTimeout(1200)
+    /** The chapter on the screen, and how many of its lines are in view. */
+    const look = async () => {
+      for (const frame of page.frames().slice(1)) {
+        const found = await frame.evaluate(() => frameElement.style.visibility !== 'hidden' && {
+          chapter: document.baseURI,
+          // Each line of each paragraph, by its place from the chapter's start.
+          ...(() => {
+            const lines = [...document.querySelectorAll('p')].flatMap((p) => {
+              const range = document.createRange()
+              range.selectNodeContents(p)
+              return [...range.getClientRects()].filter((box) => box.width > 12) // not the small readings beside words
+            })
+            return { all: lines.length, seen: lines.flatMap((box, i) => box.left >= -1 && box.right <= innerWidth + 1 ? [i] : []) }
+          })(),
+        })
+        if (found) return found
+      }
+    }
+    const first = await look()
+    const seen = new Set(first.seen)
+    assert.ok(seen.size < first.all, 'the chapter is longer than the screen')
+    for (let turn = 0; turn < 20; turn++) {
+      await page.keyboard.press('ArrowLeft')
+      await page.waitForTimeout(600)
+      const now = await look()
+      if (now.chapter !== first.chapter) break
+      for (const i of now.seen) seen.add(i)
+    }
+    assert.equal(seen.size, first.all, `saw ${seen.size} of ${first.all} lines`)
+    assert.notEqual((await look()).chapter, first.chapter, 'the next chapter follows')
+    console.log(`ok   ${engine}, vertical text: every line is shown`)
+    return true
+  } catch (error) {
+    console.error(`FAIL ${engine}, vertical text: ${error.message}`)
+    return false
+  } finally {
+    await context.close()
+  }
+}
+
 const results = await Promise.all([
+  wholeChapter('縦書きの見本'),
   hold('EPUB', 'Printed Pages', text),
   hold('PDF', 'A Small Field Guide', pages(5)),
   hold('comic', 'Sample Series #1: The First One', pages(3)),

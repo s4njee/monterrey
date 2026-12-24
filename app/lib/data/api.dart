@@ -91,6 +91,7 @@ class MonterreyApi {
     this.token,
     this.onUnauthorized,
     this.onUnreachable,
+    HttpClientAdapter? adapter,
   }) : _http = Dio(
          BaseOptions(
            connectTimeout: const Duration(seconds: 5),
@@ -98,9 +99,12 @@ class MonterreyApi {
            followRedirects: false,
          ),
        ) {
-    _http.httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () => HttpClient()..findProxy = (_) => 'DIRECT',
-    );
+    // Tests answer in the server's place.
+    _http.httpClientAdapter =
+        adapter ??
+        IOHttpClientAdapter(
+          createHttpClient: () => HttpClient()..findProxy = (_) => 'DIRECT',
+        );
   }
 
   final Uri server;
