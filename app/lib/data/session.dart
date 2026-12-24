@@ -677,7 +677,16 @@ class Session extends ChangeNotifier {
   /// again each time the app starts.
   bool mayDownload = true;
 
+  /// Whether the server emails books to Kindles (B12.3), once it has said so.
+  bool sendsToKindle = false;
+
   Future<void> _learnAccess(MonterreyApi client) async {
+    sendsToKindle = false;
+    unawaited(
+      client.kindle().then((kindle) {
+        if (api == client) sendsToKindle = kindle['from'] != '';
+      }, onError: (Object _) {}), // an older server
+    );
     try {
       final may = (await client.me())['canDownload'] != false;
       if (api != client || may == mayDownload) return;

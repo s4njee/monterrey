@@ -1330,14 +1330,29 @@ The app needs a server before it can show a book. The desktop doesn't.
   *23 December 2026:* **Offline** in the menu. Removing the last book, or signing out, leaves nothing.
 
 **B12.2 — KOReader (P1, M)** · was F5.2, OPDS-11, SRV-27, SA-5
-- [ ] E-readers running KOReader save their place to Cafe, and Cafe opens nearby. Books are matched
+- [x] E-readers running KOReader save their place to Cafe, and Cafe opens nearby. Books are matched
   by the file's hash.
-- [ ] The desktop can use any KOReader sync server for local books.
-- [ ] Start with a manual "use this place", because automatic sync can undo progress.
+- [x] The desktop can use any KOReader sync server for local books.
+- [x] Start with a manual "use this place", because automatic sync can undo progress.
+
+*Done 23 December 2026:* the cases in `design/koreader.json` hold the server and the desktop to the same
+hashes and places. Places go one way, from KOReader to Cafe, except that the desktop can send a local
+book's place to its sync server. Tried with a temporary server in Chromium (`web/e2e/koreader.mjs`, which
+speaks KOReader's protocol) and in the desktop's window on Linux. Not tried with KOReader itself on an
+e-reader, or in the app on a device.
 
 **B12.3 — Kindle and Kobo (P2, M)** · was F5.3, SRV-27
-- [ ] Send a book to a Kindle by email through the admin's own mail server.
-- [ ] Decide on Kobo after seeing how Kavita's sync works in practice.
+- [x] Send a book to a Kindle by email through the admin's own mail server.
+  *23 December 2026:* **Send to Kindle** on a book's page on the web, the desktop and in the app's
+  book menu; the mail server is set under Admin. EPUB and PDF up to 50 MB, only to `@kindle.com`
+  addresses. Tried in Chromium with a test mail server. Not tried with a real provider or a Kindle.
+- [x] Decide on Kobo after seeing how Kavita's sync works in practice.
+  *23 December 2026:* looked at Kavita 0.9.2 and Komga. Both stand in for Kobo's own store: you edit
+  `api_endpoint` in a hidden file on the e-reader, the key to your account is in that address, and
+  EPUBs pass through another program (kepubify) to keep your place. Komga's guide says a normal EPUB's
+  place is only kept by chapter, and Kavita's 0.9.2 notes tell of large comics failing to download.
+  Left out for now: KOReader runs on a Kobo and works with Cafe's catalog and place sync (B12.2).
+  Claude's pick, easy to change: pick it up again if someone wants Kobo's own reader to sync.
 
 **B12.4 — Books that download themselves (P1, S)** · New
 The app can download the next three in a series when asked.
@@ -1373,8 +1388,12 @@ The app can download the next three in a series when asked.
   signing the iOS app with its new app group.
 
 **B12.8 — Reading trackers (P2, M)** · New
-- [ ] Finished volumes can be sent to AniList or another tracker, per reader, off by default. It
+- [x] Finished volumes can be sent to AniList or another tracker, per reader, off by default. It
   says what it sends.
+  *23 December 2026:* AniList. An admin enters a client's ID, a reader connects their account under
+  Account on the web, and picks series on their pages (web, desktop, app). The server sends the last
+  finished volume and chapter, and never lowers a number. Tried in Chromium against a stand-in for
+  AniList. Not tried with the real AniList, which needs a client of Sanjee's.
 
 ---
 

@@ -150,6 +150,11 @@ func (s *Store) updateSyncBook(ctx context.Context, userID int64, bookID string,
 		if err := s.keepDiary(ctx, tx, userID, bookID, was, state, updatedAt); err != nil {
 			return state, err
 		}
+		if state.Status == "finished" && was.Status != "finished" {
+			if err := s.trackFinished(ctx, tx, userID, bookID); err != nil {
+				return state, err
+			}
+		}
 		if err := writeBookSync(ctx, tx, userID, bookID, updatedAt, state); err != nil {
 			return state, err
 		}

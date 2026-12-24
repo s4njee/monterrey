@@ -547,6 +547,9 @@ impl Core {
     fn describe_series(&self, g: &Group) -> Response {
         let mut out = self.summarize_series(g);
         let record = self.server.series_record(&g.id);
+        if record.is_null() {
+            out["server"] = json!(false);
+        }
         let description = record["description"].as_str().filter(|d| !d.is_empty());
         let description = description.unwrap_or(&g.books[0].0.description);
         if !description.is_empty() {

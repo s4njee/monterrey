@@ -1353,3 +1353,12 @@ a.secondaryButton {
 .providerButton {
   text-align: center;
 }
+/* KOReader's place (B12.2) and Send to Kindle (B12.3) on a book's page. */
+.koreader { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 14px; }
+.koreader p { margin: 0; }
+.koreader [role='status'] { flex-basis: 100%; }
+.koreader [role='status']:empty { display: none; }
+.kindleForm { display: grid; gap: var(--space-s10); max-width: 460px; }
+.kindleButtons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-s16); }
+.trackerMatches { display: grid; gap: var(--space-s10); margin: 0; padding: 0; list-style: none; }
+.trackerMatches li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px var(--space-s10); }

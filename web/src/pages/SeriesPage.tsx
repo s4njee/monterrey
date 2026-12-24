@@ -5,6 +5,7 @@ import { AdminSeriesActions } from '../components/AdminActions'
 import { BookCover } from '../components/BookCover'
 import { SelectionBar } from '../components/SelectionBar'
 import { ShelfItems, type Selection } from '../components/ShelfItems'
+import { TrackSeries } from '../components/TrackSeries'
 import { haveText, readCount, sectionsOf, seriesLabel, seriesYears } from '../series'
 import styles from './pages.module.css'
 
@@ -100,6 +101,7 @@ export function SeriesPage({ id, back, actions }: {
         </div>
         {error && <p className={styles.error} role="alert">{error}</p>}
         {notice && <p className={`t-body ${styles.secondary}`} role="status">{notice}</p>}
+        {series.server !== false && <TrackSeries id={series.id} name={series.name} />}
       </div>
     </section>
     {series.description && <section className={styles.bookDescription} aria-label="Description">

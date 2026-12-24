@@ -351,6 +351,42 @@ to add it with. Convert those books yourself and keep the EPUB beside the origin
 without Docker on a machine with Calibre installed. It's found in `PATH`, or set
 `MONTERREY_EBOOK_CONVERT` to the program.
 
+### Send to Kindle
+
+Readers who may download can email an EPUB or PDF to their own Kindle from the book's page. Mail goes
+out through a server of yours, usually your email provider's:
+
+1. Under **Admin → Send to Kindle**, fill in the mail server, its encryption and port (465 for TLS, 587
+   for STARTTLS), your username and password, and the address books come from. Most providers want an
+   *app password* here, made in the account's security settings. Cafe signs in to try it before saving.
+2. Each reader presses **Send to Kindle** on a book's page and gives their Kindle's address once.
+3. Each reader also adds your **Send from** address to the approved senders at Amazon, under **Manage
+   Your Content and Devices → Preferences → Personal Document Settings**. Amazon drops books from
+   anyone else without telling Cafe.
+
+Cafe writes only to addresses at `kindle.com`. Amazon takes files of up to 50 MB by email, and some mail
+servers take less. The password is kept in Cafe's database, and so in its backups. **Turn off** forgets it.
+
+### Finished volumes to AniList
+
+Readers can have Cafe keep their manga list on [AniList](https://anilist.co) up to date. Nothing is sent until all
+three of these are done:
+
+1. An admin makes a client at AniList, under **Settings → Developer**, with the redirect URL
+   `https://anilist.co/api/v2/oauth/pin`, and enters its ID under **Admin → Finished volumes to AniList**.
+   Cafe doesn't need the client's secret.
+2. A reader opens AniList from **Account**, approves, and pastes the token it shows.
+3. The reader presses **Send to AniList…** on a series' page, on the web, the desktop or in the app, and picks
+   the series there.
+
+The server then sends the number of the last whole volume and chapter that reader finished in that series,
+beginning with what they had finished already, and whether they're reading or have completed it. It sends a
+finished book after about a minute, wherever it was read. It only ever raises a number, and leaves series
+marked completed or being reread as they are. Books on private shelves aren't sent. Searching sends the name searched for.
+
+AniList's tokens last a year and can change nearly everything in the account they're from; there is no
+narrower kind. They are kept in Cafe's database, and so in its backups. **Disconnect** forgets the token.
+
 ### Moving from Kavita
 
 1. Add the folders Kavita uses as libraries here, and let them finish scanning. Books are matched by

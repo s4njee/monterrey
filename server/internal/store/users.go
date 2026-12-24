@@ -177,6 +177,9 @@ func (s *Store) SetPassword(ctx context.Context, id int64, hash string) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM invites WHERE user_id = ?`, id); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM koreader_keys WHERE user_id = ?`, id); err != nil {
+			return err
+		}
 		_, err = tx.ExecContext(ctx, `UPDATE tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`, s.nowUnix(), id)
 		return err
 	})

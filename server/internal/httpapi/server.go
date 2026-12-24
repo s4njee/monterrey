@@ -130,6 +130,8 @@ type api struct {
 	sources          *sources.Client
 	notices          *notices.Sender
 	ready            readiness
+	tracking         *tracking
+	mails            chan struct{} // books being sent by email
 }
 
 // access levels for routes
@@ -140,6 +142,7 @@ const (
 	editor   // may edit books' details
 	admin
 	opdsReader
+	koreaderReader
 )
 
 type route struct {
@@ -174,6 +177,15 @@ var routes = []route{
 	{"DELETE", "/api/me/identities/{id}", user, (*api).removeIdentity},
 	{"GET", "/api/me/devices", user, (*api).devices},
 	{"POST", "/api/me/opds-tokens", user, (*api).createOPDSToken},
+	{"GET", "/api/me/koreader", user, (*api).koreaderAccount},
+	{"POST", "/api/me/koreader", user, (*api).createKoreaderKey},
+	{"DELETE", "/api/me/koreader", user, (*api).removeKoreaderKey},
+	{"GET", "/api/me/kindle", user, (*api).myKindle},
+	{"PUT", "/api/me/kindle", user, (*api).setMyKindle},
+	{"GET", "/api/me/tracker", user, (*api).myTracker},
+	{"PUT", "/api/me/tracker", user, (*api).connectTracker},
+	{"DELETE", "/api/me/tracker", user, (*api).disconnectTracker},
+	{"GET", "/api/me/tracker/search", user, (*api).searchTracker},
 	{"POST", "/api/me/api-tokens", user, (*api).createAPIToken},
 	{"PATCH", "/api/me/devices/{id}", user, (*api).renameDevice},
 	{"DELETE", "/api/me/devices/{id}", user, (*api).revokeDevice},
@@ -240,6 +252,8 @@ var routes = []route{
 	{"GET", "/api/books/decades", user, (*api).decades},
 	{"GET", "/api/books/zip", user, (*api).booksFile},
 	{"GET", "/api/series", user, (*api).listSeries},
+	{"PUT", "/api/series/{id}/tracker", user, (*api).trackSeries},
+	{"DELETE", "/api/series/{id}/tracker", user, (*api).untrackSeries},
 	{"GET", "/api/series/{id}", user, (*api).seriesDetail},
 	{"GET", "/api/series/{id}/file", user, (*api).seriesFile},
 	{"PUT", "/api/series/{id}/state", user, (*api).setSeriesState},
@@ -248,6 +262,8 @@ var routes = []route{
 	{"PUT", "/api/books/{id}/state", user, (*api).setBookState},
 	{"GET", "/api/books/{id}/progress", user, (*api).getProgress},
 	{"PUT", "/api/books/{id}/progress", user, (*api).setProgress},
+	{"GET", "/api/books/{id}/koreader", user, (*api).bookKoreader},
+	{"POST", "/api/books/{id}/kindle", user, (*api).sendToKindle},
 	{"GET", "/api/books/{id}/highlights", user, (*api).highlights},
 	{"PUT", "/api/books/{id}/highlights/{highlightId}", user, (*api).putHighlight},
 	{"PUT", "/api/books/{id}/collection", user, (*api).setCollection},
@@ -306,6 +322,10 @@ var routes = []route{
 	{"GET", "/api/admin/sources/{name}/search", editor, (*api).adminSearchSource},
 	{"GET", "/api/admin/sources/{name}/matches/{id}", editor, (*api).adminSourceMatch},
 	{"GET", "/api/admin/sources/{name}/matches/{id}/cover", editor, (*api).adminSourceCover},
+	{"GET", "/api/admin/tracker", admin, (*api).adminTracker},
+	{"PUT", "/api/admin/tracker", admin, (*api).adminSetTracker},
+	{"GET", "/api/admin/mail", admin, (*api).adminMail},
+	{"PUT", "/api/admin/mail", admin, (*api).adminSetMail},
 	{"GET", "/api/admin/notices", admin, (*api).adminNotices},
 	{"PUT", "/api/admin/notices", admin, (*api).adminSetNotices},
 	{"POST", "/api/admin/notices/test", admin, (*api).adminTestNotices},
@@ -336,6 +356,12 @@ var routes = []route{
 	{"GET", "/opds/books/{id}/cover", opdsReader, (*api).cover},
 	{"GET", "/opds/books/{id}/file", opdsReader, (*api).file},
 	{"GET", "/opds/books/{id}/page/{n}", opdsReader, (*api).opdsPage},
+
+	{"GET", "/kosync/healthcheck", public, (*api).koreaderHealth},
+	{"POST", "/kosync/users/create", public, (*api).koreaderRegister},
+	{"GET", "/kosync/users/auth", koreaderReader, (*api).koreaderAuth},
+	{"PUT", "/kosync/syncs/progress", koreaderReader, (*api).koreaderPutPlace},
+	{"GET", "/kosync/syncs/progress/{document}", koreaderReader, (*api).koreaderGetPlace},
 }
 
 // New returns the root handler.
@@ -349,6 +375,7 @@ func New(opts Options) http.Handler {
 	if opts.PublicURL == nil {
 		opts.SingleSignOn = nil // the provider has nowhere to send people back to
 	}
+	works := opts.Background != nil
 	if opts.Background == nil {
 		opts.Background = context.Background()
 	}
@@ -391,6 +418,11 @@ func New(opts Options) http.Handler {
 		catalogPages:  pagecache.New(filepath.Join(opts.DataDir, "cache", "catalog-pages"), 500_000_000),
 	}
 	a.notices = newNotices(a, opts.Online)
+	a.mails = make(chan struct{}, 3)
+	a.tracking = newTracking(opts.Store, opts.Online, opts.Logger)
+	if works {
+		go a.tracking.run(opts.Background)
+	}
 	a.catalogs.SaveGrant = func(ctx context.Context, id, old, secret string) {
 		if err := a.Store.SetCatalogSecret(context.WithoutCancel(ctx), id, old, secret); err != nil {
 			a.log.Error("catalog token not saved", "err", err)
@@ -417,6 +449,8 @@ func New(opts Options) http.Handler {
 			handler = a.requireUser(handler, rt.access)
 		case opdsReader:
 			handler = a.requireOPDS(handler)
+		case koreaderReader:
+			handler = a.requireKoreader(handler)
 		}
 		mux.Handle(rt.method+" "+rt.pattern, handler)
 	}

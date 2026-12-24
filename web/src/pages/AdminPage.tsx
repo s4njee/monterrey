@@ -15,7 +15,9 @@ import { DictionariesSection } from './DictionariesSection'
 import { FontsSection } from './FontsSection'
 import { BookUploads } from './BookUploads'
 import { DevicesTable } from './DevicesTable'
+import { KoreaderSection } from './KoreaderSection'
 import { KavitaSection } from './KavitaSection'
+import { TrackerSection } from './TrackerSection'
 import { OfflineSection } from './OfflinePage'
 import { EInkSettings } from '../components/EInkSettings'
 import { Link } from '../components/Link'
@@ -291,6 +293,8 @@ export function AdminPage({ me }: { me: User }) {
         <EInkSettings />
       </section>
       <CatalogAccess download={mayDo(me).download} onCreate={reload} />
+      <KoreaderSection />
+      <TrackerSection />
       <ScriptTokens onCreate={reload} />
       <section>
         <h2 className="t-section-title">Your devices</h2>

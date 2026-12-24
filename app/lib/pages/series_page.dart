@@ -18,6 +18,7 @@ import 'common.dart';
 import 'download_widgets.dart';
 import 'reader_page.dart';
 import 'shelf_items.dart';
+import 'track_series.dart';
 
 class SeriesPage extends StatefulWidget {
   const SeriesPage({super.key, required this.session, required this.id});
@@ -34,6 +35,7 @@ class _SeriesPageState extends State<SeriesPage> {
   String? _error;
   bool _busy = false;
   Map<String, Book>? _chosen;
+  Json? _tracker;
 
   Session get session => widget.session;
 
@@ -44,6 +46,7 @@ class _SeriesPageState extends State<SeriesPage> {
     session.downloads.completed.addListener(_localState);
     unawaited(_showSaved());
     unawaited(_load());
+    unawaited(_loadTracker());
   }
 
   @override
@@ -92,6 +95,16 @@ class _SeriesPageState extends State<SeriesPage> {
         );
       }
     }
+  }
+
+  /// Offers AniList to readers who connected it (B12.8).
+  Future<void> _loadTracker() async {
+    try {
+      final tracker = await session.api?.tracker();
+      if (mounted && tracker?['name'] != '' && tracker?['connectPage'] != '') {
+        setState(() => _tracker = tracker);
+      }
+    } catch (_) {} // offline, or an older server
   }
 
   Future<void> _open(Widget page) async {
@@ -311,6 +324,22 @@ class _SeriesPageState extends State<SeriesPage> {
                     : 'Mark all as read',
                 onPressed: _busy ? null : () => _mark(series),
               ),
+              if (_tracker case final tracker?)
+                PillButton.secondary(
+                  label: tracks(tracker, widget.id)
+                      ? 'On AniList'
+                      : 'Send to AniList…',
+                  onPressed: () => showTracker(
+                    context,
+                    session.api!,
+                    tracker,
+                    id: widget.id,
+                    name: series.name,
+                    onChanged: (now) {
+                      if (mounted) setState(() => _tracker = now);
+                    },
+                  ),
+                ),
               PillButton.secondary(
                 label: 'Choose books…',
                 onPressed: () => setState(() => _chosen = {}),

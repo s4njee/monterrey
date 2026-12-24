@@ -791,6 +791,46 @@ class MonterreyApi {
   Future<Json> progress(String id) =>
       _request<Json>('${bookPath(id)}/progress');
 
+  /// Where KOReader was in this book's file (B12.2), or null.
+  Future<Json?> koreaderPlace(String id) async =>
+      (await _request<Json>('${bookPath(id)}/koreader'))['place'] as Json?;
+
+  /// The address books are sent `from`, empty when sending isn't set up, and
+  /// the reader's Kindle's own `address` (B12.3).
+  Future<Json> kindle() => _request<Json>('/api/me/kindle');
+
+  Future<Json> setKindle(String address) => _request<Json>(
+    '/api/me/kindle',
+    method: 'PUT',
+    data: {'address': address},
+  );
+
+  /// The reader's AniList account and the series sent there (B12.8). They
+  /// connect it on the web.
+  Future<Json> tracker() => _request<Json>('/api/me/tracker');
+
+  Future<List<Json>> searchTracker(String name) async =>
+      (await _request<List<dynamic>>(
+        '/api/me/tracker/search?q=${Uri.encodeQueryComponent(name)}',
+      )).cast<Json>();
+
+  /// Sends a series' finished volumes to the manga [media], or stops with null.
+  Future<Json> trackSeries(String id, int? media) => _request<Json>(
+    '${_seriesPath(id)}/tracker',
+    method: media == null ? 'DELETE' : 'PUT',
+    data: media == null ? null : {'mediaId': media},
+  );
+
+  /// Has the server email the book. True while it's still being sent.
+  Future<bool> sendToKindle(String id) async {
+    final reply = await answer('${bookPath(id)}/kindle');
+    if (reply.status >= 200 && reply.status < 300) return reply.status == 202;
+    throw AppError(
+      reply.data['error'] as String? ?? 'This book could not be sent.',
+      status: reply.status,
+    );
+  }
+
   Future<Json> updateProgress(String id, Json data) =>
       _request<Json>('${bookPath(id)}/progress', method: 'PUT', data: data);
 

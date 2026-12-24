@@ -189,6 +189,16 @@ Cafe serves an [OPDS](https://specs.opds.io/opds-1.2.html) catalog at `/opds`, i
 comics. Apps such as KOReader can browse, search and download from your library, signed in with
 your password or a catalog token you can revoke.
 
+E-readers with KOReader can also send Cafe your place in a book. The book's page then offers to open
+there. Nothing moves until you choose it.
+
+**Send to Kindle** on a book's page emails an EPUB or PDF to your Kindle, once an admin has given Cafe a
+mail server to send with.
+
+**AniList**, off by default: once an admin has [set it up](deploy.md#finished-volumes-to-anilist), a reader can connect
+their account under **Account** and choose series on their pages. Cafe then sends the number of the last volume or
+chapter they finished there, and whether they're reading the series or completed it, and nothing else.
+
 Cafe also reads other servers' catalogs, checked with
 [Kavita, Komga and Calibre](desktop/README.md#catalogs-from-other-servers). An admin adds one on the
 **Catalogs** page, and the web and the app browse it through your server, so its address, key and
@@ -332,6 +342,23 @@ Every setting is an environment variable, described in [.env.example](.env.examp
 - **Text from scans:** an admin can have a scanned PDF's text read, under **Page text** in the
   browser. The Docker image has [Tesseract](https://github.com/tesseract-ocr/tesseract) for this,
   with English; [deploy.md](deploy.md#text-from-scanned-pdfs) says how to add languages.
+
+</details>
+
+<details>
+<summary><b>KOReader's progress sync</b></summary>
+
+<br>
+
+Make a KOReader password under **Account → KOReader**. In KOReader, open **Progress sync**, set the
+custom sync server to your server's address followed by `/kosync`, and log in with your Cafe username
+and that password. Leave the document matching method on **Binary**: books are matched by their file,
+so the e-reader needs the same file, such as one downloaded from Cafe's catalog.
+
+The book's page on the web, in the app and on the desktop shows the place KOReader sent, with **Use
+this place**. Places go one way: Cafe doesn't send its own place to the e-reader. For books that are
+only on your computer, the desktop signs in to any KOReader sync server under **Settings → Storage &
+Sync**, and can send its place there too.
 
 </details>
 

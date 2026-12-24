@@ -39,6 +39,8 @@ pub struct Epub {
     /// `{total, positions: [Locator]}`, as `~readium/positions.json`.
     pub positions: Value,
     pub meta: Meta,
+    /// Every page the spine lists, `linear="no"` too: KOReader numbers them all.
+    pub(crate) pages: Vec<String>,
 }
 
 /// What the library keeps about an EPUB.
@@ -77,6 +79,7 @@ struct Package {
     items: HashMap<String, Item>,
     resources: Vec<String>,
     order: Vec<String>,
+    listed: Vec<String>,
     page_spread: HashMap<String, &'static str>,
     direction: String,
     ncx_id: Option<String>,
@@ -108,7 +111,8 @@ impl Epub {
         let opf_dir = parent_dir(&opf_path);
 
         let (package, metadata) = read_package(&opf, &opf_dir);
-        let Package { items, resources, order, page_spread, direction, ncx_id, unique_id, version, prefixes } = package;
+        let Package { items, resources, order, listed, page_spread, direction, ncx_id, unique_id, version, prefixes } =
+            package;
         let mut meta = read_metadata(&metadata, &items, unique_id.as_deref());
         meta.rtl = direction == "rtl";
         let global_meta = |namespace, name| {
@@ -230,6 +234,12 @@ impl Epub {
                 }));
             }
         }
+        let pages = listed
+            .iter()
+            .filter_map(|id| items.get(id))
+            .filter(|i| matches!(i.media_type.as_str(), "application/xhtml+xml" | "text/html"))
+            .map(|i| i.href.clone())
+            .collect();
         let resources: Vec<Value> = resources
             .iter()
             .filter_map(|id| items.get(id))
@@ -307,6 +317,7 @@ impl Epub {
             manifest,
             positions: json!({"total": total, "positions": positions}),
             meta,
+            pages,
         })
     }
 
@@ -360,6 +371,7 @@ impl Package {
             }
             "itemref" => {
                 let Some(id) = a.get("idref") else { return };
+                self.listed.push(id.clone());
                 if a.get("linear").is_none_or(|l| l != "no") {
                     self.order.push(id.clone());
                 }

@@ -11,6 +11,8 @@ import { creditRows } from './credits'
 import styles from './pages.module.css'
 import { AddTo } from '../components/AddTo'
 import { BookDiary } from '../components/BookDiary'
+import { KoreaderPlace } from '../components/KoreaderPlace'
+import { SendToKindle } from '../components/SendToKindle'
 import { termHref, type Term } from '../filters'
 import extra from './library.module.css'
 
@@ -173,6 +175,8 @@ export function BookDetailPage({ book: original, back, actions, localActions, ka
             href={readerHref(book.id, { notes: true, order })}>Notes</a>}
           {actions}
         </div>}
+        {!book.readingUnavailable && <KoreaderPlace book={book.id} order={order} />}
+        {(book.format === 'epub' || book.format === 'pdf') && book.desktop?.server !== false && <SendToKindle book={book.id} />}
         {kavita}
         {error && <p className={styles.error} role="alert">{error}</p>}
         {notice && <p className={`t-body ${styles.secondary}`} role="status">{notice}</p>}

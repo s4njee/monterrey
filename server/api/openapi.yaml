@@ -523,6 +523,105 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/me/koreader:
+    get:
+      operationId: getKoreader
+      summary: Whether KOReader can sign in to sync places, and as whom
+      responses:
+        "200": { $ref: "#/components/responses/Koreader" }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createKoreaderPassword
+      summary: Make a password for KOReader's progress sync, in place of any other
+      description: The password is shown once. It works only on `/kosync` routes. Changing the account's password removes it.
+      responses:
+        "200": { $ref: "#/components/responses/Koreader" }
+        "401": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeKoreaderPassword
+      summary: Stop KOReader signing in. The places it sent stay.
+      responses:
+        "200": { $ref: "#/components/responses/Koreader" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/me/kindle:
+    get:
+      operationId: getKindle
+      summary: Where the user's books are sent by email, and from which address
+      responses:
+        "200": { $ref: "#/components/responses/Kindle" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setKindle
+      summary: Set the user's Kindle address, or forget it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [address]
+              properties:
+                address: { type: string, description: "Ends in @kindle.com, or empty to forget it" }
+      responses:
+        "200": { $ref: "#/components/responses/Kindle" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/me/tracker:
+    get:
+      operationId: getTracker
+      summary: The user's AniList account, and the series whose finished volumes are sent there
+      responses:
+        "200": { $ref: "#/components/responses/Tracker" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: connectTracker
+      summary: Connect an AniList account with a token from it
+      description: The token is checked with AniList and never sent back. Connecting as someone else there forgets the series chosen.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties: { token: { type: string, maxLength: 4096 } }
+      responses:
+        "200": { $ref: "#/components/responses/Tracker" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: disconnectTracker
+      summary: Forget the AniList account and the series chosen; what was sent stays at AniList
+      responses:
+        "204": { description: Forgotten }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/me/tracker/search:
+    get:
+      operationId: searchTracker
+      summary: Find a manga or novel on AniList by name
+      parameters: [{ name: q, in: query, required: true, schema: { type: string, maxLength: 300 } }]
+      responses:
+        "200":
+          description: Matches
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, title, page]
+                  properties:
+                    id: { type: integer }
+                    title: { type: string }
+                    year: { type: integer }
+                    kind: { type: string, description: "AniList's format: MANGA, NOVEL or ONE_SHOT" }
+                    page: { type: string, format: uri }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/me/devices/{id}:
     patch:
       operationId: renameDevice
@@ -1236,6 +1335,36 @@ paths:
       responses:
         "200": { description: Detail, content: { application/json: { schema: { $ref: "#/components/schemas/SeriesDetail" } } } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/series/{id}/tracker:
+    put:
+      operationId: trackSeries
+      summary: Send the series' finished volumes to the user's AniList from now on, beginning with those finished already
+      description: >-
+        Sends the number of the last finished volume and chapter, and that the series is being read or completed.
+        A number on AniList is only ever raised. A finished book is sent after about a minute.
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mediaId]
+              properties: { mediaId: { type: integer, minimum: 1 } }
+      responses:
+        "200": { $ref: "#/components/responses/Tracker" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: untrackSeries
+      summary: Stop sending the series; what was sent stays at AniList
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200": { $ref: "#/components/responses/Tracker" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/series/{id}/file:
     get:
       operationId: getSeriesFile
@@ -1344,6 +1473,52 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Progress" }
         "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /api/books/{id}/kindle:
+    post:
+      operationId: sendToKindle
+      summary: Email an EPUB or PDF to the user's Kindle, through the admin's mail server
+      description: >-
+        Answers once the mail server has taken the book, or after 20 seconds with 202 while it's still
+        being sent. Amazon delivers it afterwards. Books of
+        other formats that Cafe turns into EPUBs are sent as those.
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "202": { description: Still being sent; a failure from here on is only in the server's log }
+        "204": { description: Taken by the mail server }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/books/{id}/koreader:
+    get:
+      operationId: getKoreaderPlace
+      summary: Where KOReader last was in this very file, as a Locator to open
+      description: >-
+        Files are matched by KOReader's partial MD5. An EPUB's place is found by its path in the
+        chapter, else by how far through the book it is. It never changes the reader's own progress.
+      parameters: [{ $ref: "#/components/parameters/BookID" }]
+      responses:
+        "200":
+          description: The place, or null
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [place]
+                properties:
+                  place:
+                    type: [object, "null"]
+                    required: [device, updatedAt, percentage, locator]
+                    properties:
+                      device: { type: string }
+                      updatedAt: { type: integer, description: Unix milliseconds when the server received it }
+                      percentage: { type: number, minimum: 0, maximum: 1, description: As KOReader counts it }
+                      locator: { type: object }
         "404": { $ref: "#/components/responses/Error" }
 
   /api/books/{id}/highlights:
@@ -2829,6 +3004,57 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+  /api/admin/tracker:
+    get:
+      operationId: getTrackerClient
+      summary: The AniList client readers connect through
+      responses:
+        "200": { $ref: "#/components/responses/TrackerClient" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setTrackerClient
+      summary: Set the AniList client, or turn sending to AniList off with an empty one
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientId]
+              properties: { clientId: { type: string, pattern: "^[0-9]{0,12}$" } }
+      responses:
+        "200": { $ref: "#/components/responses/TrackerClient" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/admin/mail:
+    get:
+      operationId: getMailServer
+      summary: The mail server that sends books to Kindles
+      responses:
+        "200": { $ref: "#/components/responses/MailServer" }
+        "403": { $ref: "#/components/responses/Error" }
+    put:
+      operationId: setMailServer
+      summary: Keep a mail server once it has let Cafe sign in, or turn mail off with an empty host
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [host]
+              properties:
+                host: { type: string }
+                port: { type: integer }
+                security: { type: string, enum: [tls, starttls, none] }
+                username: { type: string, description: Empty to send without signing in }
+                password: { type: string, description: Left out to keep the one saved for the same host and username }
+                from: { type: string }
+      responses:
+        "200": { $ref: "#/components/responses/MailServer" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/admin/notices:
     get:
       operationId: adminNotices
@@ -2851,8 +3077,64 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
 
+  /kosync/healthcheck:
+    get:
+      operationId: koreaderHealth
+      summary: KOReader progress sync is served here
+      security: []
+      responses:
+        "200": { description: "`{\"state\":\"OK\"}`" }
+  /kosync/users/create:
+    post:
+      operationId: koreaderRegister
+      summary: Always refused, with a message that says to make a password under Account
+      security: []
+      responses:
+        "402": { description: "KOReader's error shape, `code` and `message`" }
+  /kosync/users/auth:
+    get:
+      operationId: koreaderAuth
+      summary: Check the username and KOReader password
+      security: [{ koreaderUser: [], koreaderKey: [] }]
+      responses:
+        "200": { description: "`{\"authorized\":\"OK\"}`" }
+        "401": { description: "KOReader's error shape, `code` and `message`" }
+  /kosync/syncs/progress:
+    put:
+      operationId: koreaderPutPlace
+      summary: Keep the last place sent for a file
+      security: [{ koreaderUser: [], koreaderKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [document, progress, percentage]
+              properties:
+                document: { type: string, description: "The file's partial MD5" }
+                progress: { type: [string, number], description: "A page number, or a path into an EPUB" }
+                percentage: { type: number, minimum: 0, maximum: 1 }
+                device: { type: string }
+                device_id: { type: string }
+      responses:
+        "200": { description: "`document`, and `timestamp` in Unix seconds" }
+        "401": { description: "KOReader's error shape, `code` and `message`" }
+        "403": { description: "KOReader's error shape, `code` and `message`" }
+  /kosync/syncs/progress/{document}:
+    get:
+      operationId: koreaderGetPlace
+      summary: The last place sent for a file, or an empty object
+      security: [{ koreaderUser: [], koreaderKey: [] }]
+      parameters: [{ name: document, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: "`document`, `progress`, `percentage`, `device`, `device_id` and `timestamp`" }
+        "401": { description: "KOReader's error shape, `code` and `message`" }
+
 components:
   securitySchemes:
+    koreaderUser: { type: apiKey, in: header, name: x-auth-user }
+    koreaderKey: { type: apiKey, in: header, name: x-auth-key, description: The MD5 of the KOReader password }
     bearer: { type: http, scheme: bearer, description: A device token or an OPDS-only token on OPDS routes }
     session: { type: apiKey, in: cookie, name: monterrey_session }
     opdsBasic: { type: http, scheme: basic, description: Account username and account password or catalog token }
@@ -2916,6 +3198,83 @@ components:
               code: { type: string, description: "From an authenticator app, or a recovery code" }
               secret: { type: string, description: "Only to set up: the one answered before" }
   responses:
+    Kindle:
+      description: The Kindle's address, and the one books come from
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [from, address]
+            properties:
+              from: { type: string, description: "To approve at Amazon. Empty when sending is off, or the user can't download" }
+              address: { type: string }
+    TrackerClient:
+      description: The AniList client
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [clientId, redirect]
+            properties:
+              clientId: { type: string, description: Empty when sending to AniList is off }
+              redirect: { type: string, description: The redirect URL the client needs }
+    Tracker:
+      description: The user's AniList account and series
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [connectPage, name, expiresAt, refused, series]
+            properties:
+              connectPage: { type: string, description: Where the user gets a token. Empty until an admin sets AniList up }
+              name: { type: string, description: The user's name at AniList. Empty when not connected }
+              expiresAt: { type: integer, description: "When the token stops working, in Unix seconds, or 0 when unknown" }
+              refused: { type: boolean, description: AniList stopped taking the token; connect again }
+              series:
+                type: array
+                items:
+                  type: object
+                  required: [seriesId, series, mediaId, title, page, volumes, chapters, sentAt, due, error]
+                  properties:
+                    seriesId: { type: string }
+                    series: { type: string }
+                    mediaId: { type: integer }
+                    title: { type: string, description: At AniList }
+                    page: { type: string }
+                    volumes: { type: integer, description: The last volume sent }
+                    chapters: { type: integer, description: The last chapter sent }
+                    sentAt: { type: integer }
+                    due: { type: integer, description: "When it's sent next, or 0 when all is sent" }
+                    error: { type: string }
+    MailServer:
+      description: The mail server, without its password
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [host, port, security, username, from, hasPassword]
+            properties:
+              host: { type: string, description: Empty when mail is off }
+              port: { type: integer }
+              security: { type: string }
+              username: { type: string }
+              from: { type: string }
+              hasPassword: { type: boolean }
+    Koreader:
+      description: The username to use, and the KOReader password's dates, or null without one
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [username, key]
+            properties:
+              username: { type: string }
+              key:
+                type: [object, "null"]
+                properties:
+                  createdAt: { type: integer }
+                  lastUsedAt: { type: integer }
+              password: { type: string, description: Only in the answer to the request that made it }
     CatalogSignIn:
       description: "Not allowed or, with `signIn`, the catalog wants a sign-in from the admin"
       content:

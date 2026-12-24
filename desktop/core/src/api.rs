@@ -19,6 +19,7 @@ use crate::free_comics::FreeComics;
 use crate::gutenberg::Gutenberg;
 use crate::gutenberg_cover;
 use crate::images::{PAGE_WIDTH_STEP, resize_jpeg};
+use crate::koreader::Koreader;
 use crate::manga::Manga;
 use crate::model::{Book, Kind, TocEntry};
 use crate::opds::{Opds, is_stream};
@@ -86,6 +87,7 @@ pub struct Core {
     manga: Manga,
     free_comics: FreeComics,
     pub(crate) opds: Opds,
+    koreader: Koreader,
     /// Catalog addresses with keys in them just moved to the keychain (B13.1), so the
     /// app forgets pages it saved with them.
     pub addresses_moved: bool,
@@ -133,7 +135,7 @@ impl Core {
         if !store.profile().blocked() {
             store.cache.keep_remote(server.remote_ids());
         }
-        let opds = Opds::new(secrets);
+        let opds = Opds::new(secrets.clone());
         let addresses_moved = !store.profile().blocked() && opds.hide_addresses(&store);
         Self {
             addresses_moved,
@@ -144,6 +146,7 @@ impl Core {
             manga: Manga::default(),
             free_comics: FreeComics::default(),
             opds,
+            koreader: Koreader::new(secrets),
             epubs: Mutex::default(),
             comics: Mutex::default(),
             pdf_queue: Mutex::default(),
@@ -331,6 +334,39 @@ impl Core {
             ("PUT", ["api", "books", id, "state"]) => self.with_book(id, |b| self.set_state(b, body())),
             ("GET", ["api", "books", id, "progress"]) => self.with_book(id, |b| self.get_progress(b)),
             ("PUT", ["api", "books", id, "progress"]) => self.with_book(id, |b| self.set_progress(b, body())),
+            // The server matches its own books; a KOReader sync server chosen here, the rest.
+            ("GET", ["api", "books", id, "koreader"]) if self.server.on_server(id) => self.proxy(req.path, req.query),
+            (method @ ("GET" | "POST"), ["api", "books", id, "koreader"]) => self.with_book(id, |b| {
+                let epub = if b.kind == Kind::Epub { self.epub(b).ok() } else { None };
+                if b.kind == Kind::Epub && epub.is_none() {
+                    return Response::error(422, "This book can't be read.").no_store();
+                }
+                if method == "POST" {
+                    self.koreader.send_place(&self.store, b, epub.as_deref())
+                } else {
+                    self.koreader.place(&self.store, b, epub.as_deref())
+                }
+            }),
+            // Sent by the server, from its own copy (B12.3).
+            (method @ ("GET" | "PUT"), ["api", "me", "kindle"]) => {
+                let sent = (method == "PUT").then(&body);
+                self.server_call(method, req.path, sent.as_ref())
+            }
+            ("POST", ["api", "books", id, "kindle"]) if self.server.on_server(id) => {
+                self.server_call("POST", req.path, None)
+            }
+            // Finished volumes go to AniList from the server, once they've synced there (B12.8).
+            ("GET", ["api", "me", "tracker"]) => self.server_call("GET", req.path, None),
+            ("GET", ["api", "me", "tracker", "search"]) => {
+                self.server_call("GET", &format!("{}?{}", req.path, req.query), None)
+            }
+            (method @ ("PUT" | "DELETE"), ["api", "series", _, "tracker"]) => {
+                let sent = (method == "PUT").then(&body);
+                self.server_call(method, req.path, sent.as_ref())
+            }
+            ("GET", ["api", "local", "koreader"]) => self.koreader.account(&self.store),
+            ("PUT", ["api", "local", "koreader"]) => self.koreader.sign_in(&self.store, &body()),
+            ("DELETE", ["api", "local", "koreader"]) => self.koreader.sign_out(&self.store),
             ("GET", ["api", "books", id, "marks"]) => {
                 self.with_book(id, |b| self.kept_notes(b, |store| store.marks(&b.id)))
             }
