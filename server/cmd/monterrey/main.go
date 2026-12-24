@@ -170,7 +170,11 @@ func run(cfg config.Config, log *slog.Logger, logs *logbuf.Buffer) error {
 		DB: st.DB, Dir: filepath.Join(cfg.DataDir, "backups"), Keep: cfg.BackupKeep, Interval: cfg.BackupInterval, Log: log, Tasks: runner,
 		Command: cfg.BackupCommand,
 	}
-	go backups.Run(ctx, 10*time.Minute)
+	backedUp := make(chan struct{})
+	go func() {
+		defer close(backedUp)
+		backups.Run(ctx, 10*time.Minute)
+	}()
 	updates := &release.Checker{Store: st, Tasks: runner, Log: log, Off: !cfg.UpdateCheck}
 	go updates.Run(ctx, 10*time.Minute)
 	pages := pagecache.New(filepath.Join(cfg.DataDir, "cache", "pages"), cfg.PageCache)
@@ -248,6 +252,10 @@ func run(cfg config.Config, log *slog.Logger, logs *logbuf.Buffer) error {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	err = srv.Shutdown(shutdownCtx)
+	select { // record a backup's copy that just finished, before the database closes
+	case <-backedUp:
+	case <-time.After(2 * time.Second):
+	}
 	select { // let the mDNS goodbye go out so apps drop the server at once
 	case <-advertised:
 	case <-time.After(2 * time.Second):

@@ -614,6 +614,9 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress
 		s.Log.Info("books listed; reading them for covers and search", "library", root.Name, "took", stats.Listed)
 	}
 	s.process(ctx, root, jobs, stats, p)
+	if err := ctx.Err(); err != nil { // cut short: not a finished scan
+		return err
+	}
 	if err := s.settle(ctx, root, dates); err != nil {
 		return err
 	}

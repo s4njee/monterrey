@@ -75,7 +75,8 @@ func TestCommandCopiesEachBackup(t *testing.T) {
 		t.Helper()
 		var got []Info
 		for range 500 {
-			if got, _ = List(off); len(got) == n {
+			// The file is there before the command that writes it has ended.
+			if got, _ = List(off); len(got) == n && !s.copyDue(ctx) {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
