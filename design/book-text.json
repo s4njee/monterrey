@@ -1,0 +1,286 @@
+{
+  "note": "Search inside books, on the server (B1) and Monterrey Desktop (B17.5): what a search asks for, how text is cut into pieces (first and last byte), and the place a match opens at. In marked, \\u0001 and \\u0002 are around each match and \\u0003 is where the snippet was cut.",
+  "queries": [
+    {
+      "typed": "dark night",
+      "asked": "\"dark\"* \"night\"*"
+    },
+    {
+      "typed": "  \"dark  night\" ",
+      "asked": "\"dark\"* \"night\"*"
+    },
+    {
+      "typed": "well-known NOT (this)",
+      "asked": "\"well-known\"* \"NOT\"* \"(this)\"*"
+    },
+    {
+      "typed": " \" ",
+      "asked": ""
+    },
+    {
+      "typed": "夜の海",
+      "asked": "\"夜の海\"*"
+    }
+  ],
+  "split": [
+    {
+      "name": "a short text is one piece",
+      "text": "One  two\nthree. ",
+      "repeat": 1,
+      "pieces": [
+        [0, 14]
+      ]
+    },
+    {
+      "name": "pieces end between words and overlap",
+      "text": "The sea was grey and the wind had dropped. ",
+      "repeat": 200,
+      "pieces": [
+        [0, 3069],
+        [2911, 5980],
+        [5822, 8599]
+      ]
+    },
+    {
+      "name": "text without spaces is cut between characters",
+      "text": "夜の海",
+      "repeat": 800,
+      "pieces": [
+        [0, 3072],
+        [2913, 5985],
+        [5826, 7200]
+      ]
+    },
+    {
+      "name": "nothing",
+      "text": " \n",
+      "repeat": 1,
+      "pieces": []
+    }
+  ],
+  "matches": [
+    {
+      "name": "in an EPUB",
+      "format": "epub",
+      "pages": 20,
+      "passage": {
+        "href": "text/two.xhtml",
+        "position": 3,
+        "positions": 4,
+        "start": 0.5,
+        "span": 0.25,
+        "body": "The keeper wrote down the wind, the hour and the state of the sea before the lamp was lit. In the morning the boats had gone out past the point."
+      },
+      "marked": "\u0003state of the \u0001sea\u0002 before the lamp\u0003",
+      "hit": {
+        "snippet": {
+          "before": "…state of the ",
+          "highlight": "sea",
+          "after": " before the lamp…"
+        },
+        "locator": {
+          "href": "text/two.xhtml",
+          "type": "application/xhtml+xml",
+          "locations": {
+            "position": 5,
+            "progression": 0.6076388888888888,
+            "totalProgression": 0.22152777777777777
+          },
+          "text": {
+            "before": "e keeper wrote down the wind, the hour and the state of the ",
+            "highlight": "sea",
+            "after": " before the lamp was lit. In the morning the boats had gone "
+          }
+        }
+      }
+    },
+    {
+      "name": "later matches are only shown",
+      "format": "epub",
+      "pages": 20,
+      "passage": {
+        "href": "text/two.xhtml",
+        "position": 3,
+        "positions": 4,
+        "start": 0.5,
+        "span": 0.25,
+        "body": "The keeper wrote down the wind, the hour and the state of the sea before the lamp was lit. In the morning the boats had gone out past the point."
+      },
+      "marked": "The \u0001keeper\u0002 wrote down the \u0001wind\u0002, the hour\u0003",
+      "hit": {
+        "snippet": {
+          "before": "The ",
+          "highlight": "keeper",
+          "after": " wrote down the wind, the hour…"
+        },
+        "locator": {
+          "href": "text/two.xhtml",
+          "type": "application/xhtml+xml",
+          "locations": {
+            "position": 5,
+            "progression": 0.5069444444444444,
+            "totalProgression": 0.2013888888888889
+          },
+          "text": {
+            "before": "The ",
+            "highlight": "keeper",
+            "after": " wrote down the wind, the hour and the state of the sea befo"
+          }
+        }
+      }
+    },
+    {
+      "name": "a snippet that isn't in the piece",
+      "format": "epub",
+      "pages": 20,
+      "passage": {
+        "href": "text/two.xhtml",
+        "position": 3,
+        "positions": 4,
+        "start": 0.5,
+        "span": 0.25,
+        "body": "The keeper wrote down the wind, the hour and the state of the sea before the lamp was lit. In the morning the boats had gone out past the point."
+      },
+      "marked": "\u0003a different \u0001sea\u0002 here\u0003",
+      "hit": {
+        "snippet": {
+          "before": "…a different ",
+          "highlight": "sea",
+          "after": " here…"
+        },
+        "locator": {
+          "href": "text/two.xhtml",
+          "type": "application/xhtml+xml",
+          "locations": {
+            "position": 5,
+            "progression": 0.5,
+            "totalProgression": 0.2
+          },
+          "text": {
+            "before": "a different ",
+            "highlight": "sea",
+            "after": " here"
+          }
+        }
+      }
+    },
+    {
+      "name": "other alphabets",
+      "format": "epub",
+      "pages": 9,
+      "passage": {
+        "href": "text/two.xhtml",
+        "position": 3,
+        "positions": 4,
+        "start": 0,
+        "span": 1,
+        "body": "Ночью море было тихим, и маяк горел."
+      },
+      "marked": "Ночью \u0001море\u0002 было тихим\u0003",
+      "hit": {
+        "snippet": {
+          "before": "Ночью ",
+          "highlight": "море",
+          "after": " было тихим…"
+        },
+        "locator": {
+          "href": "text/two.xhtml",
+          "type": "application/xhtml+xml",
+          "locations": {
+            "position": 3,
+            "progression": 0.171875,
+            "totalProgression": 0.2986111111111111
+          },
+          "text": {
+            "before": "Ночью ",
+            "highlight": "море",
+            "after": " было тихим, и маяк горел."
+          }
+        }
+      }
+    },
+    {
+      "name": "the last place in a file",
+      "format": "epub",
+      "pages": 6,
+      "passage": {
+        "href": "text/two.xhtml",
+        "position": 3,
+        "positions": 4,
+        "start": 0.9,
+        "span": 0.1,
+        "body": "The keeper wrote down the wind, the hour and the state of the sea before the lamp was lit. In the morning the boats had gone out past the point."
+      },
+      "marked": "\u0003past the \u0001point\u0002.",
+      "hit": {
+        "snippet": {
+          "before": "…past the ",
+          "highlight": "point",
+          "after": "."
+        },
+        "locator": {
+          "href": "text/two.xhtml",
+          "type": "application/xhtml+xml",
+          "locations": {
+            "position": 6,
+            "progression": 0.9958333333333333,
+            "totalProgression": 0.9972222222222222
+          },
+          "text": {
+            "before": "amp was lit. In the morning the boats had gone out past the ",
+            "highlight": "point",
+            "after": "."
+          }
+        }
+      }
+    },
+    {
+      "name": "in a PDF",
+      "format": "pdf",
+      "pages": 10,
+      "passage": {
+        "href": "publication.pdf",
+        "position": 7,
+        "positions": 1,
+        "start": 0,
+        "span": 1,
+        "body": "The keeper wrote down the wind, the hour and the state of the sea before the lamp was lit. In the morning the boats had gone out past the point."
+      },
+      "marked": "\u0003the \u0001lamp\u0002 was lit\u0003",
+      "hit": {
+        "snippet": {
+          "before": "…the ",
+          "highlight": "lamp",
+          "after": " was lit…"
+        },
+        "locator": {
+          "href": "publication.pdf",
+          "type": "application/pdf",
+          "locations": {
+            "position": 7,
+            "progression": 0,
+            "totalProgression": 0.7,
+            "fragments": [
+              "page=7"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "no match",
+      "format": "epub",
+      "pages": 20,
+      "passage": {
+        "href": "text/two.xhtml",
+        "position": 3,
+        "positions": 4,
+        "start": 0.5,
+        "span": 0.25,
+        "body": "The keeper wrote down the wind, the hour and the state of the sea before the lamp was lit. In the morning the boats had gone out past the point."
+      },
+      "marked": "The keeper",
+      "hit": null
+    }
+  ]
+}

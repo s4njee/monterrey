@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { api, bookPath, type BookSummary, type ShelfStatus } from '../api'
 import { desktop, downloadBooks } from '../platform'
+import { parts } from '../desktopParts'
 import { eachOf } from '../personal'
 import { useMay } from '../access'
 import { AddTo } from './AddTo'
@@ -22,10 +23,11 @@ export function SelectionBar({ books, shown, collection, choose, changed, close 
 }) {
   const [adding, setAdding] = useState<'collection' | 'list'>()
   const [editing, setEditing] = useState(false)
+  const [copying, setCopying] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const may = useMay()
-  const ids = books.map((b) => b.id)
+  const ids = useMemo(() => books.map((b) => b.id), [books])
   const none = busy || !ids.length
   const what = `${ids.length} ${ids.length === 1 ? 'book' : 'books'}`
   async function run(work: () => Promise<unknown>, message?: string) {
@@ -54,6 +56,7 @@ export function SelectionBar({ books, shown, collection, choose, changed, close 
       if (desktop) void run(() => downloadBooks(ids))
       else location.assign(`/api/books/zip?${new URLSearchParams(ids.map((id) => ['book', id]))}`)
     })}
+    {desktop && button('Save copies…', () => setCopying(true))}
     {may.edit && button('Edit details…', () => setEditing(true))}
     {may.admin && button('Hide', () => {
       if (confirm(`Hide ${what} from everyone's library? The files stay, and you can show them again in Admin.`)) {
@@ -64,6 +67,7 @@ export function SelectionBar({ books, shown, collection, choose, changed, close 
     <button type="button" className={extra.small} onClick={close}>Done</button>
     {error && <p role="alert">{error}</p>}
     {adding && <AddTo kind={adding} books={ids} close={() => setAdding(undefined)} done={(message) => { setAdding(undefined); changed(message) }} />}
+    {copying && <parts.SaveCopies books={ids} close={() => setCopying(false)} />}
     {editing && <EditDetails books={ids} close={() => setEditing(false)} saved={(message) => { setEditing(false); changed(message) }} />}
   </div>
 }

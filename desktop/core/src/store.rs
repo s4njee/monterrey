@@ -52,6 +52,10 @@ struct LibraryFile {
     folder_kinds: BTreeMap<PathBuf, String>,
     #[serde(default)]
     books: BTreeMap<String, Book>,
+    /// The ids of books whose files Monterrey changed (B17.7), by what each new file's
+    /// fingerprint would make them, so a file that is moved or read again is still the same book.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    kept_ids: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     overlays: BTreeMap<String, Versioned<Option<Overlay>>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -289,7 +293,7 @@ pub struct Store {
     folder_ops: Mutex<()>,
     state: Mutex<StateFile>,
     pub(crate) quotes: Quotes,
-    converter: Converter,
+    pub(crate) converter: Arc<Converter>,
 }
 
 /// The outcome of scanning a folder.
@@ -313,21 +317,31 @@ pub(crate) struct FolderInfo {
 
 impl Store {
     pub fn open(data_dir: PathBuf, cache_dir: PathBuf) -> Self {
-        let profile = Arc::new(Profile::new(data_dir));
+        Self::with_profile(Profile::new(data_dir), cache_dir)
+    }
+
+    /// Opens a profile without changing anything in it, also while the app has it open.
+    pub fn open_to_read(data_dir: PathBuf, cache_dir: PathBuf) -> Self {
+        Self::with_profile(Profile::to_read(data_dir), cache_dir)
+    }
+
+    fn with_profile(profile: Profile, cache_dir: PathBuf) -> Self {
+        let profile = Arc::new(profile);
         let library: LibraryFile = profile.load(ProfileFile::Library);
         let mut state: StateFile = profile.load(ProfileFile::Reading);
         for (id, book) in &mut state.books {
             book.keep_bookmarks(id);
         }
         let quotes = Quotes::new(profile.dir());
-        if !profile.blocked() && !library.books.is_empty() {
+        let changes = !profile.only_read();
+        if changes && !profile.blocked() && !library.books.is_empty() {
             let _ = quotes.register(library.books.values());
         }
-        let converter = Converter::new(profile.dir().join("converted"));
+        let converter = Arc::new(Converter::new(profile.dir().join("converted")));
         let ids = library.books.keys().cloned().collect();
         let aliases = library.books.values().filter_map(|b| b.server_id.clone()).collect();
         let store = Self {
-            cache: Arc::new(Cache::open(cache_dir, ids, aliases, !profile.blocked())),
+            cache: Arc::new(Cache::open(cache_dir, ids, aliases, changes && !profile.blocked())),
             profile,
             library: Mutex::new(library),
             folder_ops: Mutex::default(),
@@ -335,7 +349,7 @@ impl Store {
             quotes,
             converter,
         };
-        if !store.profile.blocked() {
+        if changes && !store.profile.blocked() {
             store.keep_searches();
             let _ = store.adopt_notes(&store.books());
             store.converter.sweep(&store.books().into_iter().map(|b| b.fingerprint).collect());
@@ -427,6 +441,25 @@ impl Store {
             .collect()
     }
 
+    /// Whether the file with this fingerprint is one that Monterrey changed.
+    pub(crate) fn keeps_id(&self, fingerprint: &str) -> bool {
+        self.library.lock().is_ok_and(|lib| fingerprint.get(..20).is_some_and(|own| lib.kept_ids.contains_key(own)))
+    }
+
+    /// Before the book's file is replaced by one with another fingerprint: it stays this book.
+    pub(crate) fn keep_id(&self, book: &Book, fingerprint: &str) -> Result<(), String> {
+        let own = fingerprint.get(..20).ok_or("no fingerprint")?;
+        let mut after = book.clone();
+        after.fingerprint = fingerprint.into();
+        self.quotes.move_words(book, &after)?;
+        if own == book.id {
+            return Ok(());
+        }
+        self.update_library(|library| {
+            library.kept_ids.insert(own.into(), book.id.clone());
+        })
+    }
+
     pub(crate) fn overlay(&self, id: &str) -> Option<Overlay> {
         self.library.lock().ok()?.overlays.get(id)?.value.clone()
     }
@@ -447,6 +480,12 @@ impl Store {
     pub(crate) fn set_overlay(&self, id: &str, value: Option<Overlay>) -> Result<(), String> {
         self.update_library(|library| {
             library.overlays.insert(id.into(), Versioned { updated_at: now_ms(), value });
+        })
+    }
+
+    pub(crate) fn forget_overlay(&self, id: &str) -> Result<(), String> {
+        self.update_library(|library| {
+            library.overlays.remove(id);
         })
     }
 
@@ -635,7 +674,9 @@ impl Store {
         let id = if kind == Kind::ImageFolder {
             format!("images-{}", &format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()))[..20])
         } else {
-            fp[..20].to_string()
+            let own = &fp[..20];
+            let library = self.library.lock().map_err(|e| e.to_string())?;
+            library.kept_ids.get(own).map_or(own, String::as_str).to_string()
         };
         // Same content elsewhere (moved or copied): keep the record, update the path.
         let known = self.library.lock().ok().and_then(|lib| lib.books.get(&id).cloned());
@@ -991,7 +1032,9 @@ impl Store {
                     book.pdf_error = Some(message.chars().take(600).collect());
                 }
                 ImportResult::Locked => book.pdf_locked = true,
-                ImportResult::Cover { .. } => return Err("Expected a PDF inspection result.".into()),
+                ImportResult::Cover { .. } | ImportResult::Text { .. } => {
+                    return Err("Expected a PDF inspection result.".into());
+                }
             }
             book.updated_at = now_ms();
             Ok(true)

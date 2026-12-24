@@ -45,7 +45,9 @@ export function BookDetailPage({ book: original, back, actions, localActions, ka
   // What a book is about; a comic's credits have it already.
   const about: Term[] = isComic(book.format) ? (book.tags ?? []).map((name) => ({ role: 'tag', name })) : [
     ...(book.credits?.genres ?? []).map((name) => ({ role: 'genre' as const, name })),
-    ...(book.credits?.tags ?? book.tags ?? []).map((name) => ({ role: 'tag' as const, name })),
+    // A tag written into the file is one of its subjects too (B17.7).
+    ...(book.credits?.tags ?? book.tags ?? []).filter((name) => !book.credits?.genres?.some((g) => g.toLowerCase() === name.toLowerCase()))
+      .map((name) => ({ role: 'tag' as const, name })),
     ...(book.publisher ? [{ role: 'publisher' as const, name: book.publisher }] : []),
   ]
   const [expanded, setExpanded] = useState(false)

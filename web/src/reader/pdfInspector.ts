@@ -2,8 +2,9 @@ import { InvalidPDFException, PasswordException, PDFWorker, type PDFDocumentProx
 import { bookPath } from '../api'
 import { openPdfDocument, type LocalPdfFile } from './pdfDocument'
 import { pdfGeometry } from './pdfGeometry'
+import { pdfText } from './pdfText'
 
-export type PdfJob = LocalPdfFile & { id: string; token: number; coverOnly?: boolean }
+export type PdfJob = LocalPdfFile & { id: string; token: number; coverOnly?: boolean; text?: boolean }
 
 export function pdfInspector() {
   const worker = PDFWorker.create({})
@@ -12,7 +13,7 @@ export function pdfInspector() {
       try {
         const { doc, close, interrupted } = await openPdfDocument(`${bookPath(job.id)}/file`, signal, { local: job, worker })
         try {
-          return await Promise.race([job.coverOnly ? pdfCover(doc, signal).then((cover) => ({ status: 'cover', cover }))
+          return await Promise.race([job.text ? pageTexts(doc, signal) : job.coverOnly ? pdfCover(doc, signal).then((cover) => ({ status: 'cover', cover }))
             : inspectPages(doc, signal), interrupted])
         } finally {
           await close()
@@ -29,6 +30,24 @@ export function pdfInspector() {
     },
     close: () => worker.destroy(),
   }
+}
+
+/** The most text kept of one book, as the core and the server have it. */
+const mostText = 8 << 20
+
+/** Each page's text, for the search inside books (B17.5). */
+async function pageTexts(doc: PDFDocumentProxy, signal: AbortSignal) {
+  const pages: string[] = []
+  let length = 0
+  for (let number = 1; number <= doc.numPages && length < mostText; number++) {
+    signal.throwIfAborted()
+    const page = await doc.getPage(number)
+    const { value } = pdfText(await page.getTextContent())
+    page.cleanup()
+    length += value.length
+    pages.push(value)
+  }
+  return { status: 'text', pages }
 }
 
 async function inspectPages(doc: PDFDocumentProxy, signal: AbortSignal) {

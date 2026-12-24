@@ -41,7 +41,7 @@
   flex-wrap: wrap;
   gap: var(--space-s10);
 }
-.headerActions > * { white-space: nowrap; }
+.headerActions > :not(dialog) { white-space: nowrap; }
 
 .circleButton {
   width: 40px;
@@ -886,6 +886,10 @@ button.avatar {
   border-top: 1px solid var(--color-line);
   padding: var(--space-s16) 0;
 }
+.copiesProgress { width: 100%; accent-color: var(--color-accent); }
+.insideBooks { margin-top: var(--space-s24); }
+.textSearchResults a { color: inherit; }
+.textSearchResults > li > a { text-decoration: none; }
 .textSearchResults p { margin: var(--space-s6) 0; }
 .textSearchResults li li a {
   display: block;

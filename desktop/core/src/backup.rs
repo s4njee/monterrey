@@ -218,6 +218,7 @@ fn validate(library: &mut LibraryFile) -> Result<(), String> {
         .iter_mut()
         .any(|(key, record)| !component(key) || !record.value.as_mut().is_none_or(|o| o.normalize()))
         || library.hidden.keys().any(|id| !component(id))
+        || library.kept_ids.iter().any(|(own, id)| !component(own) || !component(id))
         || library.folder_kinds.values().any(|kind| !matches!(kind.as_str(), "books" | "comics" | "manga"))
         || library
             .saved_searches
@@ -262,6 +263,9 @@ fn merge_library(current: &mut LibraryFile, incoming: LibraryFile) {
     }
     for (path, mount) in incoming.folder_mounts {
         current.folder_mounts.entry(path).or_insert(mount);
+    }
+    for (own, id) in incoming.kept_ids {
+        current.kept_ids.entry(own).or_insert(id);
     }
     for (path, kind) in incoming.folder_kinds {
         current.folder_kinds.entry(path).or_insert(kind);
