@@ -30,6 +30,7 @@
     "linux": {
       "deb": {
         "depends": ["libwebkit2gtk-4.1-0", "libgtk-3-0", "libdbus-1-3"],
+        "recommends": ["speech-dispatcher"],
         "desktopTemplate": "../packaging/linux/tauri-placeholder.desktop",
         "files": {
           "/usr/share/applications/dev.monterrey.Monterrey.desktop": "../packaging/linux/monterrey.desktop",
@@ -41,6 +42,7 @@
       },
       "rpm": {
         "depends": ["webkit2gtk4.1", "gtk3", "dbus-libs"],
+        "recommends": ["speech-dispatcher"],
         "desktopTemplate": "../packaging/linux/tauri-placeholder.desktop",
         "files": {
           "/usr/share/applications/dev.monterrey.Monterrey.desktop": "../packaging/linux/monterrey.desktop",

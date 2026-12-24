@@ -46,7 +46,14 @@ export function PdfPageText({ page, total, seek, read, reading, typography, scan
       <span>Page {page} of {total}</span>
       <button type="button" className={styles.control} disabled={page >= total} onClick={() => seek(page + 1)}>Next page ›</button>
     </div>
-    <div className={styles.pageTextBody} data-page-text={page} tabIndex={0} role="region" aria-label={`Text of page ${page}`}>
+    <div className={styles.pageTextBody} data-page-text={page} tabIndex={0} role="region" aria-label={`Text of page ${page}`}
+      onKeyDown={(event) => {
+        // All of this page's words, not all of the reader's.
+        if (event.key.toLowerCase() !== 'a' || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return
+        event.preventDefault()
+        event.stopPropagation()
+        getSelection()?.selectAllChildren(event.currentTarget)
+      }}>
       {/* As wide as the text, so what's under it lines up with it. */}
       <div className={styles.pageTextColumn} style={{ fontFamily: look.fontFamily, fontSize: look.fontSize, maxInlineSize: look.maxInlineSize }}>
         {failed ? <p role="alert">Could not read the text on page {page}.</p>

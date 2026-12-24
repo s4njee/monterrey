@@ -34,6 +34,8 @@ import { useMedia } from './useMedia'
 import { epubColumns, SPREAD_QUERY, TEXT_SPREAD_QUERY } from './spreads'
 import { lookupTerm } from './lookup'
 import { useWordLookup } from './useWordLookup'
+import { epubSource, type EpubPages } from './epubAloud'
+import { useReadAloud } from './useReadAloud'
 import { selectedSentence, watchEpubWords } from './wordLookup'
 import { sentenceAround } from './sentence'
 import { useQuotes } from './useQuotes'
@@ -65,6 +67,7 @@ type FrameNote = { text: string; target?: Locator }
 const highlightGroup = 'monterrey-highlights'
 const noteJumpGroup = 'monterrey-note-jump'
 const searchGroup = 'monterrey-search'
+const aloudGroup = 'monterrey-aloud'
 const noop = () => {}
 const pictureFile = /\.(avif|gif|jpe?g|png|svg|webp)$/i
 const samePlace = (a: Place, b: Place) => normalizeHref(a.locator.href) === normalizeHref(b.locator.href) &&
@@ -887,6 +890,32 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     }
   }
 
+  // What read aloud asks of the book, always as it is now: it outlives many page turns.
+  const aloudTint = palette.isDark ? 'rgba(224, 160, 74, 0.42)' : 'rgba(224, 160, 74, 0.38)'
+  const aloudPages: EpubPages = {
+    language,
+    positions: () => allPositions.current,
+    here: () => nav.current?.currentLocator ?? locator,
+    page: (href) => [...container.current?.querySelectorAll<HTMLIFrameElement>('iframe') ?? []].find((iframe) =>
+      iframe.style.visibility !== 'hidden' && iframe.getAttribute('aria-hidden') !== 'true' && !!iframe.contentDocument?.body &&
+      normalizeHref(fileIn(iframe.contentDocument) ?? '') === normalizeHref(href))?.contentDocument ?? undefined,
+    go: (to) => goTo(to),
+    mark: (at) => nav.current?.applyDecorations(at ? [{
+      id: 'read-aloud', locator: at, style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: aloudTint },
+    }] : [], aloudGroup),
+    chapters: reader?.book.contents ?? [],
+  }
+  const latestAloud = useRef(aloudPages)
+  useEffect(() => { latestAloud.current = aloudPages })
+  const aloud = useReadAloud(apiPath && ready ? () => {
+    const now = () => latestAloud.current
+    return Promise.resolve(epubSource({
+      get language() { return now().language }, get chapters() { return now().chapters },
+      positions: () => now().positions(), here: () => now().here(), page: (href) => now().page(href),
+      go: (to) => now().go(to), mark: (at) => now().mark(at),
+    }))
+  } : undefined)
+
   const page = locator?.locations.position ?? Math.round((locator?.locations.totalProgression ?? 0) * total)
   if (reader) {
     const chapters = reader.book.contents ?? []
@@ -896,7 +925,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     /** A place in words: its printed page when it's the one being shown. */
     const placeName = (at: ReadingLocator) => markPlace(at, chapters, [])
     return <ReaderShell title={reader.book.title || title} back={reader.back} page={page} total={total}
-      rememberKey={reader.book.id}
+      rememberKey={reader.book.id} aloud={aloud}
       ready={ready} rtl={rtl} wheelTurns={fixed ? !fixedScrolls : settings.layout !== 'scroll'} turn={turn}
       selectPassage={ready && apiPath ? selectPassage : undefined}
       selectionActive={Boolean(selection || draft)}

@@ -14,6 +14,7 @@ import { ReaderDialog } from './ReaderDialog'
 import { pagedCommand } from './pagedShortcuts'
 import { findPage, pagesHint, type FoundPage, type PrintedPages } from './printedPages'
 import { footerShown, footerText, nextFooter, savedFooter, saveFooter, type PlaceBook } from './readingPlace'
+import { SpeakerIcon, type ReaderAloud } from './useReadAloud'
 import { swipeStep } from './swipe'
 import { useMedia } from './useMedia'
 import styles from './reader.module.css'
@@ -77,6 +78,8 @@ type Props = {
   /** Remembers per book (this key) whether the settings sidebar was open. */
   rememberKey?: string
   bookSidebar?: BookSidebarContent
+  /** Reads the book aloud (B15.5). */
+  aloud?: ReaderAloud
 }
 
 function sidebarKey(key: string) {
@@ -184,7 +187,7 @@ export function ReaderShell(props: Props) {
   const surface = useRef<HTMLDivElement>(null)
   const lastWheel = useRef(0)
   const wheelDistance = useRef(0)
-  const keepChrome = !desktop || !ready || Boolean(panel || notice || props.selectionActive || scrub !== undefined || (bookSidebar && bookSidebarOpen))
+  const keepChrome = !desktop || !ready || Boolean(panel || notice || props.selectionActive || props.aloud?.bar || scrub !== undefined || (bookSidebar && bookSidebarOpen))
 
   const [searchRequest, setSearchRequest] = useState(props.searchRequest)
   if (props.searchRequest !== searchRequest) {
@@ -330,6 +333,7 @@ export function ReaderShell(props: Props) {
     else if (key === 'b' && props.marks && ready && !event.repeat) openMarks()
     else if (key === 's' && props.pageText && !event.repeat) openReaderDialog('text')
     else if (key === 's' && props.selectPassage && !event.repeat) props.selectPassage()
+    else if (key === 'r' && props.aloud && ready && !event.repeat) props.aloud.toggle()
     else if (key === 'a' && !event.repeat) { if (sidebar) closeSettings(); else changePanel('settings') }
     else if (key === 'f' && document.fullscreenEnabled && !event.repeat) void toggleFullscreen()
     else if (ready && key === 'arrowleft') props.turn(rtl ? 1 : -1)
@@ -512,6 +516,8 @@ export function ReaderShell(props: Props) {
         {props.pageText && <button type="button" className={styles.control} title="Page text (S)"
           aria-expanded={panel === 'text'} onClick={(event) => openReaderDialog('text', event.currentTarget)}>Page text</button>}
         {props.extraControls}
+        {props.aloud && <button type="button" className={styles.control} aria-label="Read aloud" title="Read aloud (R)"
+          disabled={!ready} aria-pressed={props.aloud.on} onClick={props.aloud.toggle}><SpeakerIcon /></button>}
         {props.marks && <button type="button" className={styles.control} aria-label="Bookmarks" title="Bookmarks (B)"
           disabled={!ready} aria-expanded={bookSidebar ? bookSidebarOpen && bookTab === 'Bookmarks' : panel === 'marks'}
           aria-controls={bookSidebar && bookSidebarOpen ? 'book-sidebar' : undefined}
@@ -531,7 +537,7 @@ export function ReaderShell(props: Props) {
     <div className={styles.readingRow} data-book-sidebar-open={Boolean(bookSidebar && bookSidebarOpen) || undefined}>
     {bookSidebar && bookSidebarOpen && <BookSidebar content={bookSidebar} tab={bookTab} setTab={setBookTab}
       current={page} total={total} seek={props.seek} legacyNotes={notes ? () => openReaderDialog('notes') : undefined}
-      marks={props.marks} afterMark={afterMark} close={() => toggleBookSidebar(false)} />}
+      marks={props.marks} afterMark={afterMark} sent={`${noteRequested}-${quoteSaved}`} close={() => toggleBookSidebar(false)} />}
     <div className={styles.surface} ref={surface} data-reader-surface="">
       {children}
       {!desktop && props.warmth && <div className={styles.warmthWash} data-warmth="" style={{ background: props.warmth }} aria-hidden="true" />}
@@ -547,6 +553,7 @@ export function ReaderShell(props: Props) {
     </div>
     <footer className={styles.footer} data-reader-chrome="" style={chromeStyle}>
       {props.selection}
+      {props.aloud?.bar}
       <span className="visually-hidden" role="status">{props.announcement}</span>
       {/* A page turn in words, said wherever the focus is (B15.3). The scrubber says its own value. */}
       <span className="visually-hidden" role="status" data-page-announcement="">{!ready || total <= 0 ? 'Opening book…' : turnedTo}</span>

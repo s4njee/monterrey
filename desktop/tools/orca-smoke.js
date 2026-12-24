@@ -8,6 +8,7 @@ window.setInterval(() => {
   const dialog = [...document.querySelectorAll('dialog[open]')].at(-1)
   const noteEditor = document.querySelector('[data-book-sidebar] form[aria-label="New note"]')
   const passage = dialog?.querySelector('textarea[readonly]')
+  const pageText = dialog?.querySelector('[data-page-text] [dir=auto]')
   const slider = document.querySelector('[aria-label="Go to page"]')
   const viewport = document.querySelector('[data-zoom][data-layout]')
   const state = {
@@ -25,14 +26,16 @@ window.setInterval(() => {
     chapter: [...document.querySelectorAll('iframe:not([aria-hidden=true])')].find(frame => frame.contentDocument?.querySelector('h1'))
       ?.contentDocument?.querySelector('h1')?.textContent,
     textSelection: passage?.value.slice(passage.selectionStart, passage.selectionEnd),
-    transcriptSize: dialog?.querySelector('h2')?.textContent === 'Page text' && passage ?
-      parseFloat(getComputedStyle(passage).fontSize) : undefined,
+    transcriptSize: pageText ? parseFloat(getComputedStyle(pageText).fontSize) : undefined,
     noteEditor: Boolean(noteEditor),
     quote: (dialog ?? noteEditor)?.querySelector('blockquote')?.textContent,
     noteSaved: document.querySelector('[aria-label="Saved notes"]')?.textContent?.includes('Orca note fixture') || false,
+    savedNotes: document.querySelector('[aria-label="Saved notes"]')?.textContent?.slice(0, 95),
     searchInput: dialog?.querySelector('input[type=search]')?.value,
     theme: document.querySelector('[aria-label="Page colour"] [aria-checked=true]')?.getAttribute('aria-label'),
     warmth: Number(document.querySelector('main [data-setting=warmth]')?.value ?? 0),
+    appTheme: document.documentElement.dataset.theme ?? 'system',
+    value: ['SELECT', 'INPUT'].includes(active?.tagName) ? active.selectedOptions?.[0]?.textContent ?? active.value : undefined,
     background: document.querySelector('[data-reader-surface]') ?
       getComputedStyle(document.querySelector('[data-reader-surface]')).backgroundColor : undefined,
     page: Number(slider?.value) || 0,

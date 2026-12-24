@@ -347,6 +347,19 @@
 .readerNotice p { margin: 0 0 6px; }
 .noticeActions, .selectionActions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .selectionActions { justify-content: flex-end; }
+.aloud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  padding-block: 6px 4px;
+  font: 400 13px var(--font-sans);
+}
+.aloud label { display: flex; align-items: center; gap: 6px; }
+.aloud select { max-inline-size: 190px; min-block-size: 30px; }
+.aloudButtons { display: flex; gap: 4px; }
+.aloud .control { min-inline-size: 32px; justify-content: center; }
 .noticeActions .control, .selectionActions .control { border-color: var(--color-line-strong); }
 .wordMenu {
   position: fixed;

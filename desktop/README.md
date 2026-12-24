@@ -42,6 +42,8 @@ Desktop-only endpoints are under `/api/local/`.
 
 | Endpoint | Does |
 |---|---|
+| `GET /api/local/speech` | Linux: the voices of the computer's speech service (Speech Dispatcher), for read aloud. WebKitGTK gives pages none; elsewhere the page uses the system's voices itself |
+| `POST /api/local/speech` `{text, voice?, language?, speed}` / `DELETE /api/local/speech` | Says one sentence and answers `{done}` once it has been said or stopped; stops what is being said |
 | `POST /api/local/pick-files` | Native Open dialog, with results published to the desktop Opened panel |
 | `POST /api/local/pick-folder` | Native folder dialog, with the scan outcome published to the Opened panel |
 | `GET /api/local/open-events` | Retained open results and any pending navigation for this window |

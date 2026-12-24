@@ -214,6 +214,7 @@ const shortcuts: [string, [string, string][]][] = [
     ['Backspace', 'Back to where you were before a jump'],
     ['S', 'Select a passage in an EPUB, then Shift+arrow keys to select text'],
     ['S (PDF)', 'Read or copy the current page as text'],
+    ['R', 'Read aloud, and pause it'],
     ['A', 'Reading settings'],
     ['F', 'Full screen (the page)'],
     [`${mod}+F`, 'Search in an EPUB or PDF'],

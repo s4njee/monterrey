@@ -176,6 +176,8 @@ export type BookSummary = {
   /** The library the book is in. */
   libraryId?: number
   tags?: string[]
+  /** The language it's written in, such as en, when known. */
+  language?: string
   metadataEdited?: boolean
   pageCount: number
   year?: number

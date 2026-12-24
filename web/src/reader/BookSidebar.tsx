@@ -25,18 +25,22 @@ export type BookSidebarContent = {
   syncs: string
 }
 
-export function BookSidebar({ content, tab, setTab, current, total, seek, legacyNotes, marks, afterMark, close }: {
+export function BookSidebar({ content, tab, setTab, current, total, seek, legacyNotes, marks, afterMark, close, sent }: {
   content: BookSidebarContent; tab: BookTab; setTab: (tab: BookTab) => void
   current: number; total: number; seek: (page: number) => void
   legacyNotes?: () => void; close: () => void
   marks?: ReaderMarks; afterMark: () => void
+  /** Changes when a note or quote made on the page chose the tab, instead of the reader. */
+  sent: string
 }) {
   const id = useId()
   const [confirm, setConfirm] = useState<NoteRecord>()
   const tabs = marks ? bookTabs : bookTabs.slice(0, -1)
   return <aside id="book-sidebar" className={styles.bookSidebar} aria-label="Book sidebar" data-book-sidebar="">
     <div className={styles.bookTabs}>
-      <div role="tablist" aria-label="Book sidebar views" onKeyDown={(event) => {
+      {/* Orca takes a change of tab for a move to it, away from a new note's field, and then takes what's
+          typed for its own commands (B15.4). New tabs haven't changed. */}
+      <div key={sent} role="tablist" aria-label="Book sidebar views" onKeyDown={(event) => {
         const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 :
           event.key === 'ArrowDown' ? 2 : event.key === 'ArrowUp' ? -2 : 0
         const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1

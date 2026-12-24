@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs accessibility.mjs against a server of its own, with make_fixtures.py's library, and cleans up.
+# Runs accessibility.mjs and read-aloud.mjs against a server of its own, with make_fixtures.py's library, and cleans up.
 # Needs Go, Python with Pillow, and web/dist (npm run build). CHROME names the browser.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -37,7 +37,10 @@ done
 cd "$root/web"
 node e2e/accessibility.mjs "http://$address" pages &
 pages=$!
+node e2e/read-aloud.mjs "http://$address" &
+aloud=$!
 failed=0
 node e2e/accessibility.mjs "http://$address" readers || failed=1
 wait "$pages" || failed=1
+wait "$aloud" || failed=1
 exit $failed

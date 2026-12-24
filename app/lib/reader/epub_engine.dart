@@ -557,6 +557,8 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
         publication: _publication,
         initialLocator: _initial,
         shouldShowControls: controls,
+        // Without this the book's text is hidden from VoiceOver and TalkBack (B15.1).
+        allowScreenReaderNavigation: true,
         loadingWidget: const Center(child: CircularProgressIndicator()),
         fontFamilyDeclarations: [
           ..._fonts,

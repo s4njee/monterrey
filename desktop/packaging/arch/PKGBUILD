@@ -19,7 +19,8 @@ license=('MIT' 'LicenseRef-UnRAR')
 depends=('webkit2gtk-4.1' 'gtk3' 'glib2' 'cairo' 'gdk-pixbuf2' 'libsoup3' 'dbus'
          'hicolor-icon-theme' 'libgcc' 'libstdc++' 'glibc')
 makedepends=('git' 'cargo' 'npm')
-optdepends=('org.freedesktop.secrets: keep the server sign-in in the keyring (GNOME Keyring, KWallet, KeePassXC)')
+optdepends=('org.freedesktop.secrets: keep the server sign-in in the keyring (GNOME Keyring, KWallet, KeePassXC)'
+            'speech-dispatcher: read books aloud')
 provides=('monterrey-desktop')
 conflicts=('monterrey-desktop')
 # makepkg's LTO flags clash with the C++ UnRAR objects Cargo links; Cargo does its own LTO.

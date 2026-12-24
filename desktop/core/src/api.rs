@@ -27,6 +27,7 @@ use crate::open::folder_id;
 use crate::pdf::{self, Queue};
 use crate::profile::{BLOCKED, ProfileFile};
 use crate::server::{Change, MemorySecrets, Secrets, Server, remote_as_book};
+use crate::speech::Speech;
 use crate::store::{BookState, ComicView, Progress, Store, SyncItem};
 use crate::upscale::Upscale;
 use crate::util::{mime_for, now_ms, percent_decode, query_pairs, strip_markup};
@@ -88,6 +89,7 @@ pub struct Core {
     free_comics: FreeComics,
     pub(crate) opds: Opds,
     koreader: Koreader,
+    speech: Speech,
     /// Catalog addresses with keys in them just moved to the keychain (B13.1), so the
     /// app forgets pages it saved with them.
     pub addresses_moved: bool,
@@ -147,6 +149,7 @@ impl Core {
             free_comics: FreeComics::default(),
             opds,
             koreader: Koreader::new(secrets),
+            speech: Speech::default(),
             epubs: Mutex::default(),
             comics: Mutex::default(),
             pdf_queue: Mutex::default(),
@@ -363,6 +366,12 @@ impl Core {
             (method @ ("PUT" | "DELETE"), ["api", "series", _, "tracker"]) => {
                 let sent = (method == "PUT").then(&body);
                 self.server_call(method, req.path, sent.as_ref())
+            }
+            ("GET", ["api", "local", "speech"]) => self.speech.voices(),
+            ("POST", ["api", "local", "speech"]) => self.speech.speak(&body()),
+            ("DELETE", ["api", "local", "speech"]) => {
+                self.speech.stop();
+                Response::no_content()
             }
             ("GET", ["api", "local", "koreader"]) => self.koreader.account(&self.store),
             ("PUT", ["api", "local", "koreader"]) => self.koreader.sign_in(&self.store, &body()),
