@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { isSettingsShortcut, settingsRequest, type SettingsRequest } from '../desktopSettings'
-import { coverMax, coverMin } from '../libraryAppearance'
+import { arrowChoices, motionChoices, setInputSettings, useInputSettings, wheelChoices } from '../inputSettings'
+import { coverMax, coverMin, sorts, useDefaultSort, type Sort } from '../libraryAppearance'
 import { onCommand } from '../platform'
 import { PagePalettePreview } from '../reader/PagePalettePreview'
 import { readingRanges } from '../reader/readingDefaults'
@@ -19,6 +20,8 @@ import { LibraryBackupControls } from './DesktopCatalog'
 import { KoreaderServer } from './KoreaderServer'
 import { LocalDictionaries } from './LocalDictionaries'
 import { LocalReadingFonts } from './LocalReadingFonts'
+import { StartChoice } from './StartChoice'
+import { StorageOverview } from './StorageOverview'
 import styles from './desktopSettings.module.css'
 
 const categories = {
@@ -51,12 +54,18 @@ const entries: { category: Category; id: string; label: string; keywords?: strin
   { category: 'reading', id: 'layout', label: 'Reading layout', keywords: 'scroll paged page turns' },
   { category: 'reading', id: 'justify', label: 'Justify text', keywords: 'alignment' },
   { category: 'reading', id: 'hyphens', label: 'Hyphenation', keywords: 'hyphens word break' },
+  { category: 'reading', id: 'wheel', label: 'Mouse wheel', keywords: 'scroll trackpad turn page reverse' },
+  { category: 'reading', id: 'arrows', label: 'Arrow keys', keywords: 'keyboard turn page left right up down' },
+  { category: 'library', id: 'start', label: 'When Monterrey starts', keywords: 'startup launch open last book library gutenberg resume reopen session restore' },
+  { category: 'library', id: 'sort', label: 'Default sort', keywords: 'order shelf books title author recent' },
   { category: 'library', id: 'cover-size', label: 'Cover size', keywords: 'grid shelf books density thumbnails' },
-  { category: 'library', id: 'resume', label: 'Startup and resume', keywords: 'launch reopen last book session restore' },
   { category: 'accessibility', id: 'zoom', label: 'Interface zoom', keywords: 'app scale magnification larger smaller size reset' },
+  { category: 'accessibility', id: 'motion', label: 'Motion', keywords: 'reduce animation slide movement' },
   { category: 'accessibility', id: 'system-access', label: 'System accessibility', keywords: 'reduced motion high contrast keyboard screen reader' },
   { category: 'storage', id: 'backup', label: 'Export backup', keywords: 'save library copy zip' },
   { category: 'storage', id: 'restore', label: 'Import backup', keywords: 'restore library zip' },
+  { category: 'storage', id: 'storage', label: 'What’s kept on this computer', keywords: 'space disk size folder location path data books notes' },
+  { category: 'storage', id: 'caches', label: 'Caches', keywords: 'clear delete space pages covers limit' },
   { category: 'storage', id: 'server', label: 'Server settings', keywords: 'sync account connect sign in offline' },
   { category: 'storage', id: 'koreader', label: 'KOReader sync', keywords: 'e-reader kobo kindle progress place kosync' },
 ]
@@ -100,11 +109,47 @@ function ReadingControls({ appDark, kind }: { appDark: boolean; kind: Presentati
     {capability.text !== 'none' && <TypographyControls type={resolveTypography(s, presentation.defaults)} saved={presentation.defaults}
       transcript={capability.text === 'transcript'} managed={managed} change={(patch) => changePresentation(undefined, patch)} />}
     {capability.text === 'epub' && <LocalReadingFonts fonts={managed} choose={(font) => changePresentation(undefined, { font, mode: 'reader' })} />}
+    <TurningPages />
     {capability.text !== 'none' && <LocalDictionaries />}
     <ReadingPresets settings={s} managed={managed} allowEdit={capability.text === 'epub'} />
     <button className={styles.button} type="button" disabled={isDefault && !Object.keys(presentation.defaults).length}
       onClick={() => { reset(); resetPresentation() }}>Reset reading preferences</button>
   </>
+}
+
+/** What turns a page where a book is read in pages (B17.2). */
+function TurningPages() {
+  const { wheel, arrows } = useInputSettings()
+  return <div className={styles.fields}>
+    <label>Mouse wheel, in pages
+      <select data-setting="wheel" value={wheel} onChange={(e) => setInputSettings({ wheel: e.target.value as typeof wheel })}>
+        {Object.entries(wheelChoices).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </label>
+    <label>Arrow keys, in pages
+      <select data-setting="arrows" value={arrows} onChange={(e) => setInputSettings({ arrows: e.target.value as typeof arrows })}>
+        {Object.entries(arrowChoices).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
+    </label>
+  </div>
+}
+
+function Motion() {
+  const { motion } = useInputSettings()
+  return <label className={styles.field}>Motion
+    <select data-setting="motion" value={motion} onChange={(e) => setInputSettings({ motion: e.target.value as typeof motion })}>
+      {Object.entries(motionChoices).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </select>
+  </label>
+}
+
+function DefaultSort() {
+  const [sort, setSort] = useDefaultSort()
+  return <label className={styles.field}>Default sort
+    <select data-setting="sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+      {Object.entries(sorts).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+    </select>
+  </label>
 }
 
 function InterfaceZoom() {
@@ -310,27 +355,26 @@ export function DesktopSettings({ appearance, coverWidth, setCoverWidth, openSer
             </>}
             {category === 'reading' && <ReadingControls key={readingKind} appDark={appearance.dark} kind={readingKind} />}
             {category === 'library' && <>
+              <StartChoice />
+              <DefaultSort />
               <label className={styles.field}>Cover size
                 <input type="range" data-setting="cover-size" min={coverMin} max={coverMax} step={5}
                   value={coverWidth} aria-valuetext={`${coverWidth} pixels`}
                   onChange={(e) => setCoverWidth(Number(e.target.value))} />
               </label>
-              <details className={styles.details}>
-                <summary data-setting="resume">Startup and resume</summary>
-                <p>Monterrey restores the windows from your last session after a normal quit. After an unexpected shutdown,
-                  it opens the library. Open a book again to continue from your saved place.</p>
-              </details>
             </>}
             {category === 'accessibility' && <>
               <InterfaceZoom />
+              <Motion />
               <details className={styles.details}>
                 <summary data-setting="system-access">System accessibility</summary>
-                <p>Monterrey respects your system’s reduced motion and contrast settings when the desktop webview reports them.
+                <p>Monterrey follows your system’s contrast setting, and its reduced motion unless you always reduce it here, when the desktop webview reports them.
                   The Reading panel has a separate text size control for reflowable books.</p>
               </details>
             </>}
             {category === 'storage' && <>
               <LibraryBackupControls />
+              <StorageOverview />
               <button type="button" className={styles.button} data-setting="server" onClick={() => {
                 close()
                 openServer()

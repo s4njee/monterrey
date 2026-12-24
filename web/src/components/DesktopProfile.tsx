@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from '../api'
+import { useUnsavedSettings } from '../deviceSetting'
 import buttons from '../pages/pages.module.css'
 import styles from './desktopProfile.module.css'
 
@@ -14,6 +15,7 @@ const statusPath = '/api/local/profile'
 export function DesktopProfile({ children }: { children: (startup: StartupNotice | null) => ReactNode }) {
   const [status, setStatus] = useState<ProfileStatus>()
   const [failed, setFailed] = useState(false)
+  const unsaved = useUnsavedSettings()
 
   useEffect(() => {
     let request: AbortController | undefined
@@ -50,9 +52,10 @@ export function DesktopProfile({ children }: { children: (startup: StartupNotice
   const writes = Object.entries(status.writes)
   return <>
     {children(status.startup)}
-    <aside className={styles.notice} role="alert" hidden={writes.length === 0}>
+    <aside className={styles.notice} role="alert" hidden={writes.length === 0 && !unsaved}>
       <strong>Monterrey couldn’t finish saving.</strong>
-      <ul>{writes.map(([file, detail]) => <li key={file}>{detail}</li>)}</ul>
+      <ul>{writes.map(([file, detail]) => <li key={file}>{detail}</li>)}
+        {unsaved && <li>A setting you changed couldn’t be saved. It lasts until you close this window.</li>}</ul>
       <p>Check free disk space and app data folder permissions, then repeat the change.</p>
     </aside>
   </>

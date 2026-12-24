@@ -39,10 +39,6 @@ run() {
     shift
     export MONTERREY_DEV_SCRIPT=/tmp/crash-$mode.js
     printf 'globalThis.monterreyCrashTest = "%s";\n' "$mode" > "$MONTERREY_DEV_SCRIPT"
-    if [[ $mode == stale ]]; then
-        # The follow-up document is a fresh shell load after using the real link.
-        printf '%s\n' 'if (location.pathname === "/") globalThis.monterreyCrashTest = "stale-library";' >> "$MONTERREY_DEV_SCRIPT"
-    fi
     cat /crash-smoke.js >> "$MONTERREY_DEV_SCRIPT"
     timeout 35s runuser -u nobody -- dbus-run-session -- xvfb-run -a /usr/bin/monterrey "$@" > "$log" 2>&1 &
     runner=$!
@@ -94,7 +90,6 @@ grep -q ' startup-after-renderer-stop$' "$diagnostics"
 run seed /books/private-test-filename.epub
 mv /books/private-test-filename.epub /books/moved.epub
 run stale
-grep -q ' book-request-failed HTTP 404$' "$diagnostics"
 if grep -q 'private-test-filename\|/books/\|/fixtures/' "$diagnostics"; then
     echo "Publication path leaked into the diagnostic log" >&2
     exit 1

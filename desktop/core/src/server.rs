@@ -432,6 +432,11 @@ impl Server {
         lock(&self.file).account.clone()
     }
 
+    /// Most space downloads may take, in bytes; 0 for no limit.
+    pub(crate) fn storage_limit(&self) -> u64 {
+        lock(&self.file).storage_limit
+    }
+
     pub fn downloads_dir(&self) -> &Path {
         &self.downloads
     }

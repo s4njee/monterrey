@@ -1,6 +1,7 @@
 // E-ink screens (B12.7): black on pure white with nothing moving, and the whole page redrawn
 // every few turns. Kept in this browser, since the reader's other screens are likely in colour.
-import { useLayoutEffect, useSyncExternalStore } from 'react'
+import { useLayoutEffect } from 'react'
+import { deviceSetting } from './deviceSetting'
 
 const key = 'monterrey.e-ink'
 /** Page turns between two redraws; 0 is never. */
@@ -17,34 +18,10 @@ export function parseEInk(saved: string | null): EInk {
   }
 }
 
-function load() {
-  try { return parseEInk(localStorage.getItem(key)) } catch { return parseEInk(null) }
-}
-
-let current = load()
-const listeners = new Set<() => void>()
-function show(next: EInk) {
-  current = next
-  for (const listener of listeners) listener()
-}
-
-export const eInk = () => current
-export function setEInk(change: Partial<EInk>) {
-  const next = { ...current, ...change }
-  try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* until this page closes */ }
-  show(next)
-}
-
-function subscribe(listener: () => void) {
-  const other = (event: StorageEvent) => { if (event.key === key || event.key === null) show(load()) }
-  listeners.add(listener)
-  window.addEventListener('storage', other)
-  return () => {
-    listeners.delete(listener)
-    window.removeEventListener('storage', other)
-  }
-}
-export const useEInk = () => useSyncExternalStore(subscribe, eInk)
+const setting = deviceSetting(key, parseEInk, JSON.stringify)
+export const eInk = setting.get
+export const useEInk = setting.use
+export const setEInk = (change: Partial<EInk>) => setting.set((current) => ({ ...current, ...change }))
 
 /** Turns the whole app black on white; styles/eInk.css has the colours. */
 export function useEInkPage() {

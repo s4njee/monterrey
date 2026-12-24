@@ -19,6 +19,7 @@ import { OpenResultsContext, useOpenResults, type OpenBatch } from './desktopOpe
 import { useAppAppearance } from './useAppAppearance'
 import { openDesktopSettings } from './desktopSettings'
 import { useCoverWidth } from './libraryAppearance'
+import { useReducedMotion } from './inputSettings'
 import { presentationKind, type PresentationKind } from './reader/typography'
 
 // Each page is a script of its own, loaded when it's first opened; the library is the one that's
@@ -201,6 +202,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   const [page, setPage] = useState(() => location.pathname + location.search)
   const [path, query] = page.split('?', 2)
   const appearance = useAppAppearance()
+  useReducedMotion()
   const { choice: theme, choose: setTheme } = appearance
   const [coverWidth, setCoverWidth] = useCoverWidth()
   const [retry, setRetry] = useState(0)

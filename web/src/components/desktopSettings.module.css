@@ -144,6 +144,34 @@
   margin-block: 14px;
 }
 
+.storage {
+  display: grid;
+  gap: 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.storage p {
+  margin-block: 2px 6px;
+}
+
+.storageLine {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.storageLine span {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.storage .path {
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .check {
   display: flex;
   align-items: center;

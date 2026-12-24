@@ -48,6 +48,45 @@ struct State {
     /// The pages the windows showed at quit, the main window first.
     #[serde(default)]
     session: Vec<String>,
+    /// What a start without files opens (B17.1), when the reader chose it.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "known_start")]
+    start: Option<Start>,
+}
+
+/// What Monterrey opens with. Without a choice it's the windows of the last session, or
+/// Project Gutenberg when that was only the library.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Start {
+    Book,
+    Library,
+    Gutenberg,
+}
+
+/// A choice this version doesn't know is no choice, rather than an unreadable profile.
+fn known_start<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Option<Start>, D::Error> {
+    Ok(serde_json::from_value(serde_json::Value::deserialize(from)?).ok())
+}
+
+/// The pages to open at a clean start. `last_book` is the book read last, and `there` says
+/// whether a book can still be opened: one that can't gives way to the library.
+pub fn start_pages(
+    start: Option<Start>,
+    session: Vec<String>,
+    last_book: Option<String>,
+    there: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let library = || vec!["/".to_string()];
+    match start {
+        Some(Start::Library) => library(),
+        Some(Start::Gutenberg) => vec![HOME_PAGE.into()],
+        Some(Start::Book) => last_book.filter(|id| there(id)).map_or_else(library, |id| vec![format!("/read/{id}")]),
+        None if session.is_empty() || session.as_slice() == ["/"] => vec![HOME_PAGE.into()],
+        None => {
+            let pages: Vec<_> = session.into_iter().filter(|page| book_id(page).is_none_or(&there)).collect();
+            if pages.is_empty() { library() } else { pages }
+        }
+    }
 }
 
 pub struct Windows {
@@ -112,6 +151,19 @@ impl Windows {
         } else {
             current
         }
+    }
+
+    pub fn start(&self) -> Option<Start> {
+        self.state.lock().ok()?.start
+    }
+
+    pub fn set_start(&self, start: Option<Start>) -> Result<(), String> {
+        let mut state = self.state.lock().map_err(|e| e.to_string())?;
+        let mut next = state.clone();
+        next.start = start;
+        self.profile.save(ProfileFile::Windows, &next)?;
+        *state = next;
+        Ok(())
     }
 
     pub fn session(&self) -> Vec<String> {
@@ -340,6 +392,43 @@ mod tests {
         assert_eq!(key_for("main", "/read/abc"), "main");
         assert_eq!(key_for("w3", "/read/abc"), "book:abc");
         assert_eq!(key_for("w3", "/server"), "library");
+    }
+
+    #[test]
+    fn a_start_opens_what_was_chosen_and_a_missing_book_gives_way_to_the_library() {
+        let pages = |start, session: &[&str], last: Option<&str>| {
+            start_pages(start, session.iter().map(|s| s.to_string()).collect(), last.map(String::from), |id| {
+                id != "gone"
+            })
+        };
+        // Nothing chosen: as it was before there was a choice.
+        assert_eq!(pages(None, &[], Some("a")), [HOME_PAGE]);
+        assert_eq!(pages(None, &["/"], Some("a")), [HOME_PAGE]);
+        assert_eq!(pages(None, &["/read/a", "/"], None), ["/read/a", "/"]);
+        assert_eq!(pages(None, &["/read/gone", "/read/b?x=1"], None), ["/read/b?x=1"]);
+        assert_eq!(pages(None, &["/read/gone"], None), ["/"]);
+        assert_eq!(pages(Some(Start::Book), &["/notes"], Some("a")), ["/read/a"]);
+        assert_eq!(pages(Some(Start::Book), &["/read/b"], Some("gone")), ["/"]);
+        assert_eq!(pages(Some(Start::Book), &[], None), ["/"]);
+        assert_eq!(pages(Some(Start::Library), &["/read/a"], Some("a")), ["/"]);
+        assert_eq!(pages(Some(Start::Gutenberg), &["/read/a"], Some("a")), [HOME_PAGE]);
+    }
+
+    #[test]
+    fn the_start_is_kept_beside_the_zoom_and_an_unknown_one_is_no_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let open = || Windows::load(Arc::new(Profile::new(dir.path().into())));
+        let windows = open();
+        assert_eq!(windows.start(), None);
+        windows.set_start(Some(Start::Library)).unwrap();
+        windows.step_zoom(1);
+        windows.set_session(vec!["/read/abc".into()]);
+        let again = open();
+        assert_eq!((again.start(), again.zoom()), (Some(Start::Library), 1.1));
+        again.set_start(None).unwrap();
+        assert_eq!((open().start(), open().zoom(), open().session().len()), (None, 1.1, 1));
+        std::fs::write(dir.path().join("windows.json"), br#"{"schemaVersion":1,"zoom":1.5,"start":"radio"}"#).unwrap();
+        assert_eq!((open().start(), open().zoom()), (None, 1.5));
     }
 
     #[test]
