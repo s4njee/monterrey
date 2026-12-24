@@ -364,7 +364,11 @@ class SettingTile extends StatelessWidget {
         subtitle: under
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [?subtitle, trailing],
+                children: [
+                  ?subtitle,
+                  // A long choice in a narrow window gets smaller (B5.6).
+                  FittedBox(fit: BoxFit.scaleDown, child: trailing),
+                ],
               )
             : subtitle,
         trailing: under ? null : trailing,

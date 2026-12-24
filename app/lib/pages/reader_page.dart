@@ -1627,11 +1627,27 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (_panelKeys.hasFocus) _keys.requestScopeFocus();
   }
 
+  /// Whether a field in the book's own page has the keyboard, as in a quiz.
+  bool _pageTyping = false;
+
+  /// Asks the page after a touch, which is what gives a field the keyboard or
+  /// takes it away. The page hears of it after Flutter does.
+  Future<void> _askTyping() async {
+    if (_engine is! EpubEngine) return;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!mounted || _closing || _touching > 0) return;
+    final typing = await ReadingAids.typing().catchError((Object _) => false);
+    if (!mounted || typing == _pageTyping) return;
+    _pageTyping = typing;
+    _listShortcuts();
+  }
+
   /// What has the keyboard now (B5.1).
   KeyFocus get _keyFocus {
     final node = FocusManager.instance.primaryFocus;
     final at = node?.context;
-    if (node == null || node == _keys || at == null) return KeyFocus.page;
+    final page = _pageTyping ? KeyFocus.typing : KeyFocus.page;
+    if (node == null || node == _keys || at == null) return page;
     if (at.widget is EditableText ||
         at.findAncestorWidgetOfExactType<EditableText>() != null) {
       return KeyFocus.typing;
@@ -1639,7 +1655,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (_panelKeys.hasFocus) return KeyFocus.panel;
     // The book's own view takes the keyboard when it's touched.
     if (at.findAncestorWidgetOfExactType<ReadiumReaderWidget>() != null) {
-      return KeyFocus.page;
+      return page;
     }
     return KeyFocus.control;
   }
@@ -1706,7 +1722,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             rtl: engine.rtl,
             focus: focus,
             shift: keyboard.isShiftPressed,
-            primary: keyboard.isControlPressed || keyboard.isMetaPressed,
+            // On an iPad Ctrl moves about in text, and Command is ours.
+            primary:
+                keyboard.isMetaPressed ||
+                !Platform.isIOS && keyboard.isControlPressed,
             alt: keyboard.isAltPressed,
             text: _textSteps,
             ruler: _ruled,
@@ -2413,7 +2432,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                     _touching++;
                     _awake.activity();
                   },
-                  onPointerUp: (_) => _touching = max(0, _touching - 1),
+                  onPointerUp: (_) {
+                    _touching = max(0, _touching - 1);
+                    unawaited(_askTyping());
+                  },
                   onPointerCancel: (_) => _touching = max(0, _touching - 1),
                   child: PageMouse(
                     rtl: engine.rtl,

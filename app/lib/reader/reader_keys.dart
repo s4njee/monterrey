@@ -211,7 +211,8 @@ enum KeyFocus {
   /// The panel beside the page: the keys move about in it.
   panel,
 
-  /// A text field: everything typed goes there.
+  /// A text field, the app's or one in the book's page: everything typed goes
+  /// there.
   typing,
 }
 
@@ -252,8 +253,13 @@ ReaderCommand? readerCommand(
           .firstOrNull
           ?.command;
   if (command == null) return null;
-  // Esc closes the panel from anywhere, and Ctrl+F searches from anywhere.
-  if (command == ReaderCommand.close || primary) return command;
+  // Esc closes the panel from anywhere, and Ctrl+F searches from anywhere, as
+  // on the web. The rest with Ctrl leave a text field to its own keys.
+  if (command == ReaderCommand.close ||
+      primary &&
+          (focus != KeyFocus.typing || command == ReaderCommand.search)) {
+    return command;
+  }
   return switch (focus) {
     KeyFocus.page => command,
     KeyFocus.control =>

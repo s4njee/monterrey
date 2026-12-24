@@ -207,6 +207,7 @@ class _DeviceNameDialogState extends State<DeviceNameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Device name'),
     content: SizedBox(
       width: 400,

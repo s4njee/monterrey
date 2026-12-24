@@ -33,6 +33,9 @@ abstract final class ReadingAids {
       }) ??
       '';
 
+  /// Whether a field in the book's own page has the keyboard (B5.1).
+  static Future<bool> typing() async => await page({'typing': true}) == 'yes';
+
   /// What the tap just made was for: 'ruler', 'forward', 'back', or null when
   /// the page or Readium saw to it. The page hears of a tap after Flutter does.
   static Future<String?> tapped() async {
