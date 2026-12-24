@@ -95,6 +95,9 @@ import WebKit
       FlutterMethodChannel(name: "dev.monterrey/pages", binaryMessenger: registrar.messenger())
         .setMethodCallHandler { call, result in
           if call.method == "pencil" { return pencil(call.arguments as? [String: Any] ?? [:], result) }
+          if call.method == "drawing" {
+            return drawing(call.arguments as? [String: Any] ?? [:], result)
+          }
           guard call.method == "tapZones", let arguments = call.arguments as? [String: Any],
             let mode = arguments["mode"] as? String, mode.allSatisfy({ $0.isLetter })
           else { return result(FlutterMethodNotImplemented) }
@@ -707,6 +710,20 @@ private func pencil(_ arguments: [String: Any], _ result: @escaping FlutterResul
   page.evaluateJavaScript(
     "window.__cafePencil ? __cafePencil('\(step)', \(x), \(y) - window.scrollY) : ''"
   ) { answer, _ in result(answer as? String ?? "") }
+}
+
+/// What the page at a point of the window knows of the tap just made there: a
+/// drawing, or that it wasn't on one (B3.3, drawings.js).
+private func drawing(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
+  let point = CGPoint(x: arguments["x"] as? Double ?? -1, y: arguments["y"] as? Double ?? -1)
+  guard
+    let page = webViews().first(where: {
+      $0.window != nil && $0.bounds.contains($0.convert(point, from: nil))
+    })
+  else { return result("none") }
+  page.evaluateJavaScript("window.__cafeDrawing ? __cafeDrawing() : 'none'") { answer, _ in
+    result(answer as? String ?? "")
+  }
 }
 
 /// The open book's pages, which are web views: the one shown and its neighbours.

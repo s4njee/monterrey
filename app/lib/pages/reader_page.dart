@@ -43,6 +43,7 @@ import '../reader/rotation_lock.dart';
 import '../reader/screen_awake.dart';
 import '../reader/spreads.dart';
 import '../reader/page_mouse.dart';
+import '../reader/page_taps.dart';
 import '../reader/tap_zones.dart';
 import '../theme/paper_theme.dart';
 import '../ui/mark_corner.dart';
@@ -598,6 +599,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           highlightTapped: _highlightTapped,
           linked: _linked,
           imageTapped: _imageTapped,
+          drawingTapped: _drawingTapped,
+          textStepped: (larger) => _stepText(larger ? 1 : -1),
           tapZones: () => session.tapZones,
           pages: PageChoice.values.asNameMap()[pages] ?? PageChoice.auto,
           pagesChanged: (pages) async {
@@ -1292,6 +1295,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _turns.dispose();
     _panelKeys.dispose();
     _controls.removeListener(_updateSystemBars);
+    _sizeTimer?.cancel();
     _controls.dispose();
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     unawaited(_engine?.close().catchError((Object _) {}));
@@ -1537,13 +1541,17 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     unawaited(
       _systemShortcuts.show([
         if (reading)
-          for (final shortcut in readerShortcuts(rtl: engine.rtl))
+          for (final shortcut in readerShortcuts(
+            rtl: engine.rtl,
+            text: _textSteps,
+          ))
             if (readerCommand(
                   shortcut.key,
                   rtl: engine.rtl,
                   focus: focus,
                   shift: shortcut.shift,
                   primary: shortcut.primary,
+                  text: _textSteps,
                 ) !=
                 null)
               shortcut,
@@ -1574,6 +1582,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             shift: keyboard.isShiftPressed,
             primary: keyboard.isControlPressed || keyboard.isMetaPressed,
             alt: keyboard.isAltPressed,
+            text: _textSteps,
           );
     if (command == null) {
       // Moving to the controls with Tab: they have to be there.
@@ -1657,6 +1666,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         _focusPanel();
       case ReaderCommand.theme:
         _nextTheme();
+      case ReaderCommand.larger:
+        _stepText(1);
+      case ReaderCommand.smaller:
+        _stepText(-1);
+      case ReaderCommand.usualSize:
+        _stepText(0);
       case ReaderCommand.controls:
         _controls.value = !_controls.value;
       case ReaderCommand.close:
@@ -1707,7 +1722,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Future<void> _showShortcuts(ReaderEngine engine) => showDialog<void>(
     context: _ctx,
     builder: (context) => ShortcutList(
-      shortcuts: readerShortcuts(rtl: engine.rtl),
+      shortcuts: readerShortcuts(rtl: engine.rtl, text: _textSteps),
       primary: Platform.isIOS ? '⌘' : 'Ctrl',
     ),
   );
@@ -1942,6 +1957,49 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       }
       unawaited(showBookImage(_ctx, engine.image(href), caption: caption));
     }
+  }
+
+  void _drawingTapped(Drawing drawing) {
+    if (!mounted || _closing || _covered) return;
+    unawaited(
+      showBookImage(
+        _ctx,
+        MemoryImage(drawing.png ?? Uint8List(0)),
+        caption: drawing.caption,
+      ),
+    );
+  }
+
+  /// The new text size, in a small label for a moment (B3.7).
+  String? _sizeSaid;
+  Timer? _sizeTimer;
+
+  /// Whether the open book's text can change size.
+  bool get _textSteps => _engine is EpubEngine && !_book.fixed;
+
+  /// One text size up or down, or with 0 back to the usual one.
+  void _stepText(int step) {
+    if (!_textSteps || !mounted || _closing) return;
+    final size = (session.reading.textSize(_textScale) + step).clamp(
+      0,
+      ReadingSettings.textSizes - 1,
+    );
+    unawaited(
+      session.setReading(
+        step == 0
+            ? session.reading.withUsualTextSize()
+            : session.reading.copyWith(textSize: size),
+      ),
+    );
+    setState(
+      () => _sizeSaid = step == 0
+          ? 'Usual text size'
+          : 'Text size ${size + 1} of ${ReadingSettings.textSizes}',
+    );
+    _sizeTimer?.cancel();
+    _sizeTimer = Timer(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _sizeSaid = null);
+    });
   }
 
   void _undoImageTurn(Json? before, Json now) {
@@ -2263,6 +2321,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         : ReadingMarksTab.notes,
                   ),
                 ),
+              ),
+            if (_sizeSaid case final said?)
+              Positioned(
+                top: inset.top + 60,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(child: Center(child: SizeLabel(said))),
               ),
             if (session.eInk)
               Positioned.fill(
@@ -2892,6 +2957,30 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 }
 
 /// Every shortcut, for the ? key (B5.1).
+/// The text size just chosen, over the page (B3.7).
+class SizeLabel extends StatelessWidget {
+  const SizeLabel(this.text, {super.key});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return Semantics(
+      liveRegion: true,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: c.ink,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Text(text, style: PaperText.label.copyWith(color: c.bg)),
+        ),
+      ),
+    );
+  }
+}
+
 class ShortcutList extends StatelessWidget {
   const ShortcutList({
     super.key,

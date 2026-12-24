@@ -244,6 +244,12 @@ class ReadingSettings {
         ...values,
       }, version: ReadingDefaults.version);
 
+  /// These settings with no text size of the reader's own: it follows the
+  /// system's.
+  ReadingSettings withUsualTextSize() => ReadingSettings.fromJson({
+    ...toJson()..remove('textSize'),
+  }, version: ReadingDefaults.version);
+
   static int get textSizes => ReadingDefaults.textSizePx.length;
 
   /// The step closest to the design size (19 px) scaled by the system text

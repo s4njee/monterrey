@@ -11,10 +11,10 @@ import { MarkCorner } from './MarkCorner'
 import { MarksPanel, type ReaderMarks } from './MarksPanel'
 import { ReaderDialog } from './ReaderDialog'
 import { arrowStep, useInputSettings } from '../inputSettings'
-import { pagedCommand } from './pagedShortcuts'
+import { pagedCommand, textSizeKey } from './pagedShortcuts'
 import { findPage, pagesHint, type FoundPage, type PrintedPages } from './printedPages'
 import { footerShown, footerText, nextFooter, savedFooter, saveFooter, type PlaceBook } from './readingPlace'
-import { swipeStep } from './swipe'
+import { apart, pinchStep, swipeStep } from './swipe'
 import { useMedia } from './useMedia'
 import styles from './reader.module.css'
 import { BookSidebar, type BookSidebarContent, type BookTab } from './BookSidebar'
@@ -55,6 +55,8 @@ type Props = {
   seek: (page: number) => void
   /** Enables direct page keys in comics and PDFs without changing native window zoom. */
   pageZoom?: (step: -1 | 0 | 1) => void
+  /** Text that reflows: one text size up or down, or back to the default (B3.7). */
+  textSize?: (step: -1 | 0 | 1) => void
   marks?: ReaderMarks
   /** The way back after a jump (B4.1). */
   jumpBack?: { label: string; go: () => void }
@@ -293,6 +295,15 @@ export function ReaderShell(props: Props) {
       event.stopPropagation()
       return
     }
+    // In the desktop app these zoom the whole window, from its View menu.
+    const size = !desktop && props.textSize && ready && (event.ctrlKey || event.metaKey) && !event.altKey &&
+      !event.defaultPrevented && !document.querySelector('dialog[open]') && !textInput(event.target) ? textSizeKey(event.key) : undefined
+    if (size !== undefined) {
+      props.textSize?.(size)
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return
     const key = event.key.toLowerCase()
     if (document.querySelector('dialog[open]')) return
@@ -312,11 +323,12 @@ export function ReaderShell(props: Props) {
       (event.target as Element | null)?.closest?.('[role=radiogroup]')) return
     const command = ready ? pagedCommand(event.key, event.shiftKey) : undefined
     // Text that reflows has a text size instead of a zoom.
-    if (command && (props.pageZoom || command === 'go')) {
+    const zoom = props.pageZoom ?? props.textSize
+    if (command && (props.pageZoom || command === 'go' || (zoom && command.startsWith('zoom')))) {
       if (command === 'first') props.seek(1)
       else if (command === 'last') props.seek(total)
       else if (command === 'go') { if (!event.repeat) openReaderDialog('page') }
-      else props.pageZoom?.(command === 'zoomIn' ? 1 : command === 'zoomOut' ? -1 : 0)
+      else zoom?.(command === 'zoomIn' ? 1 : command === 'zoomOut' ? -1 : 0)
       event.preventDefault()
       event.stopPropagation()
       return
@@ -343,7 +355,21 @@ export function ReaderShell(props: Props) {
     event.stopPropagation()
   })
 
+  const pinched = useRef(0)
   const handleWheel = useEffectEvent((event: WheelEvent) => {
+    // A pinch on a trackpad comes as a wheel with Ctrl (B3.7).
+    if (event.ctrlKey && props.textSize && ready && (!panel || sidebar)) {
+      event.preventDefault()
+      event.stopPropagation()
+      const moved = (event.deltaMode === 1 ? 16 : 1) * event.deltaY
+      pinched.current = performance.now() - lastWheel.current > 320 || Math.sign(moved) !== Math.sign(pinched.current)
+        ? moved : pinched.current + moved
+      lastWheel.current = performance.now()
+      if (Math.abs(pinched.current) < 60) return
+      props.textSize(pinched.current < 0 ? 1 : -1)
+      pinched.current = 0
+      return
+    }
     if (!props.wheelTurns || !ready || (panel && !sidebar) || event.ctrlKey || event.metaKey) return
     const distance = event.deltaY || event.deltaX
     if (!distance) return
@@ -362,14 +388,23 @@ export function ReaderShell(props: Props) {
   // Touch screens (iPad): a horizontal swipe turns the page, like the wheel.
   // It's off where the wheel doesn't turn pages (scrolled layout, zoomed comic).
   const swipe = useRef<{ x: number; y: number; at: number } | null>(null)
+  const pinch = useRef(0)
   const handleTouchStart = useEffectEvent((event: TouchEvent) => {
-    const touch = event.touches[0]
+    const touch = event.touches[0], other = event.touches[1]
+    pinch.current = event.touches.length === 2 && touch && other ? apart(touch, other) : 0
     swipe.current = event.touches.length === 1 && touch ? { x: touch.clientX, y: touch.clientY, at: performance.now() } : null
   })
   const handleTouchEnd = useEffectEvent((event: TouchEvent) => {
     const start = swipe.current
     const touch = event.changedTouches[0]
     swipe.current = null
+    const left = event.touches[0] ?? event.changedTouches[1]
+    if (pinch.current && touch && left) {
+      const step = pinchStep(pinch.current, apart(touch, left))
+      pinch.current = 0
+      if (step && ready && (!panel || sidebar)) props.textSize?.(step)
+      return
+    }
     if (!start || !touch || event.touches.length > 0) return
     if (!props.wheelTurns || !ready || (panel && !sidebar)) return
     // Selecting text by dragging isn't a swipe.
