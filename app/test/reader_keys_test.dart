@@ -93,18 +93,33 @@ void main() {
   });
 
   test('no two shortcuts share a key, and every command has one', () {
-    final shortcuts = readerShortcuts(rtl: false, text: true);
-    expect({
-      for (final s in shortcuts) (s.key, s.shift, s.primary),
-    }, hasLength(shortcuts.length));
-    expect({
-      for (final s in shortcuts) s.command,
-    }, ReaderCommand.values.toSet());
-    // The lists show each command, once (Space and Shift+Space besides).
-    expect({
-      for (final s in shortcuts)
-        if (s.listed) s.command,
-    }, ReaderCommand.values.toSet());
+    const aids = {
+      ReaderCommand.rulerDown,
+      ReaderCommand.rulerUp,
+      ReaderCommand.roll,
+    };
+    for (final on in [false, true]) {
+      final shortcuts = readerShortcuts(
+        rtl: false,
+        text: true,
+        ruler: on,
+        rolls: on,
+      );
+      expect({
+        for (final s in shortcuts) (s.key, s.shift, s.primary),
+      }, hasLength(shortcuts.length));
+      // The ruler's and scrolling's only while they're on (B3.11).
+      final commands = {
+        for (final command in ReaderCommand.values)
+          if (on || !aids.contains(command)) command,
+      };
+      expect({for (final s in shortcuts) s.command}, commands);
+      // The lists show each command, once (Space and Shift+Space besides).
+      expect({
+        for (final s in shortcuts)
+          if (s.listed) s.command,
+      }, commands);
+    }
   });
 
   test('volume down turns forward', () {

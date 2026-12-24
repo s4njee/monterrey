@@ -46,6 +46,9 @@ account on someone else's server.
 | Fonts an admin uploads for everyone | ◐ Android 11 and later; iOS not checked | ✅ | — | B3.9 |
 | Letter, word and paragraph spacing, presets, own fonts | — | — | ✅ | B3.2, B3.9 |
 | Two-page spreads | ✅ | ✅ | ✅ | B3.10 |
+| Settings for one book | ✅ devices not checked | ✅ | ✅ on this computer | |
+| Reading ruler, automatic scrolling | ◐ devices not checked | ✅ | ◐ not checked | B3.11 |
+| Pages that slide or fade | ◐ EPUBs not checked on devices | ✅ | ◐ not checked | B3.12 |
 | Highlights and notes in EPUBs | ✅ | ✅ | ✅ | |
 | Highlights in PDFs | ◐ Android 15, or 12 and later with updates; iPad touch not checked | ✅ | ✅ | B6.6 |
 | PDF page fit, dark pages, cropped margins | ✅ | ✅ | ◐ not checked | B6.2 |
@@ -379,8 +382,15 @@ The web and the desktop passed the Linux checks for Arabic and vertical Japanese
 
 **B3.6 — Settings for one book (P2, M)** · was S5.1.1
 The desktop separates this book from the defaults.
-- [ ] In the app and on the web, "Use for this book only" keeps a size, font or theme for one book
+- [x] In the app and on the web, "Use for this book only" keeps a size, font or theme for one book
   and syncs it. Reset returns it to your defaults.
+  *24 December 2026:* every reading setting but the theme's schedule, which stays yours. Only what
+  was changed is kept for the book, so the rest still follows your settings; the switch turned off,
+  or **Reset to your settings**, gives it up. It syncs with your other items (`/api/me/items`, kind
+  `reading`), the newest change wins, and changes made offline are sent later. Checked in Chromium
+  with two separate browsers (`web/e2e/reading-tools.mjs`). The app has tests
+  (`book_settings_test.dart`) but hasn't been tried on a device. The desktop keeps its own
+  book settings on the computer, as before, and doesn't sync them.
 
 **B3.7 — Change the text size without opening settings (P1, S)** · was R1.5, PR-18
 - [ ] A pinch on an EPUB page, or Ctrl and the plus or minus key on the web, changes the size one
@@ -466,12 +476,30 @@ The desktop has palettes you can edit and share.
 **B3.11 — Reading aids (P2, M)** · New
 - [ ] A reading ruler dims the page except for a band of one to five lines. It moves with a tap, a
   key or the page turn.
+  *24 December 2026:* built on every client, for text that reflows; a phone or tablet still has to
+  show it. Up and down move it, and past the page's last line they turn the page; a tap brings it to
+  a line. A picture has it to itself. In the app a page script does it (`app/assets/reader/aids.js`),
+  with the web's rules and test cases (`web/src/reader/ruler.test.ts`). Not for vertical text.
+  Checked in Chromium, the app's script too (`web/e2e/app-aids.mjs`).
 - [ ] Automatic scrolling in scroll layout, with speed and pause within reach, for hands-free
   reading. It also works for vertical comics (B8.2).
+  *24 December 2026:* built on every client; the app's still has to be tried on a phone or tablet. A
+  small bar on the page has the pause and ten speeds, 10 to 149 points a second, and Space starts and
+  pauses. It waits a moment at a chapter's end and then goes on, and lets a finger or the wheel move
+  the page meanwhile. The app keeps the screen awake while it scrolls. Checked in Chromium with a
+  book and a comic; the app's comics have a test (`reading_aids_test.dart`).
+  Both are kept on each device. Not tried: Safari, Firefox and the desktop's window.
 
 **B3.12 — A page turn for EPUBs (P2, M)** · was R4.1, TAB-4 · after B5.5
 Slide and None work for comics and Android PDFs. EPUBs always turn at once in the app.
 - [ ] EPUBs can slide. A soft fade is offered everywhere, and Reduce Motion never shows movement.
+  *24 December 2026:* built on every client, for EPUBs, comics and PDFs; the app's still has to be
+  tried on a phone or tablet. EPUBs, and every book on the web, turn at once until you choose, as
+  before. Readium turns the page itself on a tap in the text, always at once, so when a slide or fade
+  is chosen the page script holds taps at the sides for the app. On iOS, look for the controls
+  flashing at such a tap. PDFs on iOS don't slide whatever Readium is asked. With Reduce Motion the
+  slide isn't shown and the fade, which moves nothing, still is; an e-ink screen shows neither.
+  Checked in Chromium with an EPUB, a comic and a PDF, with and without Reduce Motion.
 
 ---
 

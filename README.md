@@ -95,10 +95,14 @@ or scrolling, and five page colours: Paper, Sepia, Dusk, Night, or Auto to follo
 and your choices follow you to your other devices.
 
 Pinch the page to change the text size, or press Ctrl with + or − (just + or − on the desktop). The
-page stays at the same words.
+page stays at the same words. One book can have settings of its own: turn on **Use for this book only**.
+
+A **reading ruler** dims all but one to five lines, and moves with a tap or the up and down keys.
+Scrolled books and comics can scroll by themselves, at the speed you like. Pages can turn at once,
+slide, or softly fade.
 
 Cafe also respects your device: it follows the system text size until you choose your own, turns
-off animation when you've asked for reduced motion, and keeps the screen awake for ten minutes
+off movement when you've asked for reduced motion, and keeps the screen awake for ten minutes
 after the last page turn.
 
 ### A library that keeps itself tidy
