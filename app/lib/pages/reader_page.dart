@@ -230,7 +230,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _reading = this;
     WidgetsBinding.instance.addObserver(this);
     _controls.addListener(_updateSystemBars);
-    session.readingBook(true);
+    session.readingBook(widget.book.id, true);
     FrameLog.instance.entered(_frames);
     session.syncUpdates.addListener(_refreshHighlights);
     session.readingMarksUpdates.addListener(_refreshBookmarks);
@@ -1280,7 +1280,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     _stopTiming();
     _flushAndSync();
     _staying?.cancel();
-    session.readingBook(false);
+    session.readingBook(widget.book.id, false);
     FrameLog.instance.left(_frames);
     unawaited(_leave().catchError((Object _) {}));
     session.syncUpdates.removeListener(_refreshHighlights);
@@ -1697,7 +1697,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   /// Paper, Sepia, Dusk, Night and round again, from the one on the page.
   void _nextTheme() {
-    if (session.reading.themeSchedule != null) {
+    if (session.reading.themeSchedule != null && session.ownReading == null) {
       ScaffoldMessenger.of(_ctx).showSnackBar(
         const SnackBar(
           content: Text('Your schedule sets the page colour by time of day.'),
@@ -1713,8 +1713,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     ];
     final now = themes.indexOf(session.readingNow.shownTheme(night: _appNight));
     unawaited(
-      session.setReading(
-        session.reading.copyWith(pageTheme: themes[(now + 1) % themes.length]),
+      session.setReadingHere(
+        session.readingHere.copyWith(
+          pageTheme: themes[(now + 1) % themes.length],
+        ),
       ),
     );
   }
@@ -1980,15 +1982,15 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// One text size up or down, or with 0 back to the usual one.
   void _stepText(int step) {
     if (!_textSteps || !mounted || _closing) return;
-    final size = (session.reading.textSize(_textScale) + step).clamp(
+    final size = (session.readingHere.textSize(_textScale) + step).clamp(
       0,
       ReadingSettings.textSizes - 1,
     );
     unawaited(
-      session.setReading(
+      session.setReadingHere(
         step == 0
-            ? session.reading.withUsualTextSize()
-            : session.reading.copyWith(textSize: size),
+            ? session.readingHere.withUsualTextSize()
+            : session.readingHere.copyWith(textSize: size),
       ),
     );
     setState(

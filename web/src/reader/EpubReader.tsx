@@ -397,7 +397,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     } else {
       const size = step ? Math.max(0, Math.min(textSizes - 1, settings.textSize + step)) : undefined
       reader.setReading({ textSize: size })
-      said = size === undefined ? 'as in your browser' : `${size + 1} of ${textSizes}`
+      said = size === undefined ? (reader.bookOnly?.on ? 'as in your settings' : 'as in your browser') : `${size + 1} of ${textSizes}`
     }
     setSizeSaid(`Text size ${said}`)
     window.clearTimeout(sizeTimer.current)
@@ -1044,7 +1044,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         typography={!fixed && reader.typography ? { ...reader.typography, bookFont } : undefined} bookFont={bookFont}
         managed={reader.typography?.managed} applyPreset={reader.applyReadingPreset}
         formatNote={desktop ? presentationCapabilities[fixed ? 'fixed' : 'epub'].note : undefined}
-        pageScope={reader.pageThemeScope}
+        pageScope={reader.pageThemeScope} bookOnly={reader.bookOnly}
         reset={reader.resetReading} isDefault={reader.readingIsDefault} chosen={reader.readingChosen} type={!fixed}>
         <label className={styles.option}>Pages
           <select data-setting="epub-pages" value={pageChoice} onChange={(e) => {

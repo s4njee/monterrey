@@ -19,6 +19,8 @@ export type BookReaderView = {
   /** The settings as chosen, for the settings panel: a schedule changes [reading] by time of day (B3.8). */
   chosenReading: ReadingSettings
   setReading: (change: Partial<ReadingSettings>) => void
+  /** Whether changes stay with this book (B3.6); missing on the desktop, which always asks which. */
+  bookOnly?: { on: boolean; change: (on: boolean) => void }
   pageThemeScope?: { overridden: boolean; reset: () => void }
   typography?: TypographyControlProps
   applyReadingPreset?: (patch: TypePatch) => void

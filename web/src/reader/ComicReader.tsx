@@ -785,7 +785,7 @@ export default function ComicReader(props: BookReaderView) {
       formatNote={desktop ? presentationCapabilities[pdf ? 'pdf' : 'comic'].note : undefined}
       typography={pdf && props.typography ? { ...props.typography, transcript: true } : undefined}
       managed={props.typography?.managed} applyPreset={props.applyReadingPreset}
-      pageScope={props.pageThemeScope}
+      pageScope={props.pageThemeScope} bookOnly={props.bookOnly}
       reset={props.resetReading} isDefault={props.readingIsDefault} chosen={props.readingChosen}>
       <label className={styles.option}>{pdf ? 'Page layout' : 'Comic layout'}
         <select value={chosenLayout} onChange={(e) => setMode(e.target.value as ComicLayout)}>

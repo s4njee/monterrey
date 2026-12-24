@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -243,6 +244,27 @@ class ReadingSettings {
         ...toJson(),
         ...values,
       }, version: ReadingDefaults.version);
+
+  /// These settings with a book's own over them (B3.6).
+  ReadingSettings withOwn(ReadingSettings? own) =>
+      own == null ? this : withPreset(own.toJson());
+
+  /// The book's own settings after [before] was changed to [after] on its
+  /// page: what changed is the book's, and what was taken away follows the
+  /// reader's again. The schedule is never a book's.
+  ReadingSettings changedBy(ReadingSettings before, ReadingSettings after) {
+    final was = before.toJson(), now = after.toJson(), own = toJson();
+    for (final key in {...was.keys, ...now.keys}) {
+      if (jsonEncode(was[key]) == jsonEncode(now[key])) continue;
+      if (now[key] case final Object value) {
+        own[key] = value;
+      } else {
+        own.remove(key);
+      }
+    }
+    own.remove('themeSchedule');
+    return ReadingSettings.fromJson(own, version: ReadingDefaults.version);
+  }
 
   /// These settings with no text size of the reader's own: it follows the
   /// system's.

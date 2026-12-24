@@ -7,7 +7,8 @@ import { onDemand } from '../onDemand'
 import { ReadingPreferencesProvider } from './ReadingPreferences'
 import { useReadingPreferences } from './readingPreferencesContext'
 import { eInkLook, useEInk } from '../eInk'
-import { flushReadingSpeed, inEffect, useScheduleClock, type ChosenSettings } from './readingSettings'
+import { bookInEffect, useBookSettings } from './bookSettings'
+import { flushReadingSpeed, useScheduleClock, type ChosenSettings } from './readingSettings'
 import { usePageThemeOverride } from './usePageThemeOverride'
 import { changePresentation, resetPresentation, usePresentation } from './usePresentation'
 import { resolveTypography } from './typography'
@@ -76,19 +77,25 @@ function ActiveReader({ book, user, appDark }: Props) {
   const presentation = usePresentation()
   const managed = useLocalFonts()
   const own = Object.hasOwn(presentation.books, book.id) ? presentation.books[book.id] : {}
-  const chosenReading = !desktop ? settings : {
+  const forBook = useBookSettings(user.id, book.id)
+  // A schedule sets the page colour and warmth by time of day (B3.8).
+  const now = useScheduleClock(settings.themeSchedule)
+  const chosenReading = forBook.own ? bookInEffect(settings, forBook.own, now) : !desktop ? settings : {
     ...settings, pageTheme: pageTheme.override ?? own.pageTheme ?? presentation.defaults.pageTheme ?? settings.pageTheme,
     warmth: own.warmth ?? presentation.defaults.warmth ?? settings.warmth,
   }
-  // A schedule sets the page colour and warmth by time of day (B3.8).
-  const now = useScheduleClock(chosenReading.themeSchedule)
   const onEInk = useEInk().on
-  const reading = onEInk ? { ...chosenReading, ...eInkLook } : inEffect(chosenReading, now)
+  const reading = onEInk ? { ...chosenReading, ...eInkLook } : bookInEffect(chosenReading, forBook.own, now)
 
   function setReading(change: ChosenSettings) {
     const { pageTheme: colour, warmth, ...rest } = change
-    if (!desktop) update(change)
-    else {
+    if (!desktop) {
+      if (!forBook.own) { update(change); return }
+      // The schedule is the reader's: a book's own page colour comes before it.
+      const { themeSchedule, ...own } = change
+      if ('themeSchedule' in change) update({ themeSchedule })
+      if (Object.keys(own).length > 0) forBook.update(own)
+    } else {
       if (colour !== undefined) pageTheme.choose(colour)
       if (warmth !== undefined) changePresentation(book.id, { warmth })
       if (Object.keys(rest).length > 0) update(rest)
@@ -162,10 +169,14 @@ function ActiveReader({ book, user, appDark }: Props) {
   const reader = {
     isAdmin: user.isAdmin, book, back, start, reading, chosenReading, setReading, appDark, progress: state.progress,
     resetReading: () => {
-      if (desktop) { pageTheme.choose(); resetPresentation(book.id) } else reset()
+      if (desktop) { pageTheme.choose(); resetPresentation(book.id) } else if (forBook.own) forBook.reset()
+      else reset()
     },
-    readingIsDefault: desktop ? !Object.keys(own).length && pageTheme.override === undefined : isDefault,
-    readingChosen: desktop ? Object.keys(own).length + (pageTheme.override === undefined ? 0 : 1) : chosen,
+    readingIsDefault: desktop ? !Object.keys(own).length && pageTheme.override === undefined
+      : forBook.own ? !Object.keys(forBook.own).length : isDefault,
+    readingChosen: desktop ? Object.keys(own).length + (pageTheme.override === undefined ? 0 : 1)
+      : forBook.own ? Object.keys(forBook.own).length : chosen,
+    bookOnly: desktop ? undefined : { on: !!forBook.own, change: forBook.keep },
     pageThemeScope: desktop ? {
       overridden: pageTheme.override !== undefined || own.pageTheme !== undefined,
       reset: () => { pageTheme.choose(); changePresentation(book.id, { pageTheme: null }) },

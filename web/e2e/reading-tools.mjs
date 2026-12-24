@@ -317,6 +317,48 @@ const results = await Promise.all([
     assert.match(await contents.innerText(), /2 The Log\s+Page 3 · \d+ min/)
     await t.shot('contents')
   }),
+
+  check('settings for one book stay with it, on another device too', 'Printed Pages', async (page, t) => {
+    const forget = async () => {
+      const own = await (await t.context.request.get(`${base}/api/me/items?kind=reading`)).json()
+      for (const { id } of own) await t.context.request.put(`${base}/api/me/items/reading/${id}`,
+        { headers: { 'X-Monterrey-CSRF': '1' }, data: { deleted: true, updatedAt: Date.now() } })
+    }
+    await forget()
+    try {
+      const size = (of) => of.getByRole('group', { name: /^Text size/ })
+      const own = (of) => of.getByRole('switch', { name: 'Use for this book only' })
+      await settle(page)
+      await t.button('Reading settings').click()
+      const usual = await size(page).getAttribute('aria-label')
+      await own(page).check()
+      const saved = page.waitForResponse((r) => r.url().includes('/api/me/items/reading/') && r.request().postData()?.includes('textSize'))
+      await t.button('Larger text').click()
+      await saved
+      const larger = await size(page).getAttribute('aria-label')
+      assert.notEqual(larger, usual)
+      await t.shot('book-only')
+
+      // Another browser of the same reader, with nothing kept.
+      const other = await browser.newContext({ storageState, viewport: { width: 1200, height: 860 } })
+      const elsewhere = await other.newPage()
+      elsewhere.setDefaultTimeout(15_000)
+      await elsewhere.goto(`${base}/read/${books['Printed Pages']}`)
+      await elsewhere.getByRole('button', { name: 'Reading settings', exact: true }).click()
+      await elsewhere.getByRole('group', { name: larger, exact: true }).waitFor()
+      assert.equal(await own(elsewhere).isChecked(), true)
+      const another = Object.keys(books).find((title) => title.startsWith('Sample') === false && title !== 'Printed Pages')
+      await elsewhere.goto(`${base}/read/${books[another]}`)
+      await elsewhere.getByRole('button', { name: 'Reading settings', exact: true }).click()
+      assert.equal(await own(elsewhere).isChecked(), false)
+      await other.close()
+
+      await t.button('Reset to your settings').click()
+      await page.getByRole('group', { name: usual, exact: true }).waitFor()
+      await own(page).uncheck()
+      await t.button('Reset to defaults').waitFor()
+    } finally { await forget() }
+  }),
 ])
 await browser.close()
 if (results.includes(false)) process.exit(1)

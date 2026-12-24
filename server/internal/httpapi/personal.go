@@ -129,7 +129,8 @@ func (a *api) changeCollection(w http.ResponseWriter, r *http.Request, to string
 // --- saved filters, shelves, the order of collections, goals ---------------------------
 
 func (a *api) userItems(w http.ResponseWriter, r *http.Request) {
-	items, err := a.Store.UserItems(r.Context(), currentUser(r).ID, r.URL.Query().Get("kind"), r.URL.Query().Get("deleted") == "1")
+	q := r.URL.Query()
+	items, err := a.Store.UserItems(r.Context(), currentUser(r).ID, q.Get("kind"), q.Get("id"), q.Get("deleted") == "1")
 	if err != nil {
 		a.internal(w, r, err)
 		return
@@ -166,9 +167,9 @@ func (a *api) putUserItem(w http.ResponseWriter, r *http.Request) {
 		msg = "a valid id is required"
 	} else if req.Deleted {
 		switch kind {
-		case "filter", "shelves", "collections", "goal", "colors":
+		case "filter", "shelves", "collections", "goal", "colors", "reading":
 		default:
-			msg = "kind must be filter, shelves, collections, goal or colors"
+			msg = "kind must be filter, shelves, collections, goal, colors or reading"
 		}
 	} else {
 		value, msg = readUserItem(kind, id, req.Value)
@@ -260,8 +261,14 @@ func readUserItem(kind, id string, raw json.RawMessage) (value any, msg string) 
 			return nil, "the names of highlight colours are at most 40 characters each"
 		}
 		return c, ""
+	case "reading": // a book's own reading settings (B3.6), over the reader's; the id is the book's
+		s, msg := decodeSettings(raw, readingVersion)
+		if msg == "" && s.ThemeSchedule != nil {
+			msg = "a book has no themeSchedule of its own"
+		}
+		return s, msg
 	}
-	return nil, "kind must be filter, shelves, collections, goal or colors"
+	return nil, "kind must be filter, shelves, collections, goal, colors or reading"
 }
 
 // --- statistics -------------------------------------------------------------------------

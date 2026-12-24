@@ -69,7 +69,7 @@ class ReadingSettingsSheet extends StatelessWidget {
       (pdf?.tapTurns ?? false) ||
       (epub?.tapTurns ?? false);
 
-  void _set(ReadingSettings s) => unawaited(session.setReading(s));
+  void _set(ReadingSettings s) => unawaited(session.setReadingHere(s));
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -183,7 +183,10 @@ class ReadingSettingsSheet extends StatelessWidget {
 
   Widget _panel(BuildContext context) {
     final c = context.colors;
-    final s = session.reading;
+    final s = session.readingHere;
+    final own = session.ownReading;
+    // A schedule sets the page colour and warmth (B3.8), except a book's own.
+    final scheduled = s.themeSchedule != null && own == null;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     // Fixed-layout pages are drawn as made: no type settings.
     final fixed = epub?.book.fixed ?? false;
@@ -219,7 +222,31 @@ class ReadingSettingsSheet extends StatelessWidget {
             PanelDone(onClose: onClose),
           ],
         ),
-        const SizedBox(height: PaperSpace.s16),
+        const SizedBox(height: PaperSpace.s8),
+        SwitchListTile(
+          key: const ValueKey('book-only'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(
+            'Use for this book only',
+            style: PaperText.body.copyWith(color: c.ink),
+          ),
+          subtitle: own == null
+              ? null
+              : Text(
+                  'Changes stay with this book, on all your devices. Other '
+                  'books keep your settings.',
+                  style: PaperText.caption.copyWith(color: c.textSecondary),
+                ),
+          value: own != null,
+          onChanged: (on) async {
+            if (on ||
+                await confirmReset(context, own!.chosenCount, book: true)) {
+              await session.keepOwnReading(on ? const ReadingSettings() : null);
+            }
+          },
+        ),
+        const SizedBox(height: PaperSpace.s8),
         if (comic == null && pdf == null && !fixed) ...[
           _SizeStepper(
             size: s.textSize(textScale),
@@ -247,20 +274,15 @@ class ReadingSettingsSheet extends StatelessWidget {
           selected: s.pageTheme,
           night: appNight,
           colors: s.pageColors,
-          // A schedule sets the page colour and warmth (B3.8).
-          onSelected: s.themeSchedule != null
-              ? null
-              : (t) => _set(s.copyWith(pageTheme: t)),
+          onSelected: scheduled ? null : (t) => _set(s.copyWith(pageTheme: t)),
         ),
         const SizedBox(height: PaperSpace.s22),
         _Warmth(
           value: s.warmth,
           kelvin: s.kelvin,
-          onChanged: s.themeSchedule != null
-              ? null
-              : (v) => _set(s.copyWith(warmth: v)),
+          onChanged: scheduled ? null : (v) => _set(s.copyWith(warmth: v)),
         ),
-        if (s.themeSchedule != null)
+        if (scheduled)
           Text(
             'Your schedule sets the page colour and warmth by time of day.',
             style: PaperText.caption.copyWith(color: c.textSecondary),
@@ -511,15 +533,24 @@ class ReadingSettingsSheet extends StatelessWidget {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: TextButton(
-            onPressed: s.isDefault
+            onPressed: (own ?? s).isDefault
                 ? null
                 : () async {
-                    if (await confirmReset(context, s.chosenCount)) {
-                      _set(const ReadingSettings());
+                    if (!await confirmReset(
+                      context,
+                      (own ?? s).chosenCount,
+                      book: own != null,
+                    )) {
+                      return;
                     }
+                    own == null
+                        ? _set(const ReadingSettings())
+                        : await session.keepOwnReading(const ReadingSettings());
                   },
             style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            child: const Text('Reset to defaults'),
+            child: Text(
+              own == null ? 'Reset to defaults' : 'Reset to your settings',
+            ),
           ),
         ),
       ],
@@ -542,11 +573,15 @@ class ReadingSettingsSheet extends StatelessWidget {
         border: Border(top: BorderSide(color: c.sheetBorder)),
         boxShadow: context.paper.shadows.sheet.outer,
       ),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(26, 12, 26, 26),
-          child: content,
+      // Rows show their touches on the sheet, not behind it.
+      child: Material(
+        type: MaterialType.transparency,
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(26, 12, 26, 26),
+            child: content,
+          ),
         ),
       ),
     );
@@ -1201,17 +1236,25 @@ class _Segmented extends StatelessWidget {
 /// Advanced typography (S5.1.2): line height, margins, justification,
 /// hyphenation and the publisher's own styles.
 /// Asks before a reset that would change more than three choices (B3.2).
-Future<bool> confirmReset(BuildContext context, int chosen) async {
+Future<bool> confirmReset(
+  BuildContext context,
+  int chosen, {
+  bool book = false,
+}) async {
   if (chosen <= ReadingSettings.resetAsksAbove) return true;
   final reset = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Reset to defaults?'),
-      content: Text('This resets $chosen reading settings to their defaults.'),
+      title: Text(book ? 'Reset to your settings?' : 'Reset to defaults?'),
+      content: Text(
+        book
+            ? 'This resets this book’s $chosen settings to yours.'
+            : 'This resets $chosen reading settings to their defaults.',
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Keep my settings'),
+          child: Text(book ? 'Keep this book’s' : 'Keep my settings'),
         ),
         TextButton(
           key: const ValueKey('confirm-reset'),

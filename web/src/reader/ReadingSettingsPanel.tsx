@@ -30,7 +30,7 @@ const spacings = [
 ] as const
 
 export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, appDark, children, type = true, pageScope, typography, formatNote,
-  applyPreset, managed, bookFont, chosen = 0 }: {
+  applyPreset, managed, bookFont, chosen = 0, bookOnly }: {
   settings: ReadingSettings
   update: (change: Partial<ReadingSettings>) => void
   /** Back to the defaults (R1.4); omitted where there's nothing to reset. */
@@ -48,10 +48,16 @@ export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, ap
   managed?: LocalFont[]
   /** False when the book names no font: Book's own is greyed out (B3.1). */
   bookFont?: boolean
+  /** Whether changes stay with this book (B3.6); missing where there's no choice. */
+  bookOnly?: { on: boolean; change: (on: boolean) => void }
   /** How many settings Reset would change: it asks first above three (B3.2). */
   chosen?: number
 }) {
-  const [confirmReset, setConfirmReset] = useState(false)
+  // What waits for a yes: Reset, or giving up the book's own settings.
+  const [confirm, setConfirm] = useState<'reset' | 'book'>()
+  const ask = (what: 'reset' | 'book', act: () => void) => chosen > resetAsksAbove ? setConfirm(what) : act()
+  const own = bookOnly?.on
+  const stopOwn = () => bookOnly?.change(false)
   const noOwnFont = bookFont === false
   // Fonts an admin uploaded (B3.9), after the bundled ones.
   const serverFonts = useServerFonts() ?? []
@@ -60,11 +66,17 @@ export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, ap
   const noFontHint = useId()
   const presetsLabel = useId()
   const scheduleHint = useId()
-  // A schedule sets the page colour and warmth (B3.8).
-  const scheduled = !!s.themeSchedule
+  // A schedule sets the page colour and warmth (B3.8), except a book's own.
+  const scheduled = !!s.themeSchedule && !own
   const [colorsOpen, setColorsOpen] = useState(false)
   return <div className={styles.settingsPanel}>
     {formatNote && <p className="t-caption">{formatNote}</p>}
+    {bookOnly && <div className={styles.bookOnly}>
+      <label className={styles.check}><input type="checkbox" role="switch" data-setting="book-only" checked={own}
+        onChange={(e) => { if (e.target.checked) { setConfirm(undefined); bookOnly.change(true) } else ask('book', stopOwn) }} />
+        Use for this book only</label>
+      {own && <p className="t-caption">Changes stay with this book, on all your devices. Other books keep your settings.</p>}
+    </div>}
     {typography && <TypographyControls {...typography} />}
     {type && !typography && <>
       <div className={styles.sizeStepper} role="group" aria-label={`Text size, ${size} of ${textSizes}`}>
@@ -140,7 +152,7 @@ export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, ap
     {scheduled && <p id={scheduleHint} className="t-caption">Your schedule sets the page colour and warmth by time of day.</p>}
     <button type="button" className={styles.control} data-open="page-colours" aria-haspopup="dialog"
       onClick={() => setColorsOpen(true)}>Custom colours and schedule…</button>
-    {colorsOpen && <PageColorsWindow settings={s} update={update} close={() => setColorsOpen(false)} />}
+    {colorsOpen && <PageColorsWindow settings={s} scheduled={scheduled} update={update} close={() => setColorsOpen(false)} />}
 
     {pageScope && <PagePalettePreview theme={s.pageTheme} appDark={appDark} warmth={s.warmth} surroundOnly={!type} colors={s.pageColors} />}
 
@@ -185,14 +197,14 @@ export function ReadingSettingsPanel({ settings: s, update, reset, isDefault, ap
 
     {applyPreset && <ReadingPresets settings={s} managed={managed} applyBook={applyPreset}
       surface={type ? 'epub' : typography?.transcript ? 'transcript' : 'artwork'} />}
-    {reset && !confirmReset && <button type="button" className={styles.resetButton} disabled={isDefault}
-      onClick={() => chosen > resetAsksAbove ? setConfirmReset(true) : reset()}>
-      Reset to defaults
+    {reset && !confirm && <button type="button" className={styles.resetButton} disabled={isDefault}
+      onClick={() => ask('reset', reset)}>
+      {own ? 'Reset to your settings' : 'Reset to defaults'}
     </button>}
-    {reset && confirmReset && <div className={styles.confirmReset} role="alertdialog" aria-label="Reset to defaults?">
-      <p>Reset {chosen} reading settings to their defaults?</p>
-      <button type="button" className={styles.resetButton} autoFocus onClick={() => { setConfirmReset(false); reset() }}>Reset</button>
-      <button type="button" className={styles.resetButton} onClick={() => setConfirmReset(false)}>Keep my settings</button>
+    {reset && confirm && <div className={styles.confirmReset} role="alertdialog" aria-label={own ? 'Reset to your settings?' : 'Reset to defaults?'}>
+      <p>{own ? `Reset this book’s ${chosen} settings to yours?` : `Reset ${chosen} reading settings to their defaults?`}</p>
+      <button type="button" className={styles.resetButton} autoFocus onClick={() => { setConfirm(undefined); (confirm === 'book' ? stopOwn : reset)() }}>Reset</button>
+      <button type="button" className={styles.resetButton} onClick={() => setConfirm(undefined)}>{own ? 'Keep this book’s settings' : 'Keep my settings'}</button>
     </div>}
   </div>
 }

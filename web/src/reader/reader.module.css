@@ -637,6 +637,8 @@
   background: linear-gradient(135deg, var(--reader-paper-bg) 50%, var(--reader-night-bg) 50%);
   color: var(--reader-paper-ink);
 }
+.bookOnly { display: grid; gap: 4px; }
+.bookOnly p { margin: 0; }
 .pageScope {
   display: flex;
   flex-wrap: wrap;
