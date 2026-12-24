@@ -79,6 +79,8 @@ type Props = {
   bookSidebar?: BookSidebarContent
   /** Filled with what a tap in the middle of the page does: show or hide the controls (B2.8). */
   toggleControls?: RefObject<(() => void) | null>
+  /** Whether a click on a button at the page's side is news, and not a tap the page already took. */
+  sideClicked?: () => boolean
 }
 
 function sidebarKey(key: string) {
@@ -193,6 +195,10 @@ export function ReaderShell(props: Props) {
   const [bare, setBare] = useState(false)
   useImperativeHandle(props.toggleControls, () => desktop ? () => {} : () => setBare((on) => !on), [])
   const hidden = desktop ? chromeIdle && !keepChrome : bare && ready && !panel && !notice && !props.selectionActive
+
+  function turnFromSide(step: number) {
+    if (props.sideClicked?.() ?? true) props.turn(step)
+  }
 
   const [searchRequest, setSearchRequest] = useState(props.searchRequest)
   if (props.searchRequest !== searchRequest) {
@@ -567,9 +573,9 @@ export function ReaderShell(props: Props) {
       {!desktop && props.warmth && <div className={styles.warmthWash} data-warmth="" style={{ background: props.warmth }} aria-hidden="true" />}
       {ready && <>
         <button type="button" className={`${styles.edge} ${styles.left}`}
-          aria-label={rtl ? 'Next page' : 'Previous page'} onClick={() => props.turn(rtl ? 1 : -1)}>‹</button>
+          aria-label={rtl ? 'Next page' : 'Previous page'} onClick={() => turnFromSide(rtl ? 1 : -1)}>‹</button>
         <button type="button" className={`${styles.edge} ${styles.right}`}
-          aria-label={rtl ? 'Previous page' : 'Next page'} onClick={() => props.turn(rtl ? -1 : 1)}>›</button>
+          aria-label={rtl ? 'Previous page' : 'Next page'} onClick={() => turnFromSide(rtl ? -1 : 1)}>›</button>
       </>}
       {ready && props.marks && <MarkCorner here={props.marks.here} open={() => openMarks()} />}
       {notice && <div className={styles.readerNotice}>{notice}</div>}

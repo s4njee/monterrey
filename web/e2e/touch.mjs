@@ -100,7 +100,11 @@ async function run(name, flow) {
       const printed = items.find((book) => book.title === 'Printed Pages')
       doing('opening a book from its cover')
       await page.goto(`${base}/?shelf=all`)
-      await page.locator(`a[href*="${printed.id}"]`).first().tap()
+      const cover = page.locator(`a[href*="${printed.id}"]`).first()
+      await cover.waitFor()
+      await page.waitForLoadState('networkidle') // the shelf moves as its last parts arrive
+      await settle()
+      await cover.tap()
       await page.waitForURL((url) => url.pathname.includes(printed.id))
       await page.getByRole('heading', { name: 'Printed Pages' }).first().waitFor()
       await fits()
@@ -157,9 +161,16 @@ async function run(name, flow) {
       const [ahead, behind] = rtl ? [0.05, 0.95] : [0.95, 0.05]
       const near = rtl ? 0.27 : 0.73 // just inside the zone
       const first = await place()
+      // Where a key turns to: a tap goes no further, though Safari may give it to a button nearby too.
+      await page.keyboard.press(rtl ? 'ArrowLeft' : 'ArrowRight')
+      await settle()
+      const next = await moved(first)
+      await page.keyboard.press(rtl ? 'ArrowRight' : 'ArrowLeft')
+      await settle()
+      assert.equal(await moved(next), first, 'the keys did not turn on and back')
       await tap(ahead)
       const second = await moved(first)
-      assert.notEqual(second, first, 'a tap at the far side did not turn the page')
+      assert.equal(second, next, 'a tap at the far side did not turn one page')
       await tap(near)
       const third = await moved(second)
       assert.notEqual(third, second, 'a tap 27% from the side did not turn the page')

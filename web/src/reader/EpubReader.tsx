@@ -359,8 +359,18 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   ])
   const columnsNow = useEffectEvent(() => columns)
   const toggleControls = useRef<(() => void) | null>(null)
+  // Safari gives a tap beside a button to that button as well. Between the book's frame and the
+  // buttons at the page's sides, that would turn two pages for one tap.
+  const lastTap = useRef<{ from: 'page' | 'side'; at: number }>(undefined)
+  function newTap(from: 'page' | 'side') {
+    const last = lastTap.current, at = performance.now()
+    if (last && last.from !== from && at - last.at < 400) return false
+    lastTap.current = { from, at }
+    return true
+  }
   /** A finger's tap `x` pixels across a page `width` wide, on the book or beside it (B2.8). */
   function tapAt(x: number, width: number) {
+    if (!newTap('page')) return
     // Taps don't turn text that scrolls, or a fixed page that's larger than the screen.
     const turns = fixed ? !fixedScrolls : settings.layout !== 'scroll'
     const zone = turns ? tapZone(x, width, rtl) : 'controls'
@@ -939,7 +949,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     const marksHere = marks.marks?.filter((mark) => markShown(shown.page, mark.locator)) ?? []
     /** A place in words: its printed page when it's the one being shown. */
     const placeName = (at: ReadingLocator) => markPlace(at, chapters, [])
-    return <ReaderShell toggleControls={toggleControls} title={reader.book.title || title} back={reader.back} page={page} total={total}
+    return <ReaderShell toggleControls={toggleControls} sideClicked={() => newTap('side')} title={reader.book.title || title} back={reader.back} page={page} total={total}
       rememberKey={reader.book.id}
       ready={ready} rtl={rtl} textSize={fixed ? undefined : stepSize} wheelTurns={fixed ? !fixedScrolls : settings.layout !== 'scroll'} turn={turn}
       selectPassage={ready && apiPath ? selectPassage : undefined}
