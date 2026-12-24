@@ -34,6 +34,8 @@ export type Speaker = {
   /** Says it, until its end or stop(). Fails when nothing can be heard. */
   speak: (said: Said, options: SpeakOptions) => Promise<Spoke>
   stop: () => void
+  /** Nothing more will be said. */
+  close?: () => void
 }
 
 export type SleepTimer = number | 'chapter' | undefined
@@ -179,6 +181,7 @@ export class ReadAloud<S extends Said = Said> {
     this.#run++
     clearTimeout(this.#clock)
     this.#speaker.stop()
+    this.#speaker.close?.()
     this.#at = undefined
     void this.#source.show(undefined)
     this.#set({ status: 'off', timer: undefined, error })

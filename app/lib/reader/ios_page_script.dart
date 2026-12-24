@@ -39,6 +39,7 @@ class IosPageScript {
           PageFiles.flowingStyles,
           PageFiles.printedPage,
           PageFiles.screenSpan,
+          PageFiles.media,
           PageFiles.tapZones,
           PageFiles.pencil,
         ])

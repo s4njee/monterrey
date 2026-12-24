@@ -208,8 +208,15 @@ pub fn mime_for(name: &str) -> &'static str {
         "ttf" => "font/ttf",
         "otf" => "font/otf",
         "ncx" | "xml" | "opf" => "application/xml",
+        "smil" => "application/smil+xml",
+        "vtt" => "text/vtt",
         "mp3" => "audio/mpeg",
-        "mp4" => "video/mp4",
+        "m4a" | "m4b" | "aac" => "audio/mp4",
+        "ogg" | "oga" | "opus" => "audio/ogg",
+        "wav" => "audio/wav",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "ogv" => "video/ogg",
         _ => "application/octet-stream",
     }
 }

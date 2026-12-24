@@ -1,3 +1,4 @@
+import { mediaAt } from './bookMedia'
 import { contrast, contrastingInk, legibleColor, mixColor } from '../colors'
 import { readerThemes } from '../styles/tokens'
 import { pageColorDefaults } from './readingDefaults'
@@ -310,6 +311,8 @@ export function ReaderShell(props: Props) {
     // The sidebar isn't modal: pages still turn while it's open.
     if (panel && !sidebar) return
     if (textInput(event.target)) return
+    // A player in the book plays, seeks and turns its sound up with these.
+    if ((key === ' ' || key === 'enter' || key.startsWith('arrow') || key === 'home' || key === 'end') && mediaAt(event.target)) return
     // Focused scroll regions use browser arrow navigation to pan a zoomed page.
     if (key.startsWith('arrow') && (event.target as Element | null)?.closest?.('[data-reader-pan]')) return
     if ((key.startsWith('arrow') || key === 'home' || key === 'end') &&
@@ -368,7 +371,8 @@ export function ReaderShell(props: Props) {
   const swipe = useRef<{ x: number; y: number; at: number } | null>(null)
   const handleTouchStart = useEffectEvent((event: TouchEvent) => {
     const touch = event.touches[0]
-    swipe.current = event.touches.length === 1 && touch ? { x: touch.clientX, y: touch.clientY, at: performance.now() } : null
+    // Dragging along a player's time isn't a swipe either.
+    swipe.current = event.touches.length === 1 && touch && !mediaAt(event.target) ? { x: touch.clientX, y: touch.clientY, at: performance.now() } : null
   })
   const handleTouchEnd = useEffectEvent((event: TouchEvent) => {
     const start = swipe.current

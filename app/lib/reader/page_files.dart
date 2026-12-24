@@ -26,6 +26,9 @@ abstract final class PageFiles {
   /// fixed-layout book the app takes those taps itself (SideTaps).
   static const tapZones = '$_folder/tap-zones.js';
 
+  /// Players in the book's pages (B15.6).
+  static const media = '$_folder/media.js';
+
   /// The words a pencil is dragged over (B7.5).
   static const pencil = '$_folder/pencil.js';
 
@@ -47,6 +50,7 @@ abstract final class PageFiles {
   }) => [
     if (!fixed) tapZones, // first: it may move the tap the next one sees
     androidVerticalTaps,
+    media,
     if (!fixed) androidPageWidth,
     if (!fixed && printed) printedPage,
     if (!fixed) screenSpan,
@@ -78,6 +82,7 @@ $tools
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', styles);
   else styles();
+${read(media)}
   if (fixed) return;
 ${read(tapZones)}
 ${read(printedPage)}

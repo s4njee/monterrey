@@ -36,6 +36,8 @@ import { lookupTerm } from './lookup'
 import { useWordLookup } from './useWordLookup'
 import { epubSource, type EpubPages } from './epubAloud'
 import { useReadAloud } from './useReadAloud'
+import { narrationOf, narrationSource } from './narration'
+import { pauseMedia, watchBookMedia } from './bookMedia'
 import { selectedSentence, watchEpubWords } from './wordLookup'
 import { sentenceAround } from './sentence'
 import { useQuotes } from './useQuotes'
@@ -210,6 +212,8 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   // painted, and again once a reflow has settled.
   const [shown, setShown] = useState<{ printed?: string; page?: ShownPage }>({})
   const [settled, setSettled] = useState(0)
+  /** The recording that came with the book: the SMIL file of each chapter that has one (B15.6). */
+  const narration = useRef(new Map<string, string>())
   const pageList = useRef<PrintPageList | undefined>(undefined)
   const pageListEntries = useRef<PageListEntry[]>([])
   const [printedLabels, setPrintedLabels] = useState<readonly string[]>([])
@@ -475,6 +479,8 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       link: (href, doc) => { void onLink(href, doc, signal) },
       picture: (picture) => setPicture(picture),
     }) : undefined
+    const book = new URL(`${apiPath}/pub/`, location.href).href
+    const stopMedia = apiPath ? watchBookMedia(host, (url) => url.startsWith(book)) : undefined
     let pendingAnchor = 0
     const remember = (l: Locator) => {
       if (fixed) {
@@ -509,6 +515,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       const fonts = isolated?.fonts ?? `${location.origin}/fonts/`
       webAssets = !desktop && apiPath ? webPublication(manifestUrl, signal) : undefined
       const publication = new Publication({ manifest, fetcher: (isolated ?? webAssets)?.fetcher ?? new HttpFetcher(undefined, manifestUrl) })
+      narration.current = narrationOf(manifest.readingOrder)
       setBookFont(undefined)
       void publicationNamesFont(publication).then((names) => { if (!signal.aborted) setBookFont(names) }, () => {})
       const positions = rawPositions.positions.map(Locator.deserialize).filter((p): p is Locator => !!p)
@@ -662,6 +669,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       controller.abort()
       stopWordLookup?.()
       stopTaps?.()
+      stopMedia?.()
       window.cancelAnimationFrame(pendingAnchor)
       window.clearTimeout(release.current)
       jumpingToText.current = false
@@ -909,10 +917,20 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   useEffect(() => { latestAloud.current = aloudPages })
   const aloud = useReadAloud(apiPath && ready ? () => {
     const now = () => latestAloud.current
-    return Promise.resolve(epubSource({
+    pauseMedia(container.current)
+    const pages: EpubPages = {
       get language() { return now().language }, get chapters() { return now().chapters },
       positions: () => now().positions(), here: () => now().here(), page: (href) => now().page(href),
       go: (to) => now().go(to), mark: (at) => now().mark(at),
+    }
+    if (!narration.current.size) return Promise.resolve(epubSource(pages))
+    const url = (path: string) => new URL(`${apiPath}/pub/${path.split('/').map(encodeURIComponent).join('/')}`, location.href).href
+    return Promise.resolve(narrationSource(pages, narration.current, {
+      url, read: async (path) => {
+        const response = await fetch(url(path), { credentials: 'same-origin' })
+        if (!response.ok) throw new Error('The book’s recording could not be opened.')
+        return response.text()
+      },
     }))
   } : undefined)
 

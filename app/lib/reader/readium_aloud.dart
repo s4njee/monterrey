@@ -7,15 +7,13 @@ import 'package:flutter_readium/flutter_readium.dart';
 import 'read_aloud.dart';
 import 'read_aloud_rules.dart';
 
-/// Reads an EPUB aloud with Readium: the device's voice, or the recording that
-/// came with the book ([narrated], backlog B15.6). Readium cuts the sentences,
-/// marks them, turns the pages, and has the lock screen's controls.
+/// Reads an EPUB aloud with Readium and the device's voice (backlog B15.5).
+/// Readium cuts the sentences, marks them, turns the pages, and has the lock
+/// screen's controls.
 class ReadiumAloud extends ReadAloud {
   ReadiumAloud({
     required this.readium,
-    required this.narrated,
     required this.tint,
-    required this.here,
     required super.choices,
     super.language,
     super.deviceLanguage,
@@ -23,14 +21,8 @@ class ReadiumAloud extends ReadAloud {
 
   final FlutterReadium readium;
 
-  @override
-  final bool narrated;
-
   /// The mark on the sentence being said.
   final Color tint;
-
-  /// The page being shown.
-  final Locator? Function() here;
 
   final _subscriptions = <StreamSubscription<Object?>>[];
   List<BookVoice> _all = const [];
@@ -45,28 +37,20 @@ class ReadiumAloud extends ReadAloud {
     changed();
     try {
       await _listen();
-      if (narrated) {
-        await readium.setDecorationStyle(_mark, null);
-        await readium.audioEnable(
-          prefs: AudioPreferences(speed: speed),
-          fromLocator: here(),
-        );
-      } else {
-        await readium.ttsEnable(_preferences);
-        _all = [
-          for (final voice in await readium.ttsGetAvailableVoices())
-            BookVoice(
-              id: voice.identifier,
-              name: voice.name,
-              language: voice.language,
-              network: voice.networkRequired,
-            ),
-        ];
-        chooseFrom(_all);
-        changed();
-        await readium.ttsSetPreferences(_preferences);
-        await readium.setDecorationStyle(_mark, null);
-      }
+      await readium.ttsEnable(_preferences);
+      _all = [
+        for (final voice in await readium.ttsGetAvailableVoices())
+          BookVoice(
+            id: voice.identifier,
+            name: voice.name,
+            language: voice.language,
+            network: voice.networkRequired,
+          ),
+      ];
+      chooseFrom(_all);
+      changed();
+      await readium.ttsSetPreferences(_preferences);
+      await readium.setDecorationStyle(_mark, null);
       if (!on) return;
       await readium.play(null);
     } catch (why) {
@@ -112,7 +96,6 @@ class ReadiumAloud extends ReadAloud {
           // over from where reading began: back to where it was.
           if (Platform.isIOS &&
               command.action == ExternalPlaybackCommandAction.togglePlayPause &&
-              !narrated &&
               status == AloudStatus.paused) {
             if (_said case final Locator at) unawaited(readium.play(at));
           }
@@ -176,9 +159,7 @@ class ReadiumAloud extends ReadAloud {
       forward ? readium.next() : readium.previous();
 
   @override
-  Future<void> choicesChanged() => narrated
-      ? readium.audioSetPreferences(AudioPreferences(speed: speed))
-      : readium.ttsSetPreferences(_preferences);
+  Future<void> choicesChanged() => readium.ttsSetPreferences(_preferences);
 
   @override
   Future<void> stop([Object? why]) async {

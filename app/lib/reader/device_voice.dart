@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 
+import 'read_aloud.dart';
 import 'read_aloud_rules.dart';
 
 /// The device's own voices, which go on with the screen locked, and the lock
@@ -38,6 +39,18 @@ class DeviceVoice {
       await _channel.invokeMethod<bool>('speak', {
         'text': text,
         'voice': voice,
+        'speed': speed,
+      }) ??
+      false;
+
+  /// Plays a part of a book's recording (B15.6), until its end (true) or [stop]
+  /// (false). It goes on into the next part unless something else is asked, so
+  /// that there's no gap between two sentences.
+  Future<bool> play(Sound sound, {double speed = 1}) async =>
+      await _channel.invokeMethod<bool>('play', {
+        'path': sound.path,
+        'begin': sound.begin,
+        'end': sound.end,
         'speed': speed,
       }) ??
       false;

@@ -51,6 +51,10 @@ class _Mouth implements DeviceVoice {
     return (_saying = Completer()).future;
   }
 
+  @override
+  Future<bool> play(Sound sound, {double speed = 1}) =>
+      speak('${sound.path} ${sound.begin}-${sound.end}', speed: speed);
+
   void _over(bool done) {
     final now = _saying;
     _saying = null;
@@ -70,6 +74,26 @@ class _Mouth implements DeviceVoice {
 
   @override
   Future<void> end() async => ended = true;
+}
+
+class _Recorded extends SentenceSource<int> {
+  @override
+  bool get narrated => true;
+  @override
+  Future<int?> first() async => 0;
+  @override
+  Future<int?> after(int said) async => said < 1 ? said + 1 : null;
+  @override
+  Future<int?> before(int said) async => null;
+  @override
+  String words(int said) => '';
+  @override
+  Future<Sound> recording(int said) async =>
+      (path: 'a.mp3', begin: said.toDouble(), end: said + 1.0);
+  @override
+  Future<void> show(int? said) async {}
+  @override
+  Future<Object?> chapter(int said) async => 0;
 }
 
 void main() {
@@ -254,6 +278,29 @@ void main() {
       expect(reading.on, isFalse);
       expect(reading.error, noVoice.message);
       expect(mouth.said, isEmpty);
+    });
+
+    test('plays a book’s own recording, with no voice to choose', () async {
+      mouth = _Mouth(const []);
+      final reading = SentenceAloud(
+        source: _Recorded(),
+        device: mouth,
+        title: 'A book',
+        author: 'Someone',
+        choices: AloudChoices(speed: 1.5),
+      );
+      unawaited(reading.start());
+      await pumpEventQueue();
+      expect(reading.narrated, isTrue);
+      expect(reading.voices, isEmpty);
+      await mouth.finish();
+      await mouth.finish();
+      expect(mouth.said, [
+        ('a.mp3 0.0-1.0', null, 1.5),
+        ('a.mp3 1.0-2.0', null, 1.5),
+      ]);
+      expect(reading.on, isFalse);
+      expect(reading.error, isNull);
     });
 
     test('says so when there is nothing to read', () async {

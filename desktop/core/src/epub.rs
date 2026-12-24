@@ -20,7 +20,7 @@ use quick_xml::events::Event;
 use regex::Regex;
 use serde_json::{Value, json};
 
-use crate::archive::{MAX_ENTRY, MAX_MARKUP, Zip};
+use crate::archive::{MAX_ENTRY, MAX_MARKUP, Part, Zip};
 use crate::images::require_dimensions;
 use crate::model::{Credits, SpineItem, TocEntry};
 use crate::util::{attrs, encode_href, entity, mime_for, parent_dir, percent_decode, plain_text, resolve};
@@ -68,10 +68,15 @@ pub struct Meta {
     pub page_count: usize,
 }
 
+/// Sound and film, as large as the server gives in one piece.
+const MAX_SOUND: u64 = 256 << 20;
+
 struct Item {
     href: String,
     media_type: String,
     properties: String,
+    /// The id of the SMIL file with its recording (B15.6).
+    media_overlay: Option<String>,
 }
 
 #[derive(Default)]
@@ -216,7 +221,11 @@ impl Epub {
             meta.spine.push(SpineItem { href: href.clone(), positions, words });
             meta.word_count += words;
             meta.page_count += positions;
-            reading_order.push(publication_link(item, page_spread.get(idref).copied(), meta.cover.as_deref()));
+            let mut link = publication_link(item, page_spread.get(idref).copied(), meta.cover.as_deref());
+            if let Some(smil) = item.media_overlay.as_ref().and_then(|id| items.get(id)) {
+                link["alternate"] = json!([{"href": encode_href(&smil.href), "type": smil.media_type}]);
+            }
+            reading_order.push(link);
         }
         let total = meta.page_count;
         let mut positions = Vec::with_capacity(total);
@@ -326,7 +335,12 @@ impl Epub {
         let mime = mime_for(href);
         let is_markup =
             matches!(mime, "text/html" | "application/xhtml+xml" | "application/xml" | "image/svg+xml" | "text/css");
-        let data = Zip::open(&self.path)?.read(href, if is_markup { MAX_MARKUP } else { MAX_ENTRY })?;
+        let limit = match mime {
+            _ if is_markup => MAX_MARKUP,
+            _ if mime.starts_with("audio/") || mime.starts_with("video/") => MAX_SOUND,
+            _ => MAX_ENTRY,
+        };
+        let data = Zip::open(&self.path)?.read(href, limit)?;
         if let Some(bytes) = &data
             && mime.starts_with("image/")
             && mime != "image/svg+xml"
@@ -334,6 +348,11 @@ impl Epub {
             require_dimensions(bytes)?;
         }
         Ok(data)
+    }
+
+    /// Part of a file inside the EPUB: where it starts, the size of the whole file, and its bytes.
+    pub(crate) fn read_part(&self, href: &str, part: Part) -> Result<Option<(u64, u64, Vec<u8>)>, String> {
+        crate::archive::read_part(&self.path, href, part)
     }
 
     /// Reading-order files with their text, for search.
@@ -366,6 +385,7 @@ impl Package {
                         href: resolve(opf_dir, href),
                         media_type: a.get("media-type").cloned().unwrap_or_default(),
                         properties: a.get("properties").cloned().unwrap_or_default(),
+                        media_overlay: a.get("media-overlay").cloned(),
                     },
                 );
             }
@@ -1039,6 +1059,42 @@ mod tests {
         assert!(nav_list(&nested, "", "toc").unwrap_err().contains("nested too deeply"));
         let nested = format!("{}{}", "<navPoint>".repeat(MAX_TOC_DEPTH + 1), "</navPoint>".repeat(MAX_TOC_DEPTH + 1));
         assert!(ncx_list(&nested, "", "navPoint").unwrap_err().contains("nested too deeply"));
+    }
+
+    #[test]
+    fn a_chapter_links_to_its_recording() {
+        use std::io::Write;
+
+        let file = std::env::temp_dir().join(format!("cafe-narrated-{}.epub", std::process::id()));
+        let mut zip = zip::ZipWriter::new(fs::File::create(&file).unwrap());
+        let page = "<html xmlns='http://www.w3.org/1999/xhtml'><body><p id='p1'>One.</p></body></html>";
+        for (name, text) in [
+            (
+                "META-INF/container.xml",
+                "<container><rootfiles><rootfile full-path='OEBPS/book.opf'/></rootfiles></container>",
+            ),
+            (
+                "OEBPS/book.opf",
+                "<package version='3.0'><metadata><title>Read</title></metadata><manifest>\
+                <item id='a' href='a.xhtml' media-type='application/xhtml+xml' media-overlay='s'/>\
+                <item id='b' href='b.xhtml' media-type='application/xhtml+xml'/>\
+                <item id='s' href='smil/a%20one.smil' media-type='application/smil+xml'/></manifest>\
+                <spine><itemref idref='a'/><itemref idref='b'/></spine></package>",
+            ),
+            ("OEBPS/a.xhtml", page),
+            ("OEBPS/b.xhtml", page),
+            ("OEBPS/smil/a one.smil", "<smil/>"),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(text.as_bytes()).unwrap();
+        }
+        zip.finish().unwrap();
+        let book = Epub::open(&file).unwrap();
+        let links = json!([{"href": "OEBPS/smil/a%20one.smil", "type": "application/smil+xml"}]);
+        assert_eq!(book.manifest["readingOrder"][0]["alternate"], links);
+        assert_eq!(book.manifest["readingOrder"][1].get("alternate"), None);
+        assert_eq!(book.read("OEBPS/smil/a one.smil").unwrap().as_deref(), Some(&b"<smil/>"[..]));
+        fs::remove_file(file).unwrap();
     }
 
     #[test]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs accessibility.mjs and read-aloud.mjs against a server of its own, with make_fixtures.py's library, and cleans up.
+# Runs accessibility.mjs, read-aloud.mjs and sound.mjs against a server of its own, with make_fixtures.py's library, and cleans up.
 # Needs Go, Python with Pillow, and web/dist (npm run build). CHROME names the browser.
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -30,7 +30,7 @@ done
 [[ $ready ]] || { cat "$work/server.log" >&2; exit 1; }
 for _ in $(seq 1 60); do
     books=$(curl -fs -b "$jar" "http://$address/api/books?limit=200")
-    [[ $books == *'Sample Series #2'* && $books == *'Notes and Links'* && $books == *'A Small Field Guide'* ]] && break
+    [[ $books == *'Sample Series #2'* && $books == *'Notes and Links'* && $books == *'A Small Field Guide'* && $books == *'Sound and Film'* ]] && break
     sleep 1
 done
 
@@ -39,8 +39,11 @@ node e2e/accessibility.mjs "http://$address" pages &
 pages=$!
 node e2e/read-aloud.mjs "http://$address" &
 aloud=$!
+node e2e/sound.mjs "http://$address" &
+sound=$!
 failed=0
 node e2e/accessibility.mjs "http://$address" readers || failed=1
 wait "$pages" || failed=1
 wait "$aloud" || failed=1
+wait "$sound" || failed=1
 exit $failed

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 use serde_json::{Value, json};
 
+use crate::archive::Part;
 use crate::comic::{Comic, ExtractionAction, PageState};
 use crate::comic_dates;
 use crate::dictionary::Dictionaries;
@@ -423,7 +424,7 @@ impl Core {
             }
             ("GET", ["api", "books", id, "search"]) => self.with_book(id, |b| self.search(b, &q)),
             ("GET", ["api", "books", id, "pub", rest @ ..]) => {
-                self.with_book(id, |b| self.publication(b, &rest.join("/")))
+                self.with_book(id, |b| self.publication(b, &rest.join("/"), range))
             }
             ("GET", ["api", "dictionaries"]) => {
                 Response::json(&json!({"dictionaries": self.dictionaries.list()})).no_store()
@@ -1504,7 +1505,7 @@ impl Core {
         Response::bytes(mime_for(&name), data).cached("max-age=86400")
     }
 
-    fn publication(&self, b: &Book, path: &str) -> Response {
+    fn publication(&self, b: &Book, path: &str, range: Option<&str>) -> Response {
         if b.kind != Kind::Epub {
             return Response::error(400, "only EPUBs are served as web publications");
         }
@@ -1521,6 +1522,25 @@ impl Core {
                 Response::json(&m)
             }
             "~readium/positions.json" => Response::json(&epub.positions),
+            // A player asks for a file piece by piece, and again for what it wasn't given.
+            href if range.is_some() && ["audio/", "video/"].iter().any(|kind| mime_for(href).starts_with(kind)) => {
+                match epub.read_part(href, range.and_then(Part::parse).unwrap_or(Part::From(0, None))) {
+                    Ok(None) => Response::error(404, "no such resource"),
+                    Ok(Some((_, size, body))) if body.is_empty() => {
+                        Response::error(416, "There is no such part of this file.")
+                            .with_header("Content-Range", format!("bytes */{size}"))
+                    }
+                    Ok(Some((start, size, body))) => {
+                        let end = start + body.len() as u64 - 1;
+                        let mut response = Response::bytes(mime_for(href), body)
+                            .with_header("Accept-Ranges", "bytes")
+                            .with_header("Content-Range", format!("bytes {start}-{end}/{size}"));
+                        response.status = 206;
+                        response
+                    }
+                    Err(error) => Response::error(422, &error),
+                }
+            }
             href => match epub.read(href) {
                 Ok(Some(body)) => Response::bytes(mime_for(href), body),
                 Ok(None) => Response::error(404, "no such resource"),

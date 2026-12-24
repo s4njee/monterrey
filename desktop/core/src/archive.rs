@@ -6,7 +6,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use zip::unstable::read::ZipIterable;
-use zip::{ZipArchive, result::ZipError};
+use zip::{CompressionMethod, ZipArchive, result::ZipError};
 
 pub(crate) const MAX_ENTRIES: usize = 8192;
 pub(crate) const MAX_ENTRY: u64 = 64 << 20;
@@ -101,7 +101,10 @@ impl Zip {
             if pos.saturating_sub(start) > MAX_METADATA {
                 return Err("The archive directory exceeds the 16 MiB size limit.".into());
             }
-            budget.add_with_entry_limit(entry.size(), max_entries)?;
+            // What isn't compressed, such as sound and film, takes no more room than the archive
+            // itself; it's still read a bounded part at a time.
+            let packed = entry.compression() != CompressionMethod::Stored || entry.size() != entry.compressed_size();
+            budget.add_with_entry_limit(if packed { entry.size() } else { 0 }, max_entries)?;
             entry.name().map_err(|e| e.to_string())?;
         }
         Ok(Self(ZipArchive::new(file).map_err(|e| e.to_string())?))
@@ -131,6 +134,61 @@ impl Zip {
         let Some(entry) = self.entry(name)? else { return Ok(None) };
         check_size(entry.size(), limit)?;
         read_bounded(entry, limit).map(Some)
+    }
+}
+
+/// Part of an entry, and the size of all of it. Sound and film are usually stored as they are, and
+/// a player asks for them piece by piece: those are read from where the piece begins.
+pub(crate) fn read_part(path: &Path, name: &str, part: Part) -> Result<Option<(u64, u64, Vec<u8>)>, String> {
+    let mut zip = Zip::open(path)?;
+    let Some(entry) = zip.entry(name)? else { return Ok(None) };
+    let size = entry.size();
+    let Some((start, end)) = part.of(size) else { return Ok(Some((0, size, Vec::new()))) };
+    let place =
+        (entry.compression() == CompressionMethod::Stored && !entry.encrypted()).then(|| entry.data_start()).flatten();
+    let data = match place {
+        Some(at) => {
+            drop(entry);
+            let mut file = File::open(path).map_err(|e| e.to_string())?;
+            file.seek(SeekFrom::Start(at + start)).map_err(|e| e.to_string())?;
+            read_bounded(file.take(end - start), MAX_PART)?
+        }
+        None => {
+            check_size(size, MAX_ENTRY)?;
+            let data = read_bounded(entry, MAX_ENTRY)?;
+            data.get(start as usize..end as usize).ok_or("The archive entry is damaged.")?.to_vec()
+        }
+    };
+    Ok(Some((start, size, data)))
+}
+
+/// The most that's read of an entry for one request.
+const MAX_PART: u64 = 2 << 20;
+
+/// What a Range header asks for: from one byte to another or on to the end, or the last few.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Part {
+    From(u64, Option<u64>),
+    Last(u64),
+}
+
+impl Part {
+    pub(crate) fn parse(range: &str) -> Option<Self> {
+        let (start, end) = range.strip_prefix("bytes=")?.split_once('-')?;
+        if start.is_empty() {
+            return end.parse().ok().map(Self::Last);
+        }
+        Some(Self::From(start.parse().ok()?, if end.is_empty() { None } else { Some(end.parse().ok()?) }))
+    }
+
+    /// The piece that's answered with, up to but not including its end: the whole of it or its
+    /// first [`MAX_PART`] bytes. None when there's nothing there.
+    fn of(self, size: u64) -> Option<(u64, u64)> {
+        let (start, end) = match self {
+            Self::From(start, end) => (start, end.map_or(size, |end| end.saturating_add(1)).min(size)),
+            Self::Last(count) => (size.saturating_sub(count), size),
+        };
+        (start < end).then(|| (start, end.min(start.saturating_add(MAX_PART))))
     }
 }
 
@@ -180,6 +238,34 @@ mod tests {
         assert_eq!(Zip::open_with_entry_limit(&file, 9).unwrap().names().count(), 9);
         assert!(read_bounded(&b"12345"[..], 4).is_err());
         assert_eq!(read_bounded(&b"1234"[..], 4).unwrap(), b"1234");
+    }
+
+    #[test]
+    fn parts_of_stored_and_compressed_entries() {
+        use std::io::Write;
+
+        let sound: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 >> 3) as u8).collect();
+        let folder = std::env::temp_dir().join(format!("cafe-parts-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("sound.zip");
+        let mut zip = zip::ZipWriter::new(File::create(&file).unwrap());
+        for (name, how) in [("stored", CompressionMethod::Stored), ("packed", CompressionMethod::Deflated)] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default().compression_method(how)).unwrap();
+            zip.write_all(&sound).unwrap();
+        }
+        zip.finish().unwrap();
+        let part = |name, range| read_part(&file, name, Part::parse(range).unwrap()).unwrap();
+        for name in ["stored", "packed"] {
+            assert_eq!(part(name, "bytes=5-9"), Some((5, 3_000_000, sound[5..10].to_vec())));
+            assert_eq!(part(name, "bytes=-4"), Some((2_999_996, 3_000_000, sound[2_999_996..].to_vec())));
+            assert_eq!(part(name, "bytes=2999990-4000000").unwrap().2, sound[2_999_990..]);
+            // A player asks again for what comes after the first of it.
+            assert_eq!(part(name, "bytes=0-").unwrap().2, sound[..MAX_PART as usize]);
+            assert_eq!(part(name, "bytes=3000000-"), Some((0, 3_000_000, Vec::new())));
+        }
+        assert_eq!(part("none", "bytes=0-"), None);
+        assert!(["bytes=", "bytes=a-b", "items=0-5", "bytes=-"].iter().all(|range| Part::parse(range).is_none()));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

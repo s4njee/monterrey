@@ -16,6 +16,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/readium/go-toolkit/pkg/archive"
 	"github.com/readium/go-toolkit/pkg/asset"
+	"github.com/readium/go-toolkit/pkg/fetcher"
 	"github.com/readium/go-toolkit/pkg/manifest"
 	"github.com/readium/go-toolkit/pkg/mediatype"
 	"github.com/readium/go-toolkit/pkg/parser"
@@ -152,6 +154,12 @@ func Open(ctx context.Context, file string) (p *pub.Publication, err error) {
 		AddServiceLinks:      true, // exposes /~readium/positions for the web navigator
 		InferPageCount:       true,
 		ArchiveFactory:       utf8Archives{archive.NewArchiveFactory()},
+		OnCreatePublication: func(b *pub.Builder) error {
+			// Recorded narration (B15.6): the readers read the book's own SMIL files, which the
+			// manifest links to from each chapter. The toolkit would put its own documents there.
+			b.ServicesBuilder.Remove(pub.MediaOverlayService_Name)
+			return nil
+		},
 	})
 	return s.Open(ctx, asset.File(u), "")
 }
@@ -310,15 +318,11 @@ func ServeResource(w http.ResponseWriter, r *http.Request, p *pub.Publication, r
 	}
 	res := p.Get(r.Context(), *link)
 	defer res.Close()
-	if n, err := res.Length(r.Context()); err == nil && n > MaxResource {
+	size, lerr := res.Length(r.Context())
+	// Sound and film (B15.6): players ask for a part at a time, many times over.
+	asSent := lerr == nil && size > streamed && storedAsIs(res)
+	if lerr == nil && size > MaxResource && !asSent {
 		http.Error(w, ErrTooLarge.Error(), http.StatusRequestEntityTooLarge)
-		return
-	}
-	// Whole-resource read is fine for EPUB parts and comic pages; ServeContent
-	// then handles Range and conditional requests.
-	data, rerr := res.Read(r.Context(), 0, 0)
-	if rerr != nil {
-		http.Error(w, rerr.Error(), http.StatusNotFound)
 		return
 	}
 	ct := ""
@@ -333,8 +337,70 @@ func ServeResource(w http.ResponseWriter, r *http.Request, p *pub.Publication, r
 	if ct != "" {
 		w.Header().Set("Content-Type", ct)
 	}
+	var content io.ReadSeeker
+	if asSent {
+		content = &stream{ctx: r.Context(), res: res, size: size}
+	} else {
+		// Whole-resource read is fine for EPUB parts and comic pages; ServeContent
+		// then handles Range and conditional requests.
+		data, err := res.Read(r.Context(), 0, 0)
+		if err != nil {
+			w.Header().Del("Content-Type")
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		content = bytes.NewReader(data)
+	}
 	w.Header().Set("Cache-Control", "private, max-age=3600")
-	http.ServeContent(w, r, path.Base(resource), time.Time{}, bytes.NewReader(data))
+	http.ServeContent(w, r, path.Base(resource), time.Time{}, content)
+}
+
+// streamed is the size over which a file that isn't compressed is read as it's sent.
+const streamed = 1 << 20
+
+func storedAsIs(res fetcher.Resource) bool {
+	c, ok := res.(fetcher.CompressedResource)
+	return ok && c.CompressedAs(archive.CompressionMethodStore)
+}
+
+// stream reads a resource from wherever it's asked to.
+type stream struct {
+	ctx      context.Context
+	res      fetcher.Resource
+	at, size int64
+}
+
+func (s *stream) Read(p []byte) (int, error) {
+	if s.at >= s.size {
+		return 0, io.EOF
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	data, err := s.res.Read(s.ctx, s.at, min(s.at+int64(len(p)), s.size)-1) // the end is inclusive
+	if err != nil {
+		return 0, err
+	}
+	if len(data) == 0 {
+		return 0, io.ErrUnexpectedEOF
+	}
+	n := copy(p, data)
+	s.at += int64(n)
+	return n, nil
+}
+
+func (s *stream) Seek(offset int64, whence int) (int64, error) {
+	switch whence {
+	case io.SeekCurrent:
+		offset += s.at
+	case io.SeekEnd:
+		offset += s.size
+	}
+	if offset < 0 {
+		return 0, errors.New("seek before the start")
+	}
+	s.at = offset
+	return offset, nil
 }
 
 func writeOpenError(w http.ResponseWriter, err error) {

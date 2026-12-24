@@ -54,7 +54,7 @@ List<PdfSentence> pdfSentences(String value, int page) {
 }
 
 /// The sentences of a PDF, page by page, for [SentenceAloud].
-class PdfSentences implements SentenceSource<PdfSentence> {
+class PdfSentences extends SentenceSource<PdfSentence> {
   PdfSentences({
     required this.total,
     required this.here,
@@ -107,5 +107,5 @@ class PdfSentences implements SentenceSource<PdfSentence> {
   Future<void> show(PdfSentence? said) => shown(said);
 
   @override
-  Object? chapter(PdfSentence said) => chapterOf(said.page);
+  Future<Object?> chapter(PdfSentence said) async => chapterOf(said.page);
 }

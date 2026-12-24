@@ -16,6 +16,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
+import android.media.MediaPlayer
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
@@ -23,11 +24,13 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import kotlin.math.abs
 
 /**
  * Reads sentences aloud with the device's own voices, on with the screen locked, and hands the lock
@@ -45,6 +48,10 @@ class BookVoice(private val context: Context, messenger: BinaryMessenger) {
     /** What's being said, and who is told when it's over. */
     private var saying: Pair<String, MethodChannel.Result>? = null
     private var count = 0
+
+    /** A book's own recording (B15.6): the file it's playing, and what looks for the end of the part. */
+    private var player: Pair<String, MediaPlayer>? = null
+    private var watch: Runnable? = null
 
     internal var session: MediaSession? = null
         private set
@@ -116,6 +123,7 @@ class BookVoice(private val context: Context, messenger: BinaryMessenger) {
                     result.error("unavailable", "This device could not read aloud", null)
                 }
             }
+            "play" -> play(call, result)
             "stop" -> {
                 stop()
                 result.success(null)
@@ -179,7 +187,75 @@ class BookVoice(private val context: Context, messenger: BinaryMessenger) {
         val now = saying
         saying = null
         speech?.stop()
+        watch?.let(main::removeCallbacks)
+        watch = null
+        player?.second?.run { if (isPlaying) pause() }
         now?.second?.success(false)
+    }
+
+    /**
+     * A part of a recording. The sound goes on after it, so that the next part, asked for at once,
+     * follows without a gap.
+     */
+    private fun play(call: MethodCall, result: MethodChannel.Result) {
+        val path = call.argument<String>("path").orEmpty()
+        val begin = ((call.argument<Double>("begin") ?: 0.0) * 1000).toInt()
+        val end = call.argument<Double>("end")?.let { (it * 1000).toInt() } ?: Int.MAX_VALUE
+        val speed = (call.argument<Double>("speed") ?: 1.0).toFloat()
+        watch?.let(main::removeCallbacks)
+        saying?.second?.success(false)
+        val id = "part-${++count}"
+        saying = id to result
+        fun failed() = over(id) { it.error("unavailable", "The recording could not be played", null) }
+        fun start(sound: MediaPlayer) {
+            if (saying?.first != id) return
+            try {
+                sound.playbackParams = sound.playbackParams.setSpeed(speed) // starts it too
+                if (!sound.isPlaying) sound.start()
+            } catch (_: IllegalStateException) {
+                return failed()
+            }
+            val look = object : Runnable {
+                override fun run() {
+                    if (saying?.first != id) return
+                    // It stops by itself at its very end.
+                    if (!sound.isPlaying || sound.currentPosition >= end - 20) return over(id) { it.success(true) }
+                    main.postDelayed(this, 30)
+                }
+            }
+            watch = look
+            main.postDelayed(look, 30)
+        }
+        val open = player?.takeIf { it.first == path }?.second
+        if (open != null) {
+            if (open.isPlaying && abs(open.currentPosition - begin) <= 350) return start(open)
+            open.setOnSeekCompleteListener { start(it) }
+            open.seekTo(begin)
+            return
+        }
+        player?.second?.release()
+        player = null
+        val sound = MediaPlayer()
+        try {
+            sound.setAudioAttributes(spoken)
+            sound.setWakeMode(context, PowerManager.PARTIAL_WAKE_LOCK)
+            sound.setDataSource(path)
+        } catch (_: Exception) {
+            sound.release()
+            return failed()
+        }
+        player = path to sound
+        sound.setOnErrorListener { _, _, _ ->
+            if (player?.second === sound) player = null
+            sound.release()
+            failed()
+            true
+        }
+        sound.setOnPreparedListener {
+            it.setOnSeekCompleteListener { ready -> start(ready) }
+            it.seekTo(begin)
+        }
+        sound.prepareAsync()
     }
 
     internal fun tell(command: String) {
@@ -281,6 +357,8 @@ class BookVoice(private val context: Context, messenger: BinaryMessenger) {
 
     private fun end() {
         stop()
+        player?.second?.release()
+        player = null
         val session = session ?: return
         this.session = null
         session.isActive = false

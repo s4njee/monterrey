@@ -2,6 +2,7 @@
 // (WebKitGTK gives pages none, so the app asks the system's speech service), or the book's recording.
 import { api } from '../api'
 import { desktop } from '../platform'
+import { mediaBlob } from './bookMedia'
 import type { Said, SpeakOptions, Speaker, Spoke } from './readAloud'
 import type { Voice } from './readAloudRules'
 
@@ -91,6 +92,8 @@ class SystemSpeaker implements Speaker {
 /** Plays the narration that came with the book, on from one sentence to the next without a break. */
 export class ClipSpeaker implements Speaker {
   #audio = new Audio()
+  /** Files the player couldn't open by their address, fetched for it: the last one only. */
+  #fetched: { src: string; url: string } | undefined
   #end: ((spoke: Spoke) => void) | undefined
 
   voices() { return Promise.resolve([]) }
@@ -109,13 +112,23 @@ export class ClipSpeaker implements Speaker {
       const fail = () => { settle(); audio.pause(); reject(new Error('The book’s recording could not be played.')) }
       this.#end = end
       audio.onended = () => end('done')
-      audio.onerror = fail
       const src = new URL(clip.src, location.href).href
-      if (audio.src !== src) audio.src = src
-      // The next sentence usually follows on: no jump then, which would be heard.
-      if (audio.paused || Math.abs(audio.currentTime - clip.begin) > 0.35) audio.currentTime = clip.begin
-      audio.playbackRate = speed
-      audio.play().catch((error: Error) => { if (error.name !== 'AbortError') fail() })
+      const go = (address: string) => {
+        if (audio.src !== address) audio.src = address
+        // The next sentence usually follows on: no jump then, which would be heard.
+        if (audio.paused || Math.abs(audio.currentTime - clip.begin) > 0.35) audio.currentTime = clip.begin
+        audio.playbackRate = speed
+        audio.play().catch((error: Error) => { if (error.name === 'NotAllowedError') fail() })
+      }
+      audio.onerror = () => {
+        if (this.#fetched?.src === src) return fail()
+        void mediaBlob(src).then((url) => {
+          this.#forget()
+          this.#fetched = { src, url }
+          if (this.#end === end) go(url)
+        }, () => { if (this.#end === end) fail() })
+      }
+      go(this.#fetched?.src === src ? this.#fetched.url : src)
       frame = setInterval(() => {
         const length = Math.min(clip.end, audio.duration || Infinity) - clip.begin
         if (audio.seeking || audio.currentTime < clip.begin - 0.35) return
@@ -125,9 +138,20 @@ export class ClipSpeaker implements Speaker {
     })
   }
 
+  #forget() {
+    if (this.#fetched) URL.revokeObjectURL(this.#fetched.url)
+    this.#fetched = undefined
+  }
+
   stop() {
     this.#audio.pause()
     this.#end?.('stopped')
+  }
+
+  close() {
+    this.stop()
+    this.#audio.removeAttribute('src')
+    this.#forget()
   }
 }
 

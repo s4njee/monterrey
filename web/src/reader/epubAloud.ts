@@ -162,13 +162,14 @@ export async function showRange(pages: EpubPages, href: string, range: Range) {
   pages.mark(at)
 }
 
-/** Turns the page in the middle of a sentence that goes over it, once the voice is there. */
+/** Turns the page in the middle of a sentence that goes over it, once the voice is there. Whether it did. */
 export function followRange(pages: EpubPages, href: string, range: Range, through: number) {
-  if (onScreen(range, 'end')) return
+  if (onScreen(range, 'end')) return false
   const rest = restOf(range, through)
   const base = rest && !onScreen(rest) && pages.positions().find((position) => plain(position.href) === plain(href))
   const at = base && rangeAnchor(base, rest, true)
   if (at) void pages.go(at)
+  return !!at
 }
 
 /** The chapter of a place, by the contents: several can share a file. */

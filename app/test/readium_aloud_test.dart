@@ -51,17 +51,12 @@ ReaderTTSVoice _voice(String id, String language, {bool network = false}) =>
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  (ReadiumAloud, _Readium) make(
-    List<ReaderTTSVoice> voices, {
-    bool narrated = false,
-  }) {
+  (ReadiumAloud, _Readium) make(List<ReaderTTSVoice> voices) {
     final readium = _Readium(voices);
     return (
       ReadiumAloud(
         readium: readium,
-        narrated: narrated,
         tint: const Color(0xFF000000),
-        here: () => null,
         choices: AloudChoices(speed: 1.5),
         language: 'en',
         deviceLanguage: 'en-GB',
@@ -142,14 +137,5 @@ void main() {
     expect(readium.asked.last, 'pause');
     expect(aloud.status, AloudStatus.paused);
     expect(aloud.timer, isNull);
-  });
-
-  test('plays the book’s own recording, with no voice to choose', () async {
-    final (aloud, readium) = make(const [], narrated: true);
-    await aloud.start();
-    expect(readium.asked, ['setDecorationStyle', 'audioEnable', 'play']);
-    expect(aloud.voices, isEmpty);
-    await aloud.setSpeed(2);
-    expect(readium.asked.last, 'audioSetPreferences');
   });
 }

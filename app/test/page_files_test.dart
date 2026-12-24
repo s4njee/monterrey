@@ -23,6 +23,7 @@ void main() {
     expect(PageFiles.css(fixed: true), [PageFiles.styles]);
     expect(PageFiles.androidScripts(fixed: true, printed: true), [
       PageFiles.androidVerticalTaps,
+      PageFiles.media,
     ]);
     expect(PageFiles.css(fixed: false), contains(PageFiles.flowingStyles));
     expect(

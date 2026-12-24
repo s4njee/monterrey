@@ -29,6 +29,7 @@ import WebKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    InlineFilms.allow()
     // Files on this device that the reader plugin takes for the app's own:
     // fonts an admin uploaded (B3.9), and its page script with ours added.
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MonterreyFonts") {
@@ -97,6 +98,14 @@ import WebKit
       FlutterMethodChannel(name: "dev.monterrey/pages", binaryMessenger: registrar.messenger())
         .setMethodCallHandler { call, result in
           if call.method == "pencil" { return pencil(call.arguments as? [String: Any] ?? [:], result) }
+          // Players in the book's pages (B15.6, media.js).
+          if call.method == "shown" || call.method == "quiet" {
+            let path = (call.arguments as? String).flatMap { try? JSONEncoder().encode([$0]) }
+              .flatMap { String(data: $0, encoding: .utf8) }
+            let script = path.map { "window.__cafeShown && __cafeShown(\($0)[0])" } ?? "window.__cafeQuiet && __cafeQuiet()"
+            for page in webViews() { page.evaluateJavaScript(script) }
+            return result(nil)
+          }
           guard call.method == "tapZones", let arguments = call.arguments as? [String: Any],
             let mode = arguments["mode"] as? String, mode.allSatisfy({ $0.isLetter })
           else { return result(FlutterMethodNotImplemented) }
@@ -115,7 +124,8 @@ import WebKit
       PdfPages.shared.chosen = { channel.invokeMethod("selected", arguments: $0) }
       channel.setMethodCallHandler(PdfPages.shared.handle)
     }
-    // Reading a PDF aloud (B15.5). An EPUB's reader has a voice of its own.
+    // Reading a PDF aloud (B15.5), or playing an EPUB's own recording (B15.6). For other EPUBs the
+    // reader plugin has a voice of its own.
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "MonterreySpeech") {
       BookVoice.shared.attach(registrar.messenger())
     }
@@ -758,7 +768,10 @@ class BookVoice: NSObject, AVSpeechSynthesizerDelegate {
   private let synthesizer = AVSpeechSynthesizer()
   private var channel: FlutterMethodChannel?
   /// What's being said, and who is told when it's over.
-  private var saying: (utterance: AVSpeechUtterance, result: FlutterResult)?
+  private var saying: (utterance: AVSpeechUtterance?, result: FlutterResult)?
+  /// A book's own recording, and how far it's to be played.
+  private var player: (path: String, sound: AVAudioPlayer)?
+  private var watch: Timer?
   private var targets: [(MPRemoteCommand, Any)] = []
 
   func attach(_ messenger: FlutterBinaryMessenger) {
@@ -803,6 +816,8 @@ class BookVoice: NSObject, AVSpeechSynthesizerDelegate {
       utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate, rate))
       saying = (utterance, result)
       synthesizer.speak(utterance)
+    case "play":
+      play(arguments, result)
     case "stop":
       stop()
       result(nil)
@@ -814,6 +829,7 @@ class BookVoice: NSObject, AVSpeechSynthesizerDelegate {
       result(nil)
     case "end":
       stop()
+      player = nil
       for (command, target) in targets { command.removeTarget(target) }
       targets = []
       MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
@@ -823,6 +839,40 @@ class BookVoice: NSObject, AVSpeechSynthesizerDelegate {
     default:
       result(FlutterMethodNotImplemented)
     }
+  }
+
+  /// A part of a recording. The sound goes on after it, so that the next part, asked for at once,
+  /// follows without a gap.
+  private func play(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
+    finish(false)
+    let path = arguments["path"] as? String ?? ""
+    let begin = arguments["begin"] as? Double ?? 0
+    let end = arguments["end"] as? Double ?? .infinity
+    if player?.path != path {
+      player?.sound.stop()
+      player = nil
+      do {
+        let sound = try AVAudioPlayer(contentsOf: URL(fileURLWithPath: path))
+        sound.enableRate = true
+        sound.prepareToPlay()
+        player = (path, sound)
+      } catch {
+        return result(FlutterError(code: "unavailable", message: error.localizedDescription, details: nil))
+      }
+    }
+    guard let sound = player?.sound else { return }
+    if !sound.isPlaying || abs(sound.currentTime - begin) > 0.35 { sound.currentTime = begin }
+    sound.rate = Float(arguments["speed"] as? Double ?? 1)
+    guard sound.isPlaying || sound.play() else {
+      return result(FlutterError(code: "unavailable", message: "The recording could not be played", details: nil))
+    }
+    saying = (nil, result)
+    let watch = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
+      // It stops by itself at its very end.
+      if !sound.isPlaying || sound.currentTime >= end - 0.02 { self?.finish(true) }
+    }
+    RunLoop.main.add(watch, forMode: .common)
+    self.watch = watch
   }
 
   private func listen() {
@@ -847,10 +897,13 @@ class BookVoice: NSObject, AVSpeechSynthesizerDelegate {
 
   private func stop() {
     if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+    player?.sound.pause()
     finish(false)
   }
 
   private func finish(_ done: Bool) {
+    watch?.invalidate()
+    watch = nil
     let over = saying
     saying = nil
     over?.result(done)
@@ -871,6 +924,32 @@ class BookVoice: NSObject, AVSpeechSynthesizerDelegate {
   @objc private func rerouted(_ note: Notification) {
     let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
     if !targets.isEmpty, reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue { tell("pause") }
+  }
+}
+
+/// Lets a film in a book play in its place on an iPhone (B15.6), as it does on an iPad. The reader
+/// plugin makes the configuration of its web views itself, with no setting for it, and gives it the
+/// book's address before the web view is made: that's when this is turned on.
+enum InlineFilms {
+  private static var allowed = false
+
+  static func allow() {
+    guard !allowed,
+      let theirs = class_getInstanceMethod(
+        WKWebViewConfiguration.self, #selector(WKWebViewConfiguration.setURLSchemeHandler(_:forURLScheme:))),
+      let ours = class_getInstanceMethod(
+        WKWebViewConfiguration.self, #selector(WKWebViewConfiguration.cafeSetHandler(_:forURLScheme:)))
+    else { return }
+    allowed = true
+    method_exchangeImplementations(theirs, ours)
+  }
+}
+
+extension WKWebViewConfiguration {
+  @objc fileprivate func cafeSetHandler(_ handler: WKURLSchemeHandler?, forURLScheme scheme: String) {
+    allowsInlineMediaPlayback = true
+    // The system's own, now that the two have changed places.
+    cafeSetHandler(handler, forURLScheme: scheme)
   }
 }
 

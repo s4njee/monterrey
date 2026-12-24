@@ -38,6 +38,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
+import org.json.JSONObject
 import org.json.JSONTokener
 
 class MainActivity : FlutterFragmentActivity() {
@@ -132,6 +133,14 @@ class MainActivity : FlutterFragmentActivity() {
                                 null,
                             )
                         }
+                        result.success(null)
+                    }
+                    // Players in the book's pages (B15.6, media.js).
+                    "shown", "quiet" -> {
+                        val path = (call.arguments as? String)?.let(JSONObject::quote)
+                        val script = if (path != null) "window.__cafeShown && __cafeShown($path)"
+                        else "window.__cafeQuiet && __cafeQuiet()"
+                        webViews(window.decorView) { it.evaluateJavascript(script, null) }
                         result.success(null)
                     }
                     // Scrolls vertical text by a screen (vertical-taps.js);

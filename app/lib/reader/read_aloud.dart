@@ -70,7 +70,8 @@ const noVoice = AppError(
 const noWords = AppError('There are no words to read from here on.');
 
 /// Reads a book aloud: each sentence is marked, and the pages turn to it
-/// (backlog B15.5). [ReadiumAloud] does it for EPUBs, [SentenceAloud] for PDFs.
+/// (backlog B15.5). [ReadiumAloud] does it for EPUBs, [SentenceAloud] for PDFs
+/// and for the recording that came with an EPUB (B15.6).
 abstract class ReadAloud extends ChangeNotifier {
   ReadAloud({required this.choices, this.language, this.deviceLanguage})
     : speed = choices.speed;
@@ -192,8 +193,17 @@ abstract class ReadAloud extends ChangeNotifier {
   }
 }
 
+/// A part of a sound file, in seconds; without an end it's the rest of it.
+typedef Sound = ({String path, double begin, double? end});
+
 /// A sentence, and where the next and the one before it are.
-abstract interface class SentenceSource<S> {
+abstract class SentenceSource<S> {
+  /// The book's own recording is played, instead of a voice (B15.6).
+  bool get narrated => false;
+
+  /// Where that is for a sentence.
+  Future<Sound> recording(S said) => throw UnsupportedError('no recording');
+
   /// The first on the page being shown.
   Future<S?> first();
   Future<S?> after(S said);
@@ -206,7 +216,7 @@ abstract interface class SentenceSource<S> {
   Future<void> show(S? said);
 
   /// Which chapter it's in, for stopping at the end of one.
-  Object? chapter(S said);
+  Future<Object?> chapter(S said);
 }
 
 /// Has the device's voice say one sentence after another, as the web reader
@@ -227,6 +237,9 @@ class SentenceAloud<S extends Object> extends ReadAloud {
   final String title;
   final String author;
 
+  @override
+  bool get narrated => source.narrated;
+
   /// Counts what was asked, so what's no longer wanted ends by itself.
   int _run = 0;
   S? _at;
@@ -239,7 +252,7 @@ class SentenceAloud<S extends Object> extends ReadAloud {
     error = null;
     changed();
     try {
-      chooseFrom(await device.voices());
+      if (!narrated) chooseFrom(await device.voices());
       final first = await source.first();
       if (run != _run) return;
       if (first == null) throw noWords;
@@ -276,17 +289,25 @@ class SentenceAloud<S extends Object> extends ReadAloud {
         _at = said;
         await source.show(said);
         if (run != _run) return;
-        final done = await device.speak(
-          source.words(said),
-          voice: voice,
-          speed: speed,
-        );
+        final bool done;
+        if (narrated) {
+          final sound = await source.recording(said);
+          if (run != _run) return;
+          done = await device.play(sound, speed: speed);
+        } else {
+          done = await device.speak(
+            source.words(said),
+            voice: voice,
+            speed: speed,
+          );
+        }
         if (run != _run || !done) return;
         final next = await source.after(said);
         if (run != _run) return;
         if (next != null &&
             timer is SleepAtChapterEnd &&
-            source.chapter(next) != source.chapter(said)) {
+            await source.chapter(next) != await source.chapter(said)) {
+          if (run != _run) return;
           _at = next;
           timer = null;
           await pause();

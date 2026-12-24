@@ -1,6 +1,8 @@
 // Clicks on links and pictures in an EPUB's frames. Readium follows a link by itself, without
 // saying so; the reader needs to know, to show a note over the page or offer the way back (B4.1).
 
+import { mediaAt } from './bookMedia'
+
 export type FrameTaps = {
   /** A link in the text, as written there. */
   link: (href: string, doc: Document) => void
@@ -62,6 +64,7 @@ export function watchEpubTaps(host: HTMLElement, taps: FrameTaps) {
       const start = from
       from = undefined
       if (!start || start.id !== event.pointerId || Math.hypot(event.clientX - start.x, event.clientY - start.y) > slip) return
+      if (mediaAt(event.target)) return // its own controls
       if (doc.getSelection()?.isCollapsed === false) return
       const href = linkAt(event.target)
       const picture = href ? undefined : pictureAt(event.target)
