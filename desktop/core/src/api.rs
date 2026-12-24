@@ -456,6 +456,8 @@ impl Core {
                 }
             }),
             ("GET", ["api", "local"]) => self.local_info(),
+            ("GET", ["api", "local", "storage"]) => self.storage(),
+            ("DELETE", ["api", "local", "storage", id]) => self.clear_storage(id),
             ("GET", ["api", "local", "gutenberg"]) => self.gutenberg.listing(
                 &self.store,
                 q.get("q").map_or("", String::as_str),

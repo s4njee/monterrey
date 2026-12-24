@@ -3,6 +3,7 @@
 // app/lib/data/reading_settings.dart.
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
+import { keepSetting } from '../deviceSetting'
 import { contrast, hexColor, luminance, mixColor } from '../colors'
 import { readerThemes } from '../styles/tokens'
 import { isNight, nextChange, type Place } from './pageSchedule'
@@ -284,7 +285,13 @@ function load(user: number): Stored {
 }
 
 function store(user: number, value: Stored) {
-  try { localStorage.setItem(storageKey(user), JSON.stringify({ ...value, v: readingVersion })) } catch { /* optional cache */ }
+  keepSetting(storageKey(user), JSON.stringify({ ...value, v: readingVersion }))
+}
+
+/** The newer of what this window has and what another window saved since. */
+const newest = (user: number, current: Stored) => {
+  const saved = load(user)
+  return saved.updatedAt > current.updatedAt ? saved : current
 }
 
 type Remote = { settings: Record<string, unknown>; version?: number; updatedAt: number }
@@ -303,6 +310,8 @@ export function useReadingSettings(user: number) {
       // A change made while the request was in flight is sent next time.
       if (sentAt !== undefined && current.updatedAt !== sentAt) return current
       if (sentAt === undefined && remote.updatedAt <= current.updatedAt) return current
+      const saved = newest(user, current)
+      if (saved !== current && saved.updatedAt >= remote.updatedAt) return saved
       const settings = remote.version === readingVersion ? sanitize(remote.settings) : fromV1(remote.settings ?? {})
       const next = { settings, updatedAt: Math.max(remote.updatedAt, sentAt ?? 0), dirty: false }
       store(user, next)
@@ -326,17 +335,24 @@ export function useReadingSettings(user: number) {
     const sync = () => { void exchange(load(user), controller.signal) }
     sync()
     const onVisible = () => { if (!document.hidden) sync() }
+    const other = (event: StorageEvent) => {
+      if (event.key === storageKey(user)) setState((current) => newest(user, current))
+    }
     addEventListener('focus', sync)
+    addEventListener('storage', other)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       controller.abort()
       removeEventListener('focus', sync)
+      removeEventListener('storage', other)
       document.removeEventListener('visibilitychange', onVisible)
     }
   }, [exchange, user])
 
   const save = useCallback((settings: (current: ChosenSettings) => ChosenSettings) => {
-    setState((current) => {
+    setState((shown) => {
+      // Another window may have changed a different setting: that one stays.
+      const current = newest(user, shown)
       const next = { settings: sanitize(settings(current.settings)), updatedAt: Math.max(Date.now(), current.updatedAt + 1), dirty: true }
       store(user, next)
       void exchange(next)

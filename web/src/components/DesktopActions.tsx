@@ -204,7 +204,7 @@ const mac = /Mac/.test(navigator.platform)
 const mod = mac ? '⌘' : 'Ctrl'
 const shortcuts: [string, [string, string][]][] = [
   ['Reading', [
-    ['← →', 'Turn pages (reversed in right-to-left books), or pan a focused zoomed page'],
+    ['← →', 'Turn pages (reversed in right-to-left books; Settings can change this), or pan a focused zoomed page'],
     ['Space, Shift+Space', 'Next and previous page'],
     ['Page Up, Page Down', 'Previous and next page'],
     ['T', 'Contents, when available'],

@@ -24,6 +24,7 @@ and web browser, and pick up exactly where you left off.
 [Why Cafe](#why-cafe) ·
 [The apps](#the-apps) ·
 [Highlights](#highlights) ·
+[Cafe or Kavita?](#cafe-or-kavita) ·
 [Quick start](#quick-start) ·
 [Tech stack](#tech-stack) ·
 [Development](#development) ·
@@ -228,6 +229,29 @@ Calibre: [deploy.md](deploy.md#kindle-and-fb2-books) says what to do. Without a 
 EPUB, PDF, CBZ and CBR.
 
 Cafe reads **DRM-free** files. It doesn't remove copy protection.
+
+## Cafe or Kavita?
+
+[Kavita](https://www.kavitareader.com) does much the same job, and does it well. Both read EPUBs, PDFs
+and comics on your own server, give each person an account, and serve OPDS catalogs.
+
+**Choose Cafe if** you want
+- its own apps for iPhone, iPad, Android and the desktop, with downloads, offline reading and one place,
+  set of highlights and notes on all of them;
+- books set like books: chosen fonts, two pages side by side, warmth in the evening;
+- a server for a small machine. It held 50 to 150 MB of memory with 2,000 books, where
+  Kavita held 270 to 640 MB. Its web pages opened two to three times sooner. Kavita read new EPUBs in
+  half the time and needs half the disk, since it doesn't search inside every book.
+
+**Choose Kavita if** you want
+- something many people have run for years. Cafe is new and has no release yet;
+- to read in third-party apps made for it, such as Mihon and Paperback, or on a Kobo's own reader;
+- a language other than English, which is all Cafe speaks;
+- reviews, recommendations and details from the internet kept up for you, through its paid Kavita+.
+
+[Measured beside Kavita](docs/kavita-comparison.md) has the numbers and how to repeat them. You can also
+[run both](deploy.md#kavita-beside-cafe) on the same books, and
+[move from Kavita](deploy.md#moving-from-kavita) with everyone's places, lists and ratings.
 
 ## Quick start
 
@@ -487,6 +511,8 @@ reading tools on every client.
 - **[app/README.md](app/README.md):** building and using the phone and tablet app
 - **[desktop/README.md](desktop/README.md):** installing, building and checking the desktop reader
 - **[server/api/openapi.yaml](server/api/openapi.yaml):** the HTTP API
+- **[docs/kavita-comparison.md](docs/kavita-comparison.md):** scans, memory and reading, measured beside
+  Kavita on the same books
 - **[docs/adr](docs/adr/):** why Readium, the web reader, the server core, sync and the desktop
   toolkit were chosen
 

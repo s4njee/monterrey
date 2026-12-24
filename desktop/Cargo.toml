@@ -13,10 +13,42 @@ publish = false
 license = "MIT"
 
 # Small by construction (plan §3). Checked by tools/size-check.sh against the
-# 20 MB bundle budget.
+# 20 MB bundle budget. The app's shell runs a few times a click, so the least code wins
+# there; what works through books, pictures and the database is below.
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[profile.release.package]
+aho-corasick = { opt-level = "s" }
+bzip2 = { opt-level = "s" }
+crc32fast = { opt-level = "s" }
+fdeflate = { opt-level = "s" }
+flate2 = { opt-level = "s" }
+gif = { opt-level = "s" }
+image = { opt-level = "s" }
+image-webp = { opt-level = "s" }
+libbz2-rs-sys = { opt-level = "s" }
+libsqlite3-sys = { opt-level = "s" }
+lzma-rust2 = { opt-level = "s" }
+md-5 = { opt-level = "s" }
+memchr = { opt-level = "s" }
+miniz_oxide = { opt-level = "s" }
+monterrey-core = { opt-level = "s" }
+moxcms = { opt-level = "s" }
+png = { opt-level = "s" }
+quick-xml = { opt-level = "s" }
+regex-automata = { opt-level = "s" }
+ring = { opt-level = "s" }
+serde_json = { opt-level = "s" }
+sevenz-rust2 = { opt-level = "s" }
+sha2 = { opt-level = "s" }
+simd-adler32 = { opt-level = "s" }
+tar = { opt-level = "s" }
+unrar_sys = { opt-level = "s" }
+zip = { opt-level = "s" }
+zune-core = { opt-level = "s" }
+zune-jpeg = { opt-level = "s" }

@@ -48,16 +48,9 @@
     }
 
     if (mode === 'stale') {
-      assert(location.pathname.startsWith('/read/'), 'expected to restore the missing book window')
-      await until(() => title() === 'Book unavailable', 'a stale restored window did not explain the problem')
-      const link = [...document.querySelectorAll('a')].find(a => a.textContent.includes('Library'))
-      assert(link, 'the stale window did not link to the library')
-      link.click()
-      return
-    }
-    if (mode === 'stale-library') {
-      assert(location.pathname === '/', 'the library link did not work')
-      await until(() => Boolean(title()), 'the library did not load')
+      // The book of the last session has moved: the library opens and says so (B17.1).
+      assert(location.pathname === '/', `a missing book did not fall back to the library: ${location.pathname}`)
+      await until(() => document.body?.innerText.includes('isn’t where it was'), 'the library did not explain the missing book')
       await log('CRASH_OK stale')
       quit()
       return

@@ -37,7 +37,7 @@ EOF
 fi
 
 echo "== web app"
-npm --prefix "$ROOT/web" run build >/dev/null
+npm --prefix "$ROOT/web" run build -- --mode desktop >/dev/null
 
 echo "== packages (Ubuntu 22.04)"
 # One target folder per Rust version: a new compiler rebuilds everything anyway.

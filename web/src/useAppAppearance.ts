@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
+import { keepSetting } from './deviceSetting'
 import { useEInkPage } from './eInk'
 import { useMedia } from './reader/useMedia'
 import {
@@ -45,7 +46,7 @@ export function useAppAppearance() {
   }, [])
 
   function choose(next: ThemeChoice) {
-    try { localStorage.setItem(THEME_KEY, next) } catch { /* available in this window */ }
+    keepSetting(THEME_KEY, next)
     set((current) => ({ ...current, choice: next }))
   }
 
@@ -58,7 +59,7 @@ export function useAppAppearance() {
     }
     const next = [...latest.filter((p) => p.id !== id), { ...data, id }]
     localStorage.setItem(PALETTES_KEY, JSON.stringify({ version: 1, palettes: next }))
-    try { localStorage.setItem(THEME_KEY, id) } catch { /* available in this window */ }
+    keepSetting(THEME_KEY, id)
     set({ choice: id, palettes: next })
   }
 
@@ -67,7 +68,7 @@ export function useAppAppearance() {
     const next = latest.palettes.filter((p) => p.id !== id)
     const nextChoice = latest.choice === id || choice === id ? 'paper' : latest.choice
     localStorage.setItem(PALETTES_KEY, JSON.stringify({ version: 1, palettes: next }))
-    try { localStorage.setItem(THEME_KEY, nextChoice) } catch { /* stale custom IDs load as Paper */ }
+    keepSetting(THEME_KEY, nextChoice)
     set({ choice: nextChoice, palettes: next })
   }
 

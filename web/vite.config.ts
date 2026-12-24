@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { cpSync, createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { cpSync, createReadStream, existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join, normalize, relative, resolve, sep } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { build, defineConfig, type Plugin } from 'vite'
@@ -10,6 +10,23 @@ import { build, defineConfig, type Plugin } from 'vite'
 const pdfjsDir = join(import.meta.dirname, 'node_modules/pdfjs-dist')
 const pdfjsAssets = ['wasm', 'cmaps', 'standard_fonts', 'iccs']
 const keep = (path: string) => !/quickjs/i.test(path)
+
+// Monterrey Desktop has a size limit and carries a copy of all this, so its builds leave out what
+// only a browser asks for: installing the page, the service worker, and the decoders for
+// browsers without WebAssembly, which the web views it runs in all have.
+const desktopModes = ['desktop', 'macos']
+const browserOnly = ['apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest',
+  'pdfjs/wasm/jbig2_nowasm_fallback.js', 'pdfjs/wasm/openjpeg_nowasm_fallback.js']
+
+function withoutBrowserFiles(): Plugin {
+  let outDir = 'dist'
+  return {
+    name: 'without-browser-files',
+    apply: 'build',
+    configResolved(config) { outDir = resolve(config.root, config.build.outDir) },
+    closeBundle: { order: 'post', sequential: true, handler() { for (const file of browserOnly) rmSync(join(outDir, file)) } },
+  }
+}
 
 function pdfjsFiles(): Plugin {
   let outDir = 'dist'
@@ -73,7 +90,7 @@ function serviceWorker(): Plugin {
 
 // In development the Go server runs on :8080 (make server-dev); proxy API calls to it.
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), pdfjsFiles(), serviceWorker()],
+  plugins: [react(), pdfjsFiles(), desktopModes.includes(mode) ? withoutBrowserFiles() : serviceWorker()],
   build: {
     ...(mode === 'pdf-spike' ? { rollupOptions: { input: ['index.html', 'pdf-spike.html'] } } : {}),
     ...(process.env.MONTERREY_LICENSE_AUDIT === '1' ? { license: { fileName: '.vite/third-party.json' } } : {}),

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { keepSetting } from '../deviceSetting'
 import { desktop } from '../platform'
 import { applyTypeChange, parsePresentation, type PresentationStore, type ReadingPreset, type TypeChange } from './typography'
 
@@ -35,14 +36,10 @@ function subscribe(listener: () => void) {
 function commit(update: (state: PresentationStore) => PresentationStore) {
   if (!desktop) return
   const next = update(get())
-  try {
-    const json = JSON.stringify({ version: 1, ...next })
-    localStorage.setItem(key, json)
-    raw = json
-  } catch {
-    // Leave the original persisted data intact. The current window can still
-    // use preferences even when the profile cannot write webview storage.
-  }
+  const json = JSON.stringify({ version: 1, ...next })
+  // A failed save leaves the original persisted data intact. The current window can
+  // still use preferences even when the profile cannot write webview storage.
+  if (keepSetting(key, json)) raw = json
   snapshot = next
   window.dispatchEvent(new Event(change))
 }

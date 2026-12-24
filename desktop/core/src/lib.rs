@@ -38,6 +38,7 @@ pub mod remote;
 mod series;
 pub mod server;
 mod speech;
+mod storage;
 pub mod store;
 mod textbook;
 pub mod upscale;

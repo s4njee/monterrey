@@ -46,7 +46,7 @@ prepare() {
 build() {
   cd monterrey
   # The binary embeds web/dist at compile time.
-  npm --prefix web run build
+  npm --prefix web run build -- --mode desktop
   export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
   # Keep build paths out of the binary (panic messages carry source paths). makepkg still
   # warns about $srcdir: Tauri's generated context embeds the app's folder, harmlessly.

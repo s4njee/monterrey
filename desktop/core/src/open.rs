@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::api::Core;
+use crate::opds::is_stream;
 use crate::profile::BLOCKED;
 use crate::store::Store;
 
@@ -123,6 +124,21 @@ fn display(path: &Path) -> (String, String) {
 }
 
 impl Core {
+    /// The book opened last, to start with (B17.1). One kept private while that's locked isn't it.
+    pub fn last_read(&self) -> Option<String> {
+        self.all_books()
+            .into_iter()
+            .filter_map(|book| Some((self.store.state(&book.id).last_opened_at?, book.id)))
+            .max()
+            .map(|(_, id)| id)
+    }
+
+    /// Whether a page of the last session can still show its book: it's on the server, streamed
+    /// from a catalog, or its file is where it was.
+    pub fn can_open(&self, id: &str) -> bool {
+        is_stream(id) || self.book(id).is_some_and(|book| book.remote || book.source_available())
+    }
+
     /// Try every input in selection order. The first successful file can be opened
     /// immediately, and the report still explains what happened to each selection.
     pub fn add_paths(&self, paths: &[PathBuf]) -> OpenReport {

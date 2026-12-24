@@ -12,6 +12,7 @@ import { EInkRefresh } from './EInkRefresh'
 import { MarkCorner } from './MarkCorner'
 import { MarksPanel, type ReaderMarks } from './MarksPanel'
 import { ReaderDialog } from './ReaderDialog'
+import { arrowStep, useInputSettings } from '../inputSettings'
 import { pagedCommand } from './pagedShortcuts'
 import { findPage, pagesHint, type FoundPage, type PrintedPages } from './printedPages'
 import { footerShown, footerText, nextFooter, savedFooter, saveFooter, type PlaceBook } from './readingPlace'
@@ -188,6 +189,7 @@ export function ReaderShell(props: Props) {
   const surface = useRef<HTMLDivElement>(null)
   const lastWheel = useRef(0)
   const wheelDistance = useRef(0)
+  const input = useInputSettings()
   const keepChrome = !desktop || !ready || Boolean(panel || notice || props.selectionActive || props.aloud?.bar || scrub !== undefined || (bookSidebar && bookSidebarOpen))
 
   const [searchRequest, setSearchRequest] = useState(props.searchRequest)
@@ -329,6 +331,8 @@ export function ReaderShell(props: Props) {
       return
     }
     if (event.shiftKey && key !== ' ') return
+    // Text that scrolls keeps the browser's up and down.
+    const arrow = arrowStep(key, props.wheelTurns ? input.arrows : 'sides', Boolean(rtl))
     if (key === 'backspace' && props.jumpBack && !event.repeat) props.jumpBack.go()
     else if (key === 't' && hasContents && !event.repeat) changePanel('contents')
     else if (key === 'n' && bookSidebar?.notes && !event.repeat) openBookTab('Notes')
@@ -339,8 +343,7 @@ export function ReaderShell(props: Props) {
     else if (key === 'r' && props.aloud && ready && !event.repeat) props.aloud.toggle()
     else if (key === 'a' && !event.repeat) { if (sidebar) closeSettings(); else changePanel('settings') }
     else if (key === 'f' && document.fullscreenEnabled && !event.repeat) void toggleFullscreen()
-    else if (ready && key === 'arrowleft') props.turn(rtl ? 1 : -1)
-    else if (ready && key === 'arrowright') props.turn(rtl ? -1 : 1)
+    else if (ready && arrow !== undefined) { if (arrow) props.turn(arrow) }
     else if (ready && key === 'pagedown') props.turn(1)
     else if (ready && key === 'pageup') props.turn(-1)
     else if (ready && key === ' ' && !(event.target as Element | null)?.closest?.('button, a, summary'))
@@ -363,7 +366,7 @@ export function ReaderShell(props: Props) {
     lastWheel.current = now
     if (Math.abs(wheelDistance.current) >= 38) return
     wheelDistance.current += (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1) * distance
-    if (Math.abs(wheelDistance.current) >= 38) props.turn(sign)
+    if (Math.abs(wheelDistance.current) >= 38 && input.wheel !== 'off') props.turn(input.wheel === 'reverse' ? -sign : sign)
   })
 
   // Touch screens (iPad): a horizontal swipe turns the page, like the wheel.
