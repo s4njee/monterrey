@@ -105,8 +105,7 @@ impl Epub {
         if protected(&mut zip)? {
             return Err(PROTECTED.into());
         }
-        let container = read_markup(&mut zip, "META-INF/container.xml")?.ok_or("no META-INF/container.xml")?;
-        let opf_path = first_attr(&container, b"rootfile", "full-path").ok_or("no rootfile in container.xml")?;
+        let opf_path = Self::package_path(&mut zip)?;
         let opf = read_markup(&mut zip, &opf_path)?.ok_or("the package document (OPF) is missing")?;
         let opf_dir = parent_dir(&opf_path);
 
@@ -322,6 +321,12 @@ impl Epub {
     }
 
     /// A file inside the EPUB by its (decoded) path.
+    /// Where the package document is.
+    pub(crate) fn package_path(zip: &mut Zip) -> Result<String, String> {
+        let container = read_markup(zip, "META-INF/container.xml")?.ok_or("no META-INF/container.xml")?;
+        first_attr(&container, b"rootfile", "full-path").ok_or_else(|| "no rootfile in container.xml".into())
+    }
+
     pub fn read(&self, href: &str) -> Result<Option<Vec<u8>>, String> {
         let mime = mime_for(href);
         let is_markup =
@@ -874,7 +879,7 @@ fn decode_markup(bytes: Vec<u8>) -> String {
     })
 }
 
-fn first_attr(xml: &str, tag: &[u8], attr: &str) -> Option<String> {
+pub(crate) fn first_attr(xml: &str, tag: &[u8], attr: &str) -> Option<String> {
     let mut reader = Reader::from_str(xml);
     loop {
         match reader.read_event() {

@@ -1782,7 +1782,11 @@ Built and checked on Linux, apart from what's below.
   test machine's root user.
 
 **B17.7 — Change the files themselves, if you ask (P2, L)** · was desktop EDT-1, EDT-2
-- [ ] Write edited details into an EPUB or CBZ, with a backup, keeping your place and notes.
+- [x] Write edited details into an EPUB or CBZ, with a backup, keeping your place and notes.
+  *24 December 2026:* **Details in the file…** in a local book's actions. The title, authors, series,
+  number and tags are written, not the cover. The new file is checked before it replaces the old one,
+  and **Put the original back** undoes it. Signed EPUBs, archives of several issues and copies of a
+  server's books are left alone.
 - [ ] Prototype an EPUB editor with preview, validation and undo before committing to one.
 
 **B17.8 — Copy to a device (P2, M)** · was desktop DEV-1, DEV-2

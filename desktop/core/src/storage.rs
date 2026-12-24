@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::api::{Core, Response};
 use crate::book_text;
+use crate::file_details::ORIGINALS;
 
 /// Derived files that can be cleared, with their folders and files in the cache folder.
 const CACHES: [(&str, &[&str]); 3] = [
@@ -17,7 +18,7 @@ const CACHES: [(&str, &[&str]); 3] = [
 ];
 
 /// The parts of the data folder with a line of their own; the rest is counted together.
-const DATA: [(&str, &[&str]); 8] = [
+const DATA: [(&str, &[&str]); 9] = [
     (
         "library",
         &[
@@ -38,6 +39,7 @@ const DATA: [(&str, &[&str]); 8] = [
     ("covers", &["covers"]),
     ("books", &["gutenberg", "catalogs", "free-comics"]),
     ("downloads", &["downloads"]),
+    (ORIGINALS, &[ORIGINALS]),
     ("converted", &["converted"]),
     ("reading", &["reading-fonts", "dictionaries"]),
 ];
@@ -100,6 +102,13 @@ impl Core {
             return match self.text.delete() {
                 Ok(()) => self.storage(),
                 Err(why) => Response::error(507, &format!("The search index couldn’t be deleted: {why}")),
+            };
+        }
+        if id == ORIGINALS {
+            let path = self.store.data_dir().join(ORIGINALS);
+            return match fs::remove_dir_all(&path) {
+                Err(why) if path.exists() => Response::error(507, &format!("They couldn’t all be deleted: {why}")),
+                _ => self.storage(),
             };
         }
         let Some((_, names)) = CACHES.into_iter().find(|(cache, _)| *cache == id) else {

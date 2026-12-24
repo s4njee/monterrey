@@ -555,6 +555,10 @@ impl Core {
             (method @ ("PUT" | "DELETE"), ["api", "local", "books", id, "metadata"]) => {
                 self.metadata_overlay(id, (method == "PUT").then_some(req.body))
             }
+            ("GET", ["api", "local", "books", id, "file"]) => self.file_details(id),
+            (method @ ("POST" | "DELETE"), ["api", "local", "books", id, "file"]) => {
+                self.change_file(id, method == "POST")
+            }
             ("POST", ["api", "local", "books", id, "hide"]) => self.hide_book(id),
             ("GET", ["api", "local", "catalog", "facets"]) => self.catalog_facets(),
             ("GET", ["api", "local", "catalog", "searches"]) => {

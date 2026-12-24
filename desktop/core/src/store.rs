@@ -52,6 +52,10 @@ struct LibraryFile {
     folder_kinds: BTreeMap<PathBuf, String>,
     #[serde(default)]
     books: BTreeMap<String, Book>,
+    /// The ids of books whose files Monterrey changed (B17.7), by what each new file's
+    /// fingerprint would make them, so a file that is moved or read again is still the same book.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    kept_ids: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     overlays: BTreeMap<String, Versioned<Option<Overlay>>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -437,6 +441,25 @@ impl Store {
             .collect()
     }
 
+    /// Whether the file with this fingerprint is one that Monterrey changed.
+    pub(crate) fn keeps_id(&self, fingerprint: &str) -> bool {
+        self.library.lock().is_ok_and(|lib| fingerprint.get(..20).is_some_and(|own| lib.kept_ids.contains_key(own)))
+    }
+
+    /// Before the book's file is replaced by one with another fingerprint: it stays this book.
+    pub(crate) fn keep_id(&self, book: &Book, fingerprint: &str) -> Result<(), String> {
+        let own = fingerprint.get(..20).ok_or("no fingerprint")?;
+        let mut after = book.clone();
+        after.fingerprint = fingerprint.into();
+        self.quotes.move_words(book, &after)?;
+        if own == book.id {
+            return Ok(());
+        }
+        self.update_library(|library| {
+            library.kept_ids.insert(own.into(), book.id.clone());
+        })
+    }
+
     pub(crate) fn overlay(&self, id: &str) -> Option<Overlay> {
         self.library.lock().ok()?.overlays.get(id)?.value.clone()
     }
@@ -645,7 +668,9 @@ impl Store {
         let id = if kind == Kind::ImageFolder {
             format!("images-{}", &format!("{:x}", Sha256::digest(path.as_os_str().as_encoded_bytes()))[..20])
         } else {
-            fp[..20].to_string()
+            let own = &fp[..20];
+            let library = self.library.lock().map_err(|e| e.to_string())?;
+            library.kept_ids.get(own).map_or(own, String::as_str).to_string()
         };
         // Same content elsewhere (moved or copied): keep the record, update the path.
         let known = self.library.lock().ok().and_then(|lib| lib.books.get(&id).cloned());

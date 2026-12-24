@@ -20,6 +20,7 @@ mod copies;
 pub mod dictionary;
 pub mod discovery;
 pub mod epub;
+mod file_details;
 pub mod free_comics;
 pub mod google_fonts;
 mod gutenberg;

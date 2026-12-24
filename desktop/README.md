@@ -58,10 +58,11 @@ Desktop-only endpoints are under `/api/local/`.
 | `POST /api/local/books/<id>/hide` | Hides a local book without deleting the file or its reading state |
 | `GET /api/local/catalog/facets`, `GET` / `PUT /api/local/catalog/searches` | Lists available tags and series, and reads or updates saved searches |
 | `GET /api/local/start`, `PUT` `{start}` | What a start without files opens: `book`, `library`, `gutenberg`, or `null` for what was open last time |
-| `GET /api/local/storage`, `DELETE /api/local/storage/<id>` | Where each part of the data and cache folders is and how much room it takes; clears a cache (`pages`, `web-covers`, `gutenberg-catalog`) or deletes the search index (`text`), and nothing else |
+| `GET /api/local/storage`, `DELETE /api/local/storage/<id>` | Where each part of the data and cache folders is and how much room it takes; clears a cache (`pages`, `web-covers`, `gutenberg-catalog`) or deletes the search index (`text`) or the kept originals of changed files (`originals`), and nothing else |
 | `GET /api/local/copies`, `POST` `{books, preset, pattern}`, `POST …/preview`, `…/stop`, `…/folder` | Copies books to the folder picked last: `same`, `cbz`, `epub`, `small-epub`, `azw3` or `pdf`, named by a pattern of `{title}`, `{author}`, `{series}`, `{number}` and `{year}`. One job at a time |
 | `GET /api/local/text`, `POST` | Whether searching inside books is on, how many are read and which couldn't be; turns it on |
 | `GET /api/local/text/search?q=` | Books with the words inside, and up to three places in each. Takes the filters of `/api/books` |
+| `GET /api/local/books/<id>/file`, `POST`, `DELETE` | Which edited details the EPUB or CBZ doesn't have, or why it can't take them; writes them into it; puts the original back |
 | `POST /api/local/library/backup`, `/restore`, `/reveal` | Opens the native save or open dialog, or shows the book in the file manager |
 | `GET /api/local/server` | Server account, connection state, last sync, changes waiting |
 | `GET /api/local/server/discover` | Servers found on the network (mDNS) |
@@ -101,6 +102,11 @@ is never changed. A Calibre library's series, tags, ratings and covers are read 
 While Monterrey is open, registered folders are checked every two seconds. Missing mounts keep
 their book references until the source reconnects. **Book actions** lets you edit metadata or a
 cover, reveal the original, or hide the book. Explicitly opening a hidden source makes it visible again.
+
+**Details in the file…** writes edited titles, authors, series and tags into an EPUB or CBZ. Everything
+else in the file is copied as it is, the new file is read back before it takes the old one's place, and
+the original is kept in `originals/` in the data folder, so it can be put back. The book keeps its id,
+place, highlights and notes. Nothing is written unless you ask for it there.
 
 Comics are dated and named as a Monterrey server does it: from ComicInfo.xml, a `197406 ` date at
 the start of the name, a year in brackets, or the date of another issue in the same series. An
