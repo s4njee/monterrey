@@ -26,6 +26,9 @@ abstract final class PageFiles {
   /// fixed-layout book the app takes those taps itself (SideTaps).
   static const tapZones = '$_folder/tap-zones.js';
 
+  /// A tap on a drawing (SVG), held for the app to show it full screen (B3.3).
+  static const drawings = '$_folder/drawings.js';
+
   /// The words a pencil is dragged over (B7.5).
   static const pencil = '$_folder/pencil.js';
 
@@ -45,7 +48,8 @@ abstract final class PageFiles {
     required bool fixed,
     required bool printed,
   }) => [
-    if (!fixed) tapZones, // first: it may move the tap the next one sees
+    if (!fixed) drawings, // first: it keeps its taps from the others
+    if (!fixed) tapZones, // next: it may move the tap the next one sees
     androidVerticalTaps,
     if (!fixed) androidPageWidth,
     if (!fixed && printed) printedPage,
@@ -79,6 +83,7 @@ $tools
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', styles);
   else styles();
   if (fixed) return;
+${read(drawings)}
 ${read(tapZones)}
 ${read(printedPage)}
 ${read(screenSpan)}

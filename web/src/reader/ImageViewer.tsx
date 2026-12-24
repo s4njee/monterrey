@@ -98,7 +98,7 @@ export function ImageViewer({ picture, close }: { picture: Picture; close: () =>
       }}>
       {failed ? <p role="alert">This picture could not be opened.</p>
         : <img ref={image} src={picture.src} alt={picture.caption} draggable={false} onError={() => setFailed(true)}
-          style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }} />}
+          style={{ background: picture.paper ?? '#fff', transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }} />}
     </div>
     {picture.caption && <p className={styles.imageCaption}>{picture.caption}</p>}
     <div className={styles.imageControls}>

@@ -142,6 +142,50 @@ const results = await Promise.all([
     assert.match(await t.footer.innerText(), /^Page 1/)
   }),
 
+  check('a drawing in the text opens like any picture', 'Textbook Features', async (page, t) => {
+    await t.text().locator('figure svg').click()
+    const viewer = page.getByRole('dialog', { name: 'Figure 1.2 An SVG diagram.' })
+    await viewer.waitFor()
+    assert.ok(await viewer.getByRole('img').evaluate((image) => image.decode().then(() => image.naturalWidth)) > 1000)
+    await t.shot('drawing')
+    await page.keyboard.press('Escape')
+    await gone(viewer)
+  }),
+
+  check('the text size changes with Ctrl and + or −, and the page stays', 'Sections in One File', async (page, t) => {
+    const said = (text) => page.locator('p[role=status]').getByText(text, { exact: true }).waitFor()
+    const zoom = () => t.text().locator('body').evaluate((body) => Number(getComputedStyle(body).zoom))
+    await page.keyboard.press('Control+0')
+    await settle(page)
+    for (let i = 0; i < 4; i++) { await page.keyboard.press('ArrowRight'); await settle(page) }
+    // The first words on the page are still on it at another size.
+    const words = () => t.text().locator('body').evaluate((body) => {
+      const found = [...body.querySelectorAll('p, h1, h2')].find((p) => {
+        const box = p.getClientRects()[0]
+        return box && box.left >= 0 && box.left < innerWidth && box.top >= 0 && box.top < innerHeight
+      })
+      return found?.textContent.slice(0, 60)
+    })
+    const shown = (text) => t.text().locator('body').evaluate((body, text) => [...body.querySelectorAll('p, h1, h2')]
+      .some((p) => p.textContent.startsWith(text) && [...p.getClientRects()].some((box) => box.right > 0 && box.left < innerWidth)), text)
+    const first = await words(), usual = await zoom()
+    await page.keyboard.press('Control+=')
+    await said('Text size 6 of 11')
+    await settle(page)
+    assert.ok(await zoom() > usual)
+    assert.ok(await shown(first), first)
+    await page.keyboard.press('Control+-')
+    await page.keyboard.press('Control+-')
+    await said('Text size 4 of 11')
+    await settle(page)
+    assert.ok(await zoom() < usual)
+    assert.ok(await shown(first), first)
+    await page.keyboard.press('Control+0')
+    await said('Text size as in your browser')
+    await settle(page)
+    assert.equal(await zoom(), usual)
+  }),
+
   check('printed page numbers in an EPUB', 'Printed Pages', async (page, t) => {
     await page.waitForFunction(() => /Page xi/.test(document.querySelector('footer')?.innerText ?? ''))
     await t.footer.click()

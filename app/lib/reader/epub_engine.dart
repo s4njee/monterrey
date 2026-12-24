@@ -20,6 +20,7 @@ import '../data/server_fonts.dart';
 import 'book_fonts.dart';
 import 'ios_page_script.dart';
 import 'page_files.dart';
+import 'page_taps.dart';
 import 'print_page_list.dart';
 import 'reader_engine.dart';
 import 'fixed_layout.dart';
@@ -41,6 +42,8 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     required this.pagesChanged,
     this.linked,
     this.imageTapped,
+    this.drawingTapped,
+    this.textStepped,
     this.tapZones = usualTaps,
   });
 
@@ -61,6 +64,12 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   /// An image in the book was tapped: its href, and its caption or alt text
   /// (PR-10).
   final void Function(String href, String? caption)? imageTapped;
+
+  /// A drawing (SVG) in the book was tapped (B3.3).
+  final ValueChanged<Drawing>? drawingTapped;
+
+  /// A pinch asked for the next larger text size, or smaller (B3.7).
+  final ValueChanged<bool>? textStepped;
 
   /// An image of the book, by its href, for the full-screen viewer.
   ImageProvider image(String href) => _readium.imageProvider(href);
@@ -610,7 +619,57 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   /// are left to turn.
   Widget _withPencil(Widget reader) {
     final page = _withEdgeTaps(reader);
-    return book.fixed ? page : PencilDrags(told: _pencil, child: page);
+    if (book.fixed) return page; // Readium zooms its pages with a pinch
+    return PinchSteps(
+      started: _pinchStarted,
+      stepped: (larger) => textStepped?.call(larger),
+      ended: _pinchEnded,
+      child: QuickTaps(
+        tapped: _pageTapped,
+        child: PencilDrags(told: _pencil, child: page),
+      ),
+    );
+  }
+
+  /// The page may move under the first finger of a pinch: it goes back to where
+  /// it was once the fingers lift.
+  Locator? _pinchedAt;
+
+  void _pinchStarted() {
+    _settle?.cancel();
+    _pinchedAt = _anchor;
+    _settling = true;
+    _returned = true;
+  }
+
+  void _pinchEnded() {
+    _anchor = _pinchedAt ?? _anchor;
+    _holdPlace();
+  }
+
+  bool _asking = false;
+
+  /// Readium says nothing of a tap on a drawing, so the page is asked.
+  Future<void> _pageTapped(Offset at) async {
+    final told = drawingTapped;
+    if (told == null || _asking || !_ready) return;
+    _asking = true;
+    final shown = controls.value;
+    try {
+      final drawing = await tappedDrawing(
+        () => _pagesChannel.invokeMethod<String>('drawing', {
+          'x': at.dx,
+          'y': at.dy,
+        }),
+      );
+      if (drawing == null || _closed) return;
+      controls.value = shown; // the tap may have reached Readium too
+      told(drawing);
+    } catch (_) {
+      // The page has gone, or has no script: nothing to show.
+    } finally {
+      _asking = false;
+    }
   }
 
   Future<bool> _pencil(PencilStep step, Offset at) async {
