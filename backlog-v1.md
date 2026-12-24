@@ -522,9 +522,9 @@ Today the app has run on emulators, simulators and one iPad Air.
 - [ ] Every place they stop or guess becomes a fix to the docs or the product.
 
 **L8.4 — A checklist before each release (Must, S)** · from B2.2
-- [ ] One page lists what to check on each installer before a tag: install, open each format,
+- [x] One page lists what to check on each installer before a tag: install, open each format,
   sync a place, update from the last release. Results go in a dated table in
-  `docs/release-checks.md`.
+  `docs/release-checks.md`. *24 December 2026:* written; not used on a release yet.
 
 ---
 

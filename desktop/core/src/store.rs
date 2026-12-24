@@ -774,7 +774,6 @@ impl Store {
                 book.publisher = m.publisher.clone();
                 book.description = m.description.clone();
                 book.identifiers = m.identifiers.iter().filter(|id| !id.starts_with("urn:cafe:")).cloned().collect();
-                book.reading_direction = if m.rtl { "rtl" } else { "ltr" }.into();
                 apply_epub_layout(&mut book, m);
                 if let Some(calibre) = &calibre {
                     calibre.apply(&mut book);
@@ -1706,9 +1705,10 @@ fn median(values: &[f64]) -> f64 {
     v[v.len() / 2]
 }
 
-/// What a later version reads of an EPUB: its layout, and who and what it names.
+/// What a later version reads of an EPUB: its layout and direction, and who and what it names.
 fn apply_epub_layout(book: &mut Book, meta: &Meta) {
     book.fixed_layout = meta.fixed_layout;
+    book.reading_direction = if meta.rtl { "rtl" } else { "ltr" }.into();
     book.extract_version = Kind::Epub.version_of(&book.path);
     book.page_count = meta.page_count;
     book.word_count = meta.word_count;

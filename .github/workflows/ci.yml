@@ -98,6 +98,64 @@ jobs:
       - run: npm run build
       - run: npm run size
 
+  # The readers against a real server with the difficult books of tools/sample-library, as
+  # `make browser-test` runs them, and in Safari's engine too (B2.3, B2.6, B2.8).
+  browsers:
+    name: Phone and tablet browsers
+    runs-on: ubuntu-24.04
+    env:
+      GOFLAGS: -tags=readium_nocloud
+      LIBRARY: ${{ github.workspace }}/dist/library
+      SERVER: ${{ github.workspace }}/dist/test-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Server, web app and books
+        run: |
+          (cd server && go build -o "$SERVER" ./cmd/monterrey)
+          (cd web && npm ci && npm run build)
+          python -m pip install pillow
+          mkdir -p "$LIBRARY"
+          python -I tools/sample-library/make_fixtures.py "$LIBRARY"
+      - name: Playwright's browsers
+        working-directory: web
+        run: npx playwright-core install --with-deps chromium webkit
+      - name: Phones and tablets in Chromium
+        run: tools/with-test-server.sh "$SERVER" node web/e2e/touch.mjs browser-pictures
+        env:
+          DEVICES: iPhone 15,iPad Mini,Pixel 7
+          TURN: slide # pages turn at once in WebKit's run
+      - name: iPhone and iPad in WebKit
+        if: ${{ !cancelled() }}
+        run: tools/with-test-server.sh "$SERVER" node web/e2e/touch.mjs browser-pictures
+        env:
+          BROWSER: webkit
+      - name: The place never moves
+        if: ${{ !cancelled() }}
+        run: tools/with-test-server.sh "$SERVER" node web/e2e/place-holds.mjs
+      - name: Pictures of every reading setting
+        if: ${{ !cancelled() }}
+        run: tools/with-test-server.sh "$SERVER" node web/e2e/settings-pictures.mjs browser-pictures/settings
+      - name: Keep the pictures of what went wrong
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-pictures
+          path: browser-pictures/
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Every page, reader and panel against WCAG 2.2 AA, and by keyboard, in Chrome (B15.3).
   accessibility:
     name: Accessibility (web)
@@ -190,6 +248,15 @@ jobs:
       - run: cargo test -p monterrey-core -p monterrey-pictures -p monterrey-desktop
         env:
           MONTERREY_REQUIRE_SAMPLE_LIBRARY: '1'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache-dependency-path: server/go.sum
+      - name: The server and the desktop agree on every sample EPUB (B2.9)
+        run: |
+          (cd ../server && go build -tags=readium_nocloud -o "$RUNNER_TEMP/test-server" ./cmd/monterrey)
+          LIBRARY="$PWD/../tools/sample-library/books" ../tools/with-test-server.sh "$RUNNER_TEMP/test-server" \
+            cargo test -p monterrey-core --test manifest_parity
       - name: Build desktop release bundles and enforce size budgets
         run: |
           cargo install --locked --version 2.12.4 tauri-cli

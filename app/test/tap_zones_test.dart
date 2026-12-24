@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:monterrey/reader/tap_zones.dart';
@@ -17,6 +20,23 @@ Widget _sized(Widget child, {double width = 760, bool still = false}) =>
 
 void main() {
   group('tapZone', () {
+    test('as in the web reader (design/tap-zones.json)', () {
+      final shared = jsonDecode(
+        File('../design/tap-zones.json').readAsStringSync(),
+      );
+      for (final c in shared['cases'] as List) {
+        expect(
+          tapZone(
+            (c['x'] as num).toDouble(),
+            (c['width'] as num).toDouble(),
+            rtl: c['rtl'] as bool,
+          ).name,
+          c['zone'],
+          reason: '$c',
+        );
+      }
+    });
+
     test('the outer 30% turns, the middle shows the controls', () {
       expect(tapEdge(1000), 300);
       expect(tapZone(0, 1000, rtl: false), TapZone.back);

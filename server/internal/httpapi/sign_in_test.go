@@ -41,6 +41,11 @@ func totpNow(t *testing.T, secret string, after time.Duration) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The server takes the code before the current one until the next step begins, and a slow
+	// runner needs a moment to send it: near the end of a step, wait for the next.
+	if left := 30*time.Second - time.Duration(time.Now().UnixNano())%(30*time.Second); after < 0 && left < 5*time.Second {
+		time.Sleep(left)
+	}
 	// RFC 6238 as an authenticator app works it out.
 	mac := hmac.New(sha1.New, key)
 	_ = binary.Write(mac, binary.BigEndian, time.Now().Add(after).Unix()/30)

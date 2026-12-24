@@ -41,7 +41,7 @@ class StatsPage extends StatefulWidget {
 }
 
 class _StatsPageState extends State<StatsPage> {
-  final int _thisYear = DateTime.now().year;
+  late final int _thisYear = session.clock().year;
   late int _year = _thisYear;
   ReadingStats? _stats;
   int _goal = 0;

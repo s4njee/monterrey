@@ -30,6 +30,8 @@ import { fontFamily, fontFor, fontScale, fontStack, pagePalette, recordReading, 
 import { publicationNamesFont } from './bookFonts'
 import { marginChars, marginGutters } from './readingDefaults'
 import { useMedia } from './useMedia'
+import { turnVertical } from './verticalText'
+import { tapPlace, tapZone } from './tapZones'
 import { epubColumns, SPREAD_QUERY, TEXT_SPREAD_QUERY } from './spreads'
 import { lookupTerm } from './lookup'
 import { useWordLookup } from './useWordLookup'
@@ -60,6 +62,9 @@ import { useMarks } from './useMarks'
 import { placeBook } from './readingPlace'
 import type { BookReaderView } from './types'
 import styles from './reader.module.css'
+
+/** What heard a tap: the book's page, its frame, or a button at the page's side. */
+type TapSource = 'page' | 'frame' | 'side'
 
 type Entry = { id: string; path: string; title?: string; error?: string }
 type PublicationPosition = { positions: unknown[] }
@@ -241,7 +246,6 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const onWordDouble = useEffectEvent((event: MouseEvent, root: Element) => wordLookup.double(event, root))
   const onHighlight = useEffectEvent((item: NoteRecord) => openNote(item))
   const dismissWordMenu = wordLookup.dismiss
-  const onTapTurn = useEffectEvent((step: number) => turn(step))
   const arrived = useEffectEvent((l: Locator) => { if (!jumping.current) back.arrived({ locator: l }) })
   /** A link in the text: a note opens over the page, anything else in the book is a jump. */
   const onLink = useEffectEvent(async (href: string, doc: Document, signal: AbortSignal) => {
@@ -364,6 +368,27 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     settings.lineHeight, settings.justify, settings.hyphens, settings.paragraphSpacing, settings.letterSpacing, settings.wordSpacing, fontSize, bookId ? columns : null, measured, typography, localFont?.family, gutter,
   ])
   const columnsNow = useEffectEvent(() => columns)
+  const toggleControls = useRef<(() => void) | null>(null)
+  // Safari gives a tap beside a button to that button as well. Between the book's frame and the
+  // buttons at the page's sides, that would turn two pages for one tap.
+  const lastTap = useRef<{ from: TapSource; at: number }>(undefined)
+  function newTap(from: TapSource) {
+    const last = lastTap.current, at = performance.now()
+    if (last && last.from !== from && at - last.at < 400) return false
+    lastTap.current = { from, at }
+    return true
+  }
+  /** A finger's tap `x` pixels across a page `width` wide, on the book or beside it (B2.8). */
+  function tapAt(x: number, width: number, from: TapSource = 'page') {
+    if (!newTap(from)) return
+    // Taps don't turn text that scrolls, or a fixed page that's larger than the screen.
+    const turns = fixed ? !fixedScrolls : settings.layout !== 'scroll'
+    const zone = turns ? tapZone(x, width, rtl) : 'controls'
+    if (zone === 'controls') toggleControls.current?.()
+    else turn(zone === 'forward' ? 1 : -1)
+  }
+  const tapped = useEffectEvent(tapAt)
+  const touched = useRef<{ x: number; y: number }>(undefined)
   const initialPreferences = useEffectEvent(() => {
     appliedPreferences.current = preferencesKey
     return preferencesFor(palette, settings, bookId ? columns : undefined, fontSize, fixed, typography, localFont?.family, gutter)
@@ -576,7 +601,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
             markZoom(view.document)
             // A pinch changes the text size instead of the browser's zoom (B3.7).
             view.document.documentElement.style.touchAction = 'pan-x pan-y'
-          }
+          } else view.document.documentElement.style.touchAction = 'manipulation' // no zoom on two quick taps
           const file = fileIn(view.document)
           if (!fixed && file) placeMarkers(view.document, (pageList.current?.idsIn(file) ?? [])
             .map((id) => elementNamed(view.document, id)).filter((element) => element !== undefined))
@@ -615,13 +640,10 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         },
         viewportChanged: noop, timelineItemChanged: noop,
         tap: (e) => {
-          const width = apiPath ? host.clientWidth : window.innerWidth
-          const region = width * (apiPath ? 0.12 : 1 / 3)
-          if (e.x < region || e.x > width - region) {
-            onTapTurn((e.x > width - region) !== rtl ? 1 : -1)
-            return true
-          }
-          return false
+          const page = host.closest('[data-reader-surface]') ?? host
+          const x = tapPlace(e, page)
+          if (x !== undefined) tapped(x, page.clientWidth)
+          return true // or Readium would turn the page by its own zones
         },
         click: () => false, zoom: noop, miscPointer: noop, scroll: noop,
         customEvent: noop, handleLocator: () => Boolean(isolated),
@@ -804,6 +826,8 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     clearSelection()
     userNavigation()
     const flip = () => {
+      const shown = fixed ? undefined : shownDocument()?.defaultView
+      if (shown && turnVertical(shown, step > 0)) return
       if (step > 0) nav.current?.goForward(false, noop)
       else nav.current?.goBackward(false, noop)
     }
@@ -1024,7 +1048,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     const marksHere = marks.marks?.filter((mark) => markShown(shown.page, mark.locator)) ?? []
     /** A place in words: its printed page when it's the one being shown. */
     const placeName = (at: ReadingLocator) => markPlace(at, chapters, [])
-    return <ReaderShell title={reader.book.title || title} back={reader.back} page={page} total={total}
+    return <ReaderShell toggleControls={toggleControls} sideClicked={() => newTap('side')} title={reader.book.title || title} back={reader.back} page={page} total={total}
       rememberKey={reader.book.id} aloud={aloud}
       ready={ready} rtl={rtl} textSize={fixed ? undefined : stepSize} wheelTurns={fixed ? !fixedScrolls : settings.layout !== 'scroll'} turn={turn}
       ruler={rulerLines ? moveRuler : undefined}
@@ -1208,7 +1232,25 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         : annotationError && !draft ? <p role="alert">{annotationError}</p> : undefined}
     >
       <div ref={container} className={styles.epub} data-columns={columns} data-layout={fixed ? 'fixed' : undefined}
-        role="region" aria-label="Book text" tabIndex={fixedScrolls ? 0 : undefined} data-reader-pan={fixedScrolls ? '' : undefined} />
+        role="region" aria-label="Book text" tabIndex={fixedScrolls ? 0 : undefined} data-reader-pan={fixedScrolls ? '' : undefined}
+        // Beside the book's own frames, such as the space around a fixed page.
+        onPointerDown={(event) => {
+          touched.current = event.pointerType === 'touch' ? { x: event.clientX, y: event.clientY } : undefined
+        }}
+        // A chapter that has only just come up: Safari gives the first touch on it to the frame
+        // instead of the page inside, which would otherwise never know of it.
+        onPointerUp={(event) => {
+          const from = touched.current
+          if (!ready || !from || !(event.target instanceof HTMLIFrameElement) ||
+            Math.hypot(event.clientX - from.x, event.clientY - from.y) > 10) return
+          const page = event.currentTarget.getBoundingClientRect()
+          tapAt(event.clientX - page.left, page.width, 'frame')
+        }}
+        onClick={(event) => {
+          if (!ready || !touched.current) return
+          const page = event.currentTarget.getBoundingClientRect()
+          tapAt(event.clientX - page.left, page.width)
+        }} />
       {error && <div className={styles.readerError} role="alert">
         <p>{error}</p>
         <button type="button" className={styles.control} onClick={() => {

@@ -69,15 +69,19 @@ class _WidgetGalleryState extends State<WidgetGallery> {
               ],
             ),
             const SizedBox(height: PaperSpace.s22),
-            PaperTabs(
-              labels: const [
-                'Reading',
-                'Want to read',
-                'Finished',
-                'Collections',
-              ],
-              selected: _tab,
-              onSelected: (i) => setState(() => _tab = i),
+            // They scroll in the library too, where a phone is too narrow for them.
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: PaperTabs(
+                labels: const [
+                  'Reading',
+                  'Want to read',
+                  'Finished',
+                  'Collections',
+                ],
+                selected: _tab,
+                onSelected: (i) => setState(() => _tab = i),
+              ),
             ),
             const SizedBox(height: PaperSpace.s28),
             const ContinueReadingCard(

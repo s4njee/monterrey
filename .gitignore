@@ -46,3 +46,7 @@ __pycache__/
 
 # The publish script's private replacements (tools/release/publish.sh).
 tools/release/publish.private
+
+# Test servers and pictures of browser checks
+/dist/
+/browser-pictures/

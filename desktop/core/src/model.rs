@@ -95,7 +95,8 @@ impl Kind {
     pub(crate) fn extract_version(self) -> u64 {
         match self {
             // 3: the people and subjects it names (B10.5).
-            Self::Epub => 3,
+            // 4: which way its pages go, from its language when it doesn't say (B2.9).
+            Self::Epub => 4,
             Self::Pdf => 1,
             // 2: comic names read as the server reads them (comic_names.rs).
             // 3: its place in a series, credits and subjects (B10.1, B10.5).

@@ -14,8 +14,12 @@ import 'package:monterrey/pages/reader_page.dart';
 import 'package:monterrey/theme/paper_theme.dart';
 import 'package:monterrey/ui/mark_corner.dart';
 
+import 'test_fonts.dart';
+
 /// The reader itself, with a comic kept on this device.
 void main() {
+  setUpAll(loadAppFonts);
+
   late Directory root;
   late LocalLibrary local;
   late DeviceLibrary device;
@@ -97,6 +101,63 @@ void main() {
     await tester.tap(find.byTooltip('Remove bookmark'));
     await settle(tester);
     expect(find.byType(MarkCorner), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3)); // the comic's file closes
+    await settle(tester);
+  });
+
+  // The web reader's own test of this, with an EPUB and a PDF too, is
+  // web/e2e/place-holds.mjs. Readium's views don't run in these tests.
+  testWidgets('a comic stays on its page through 20 turns of the device and '
+      'openings of the settings (B2.3)', (tester) async {
+    const upright = Size(820, 1180), sideways = Size(1180, 820);
+    tester.view.physicalSize = upright;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (_) async => null,
+    );
+    final book = await tester.runAsync(() async {
+      await device.initialize();
+      return device.add(
+        '../desktop/core/tests/fixtures/low-limit.cbz',
+        'Nine pages.cbz',
+      );
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildPaperTheme(PaperTheme.day),
+        home: ReaderPage(session: device, book: book!),
+      ),
+    );
+    await settle(tester);
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await settle(tester);
+    }
+    String shown() => tester
+        .widget<Text>(find.textContaining(RegExp(r'^Page(s)? \d')).first)
+        .data!;
+    final before = shown();
+    expect(before, 'Page 5 of 9');
+
+    for (var round = 1; round <= 20; round++) {
+      tester.view.physicalSize = sideways;
+      await settle(tester);
+      expect(shown(), contains('5'), reason: 'round $round, sideways');
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await settle(tester);
+      expect(find.text('Reading settings'), findsOneWidget);
+      expect(shown(), contains('5'), reason: 'round $round, settings open');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(shown(), contains('5'), reason: 'round $round, settings closed');
+      tester.view.physicalSize = upright;
+      await settle(tester);
+      expect(shown(), before, reason: 'round $round, upright');
+    }
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3)); // the comic's file closes

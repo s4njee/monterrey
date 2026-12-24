@@ -11,6 +11,15 @@
 html {
   font-optical-sizing: auto;
   -webkit-text-size-adjust: 100%;
+  /* Two quick taps on a button don't zoom the page; a pinch still does. */
+  touch-action: manipulation;
+}
+
+/* iPhones and iPads zoom the page in when a field with smaller text takes the focus. */
+@media (pointer: coarse) {
+  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), select, textarea) {
+    font-size: 16px !important;
+  }
 }
 
 body {
