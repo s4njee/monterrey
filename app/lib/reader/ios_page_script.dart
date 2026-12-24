@@ -40,6 +40,7 @@ class IosPageScript {
           PageFiles.printedPage,
           PageFiles.screenSpan,
           PageFiles.tapZones,
+          PageFiles.pencil,
         ])
           asset: await assets.loadString(asset, cache: false),
       };

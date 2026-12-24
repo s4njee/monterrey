@@ -159,7 +159,8 @@ func (s *Store) updateSyncBook(ctx context.Context, userID int64, bookID string,
 
 // PutSyncItem replaces an annotation or membership only for a newer client clock.
 // Removing an item writes a tombstone, so a delayed offline edit cannot recreate it.
-func (s *Store) PutSyncItem(ctx context.Context, userID int64, item SyncItem) (SyncItem, error) {
+// Of the current value, the fields in keep stay: the client that sent this one doesn't know them.
+func (s *Store) PutSyncItem(ctx context.Context, userID int64, item SyncItem, keep ...string) (SyncItem, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return item, err
@@ -174,6 +175,20 @@ func (s *Store) PutSyncItem(ctx context.Context, userID int64, item SyncItem) (S
 	}
 	if err == nil && current.UpdatedAt >= item.UpdatedAt {
 		return current, tx.Commit()
+	}
+	if err == nil && len(keep) > 0 {
+		var was, now map[string]json.RawMessage
+		if err := errors.Join(json.Unmarshal(current.Value, &was), json.Unmarshal(item.Value, &now)); err != nil {
+			return item, err
+		}
+		for _, field := range keep {
+			if value, ok := was[field]; ok {
+				now[field] = value
+			}
+		}
+		if item.Value, err = json.Marshal(now); err != nil {
+			return item, err
+		}
 	}
 	result, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO sync_items
 		(user_id, book_id, kind, item_id, updated_at, payload) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -212,6 +227,16 @@ func (s *Store) SyncChanges(ctx context.Context, userID, since int64, limit int,
 func (s *Store) BookItems(ctx context.Context, userID int64, bookID, kind string) ([]SyncItem, error) {
 	return s.syncItems(ctx, `SELECT seq, book_id, kind, item_id, updated_at, payload FROM sync_items
 		WHERE user_id = ? AND book_id = ? AND kind = ? ORDER BY seq`, userID, bookID, kind)
+}
+
+// Notes lists a user's highlights and page notes in every book they can open (B7.1),
+// by book title.
+func (s *Store) Notes(ctx context.Context, userID int64) ([]SyncItem, error) {
+	return s.syncItems(ctx, `SELECT i.seq, i.book_id, i.kind, i.item_id, i.updated_at, i.payload
+		FROM sync_items i JOIN books b ON b.id = i.book_id
+		WHERE i.user_id = ? AND (i.kind = 'highlight' OR i.kind = 'mark' AND json_extract(i.payload, '$.kind') = 'pageNote')
+		AND json_extract(i.payload, '$.deleted') IS NOT 1 AND b.missing_since IS NULL AND `+listed(ctx, userID)+`
+		ORDER BY b.sort_title, b.id, i.seq`, userID)
 }
 
 // Word is a kept word (B4.7) with the title of the book it was found in.

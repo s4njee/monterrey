@@ -27,6 +27,8 @@ export function ReaderDialog({ title, children, close, preview, wide, dismissabl
     onKeyDownCapture={(event) => {
       // WebKit's search field may consume Escape before the native dialog
       // receives cancel. Escape should dismiss any of our reader panels.
+      // A dialog opened from this one closes first, on its own.
+      if ((event.target as Element).closest('dialog') !== event.currentTarget) return
       if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
         event.preventDefault()
         event.stopPropagation()

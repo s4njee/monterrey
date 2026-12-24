@@ -46,8 +46,8 @@ account on someone else's server.
 | Fonts an admin uploads for everyone | ◐ Android 11 and later; iOS not checked | ✅ | — | B3.9 |
 | Letter, word and paragraph spacing, presets, own fonts | — | — | ✅ | B3.2, B3.9 |
 | Two-page spreads | ✅ | ✅ | ✅ | B3.10 |
-| Highlights and notes in EPUBs | ✅ | ✅ | ◐ new ones stay on this device | B7.6 |
-| Highlights in PDFs | ◐ Android 15, or 12 and later with updates; iPad touch not checked | ✅ | ◐ local books on this device only | B6.6, B7.6 |
+| Highlights and notes in EPUBs | ✅ | ✅ | ✅ | |
+| Highlights in PDFs | ◐ Android 15, or 12 and later with updates; iPad touch not checked | ✅ | ✅ | B6.6 |
 | PDF page fit, dark pages, cropped margins | ✅ | ✅ | ◐ not checked | B6.2 |
 | PDF as flowing text | ✅ | ✅ | ◐ not checked | |
 | Text from scanned PDFs | ✅ | ✅ an admin starts it | — | |
@@ -56,7 +56,7 @@ account on someone else's server.
 | Printed page numbers | ✅ | ✅ | ✅ | |
 | Installed dictionaries, translate, words you looked up | ✅ iOS menu not checked | ✅ | ◐ words stay on this computer | B4.6 |
 | Search in EPUBs and PDFs | ✅ | ✅ | ✅ | |
-| Notes from every book on one page | ✅ | — | — | B7.1 |
+| Notes from every book on one page | ✅ | ✅ | ✅ | |
 | Comic fit choices, thumbnail grid | ✅ | ✅ | ✅ | |
 | Webtoons, backgrounds, picture adjustments, magnifier | ✅ | ✅ | ✅ | |
 | Panel by panel | ✅ | ✅ | ✅ | — |
@@ -490,7 +490,7 @@ Only the server and app synced them. The web showed none, and the desktop kept i
   *23 December 2026:* tried with an EPUB, a PDF and a comic in Chromium and in the desktop's
   window, also after a restart; a fixed-layout EPUB in Chromium only. A new `GET
   /api/books/{id}/marks` lists a book's marks. The app can name bookmarks too (tests only). Notes on
-  selected text in the desktop still stay on that computer (B7.6).
+  selected text in the desktop sync since B7.6.
 - [x] A marked page shows a corner sign on every client.
   *23 December 2026:* a ribbon for a bookmark and a slip for a page note, wherever on the screen
   the mark is. In the app a comic was tried in a widget test; the EPUB page reports how much of it is
@@ -773,44 +773,87 @@ The desktop has a Page text panel.
 
 **B7.1 — Notes from every book, everywhere (P1, S)** · was F6.4, F5.5, SRV-17, SA-4
 The app has this page and exports every book's notes as Markdown in a zip.
-- [ ] The same page on the web and desktop: search, filters by book and colour, and Export all.
-- [ ] The app's page also filters by colour.
+- [x] The same page on the web and desktop: search, filters by book and colour, and Export all.
+  *23 December 2026:* **Notes** in the header, from the new `GET /api/notes`. The filters and the
+  Markdown files are the app's, with the cases in `design/notes.json`. Tried in Chromium
+  (`web/e2e/notes.mjs`) and in the desktop's window on Linux, where the save dialog itself wasn't.
+- [x] The app's page also filters by colour.
+  *23 December 2026:* page notes have no colour, so a colour leaves them out. Tried in a widget test,
+  not on a device.
 
 **B7.2 — Longer notes (P2, S)** · was SRV-17
-- [ ] Notes keep line breaks, bold, italics, lists and links, shown the same on every client.
+- [x] Notes keep line breaks, bold, italics, lists and links, shown the same on every client.
+  *23 December 2026:* they are written as Markdown, with buttons beside the note, so exports have them
+  too. The web, the desktop and the app follow `design/note-text.json`. Tried in Chromium, and in the
+  app's widget tests.
 
 **B7.3 — Highlights your way (P2, M)** · New
-- [ ] Name the colours ("Definition", "Disagree") and add an underline style.
-- [ ] Tag notes, and filter by tag across books.
+- [x] Name the colours ("Definition", "Disagree") and add an underline style.
+  *23 December 2026:* **Name colours** is on the Notes page. The names are kept in the account and are
+  in the exports too. An underline is drawn in EPUBs and PDFs on every client.
+- [x] Tag notes, and filter by tag across books.
+  *23 December 2026:* highlights and page notes take tags, and a client from before them leaves them
+  as they are. The rules are in `design/notes.json`. Tried in Chromium and on the desktop, and in the
+  app's widget tests; the app's drawn underlines weren't tried on a device.
 
 **B7.4 — Notes in and out (P2, M)** · was F5.5, SA-5
-- [ ] Export to a Readwise CSV, or into an Obsidian folder kept up to date.
-- [ ] Import highlights from Kindle's `My Clippings.txt` and from KOReader, matched to your books,
+- [x] Export to a Readwise CSV, or into an Obsidian folder kept up to date.
+  *23 December 2026:* both. **Export for Readwise** is on the Notes page of every client. The desktop
+  keeps a Markdown file for each book in a folder you pick while it is open; what you write around the
+  notes in a file stays (`desktop/QUOTES.md`). The folder was tried in the desktop's window on Linux,
+  without its folder dialog. The CSV has the columns Readwise takes, but wasn't sent to Readwise.
+- [x] Import highlights from Kindle's `My Clippings.txt` and from KOReader, matched to your books,
   with a preview before anything is saved.
+  *23 December 2026:* **Import…** on the Notes page of the web and desktop, for EPUBs and PDFs. It
+  takes KOReader's JSON export and its `metadata.*.lua` files. Quotes that aren't in your copy are
+  listed and left out, and a file brought in twice adds nothing twice. Tried in Chromium with files
+  made for it (`web/e2e/notes-import.mjs`), not with ones from a real Kindle. In a PDF, an imported
+  quote opens its page but isn't drawn on it.
 
 **B7.5 — Highlight with a pencil (P1, L)** · was TAB-17
-- [ ] Spike first: does the plugin tell a pencil from a finger?
+- [x] Spike first: does the plugin tell a pencil from a finger?
+  *23 December 2026:* flutter_readium 0.10.1 doesn't, but it needn't: Flutter sees each touch before
+  the plugin's view, with its kind, and can keep it from the page.
 - [ ] Dragging a pencil across text highlights it at once. Tapping a highlight opens its note.
+
+  *23 December 2026:* written for EPUBs and PDFs on iOS and Android, with **Undo** after each one. A
+  finger's touches, and a pencil's tap or long press, go to the page as before
+  (`app/lib/reader/pencil.dart`, `app/assets/reader/pencil.js`). Fixed-layout books and comics still
+  turn their pages. The touches have widget tests and the page's script ran in Chromium
+  (`web/e2e/app-pencil.mjs`). It wasn't tried with a real pencil, so this stays open until it has been
+  tried on an iPad.
 
 **B7.6 — Desktop quotes and notes sync (P1, M)** · New
 Desktop quotes, and notes on PDF and comic pages, stay on one computer. Only EPUB notes made
 elsewhere sync.
-- [ ] Quotes and notes on books that also exist on the server sync like the app's highlights. Those
+- [x] Quotes and notes on books that also exist on the server sync like the app's highlights. Those
   on local-only books stay local, and each list says which is which.
+  *23 December 2026:* they are highlights now, and an older profile's or backup's become highlights
+  when it opens (`desktop/QUOTES.md`). A profile made by the version before was upgraded, signed in to
+  a temporary server and synced, with EPUB and PDF quotes. On Linux, highlights in an EPUB were drawn
+  over the words below them; they are drawn behind their own words now. Windows and macOS weren't tried.
 
 **B7.7 — Look back over your highlights (P2, S)** · New
-- [ ] A daily handful of past highlights, off by default, opens each one in its book.
-- [ ] Share a quote as text or as a picture with the title and author.
+- [x] A daily handful of past highlights, off by default, opens each one in its book.
+  *23 December 2026:* turned on from the Notes page, on each device. The library's home page then shows five
+  highlights from before today, the same five on the web, the desktop and the app (cases in `design/notes.json`).
+- [x] Share a quote as text or as a picture with the title and author.
+  *23 December 2026:* from the Notes page and from a book's own notes. The desktop saves the picture and copies
+  the text; its save window and the app's share sheet still need a try on real devices.
 
 **B7.8 — Handwriting (P2, S)** · was TAB-18
 - [ ] Writing with a pencil or stylus works in every text field.
 
 **B7.9 — Notes on comic pages (P2, S)** · was desktop ANN-1
 The desktop has these.
-- [ ] A comic page takes a note in the app and on the web too, listed and exported with the others.
+- [x] A comic page takes a note in the app and on the web too, listed and exported with the others.
+  *23 December 2026:* **Notes** in every reader lists the book's page notes beside its highlights and
+  exports both, and so does the Notes page.
 
 **B7.10 — The notes screens, designed (P2, S)** · was S5.3.1, S5.7.1
-- [ ] Add frames for the notes list and the phone layouts to the design, and match them.
+- [x] Add frames for the notes list and the phone layouts to the design, and match them.
+  *23 December 2026:* options 3a and 3b in `design/paper-handoff`. The web and the app show a bar in each
+  highlight's colour, chapters as headings, and the paper's own fields; on a phone the app's title no longer breaks.
 
 ---
 

@@ -225,6 +225,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    unawaited(session.refreshColorNames());
     _reading = this;
     WidgetsBinding.instance.addObserver(this);
     _controls.addListener(_updateSystemBars);
@@ -834,12 +835,16 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       await _translate(selected);
       return;
     }
-    if (action != 'quote' && action != 'note') return;
+    if (!const {'quote', 'note', 'pencil'}.contains(action)) return;
     final anchor = passageLocator(locator, selected);
     final existing = session.highlights(_book.id).where((item) {
       final saved = item.value['locator'];
       return saved is Json && samePassage(saved, anchor);
     }).firstOrNull;
+    if (action == 'pencil') {
+      if (existing == null) await _pencilled(anchor);
+      return;
+    }
     if (action == 'quote' && existing != null) {
       ScaffoldMessenger.of(_ctx)
           .showSnackBar(const SnackBar(content: Text('Quote already saved.')));
@@ -851,6 +856,48 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       noteOnly: action == 'note',
       record: existing,
     );
+  }
+
+  /// Saves what a pencil was dragged over at once (B7.5), and offers to undo
+  /// it: the drag may have been meant for the page.
+  Future<void> _pencilled(Json locator) async {
+    final id = newReadingMarkId();
+    Future<void> save(Json data, {int after = 0}) => session.saveHighlight(
+      _book,
+      id,
+      data,
+      after: after,
+      accountKey: _account,
+    );
+    try {
+      await save({'locator': locator, 'color': 'paper', 'note': ''});
+      if (!mounted || _closing) return;
+      ScaffoldMessenger.of(_ctx)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Highlighted.'),
+            persist: false,
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () => unawaited(
+                save(
+                  {'deleted': true},
+                  after: DateTime.now().millisecondsSinceEpoch,
+                ).catchError((Object _) {
+                  if (mounted && !_closing) {
+                    setState(() => _notice = 'Could not undo this highlight.');
+                  }
+                }),
+              ),
+            ),
+          ),
+        );
+    } catch (_) {
+      if (mounted && !_closing) {
+        setState(() => _notice = 'Could not save this highlight.');
+      }
+    }
   }
 
   Future<void> _highlightTapped(String id) async {
@@ -882,6 +929,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               locator: locator,
               record: record,
               noteOnly: noteOnly,
+              colorNames: session.colorNames,
             )
           : {'locator': locator, 'color': 'paper', 'note': ''};
       if (data != null && mounted && !_closing) {

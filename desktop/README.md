@@ -336,12 +336,14 @@ them to a CSV file for Anki. Words stay on this computer and are included in lib
 
 Use **Sidebar** to switch between **Pages**, **Quotes**, **Notes**, and **Bookmarks**. Select text
 and right-click **Quote** to save a highlight. Clicking a saved quote returns to
-its passage. Quotes stay on this device and are included in library backups.
+its passage. Quotes and notes sync for books that are also on your server. For other books they
+stay on this computer. Each list says which. They are included in library backups.
 [Desktop quote design and storage](QUOTES.md)
 
 To write a note, right-click a selection and choose **Add note**, or choose
 **Note on this page** in the Notes tab. You can edit, remove, or export saved
-notes there. Existing synced EPUB notes remain under **View existing notes**.
+notes there. **Notes** in the library's header lists every book's highlights and notes, with search,
+filters by book and colour, and **Export all**.
 
 Open CBZ, CBR, CB7, or CBT from **File → Open**, or use **File → Open Image Folder** for a
 folder of page images. The reader’s **Previous comic** and **Next comic** buttons move through

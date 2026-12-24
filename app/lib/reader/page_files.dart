@@ -26,6 +26,9 @@ abstract final class PageFiles {
   /// fixed-layout book the app takes those taps itself (SideTaps).
   static const tapZones = '$_folder/tap-zones.js';
 
+  /// The words a pencil is dragged over (B7.5).
+  static const pencil = '$_folder/pencil.js';
+
   /// Android only. Edge taps scroll vertical text, which Readium there always
   /// scrolls (B3.4); the script does nothing in other books.
   static const androidVerticalTaps = '$_folder/vertical-taps.js';
@@ -47,6 +50,7 @@ abstract final class PageFiles {
     if (!fixed) androidPageWidth,
     if (!fixed && printed) printedPage,
     if (!fixed) screenSpan,
+    if (!fixed) pencil,
   ];
 
   /// The plugin's own script, [tools], followed by the app's files, given
@@ -78,6 +82,7 @@ $tools
 ${read(tapZones)}
 ${read(printedPage)}
 ${read(screenSpan)}
+${read(pencil)}
 })();
 ''';
   }

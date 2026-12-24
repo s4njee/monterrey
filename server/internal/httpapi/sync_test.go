@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -92,6 +93,31 @@ func TestSyncAcrossSessions(t *testing.T) {
 	if value.Note != "Browser note" || value.Color != "sage" || string(value.Locator) != string(anchor) {
 		t.Fatalf("highlight = %+v", value)
 	}
+
+	// A style and tags (B7.3), which a client from before them doesn't take away.
+	styled := func(want string, at int64, fields map[string]any) {
+		t.Helper()
+		var item store.SyncItem
+		fields["locator"], fields["updatedAt"] = anchor, at
+		mobile.json("PUT", annotation, fields, 200, &item)
+		var got struct {
+			Style string
+			Tags  []string
+		}
+		if err := json.Unmarshal(item.Value, &got); err != nil {
+			t.Fatal(err)
+		}
+		if s := got.Style + " " + strings.Join(got.Tags, ","); s != want {
+			t.Fatalf("style and tags = %q, want %q", s, want)
+		}
+	}
+	styled("underline Éire,to read", base+51, map[string]any{"style": "underline", "tags": []string{"Éire", "to read"}})
+	styled("underline Éire,to read", base+52, map[string]any{"note": "from an older app"})
+	styled(" ", base+53, map[string]any{"style": "highlight", "tags": []string{}})
+	for _, tags := range [][]string{{""}, {" a"}, {"a,b"}, {"a", "A"}, {strings.Repeat("é", 41)}} {
+		web.json("PUT", annotation, map[string]any{"locator": anchor, "tags": tags, "updatedAt": base + 54}, 400, nil)
+	}
+	web.json("PUT", annotation, map[string]any{"locator": anchor, "style": "bold", "updatedAt": base + 54}, 400, nil)
 
 	web.json("PUT", annotation, map[string]any{"deleted": true, "updatedAt": base + 60}, 200, nil)
 	var deletion store.SyncItem
@@ -283,4 +309,63 @@ func TestMarksOfABook(t *testing.T) {
 		t.Fatalf("another reader sees %s", got)
 	}
 	web.json("GET", "/api/books/none/marks", nil, 404, nil)
+}
+
+// Every book's highlights and page notes on one page (B7.1).
+func TestNotesFromEveryBook(t *testing.T) {
+	app := newApp(t, false, nil)
+	web := app.setupAdmin()
+	root := app.sc.Roots()[0].Path
+	for _, name := range []string{"The Second", "First", "Unmarked"} {
+		catalogComic(t, filepath.Join(root, name+".cbz"), "", "", "")
+	}
+	app.rescan(t)
+	books := booksByTitle(web)
+	place := json.RawMessage(`{"href":"2.png","type":"image/png","locations":{"position":1}}`)
+	at := nowMs() - 1000
+	put := func(book, id, kind string) {
+		web.json("PUT", "/api/books/"+books[book]+"/marks/"+id,
+			map[string]any{"kind": kind, "locator": place, "note": id, "createdAt": at, "updatedAt": at}, 200, nil)
+	}
+	put("The Second", "s1", "pageNote")
+	put("The Second", "s2", "pageNote")
+	put("The Second", "saved", "bookmark")
+	put("First", "f1", "pageNote")
+	put("First", "gone", "pageNote")
+	web.json("PUT", "/api/books/"+books["First"]+"/marks/gone", map[string]any{"kind": "pageNote", "deleted": true, "updatedAt": at + 1}, 200, nil)
+	// A highlight, as an EPUB or PDF would have.
+	if _, err := app.st.PutSyncItem(context.Background(), 1, store.SyncItem{BookID: books["First"], Kind: "highlight", ID: "h1", UpdatedAt: at,
+		Value: json.RawMessage(`{"deleted":false,"color":"sage","note":""}`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	list := func(c *client) string {
+		var got struct{ Books []bookNotes }
+		c.json("GET", "/api/notes", nil, 200, &got)
+		out := ""
+		for _, b := range got.Books {
+			out += b.Title + ":"
+			for _, item := range append(b.Highlights, b.Marks...) {
+				out += " " + item.ID
+			}
+			out += ";"
+		}
+		return out
+	}
+	if got := list(web); got != "First: h1 f1;The Second: s1 s2;" {
+		t.Fatalf("notes = %s", got)
+	}
+	web.json("POST", "/api/admin/users", map[string]any{"username": "bob", "password": pw}, 201, nil)
+	if got := list(app.device("bob", pw)); got != "" {
+		t.Fatalf("someone else's notes = %s", got)
+	}
+	// A book past the reader's age limit now, though it was marked before.
+	for _, set := range []string{"UPDATE books SET min_age = 18 WHERE title = 'First'", "UPDATE users SET max_age = 12, hide_unrated = 0 WHERE id = 1"} {
+		if _, err := app.st.DB.Exec(set); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := list(web); got != "The Second: s1 s2;" {
+		t.Fatalf("notes within the age limit = %s", got)
+	}
 }

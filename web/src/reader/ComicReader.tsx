@@ -32,10 +32,14 @@ import { presentationCapabilities } from './typography'
 import type { PdfHit } from './pdfText'
 import { useWordLookup } from './useWordLookup'
 import { useQuotes } from './useQuotes'
+import { notePage } from './bookNotesData'
 import { useBookNotes } from './useBookNotes'
-import { PdfMarks, PdfQuotes, pdfQuoteAt } from './pdfQuotes'
+import { PdfMarks } from './pdfQuotes'
+import { NotesPanel } from './NotesPanel'
+import { highlightPage, pdfHighlightAt } from './pdfHighlights'
+import { useHighlights } from './useHighlights'
+import { placeOf, syncsWith } from './quotes'
 import { usePdfHighlights } from './usePdfHighlights'
-import type { Quote } from './quotes'
 import { pagePalette, warmthTint } from './readingSettings'
 import { darkPdfColours } from './pdfColours'
 import { pageCrop, savedCrop, saveCrop } from './pdfCrop'
@@ -131,21 +135,12 @@ export default function ComicReader(props: BookReaderView) {
   const { book, progress, offer, resolve, start, initial } = props
   const pdf = book.format === 'pdf'
   const wordLookup = useWordLookup(undefined, book.id)
-  const quotes = useQuotes(pdf ? book.id : undefined)
+  const kept = useHighlights(pdf ? book.id : undefined)
+  const quotes = useQuotes(kept)
   const marks = useMarks(book.stream ? undefined : book.id)
-  const bookNotes = useBookNotes(book.stream ? undefined : book.id, marks)
+  const bookNotes = useBookNotes(book.stream ? undefined : book.id, marks, kept)
   const back = useJumpBack<number>(sameIndex)
   const [focusedQuote, setFocusedQuote] = useState<string>()
-  const pdfQuotes = useMemo(() => {
-    const pages = new Map<number, Quote[]>()
-    for (const quote of quotes.items ?? []) {
-      if (quote.anchor.format !== 'pdf') continue
-      const matches = pages.get(quote.anchor.page) ?? []
-      matches.push(quote)
-      pages.set(quote.anchor.page, matches)
-    }
-    return { pages, focused: focusedQuote }
-  }, [quotes.items, focusedQuote])
   const viewport = useRef<HTMLDivElement>(null)
   const scrollPages = useRef<HTMLDivElement>(null)
   const [paged, setPaged] = useState<PagedBook>()
@@ -675,9 +670,8 @@ export default function ComicReader(props: BookReaderView) {
 
   const [searchRequest, setSearchRequest] = useState(0)
   const highlights = usePdfHighlights({
-    book: pdf ? book : undefined, always: !desktop || start.notes, dark: darkPages, viewport, wordLookup,
+    book: pdf ? book : undefined, highlights: kept, focused: focusedQuote, dark: darkPages, viewport, wordLookup,
     search: (text) => { setPdfQuery(text); setSearchRequest((n) => n + 1) },
-    go: (page) => { if (page > 0) jumpTo(page - 1) },
   })
 
   // A comic's chapters (B8.12): ComicInfo's bookmarks or the archive's folders.
@@ -702,8 +696,10 @@ export default function ComicReader(props: BookReaderView) {
   }), [fileText, readUpTo, book.id])
   const labels = pageLabels(book.pageLabels ?? paged?.pageLabels, pageCount)
   const locatorAt = (page: number) => paged && pages[page - 1] ? paged.locator(pages[page - 1], page - 1, pageCount) : undefined
-  return <PdfMarks.Provider value={highlights.marks}><PdfQuotes.Provider value={pdfQuotes}><ReaderShell title={book.title} back={props.back} backLabel={book.stream?.name} rememberKey={book.id}
+  const notesBook = { ...book, contents: book.contents ?? [], pageCount, pageLabels: labels, highlights: kept.live, marks: marks.records }
+  return <PdfMarks.Provider value={highlights.marks}><ReaderShell title={book.title} back={props.back} backLabel={book.stream?.name} rememberKey={book.id}
     bookSidebar={desktop && !book.stream ? {
+      syncs: syncsWith(book),
       printed: (page) => labels[page - 1],
       thumbnail: ready && paged && !needGeometry ? (number) => {
         const page = pages[number - 1]
@@ -712,25 +708,28 @@ export default function ComicReader(props: BookReaderView) {
       quotesAvailable: pdf, quotes: quotes.items, quoteError: quotes.error, quoteSaved: quotes.saved, removing: quotes.removing,
       removeQuote: (quote) => void quotes.remove(quote),
       openQuote: (quote) => {
-        if (quote.anchor.format === 'pdf') {
-          setFocusedQuote(quote.id)
-          jumpTo(quote.anchor.page - 1)
-        }
+        setFocusedQuote(quote.id)
+        jumpTo((placeOf(quote).locations?.position ?? 1) - 1)
       },
       notes: {
-        state: bookNotes, title: book.title,
+        state: bookNotes, book: notesBook,
         pageTarget: (page) => ({ kind: 'page', page, locator: locatorAt(page) }),
-        go: ({ target }) => {
-          if (target.kind === 'page') { setPdfMatch(undefined); jumpTo(target.page - 1) }
-          else if (target.anchor.format === 'pdf') {
-            setPdfMatch({ ...target.anchor, text: target.text, before: '', after: '' })
-            jumpTo(target.anchor.page - 1)
-          }
+        go: ({ id, target }) => {
+          setPdfMatch(undefined)
+          setFocusedQuote(target.kind === 'text' ? id : undefined)
+          jumpTo((notePage(target) ?? 1) - 1)
         },
       },
     } : undefined}
     page={index + 1} total={pageCount} ready={ready} rtl={rtl}
-    openNotes={pdf && start.notes} notes={highlights.notes} searchRequest={searchRequest}
+    openNotes={pdf && start.notes} notes={(close) => <NotesPanel book={notesBook}
+      go={(record) => {
+        const at = highlightPage(record.value.locator)
+        if (at > 0) jumpTo(at - 1)
+        close()
+      }}
+      jump={(locator) => { jumpTo((locator.locations?.position ?? 1) - 1); close() }} edit={highlights.edit} />}
+    searchRequest={searchRequest}
     selectPassage={ready ? highlights.selectPassage : undefined} selection={ready ? highlights.selectButton : undefined}
     contentsPanel={ready && outline ? (close) => <PdfContents outline={outline} page={index + 1}
       total={pageCount} label={(page) => labels[page - 1] ?? page} jump={(page) => { jumpTo(page - 1); close() }} /> : undefined}
@@ -948,10 +947,13 @@ export default function ComicReader(props: BookReaderView) {
         if (!(event.target instanceof Element)) return
         const text = event.target.closest('[data-pdf-text]')
         if (text) wordLookup.context(event.nativeEvent, text, (range) => {
-          const quote = pdfQuoteAt(text, range)
-          if (quote) return {
-            quote: () => { void quotes.add(quote).then((ok) => { if (ok) document.getSelection()?.removeAllRanges() }) },
-            note: () => { bookNotes.begin({ kind: 'text', ...quote }, true); document.getSelection()?.removeAllRanges() },
+          const locator = pdfHighlightAt(text, range, pageCount)
+          if (locator) return {
+            quote: () => { void quotes.add(locator).then((ok) => { if (ok) document.getSelection()?.removeAllRanges() }) },
+            note: () => {
+              bookNotes.begin({ kind: 'text', text: locator.text.highlight, locator }, true)
+              document.getSelection()?.removeAllRanges()
+            },
           }
         })
       } : undefined}
@@ -1011,5 +1013,5 @@ export default function ComicReader(props: BookReaderView) {
         setRevision((value) => value + 1)
       }}>Enter password</button>
     </div>}
-  </ReaderShell></PdfQuotes.Provider></PdfMarks.Provider>
+  </ReaderShell></PdfMarks.Provider>
 }

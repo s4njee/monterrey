@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { notesChanged } from '../notesFolder'
 import { api, bookPath, type ReadingLocator } from '../api'
 import { liveMarks, type Mark, type MarkKind, type MarkRecord } from './marks'
 import { mergeHighlights, newHighlightId } from './useHighlights'
@@ -48,6 +49,7 @@ export function useMarks(id: string | undefined) {
         { ...value, updatedAt: Math.max(Date.now(), after + 1) })
       setState((old) => ({ id, records: mergeHighlights(old?.id === id ? old.records : [], [result]) }))
       try { localStorage.setItem(changedKey, `${id}:${Date.now()}`) } catch { /* this window has its own result */ }
+      dispatchEvent(new Event(notesChanged))
       return true
     } catch (reason) {
       setFailure({ id, message: (reason as Error).message })
@@ -62,16 +64,18 @@ export function useMarks(id: string | undefined) {
   return {
     /** Undefined until they have been read. */
     marks: useMemo(() => records && liveMarks(records), [records]),
+    records: records ?? none,
     error: failure?.id === id ? failure?.message ?? '' : '',
     saving,
     retry: () => setAttempt((n) => n + 1),
-    add: (kind: MarkKind, locator: ReadingLocator, note = '') =>
-      put(newHighlightId(), 0, { kind, locator, note: note.trim(), createdAt: Date.now() }),
+    add: (kind: MarkKind, locator: ReadingLocator, note = '', tags: string[] = []) =>
+      put(newHighlightId(), 0, { kind, locator, note: note.trim(), tags, createdAt: Date.now() }),
     /** Changes a page note's text or a bookmark's name. */
-    write: (mark: Mark, note: string) => put(mark.id, mark.updatedAt,
-      { kind: mark.kind, locator: mark.locator, note: note.trim(), createdAt: mark.createdAt }),
+    write: (mark: Mark, note: string, tags = mark.tags ?? []) => put(mark.id, mark.updatedAt,
+      { kind: mark.kind, locator: mark.locator, note: note.trim(), tags, createdAt: mark.createdAt }),
     remove: (mark: Mark) => put(mark.id, mark.updatedAt, { kind: mark.kind, deleted: true }),
   }
 }
 
+const none: MarkRecord[] = []
 export type MarksState = ReturnType<typeof useMarks>

@@ -211,19 +211,57 @@ pub(crate) fn export(app: &AppHandle, label: &str, body: &[u8]) -> Response {
     let Ok(notes) = serde_json::from_slice::<Notes>(body) else {
         return Response::error(400, "Markdown export needs a title and notes.");
     };
-    save(app, label, "Save notes as Markdown", &export_name(&notes.title), ("Markdown", "md"), &notes.markdown)
+    save(
+        app,
+        label,
+        "Save notes as Markdown",
+        &export_name(&notes.title),
+        ("Markdown", "md"),
+        notes.markdown.as_bytes(),
+    )
+}
+
+/// Saves every book's notes, which the page has zipped (B7.1).
+pub(crate) fn export_all(app: &AppHandle, label: &str, zip: &[u8]) -> Response {
+    if !zip.starts_with(b"PK") {
+        return Response::error(400, "There are no notes to export.");
+    }
+    save(app, label, "Save all notes", "Cafe notes.zip", ("Zip archive", "zip"), zip)
+}
+
+#[derive(Deserialize)]
+struct Csv {
+    csv: String,
 }
 
 /// Saves the kept words for Anki (B4.7).
 pub(crate) fn export_words(app: &AppHandle, label: &str, body: &[u8]) -> Response {
-    #[derive(Deserialize)]
-    struct Words {
-        csv: String,
-    }
-    let Ok(words) = serde_json::from_slice::<Words>(body) else {
+    let Ok(words) = serde_json::from_slice::<Csv>(body) else {
         return Response::error(400, "There are no words to export.");
     };
-    save(app, label, "Save words for Anki", "Cafe words.csv", ("CSV", "csv"), &words.csv)
+    save(app, label, "Save words for Anki", "Cafe words.csv", ("CSV", "csv"), words.csv.as_bytes())
+}
+
+/// Saves every book's highlights for Readwise (B7.4).
+pub(crate) fn export_csv(app: &AppHandle, label: &str, body: &[u8]) -> Response {
+    let Ok(notes) = serde_json::from_slice::<Csv>(body) else {
+        return Response::error(400, "There are no notes to export.");
+    };
+    save(app, label, "Save highlights for Readwise", "Cafe highlights.csv", ("CSV", "csv"), notes.csv.as_bytes())
+}
+
+/// Saves a quote's picture, which the page has drawn (B7.7). The page's name for it is a suggestion.
+pub(crate) fn export_picture(app: &AppHandle, label: &str, query: &str, png: &[u8]) -> Response {
+    if !png.starts_with(b"\x89PNG") {
+        return Response::error(400, "There is no picture to save.");
+    }
+    let name = Url::parse(&format!("app:///?{query}"))
+        .ok()
+        .and_then(|url| url.query_pairs().find(|(key, _)| key == "name").map(|(_, name)| name.into_owned()))
+        .and_then(|name| name.rsplit(['/', '\\']).next().map(|name| name.trim_start_matches('.').to_owned()))
+        .filter(|name| name.ends_with(".png"))
+        .unwrap_or_else(|| "Quote.png".into());
+    save(app, label, "Save quote as a picture", &name, ("PNG picture", "png"), png)
 }
 
 /// Saves the reader's own statistics as CSV (B10.9).
@@ -239,17 +277,24 @@ pub(crate) fn export_stats(app: &AppHandle, label: &str, core: &Core, body: &[u8
         return Response::error(400, "Choose what to export.");
     };
     if export.of == "history" {
-        return save(app, label, "Save your reading history", "Cafe reading history.csv", ("CSV", "csv"), &export.csv);
+        return save(
+            app,
+            label,
+            "Save your reading history",
+            "Cafe reading history.csv",
+            ("CSV", "csv"),
+            export.csv.as_bytes(),
+        );
     }
     let csv = match core.export_stats(&export.of) {
-        Ok(csv) => String::from_utf8_lossy(&csv).into_owned(),
+        Ok(csv) => csv,
         Err(error) => return Response::error(400, &error),
     };
     let name = if export.of == "finished" { "Cafe books finished.csv" } else { "Cafe reading.csv" };
     save(app, label, "Save your reading", name, ("CSV", "csv"), &csv)
 }
 
-fn save(app: &AppHandle, label: &str, title: &str, name: &str, kind: (&str, &str), text: &str) -> Response {
+fn save(app: &AppHandle, label: &str, title: &str, name: &str, kind: (&str, &str), bytes: &[u8]) -> Response {
     let Some(window) = app.get_webview_window(label) else {
         return Response::error(400, "Open a Monterrey window to save this file.");
     };
@@ -267,7 +312,7 @@ fn save(app: &AppHandle, label: &str, title: &str, name: &str, kind: (&str, &str
     let Ok(path) = file.into_path() else {
         return Response::error(400, "Choose a local file to save to.");
     };
-    if write_export(&path, text.as_bytes()).is_err() {
+    if write_export(&path, bytes).is_err() {
         return Response::error(500, "Monterrey could not save that file. Try another location.");
     }
     Response::json(&json!({ "saved": true }))
@@ -290,7 +335,11 @@ pub(crate) fn write_export(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return std::fs::write(path, bytes);
     }
     let parent = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    let mut builder = tempfile::Builder::new();
+    // As readable as any new file, not only by its owner: other programs sync these.
+    #[cfg(unix)]
+    builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let mut file = builder.tempfile_in(parent)?;
     file.write_all(bytes)?;
     file.as_file().sync_all()?;
     file.persist(path)?;

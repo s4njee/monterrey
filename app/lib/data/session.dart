@@ -955,6 +955,7 @@ class Session extends ChangeNotifier {
         TapZones.values.asNameMap()[await local.setting(key, 'tapZones')] ??
         TapZones.sides;
     keepWords = await local.setting(key, 'keepWords') == 'true';
+    looksBack = await local.setting(key, 'looksBack') == 'true';
     downloadsNext = await local.setting(key, 'downloadsNext') != 'false';
     _ready = {
       for (final json in await _savedList(key, 'keepReady'))
@@ -968,6 +969,10 @@ class Session extends ChangeNotifier {
     collectionOrder = order == null
         ? const []
         : (jsonDecode(order) as List).cast<String>();
+    final names = await local.setting(key, 'colorNames');
+    colorNames = names == null
+        ? const {}
+        : (jsonDecode(names) as Json).cast<String, String>();
     translateService = TranslateService.byName(
       await local.setting(key, 'translateService'),
     );
@@ -1824,6 +1829,17 @@ class Session extends ChangeNotifier {
     await local.setSetting(account, 'keepWords', '$value');
   }
 
+  /// Whether the library shows a few past highlights each day (B7.7), off until
+  /// the reader turns it on.
+  bool looksBack = false;
+
+  Future<void> setLooksBack(bool value) async {
+    if (value == looksBack) return;
+    looksBack = value;
+    notifyListeners();
+    await local.setSetting(account, 'looksBack', '$value');
+  }
+
   /// The service the reader agreed to send text to (B4.6); null asks first.
   TranslateService? translateService;
 
@@ -2491,6 +2507,7 @@ class Session extends ChangeNotifier {
     Json locator,
     String text, {
     String? id,
+    List<String>? tags,
   }) async {
     final note = text.trim();
     if (!hasReadingAnchor(locator) || note.isEmpty || note.length > 4000) {
@@ -2499,6 +2516,7 @@ class Session extends ChangeNotifier {
       );
     }
     final key = id ?? newReadingMarkId();
+    final before = _marks(bookId)[key];
     await _saveMark(
       accountKey,
       bookId,
@@ -2507,7 +2525,8 @@ class Session extends ChangeNotifier {
         ReadingMarkKind.pageNote,
         locator,
         note,
-        _marks(bookId)[key]?.createdAt ?? SyncClient.now(),
+        before?.createdAt ?? SyncClient.now(),
+        tags: tags ?? before?.tags ?? const [],
       ),
     );
   }
@@ -2563,6 +2582,38 @@ class Session extends ChangeNotifier {
   Future<void> _keepOrder(List<String> order) async {
     collectionOrder = order;
     await local.setSetting(account, 'collectionOrder', jsonEncode(order));
+  }
+
+  /// What the reader calls the highlight colours (B7.3), as last heard from the
+  /// server. Those left out keep their own names.
+  Map<String, String> colorNames = const {};
+
+  Future<void> refreshColorNames() async {
+    final key = account;
+    final client = api;
+    if (client == null) return;
+    try {
+      final item = (await client.items('colors')).firstOrNull;
+      final names = ((item?['value'] as Json?)?['names'] as Json? ?? {})
+          .cast<String, String>();
+      if (account == key) await _keepColorNames(names);
+    } on AppError {
+      // Offline, or an older server: the kept names stand.
+    }
+  }
+
+  Future<void> _keepColorNames(Map<String, String> names) async {
+    colorNames = names;
+    await local.setSetting(account, 'colorNames', jsonEncode(names));
+  }
+
+  /// Without a server, the names stay on this device.
+  Future<void> nameColors(Map<String, String> names) async {
+    if (api == null) return _keepColorNames(names);
+    await _online((client) async {
+      await client.putItem('colors', 'names', {'names': names});
+      await _keepColorNames(names);
+    });
   }
 
   Future<void> orderCollections(List<String> names) async {

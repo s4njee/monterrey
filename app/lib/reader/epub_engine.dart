@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -23,6 +24,7 @@ import 'print_page_list.dart';
 import 'reader_engine.dart';
 import 'fixed_layout.dart';
 import 'page_turns.dart';
+import 'pencil.dart';
 import 'footnotes.dart';
 import 'spreads.dart';
 import 'tap_zones.dart';
@@ -549,7 +551,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
         );
       },
     ),
-    child: _withEdgeTaps(
+    child: _withPencil(
       ReadiumReaderWidget(
         key: _viewKey,
         publication: _publication,
@@ -603,6 +605,30 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
       ),
     ),
   );
+
+  /// A pencil dragged over the text highlights it (B7.5). Fixed-layout pages
+  /// are left to turn.
+  Widget _withPencil(Widget reader) {
+    final page = _withEdgeTaps(reader);
+    return book.fixed ? page : PencilDrags(told: _pencil, child: page);
+  }
+
+  Future<bool> _pencil(PencilStep step, Offset at) async {
+    final answer = await _pagesChannel.invokeMethod<String>('pencil', {
+      'step': step.name,
+      'x': at.dx,
+      'y': at.dy,
+    });
+    if (step != PencilStep.end) return answer == 'true';
+    final here = _locatorNow;
+    if (here == null || answer == null || answer.isEmpty) return false;
+    final text = jsonDecode(answer) as Json;
+    selected('pencil', {
+      ...here.toJson(),
+      'text': text,
+    }, text['highlight'] as String?);
+    return true;
+  }
 
   Locator? _locatorNow;
 
@@ -905,16 +931,19 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     for (final record in _highlights) {
       final locator = Locator.fromJson(record.value['locator'] as Json);
       if (locator == null) continue;
+      final color = record.value['color'] as String? ?? 'paper';
+      final underline = record.value['style'] == 'underline';
       decorations.add(
         ReaderDecoration(
           id: record.id,
           locator: locator,
           style: ReaderDecorationStyle(
-            style: DecorationStyle.highlight,
-            tint: highlightTint(
-              colors,
-              record.value['color'] as String? ?? 'paper',
-            ),
+            style: underline
+                ? DecorationStyle.underline
+                : DecorationStyle.highlight,
+            tint: underline
+                ? highlightLine(colors, color)
+                : highlightTint(colors, color),
           ),
         ),
       );
