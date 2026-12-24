@@ -30,6 +30,7 @@ import 'filter_sheet.dart';
 import 'home_shelves.dart';
 import 'lists_page.dart';
 import 'manga_page.dart';
+import 'private_page.dart';
 import 'reader_page.dart';
 import 'series_page.dart';
 import 'settings_page.dart';
@@ -158,6 +159,7 @@ class _LibraryPageState extends State<LibraryPage> {
     session.syncUpdates.addListener(_syncChanged);
     session.syncsDone.addListener(_syncChanged);
     session.downloads.addListener(_downloadsChanged);
+    session.private.addListener(_privateChanged);
     unawaited(_initialize());
   }
 
@@ -193,6 +195,8 @@ class _LibraryPageState extends State<LibraryPage> {
     }
     if (!mounted) return;
     if (!_opened) unawaited(_reopen().catchError((Object _) {}));
+    // Locked or marked on another device: the shelf is asked for again.
+    unawaited(session.private.refresh());
     await _load(showLoading: _loading);
   }
 
@@ -402,6 +406,7 @@ class _LibraryPageState extends State<LibraryPage> {
     session.syncUpdates.removeListener(_syncChanged);
     session.syncsDone.removeListener(_syncChanged);
     session.downloads.removeListener(_downloadsChanged);
+    session.private.removeListener(_privateChanged);
     _debounce?.cancel();
     _scroll.dispose();
     _search.dispose();
@@ -641,6 +646,29 @@ class _LibraryPageState extends State<LibraryPage> {
     if (mounted && _pane != null) setState(() {});
   }
 
+  /// What may be listed changed: the shelf, and a book beside it, go at once.
+  void _privateChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (_pane case final pane? when session.private.hides(pane)) _pane = null;
+      _chosen = null;
+      _books = [];
+      _shelves = null;
+      _series = null;
+      _continue = null;
+      _collections = {};
+      _libraries = [
+        for (final library in _libraries)
+          if (!session.private.hidesLibrary(library.id)) library,
+      ];
+      if (_library case final library?
+          when session.private.hidesLibrary(library)) {
+        _library = null;
+      }
+    });
+    unawaited(_show());
+  }
+
   /// A change here, and a sync that ends just after it, ask for the shelf once.
   bool _asking = false;
 
@@ -664,7 +692,7 @@ class _LibraryPageState extends State<LibraryPage> {
   /// Asked for by hand: what other devices sent comes first. What's on the
   /// shelf stays meanwhile.
   Future<void> _refresh() async {
-    await session.syncNow();
+    await (session.syncNow(), session.private.refresh()).wait;
     if (mounted) await _load(showLoading: false);
   }
 
@@ -705,6 +733,8 @@ class _LibraryPageState extends State<LibraryPage> {
     try {
       final api = session.api;
       if (api == null) return;
+      await session.private.agree();
+      if (!mounted || generation != _generation || session.api != api) return;
       if (_showCollections) await session.refreshCollectionOrder();
       final downloads = await session.offlineBooks();
       final collections = _showCollections
@@ -1015,6 +1045,7 @@ class _LibraryPageState extends State<LibraryPage> {
     if (name != null) FrameLog.instance.left(name);
     if (!mounted) return;
     _showRead();
+    unawaited(session.private.refresh());
     await _load(showLoading: false);
   }
 
@@ -1612,6 +1643,7 @@ class _LibraryPageState extends State<LibraryPage> {
                           ),
                           const SizedBox(width: 4),
                         ],
+                        PrivateLockButton(session: session),
                         _moreMenu(tablet),
                         IconButton(
                           tooltip: 'Settings',

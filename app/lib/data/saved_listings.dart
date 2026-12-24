@@ -7,10 +7,14 @@ import 'models.dart';
 /// this device: it shows at once, and the server's next answer changes it in
 /// place (B16.3).
 class SavedListings {
-  SavedListings(this._local, this._account);
+  SavedListings(this._local, this._account, {bool Function()? keeps})
+    : _keeps = keeps ?? (() => true);
 
   final LocalLibrary _local;
   final String Function() _account;
+
+  /// Whether what's listed now may be kept.
+  final bool Function() _keeps;
 
   /// How many are kept, the last used first: enough for every tab of a few
   /// libraries and the series being read, at up to 100 KB each.
@@ -22,6 +26,9 @@ class SavedListings {
   final _kept = <String, Map<String, String>>{};
   Future<void> _writing = Future.value();
 
+  /// Accounts whose saved listings are being removed.
+  final _forgetting = <String>{};
+
   static String _name(String key) => 'listing $key';
 
   /// The listing, if it was used since the app started.
@@ -30,14 +37,16 @@ class SavedListings {
   Future<Json?> find(String key) async {
     final account = _account();
     if (now(key) case final kept?) return kept;
+    if (_forgetting.contains(account)) return null;
     final saved = await _local.setting(account, _name(key));
-    if (saved == null) return null;
+    if (saved == null || _forgetting.contains(account)) return null;
     // One saved meanwhile is newer.
     final kept = (_kept[account] ??= {}).putIfAbsent(key, () => saved);
     return _read(kept);
   }
 
   void save(String key, Json listing) {
+    if (!_keeps()) return;
     final account = _account();
     final text = jsonEncode(listing);
     final kept = _kept[account] ??= {};
@@ -48,6 +57,22 @@ class SavedListings {
     // saved is asked for again.
     _writing = _writing
         .then((_) => _write(account, key, changed ? text : null))
+        .catchError((Object _) {});
+  }
+
+  /// Forgets every listing: what may be listed has changed.
+  Future<void> forget() {
+    final account = _account();
+    _kept.remove(account);
+    _forgetting.add(account);
+    return _writing = _writing
+        .then((_) async {
+          for (final key in _keys(await _local.setting(account, _index))) {
+            await _local.removeSetting(account, _name(key));
+          }
+          await _local.removeSetting(account, _index);
+          _forgetting.remove(account);
+        })
         .catchError((Object _) {});
   }
 

@@ -480,7 +480,8 @@ export type Device = {
   kind: 'device' | 'session'
   name: string
   platform: string
-  scope?: 'opds'
+  /** opds: the catalog only; read and write: a script's token. Absent for apps and browsers. */
+  scope?: 'opds' | 'read' | 'write'
   createdAt: number
   lastUsedAt?: number
   current: boolean

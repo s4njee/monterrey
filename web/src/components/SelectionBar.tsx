@@ -5,6 +5,7 @@ import { eachOf } from '../personal'
 import { useMay } from '../access'
 import { AddTo } from './AddTo'
 import { EditDetails } from './EditDetails'
+import { PrivateBookAction } from './PrivateShelves'
 import extra from '../pages/library.module.css'
 
 const marks: [ShelfStatus | '', string][] = [['finished', 'Finished'], ['reading', 'Reading'], ['want', 'Want to read'], ['stopped', 'Stopped reading'], ['', 'Not started']]
@@ -59,6 +60,7 @@ export function SelectionBar({ books, shown, collection, choose, changed, close 
         void run(() => api('POST', '/api/admin/books/hide', { books: ids, hidden: true }), `${what} hidden.`)
       }
     })}
+    <PrivateBookAction books={ids} className={extra.small} disabled={none} done={changed} />
     <button type="button" className={extra.small} onClick={close}>Done</button>
     {error && <p role="alert">{error}</p>}
     {adding && <AddTo kind={adding} books={ids} close={() => setAdding(undefined)} done={(message) => { setAdding(undefined); changed(message) }} />}

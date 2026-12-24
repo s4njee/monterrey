@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
+import { Fragment, useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import {
   api,
   ApiError,
@@ -23,6 +23,7 @@ import { LibrariesSection } from './LibrariesSection'
 import { LibraryCare } from './LibraryCare'
 import { every } from './taskText'
 import { ReadersSection } from './ReadersSection'
+import { PrivateSection } from '../components/PrivateShelves'
 import { SignInSection } from './SignInSection'
 import styles from './pages.module.css'
 
@@ -59,7 +60,15 @@ function UndatedComics({ library }: { library: AdminLibrary }) {
 
 const when = (unix?: number) => (unix ? new Date(unix * 1000).toLocaleString() : '—')
 
-function CatalogAccess({ download, onCreate }: { download: boolean; onCreate: () => void }) {
+/** Makes a named token and shows it once. */
+function TokenForm({ path, extra, label, placeholder, onCreate, children }: {
+  path: string
+  extra?: Record<string, string>
+  label: string
+  placeholder: string
+  onCreate: () => void
+  children?: ReactNode
+}) {
   const [name, setName] = useState('')
   const [token, setToken] = useState('')
   const [saving, setSaving] = useState(false)
@@ -70,7 +79,7 @@ function CatalogAccess({ download, onCreate }: { download: boolean; onCreate: ()
     setSaving(true)
     setError('')
     try {
-      const created = await api<{ token: string }>('POST', '/api/me/opds-tokens', { name: name.trim() })
+      const created = await api<{ token: string }>('POST', path, { name: name.trim(), ...extra })
       setToken(created.token)
       setName('')
       onCreate()
@@ -81,25 +90,47 @@ function CatalogAccess({ download, onCreate }: { download: boolean; onCreate: ()
     }
   }
 
+  return token ? <div className={styles.notice}>
+    <label className={styles.field}>Copy this token. It won’t be shown again.
+      <input className={styles.mono} type="text" readOnly autoComplete="off" spellCheck={false} value={token}
+        onFocus={(event) => event.currentTarget.select()} />
+    </label>
+    <button type="button" className={styles.secondaryButton} onClick={() => setToken('')}>Hide token</button>
+  </div> : <form className={styles.inlineForm} onSubmit={(event) => { void create(event) }}>
+    <label className={styles.field}>Token name
+      <input value={name} maxLength={64} onChange={(event) => setName(event.target.value)}
+        placeholder={placeholder} required />
+    </label>
+    {children}
+    <button type="submit" className={styles.secondaryButton} disabled={saving || !name.trim()}>{label}</button>
+    {error && <p className={styles.errorText} role="alert">{error}</p>}
+  </form>
+}
+
+function CatalogAccess({ download, onCreate }: { download: boolean; onCreate: () => void }) {
   return <section>
     <h2 className="t-section-title">Catalog access (OPDS)</h2>
     <p>Add <code>{location.origin}/opds</code> in your reader. Use your Monterrey username and password, or create a catalog token to use as the password instead. With two-factor or single sign-on, only a token works.</p>
     <p>To see how far you’ve read before each title, add <code>{location.origin}/opds/v1/?marks=1</code> instead.</p>
     <p>Catalog tokens can {download ? 'download' : 'list'} books but cannot change your account or reading history. Revoke them under Your devices.</p>
-    {token ? <div className={styles.notice}>
-      <label className={styles.field}>Copy this token. It won’t be shown again.
-        <input className={styles.mono} type="text" readOnly autoComplete="off" spellCheck={false} value={token}
-          onFocus={(event) => event.currentTarget.select()} />
+    <TokenForm path="/api/me/opds-tokens" label="Create catalog token" placeholder="For example, my e-reader" onCreate={onCreate} />
+  </section>
+}
+
+/** Tokens for scripts (B14.5). */
+function ScriptTokens({ onCreate }: { onCreate: () => void }) {
+  const [access, setAccess] = useState('read')
+  return <section>
+    <h2 className="t-section-title">Tokens for scripts</h2>
+    <p>A script can use the server as you, by sending <code>Authorization: Bearer</code> and a token. It can’t change how you sign in, or manage readers. Revoke tokens under Your devices.</p>
+    <TokenForm path="/api/me/api-tokens" extra={{ access }} label="Create token" placeholder="For example, nightly report" onCreate={onCreate}>
+      <label className={styles.field}>Access
+        <select className={styles.kindSelect} value={access} onChange={(event) => setAccess(event.target.value)}>
+          <option value="read">Read only</option>
+          <option value="write">Read and write</option>
+        </select>
       </label>
-      <button type="button" className={styles.secondaryButton} onClick={() => setToken('')}>Hide token</button>
-    </div> : <form className={styles.inlineForm} onSubmit={(event) => { void create(event) }}>
-      <label className={styles.field}>Token name
-        <input value={name} maxLength={64} onChange={(event) => setName(event.target.value)}
-          placeholder="For example, my e-reader" required />
-      </label>
-      <button type="submit" className={styles.secondaryButton} disabled={saving || !name.trim()}>Create catalog token</button>
-      {error && <p className={styles.errorText} role="alert">{error}</p>}
-    </form>}
+    </TokenForm>
   </section>
 }
 
@@ -252,6 +283,7 @@ export function AdminPage({ me }: { me: User }) {
         setMessage(text)
         reload()
       }} />
+      <PrivateSection />
 
       <OfflineSection />
       <section>
@@ -259,6 +291,7 @@ export function AdminPage({ me }: { me: User }) {
         <EInkSettings />
       </section>
       <CatalogAccess download={mayDo(me).download} onCreate={reload} />
+      <ScriptTokens onCreate={reload} />
       <section>
         <h2 className="t-section-title">Your devices</h2>
         <DevicesTable devices={devices} here="this browser" onRename={async (d, name) => {
@@ -272,7 +305,7 @@ export function AdminPage({ me }: { me: User }) {
             return false
           }
         }} onSignOut={(d) => {
-          void act(() => api('DELETE', `/api/me/devices/${d.id}`), d.scope === 'opds' ? 'Catalog token revoked.' : 'Signed out.')
+          void act(() => api('DELETE', `/api/me/devices/${d.id}`), d.scope ? 'Token revoked.' : 'Signed out.')
         }} />
       </section>
     </div>
@@ -319,7 +352,7 @@ function ServerSection({ status, onBackup }: { status: ServerStatus; onBackup: (
         <dt>Totals</dt>
         <dd>
           {[count(t.books, 'book'), bytes(t.bytes), count(t.libraries, 'library', 'libraries'), `${count(t.readers, 'reader')}${t.admins ? ` (${count(t.admins, 'admin')})` : ''}`,
-            count(t.devices, 'app or catalog token', 'apps and catalog tokens'), count(t.browsers, 'browser')].join(' · ')} signed in
+            count(t.devices, 'app or token', 'apps and tokens'), count(t.browsers, 'browser')].join(' · ')} signed in
         </dd>
         {status.disks.map((d) => (
           <Fragment key={d.name}>

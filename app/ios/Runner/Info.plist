@@ -113,6 +113,8 @@
 			</dict>
 		</dict>
 	</dict>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Open Cafe, or your private shelves, with Face ID.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Find Cafe servers and connect to your library on your local network.</string>
 	<key>NSBonjourServices</key>

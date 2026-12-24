@@ -28,6 +28,18 @@ func (s *Store) CreateOPDSToken(ctx context.Context, userID int64, hash, name st
 	return s.createToken(ctx, userID, "device", hash, name, "opds", "opds", nil)
 }
 
+// What a script's token may do (its scope).
+const (
+	ScopeRead  = "read"
+	ScopeWrite = "write"
+)
+
+// CreateAPIToken issues a token for a script, which may only read or also change things. It is
+// revocable as a device.
+func (s *Store) CreateAPIToken(ctx context.Context, userID int64, hash, name, scope string) (*Token, error) {
+	return s.createToken(ctx, userID, "device", hash, name, "script", scope, nil)
+}
+
 func (s *Store) createToken(ctx context.Context, userID int64, kind, hash, name, platform, scope string, expiresAt *int64) (*Token, error) {
 	now := s.nowUnix()
 	res, err := s.DB.ExecContext(ctx, `INSERT INTO tokens (user_id, kind, token_hash, name, platform, scope, created_at, last_used_at, expires_at)

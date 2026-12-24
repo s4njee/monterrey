@@ -389,6 +389,26 @@ class MonterreyApi {
     }
   }
 
+  /// Private shelves (B14.10): whether they're on and unlocked here, and what is
+  /// in them. Refusals are in the server's words.
+  Future<Json> private(String method, [String path = '', Json? data]) async {
+    final reply = await answer(
+      '/api/me/private$path',
+      method: method,
+      data: data,
+      wait: const Duration(seconds: 12),
+    );
+    if (reply.status == 200) return reply.data;
+    throw AppError(switch (reply.status) {
+      401 => 'Your session expired. Sign in again.',
+      404 || 405 => 'This server is too old for private shelves.',
+      429 => 'Too many attempts. Wait a while and try again.',
+      _ =>
+        reply.data['error'] as String? ??
+            'The server could not complete the request. Try again.',
+    }, status: reply.status);
+  }
+
   Future<Json> home() => _request<Json>('/api/home');
 
   /// The libraries the signed-in user can see, with their book counts.

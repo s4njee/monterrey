@@ -8,6 +8,9 @@ const when = (unix?: number) => (unix ? new Date(unix * 1000).toLocaleString() :
 /** The server's limit, in bytes. */
 const longestName = 64
 
+const tokenKind = (scope: Device['scope']) =>
+  scope && { opds: 'Catalog token', read: 'Script token, read only', write: 'Script token, read and write' }[scope]
+
 export function DevicesTable({ devices, here, onRename, onSignOut }: {
   devices: Device[]
   /** What the current one is called: "this browser", "this computer". */
@@ -38,14 +41,14 @@ export function DevicesTable({ devices, here, onRename, onSignOut }: {
                 }} />
                 : <>{name} {d.current && <span className={styles.badge}>{here}</span>}</>}
             </td>
-            <td>{d.scope === 'opds' ? 'Catalog token' : d.kind === 'device' ? `App (${d.platform || 'unknown'})` : 'Web session'}</td>
+            <td>{tokenKind(d.scope) ?? (d.kind === 'device' ? `App (${d.platform || 'unknown'})` : 'Web session')}</td>
             <td>{when(d.lastUsedAt)}</td>
             <td className={styles.rowActions}>
               {editing !== d.id && <button type="button" className={styles.linkButton} aria-label={`Rename ${name}`}
                 onClick={() => setEditing(d.id)}>Rename</button>}
               {!d.current && (
                 <button type="button" className={styles.linkButton} onClick={() => onSignOut(d)}>
-                  {d.scope === 'opds' ? 'Revoke' : 'Sign out'}
+                  {d.scope ? 'Revoke' : 'Sign out'}
                 </button>
               )}
             </td>

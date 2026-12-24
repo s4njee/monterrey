@@ -1,6 +1,7 @@
 import { detailHref, readerHref } from '../api'
 import { Link } from '../components/Link'
 import { canKeep, offlinePage, removeKept, useKept, useUnsent, type KeptBook } from '../offline/kept'
+import { usePrivate } from '../private'
 import styles from './pages.module.css'
 
 function sizeText(bytes: number) {
@@ -10,7 +11,9 @@ function sizeText(bytes: number) {
 
 /** The books kept in this browser, and all there is to open while the server is away (B12.1). */
 export function OfflinePage({ away, onRetry }: { away: boolean; onRetry: () => void }) {
-  const books = useKept()
+  const { unlocked } = usePrivate()
+  const kept = useKept()
+  const books = kept.filter((b) => unlocked || !b.private)
   const unsent = useUnsent()
   const total = books.reduce((n, b) => n + b.size, 0)
   return <>
@@ -28,7 +31,8 @@ export function OfflinePage({ away, onRetry }: { away: boolean; onRetry: () => v
         <thead><tr><th>Book</th><th>Format</th><th>Size</th><th /></tr></thead>
         <tbody>{books.map((book) => <Row key={book.id} book={book} />)}</tbody>
       </table>
-    </> : <p className="t-body">No books are kept in this browser. Open a book’s page and choose Keep for offline.</p>}
+    </> : kept.length === 0 && <p className="t-body">No books are kept in this browser. Open a book’s page and choose Keep for offline.</p>}
+    {books.length < kept.length && <p className="t-body">Private books kept here are listed while your private shelves are unlocked.{away && ' That needs the server.'}</p>}
   </>
 }
 
@@ -50,7 +54,8 @@ function Row({ book }: { book: KeptBook }) {
 
 /** Account: installing Cafe and reading offline. */
 export function OfflineSection() {
-  const books = useKept()
+  const { unlocked } = usePrivate()
+  const books = useKept().filter((b) => unlocked || !b.private)
   return <section>
     <h2 className="t-section-title">Install and read offline</h2>
     {canKeep ? <>

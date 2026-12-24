@@ -98,6 +98,9 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 		DROP TABLE series_seen;
 		DROP TABLE catalogs;
 		DROP TABLE invites;
+		DROP TABLE private_books;
+		DROP TABLE private_libraries;
+		ALTER TABLE users DROP COLUMN private_pin;
 		DROP TABLE recovery_codes;
 		DROP TABLE identities;
 		ALTER TABLE users DROP COLUMN totp_secret;

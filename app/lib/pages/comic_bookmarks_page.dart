@@ -27,7 +27,9 @@ class _ComicBookmarksPageState extends State<ComicBookmarksPage> {
     final comics = await Future.wait(
       all.entries.map((entry) async {
         final book = await session.bookById(entry.key);
-        return book == null || !book.comic ? null : (book, entry.value);
+        return book == null || !book.comic || session.private.hides(book)
+            ? null
+            : (book, entry.value);
       }),
     );
     // The comic bookmarked last comes first.
