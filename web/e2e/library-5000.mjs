@@ -3,12 +3,15 @@
 // the next pages stalls (main-thread tasks over 100 ms), on a server with
 // thousands of books. Prints the numbers for the backlog.
 //
-//   node e2e/library-5000.mjs http://localhost:18090 [pages]
+// More books come by themselves near the end of the shelf, and only the rows on
+// screen are drawn (backlog B16.12).
+//
+//   node e2e/library-5000.mjs http://localhost:18090 [books to scroll through]
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 
 const base = process.argv[2] ?? 'http://localhost:18090'
-const pages = Number(process.argv[3] ?? 10)
+const reach = Number(process.argv[3] ?? 1000)
 const password = 'library size password'
 const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome-stable' })
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
@@ -26,33 +29,39 @@ await page.addInitScript(() => {
   }).observe({ type: 'longtask', buffered: true })
 })
 const opened = Date.now()
-await page.goto(base + '/')
+await page.goto(base + '/?shelf=all&view=books')
 await page.waitForFunction(() => document.querySelectorAll('main ul li').length >= 12, null, { timeout: 30_000 })
 const firstBooks = Date.now() - opened
 const shown = await page.evaluate(() => document.querySelectorAll('main ul li').length)
 console.log(`library of ${total}: first ${shown} books on screen in ${firstBooks} ms`)
 await page.evaluate(() => { globalThis.__longTasks = [] })
 
-const loads = []
-for (let i = 0; i < pages; i++) {
-  const more = page.getByRole('button', { name: 'Load more books' })
-  if (!(await more.count())) break
-  const before = await page.evaluate(() => document.querySelectorAll('main ul li').length)
-  await more.scrollIntoViewIfNeeded()
-  const t = Date.now()
-  await more.click()
-  await page.waitForFunction((n) => document.querySelectorAll('main ul li').length > n, before, { timeout: 30_000 })
-  loads.push(Date.now() - t)
-  for (let s = 0; s < 6; s++) {
-    await page.mouse.wheel(0, 600)
-    await page.waitForTimeout(80)
-  }
+const count = () => page.evaluate(() => document.querySelectorAll('main ul li').length)
+const target = Math.min(reach, total)
+await page.evaluate(() => {
+  globalThis.__frames = []
+  let last = performance.now()
+  const frame = (now) => { globalThis.__frames.push(now - last); last = now; requestAnimationFrame(frame) }
+  requestAnimationFrame(frame)
+})
+await page.mouse.move(700, 500)
+const scrolled = Date.now()
+let listed = shown, blank = 0
+while (listed < target && Date.now() - scrolled < 60_000) {
+  await page.mouse.wheel(0, 900)
+  await page.waitForTimeout(50)
+  // The end of the shelf on screen means that the next books came too late.
+  if (await page.getByRole('button', { name: /^(Load more books|Loading…)$/ }).evaluateAll((all) => all.some((b) => b.getBoundingClientRect().top < innerHeight))) blank++
+  listed = await count()
 }
-const longTasks = await page.evaluate(() => globalThis.__longTasks)
-const stalls = longTasks.filter((d) => d > 100)
-const listed = await page.evaluate(() => document.querySelectorAll('main ul li').length)
-loads.sort((a, b) => a - b)
-console.log(`load more ×${loads.length} to ${listed} books: median ${loads[loads.length >> 1]} ms, slowest ${loads.at(-1)} ms`)
-console.log(`scrolling: ${longTasks.length} tasks over 50 ms, ${stalls.length} over 100 ms${stalls.length ? ` (${stalls.join(', ')} ms)` : ''}`)
+const seconds = (Date.now() - scrolled) / 1000
+const { tasks, frames } = await page.evaluate(() => ({ tasks: globalThis.__longTasks, frames: globalThis.__frames }))
+const stalls = tasks.filter((d) => d > 100)
+frames.sort((a, b) => a - b)
+console.log(`scrolled to ${listed} books in ${seconds.toFixed(1)} s; the end was in view ${blank} times`)
+console.log(`frames: 95% within ${frames[Math.floor(frames.length * 0.95)].toFixed(1)} ms, slowest ${frames.at(-1).toFixed(0)} ms`)
+console.log(`${tasks.length} tasks over 50 ms, ${stalls.length} over 100 ms${stalls.length ? ` (${stalls.join(', ')} ms)` : ''}`)
+if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
 await browser.close()
 assert.ok(firstBooks < 2000, `the library took ${firstBooks} ms to show its first books (target < 2 s)`)
+assert.ok(listed >= target, `only ${listed} of ${target} books came`)

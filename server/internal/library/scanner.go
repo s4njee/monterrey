@@ -214,15 +214,22 @@ func (s *Scanner) tellAdded(ctx context.Context, libraryID, since int64) {
 
 // Progress is how far a running scan has got.
 type Progress struct {
-	Phase string `json:"phase"` // "finding" files, then "reading" new and changed ones
+	Phase string `json:"phase"` // "finding" files, "listing" many new ones, then "reading" new and changed ones
 	Found int    `json:"found"` // books found so far
 	Read  int    `json:"read"`  // new and changed books read (saved or failed)
 	Total int    `json:"total"` // new and changed books to read, once found
 }
 
 type progress struct {
-	reading            atomic.Bool
+	phase              atomic.Value // a string, once files are found
 	found, read, total atomic.Int64
+}
+
+// start begins a phase that reads total files.
+func (p *progress) start(phase string, total int) {
+	p.read.Store(0)
+	p.total.Store(int64(total))
+	p.phase.Store(phase)
 }
 
 // Progress reports a library's running scan, if there is one.
@@ -234,8 +241,8 @@ func (s *Scanner) Progress(libraryID int64) (Progress, bool) {
 		return Progress{}, false
 	}
 	out := Progress{Phase: "finding", Found: int(p.found.Load()), Read: int(p.read.Load()), Total: int(p.total.Load())}
-	if p.reading.Load() {
-		out.Phase = "reading"
+	if phase, ok := p.phase.Load().(string); ok {
+		out.Phase = phase
 	}
 	return out, true
 }
@@ -395,6 +402,8 @@ type Stats struct {
 	Missing   int           `json:"missing"`
 	Purged    int           `json:"purged"`
 	Duration  time.Duration `json:"duration"`
+	// Listed is how long a scan of many new files took to list them; 0 for other scans.
+	Listed time.Duration `json:"listed,omitempty"`
 }
 
 // ScanAll scans every library, one at a time.
@@ -420,7 +429,14 @@ type job struct {
 	calibre     int // calibreVersion
 	format      string
 	kind        string // the library's
+	quick       bool   // only what lists it (see quickFrom)
 }
+
+// quickFrom is how many new files a scan lists before it reads them whole (B16.11). The first
+// pass leaves out covers, text and the sizes of comics' pages, so a big library can be browsed
+// and read within minutes, and the second fills them in. Books only listed count as read by an
+// older version: a scan that's cut short leaves them for the next one.
+const quickFrom = 100
 
 // Scan walks one library: new or changed files are parsed and saved, unchanged
 // files are skipped (size + mtime), vanished files are marked missing, and books
@@ -460,6 +476,7 @@ func (s *Scanner) Scan(ctx context.Context, libraryID int64) (Stats, error) {
 }
 
 func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress) error {
+	start := time.Now()
 	// If any folder is missing (an unmounted drive), nothing is marked missing.
 	for _, dir := range root.Dirs() {
 		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
@@ -585,23 +602,20 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress
 		return err
 	}
 
-	p.total.Store(int64(len(jobs)))
-	p.reading.Store(true)
-	s.process(ctx, root, jobs, stats, p)
-	if err := s.placeBooks(ctx, root); err != nil {
-		s.Log.Warn("books not placed in their series", "library", root.Name, "err", err)
-	}
-	if err := s.dateComics(ctx, root.ID, dates); err != nil {
-		s.Log.Warn("comics not dated", "library", root.Name, "err", err)
-	}
-	if err := s.Store.ShowOrphanedCopies(ctx); err != nil {
+	listed, err := s.list(ctx, root, jobs, known, p)
+	if err != nil {
 		return err
 	}
-	if err := s.Store.TakeRatings(ctx); err != nil {
-		s.Log.Warn("Calibre's ratings not taken", "err", err)
+	if listed {
+		if err := s.settle(ctx, root, dates); err != nil {
+			return err
+		}
+		stats.Listed = time.Since(start).Round(time.Millisecond)
+		s.Log.Info("books listed; reading them for covers and search", "library", root.Name, "took", stats.Listed)
 	}
-	if err := s.Store.MatchLists(ctx); err != nil {
-		s.Log.Warn("reading lists not matched", "err", err)
+	s.process(ctx, root, jobs, stats, p)
+	if err := s.settle(ctx, root, dates); err != nil {
+		return err
 	}
 	if len(known) > 0 && len(jobs) > 0 {
 		s.tellAdded(ctx, root.ID, latest)
@@ -644,6 +658,58 @@ func (s *Scanner) scan(ctx context.Context, root Root, stats *Stats, p *progress
 	return nil
 }
 
+// list saves what's needed to list the new files among jobs, if there are many, and reports
+// whether it did.
+func (s *Scanner) list(ctx context.Context, root Root, jobs []job, known map[string][]store.FileState, p *progress) (bool, error) {
+	var fresh []job
+	for _, j := range jobs {
+		// A file that needs converting first is no quicker to list.
+		if len(known[j.rel]) == 0 && readAs(j.format) == j.format {
+			j.quick = true
+			fresh = append(fresh, j)
+		}
+	}
+	if len(fresh) < quickFrom {
+		return false, nil
+	}
+	p.start("listing", len(fresh))
+	s.each(ctx, fresh, runtime.NumCPU(), func(j job) {
+		fp, err := Fingerprint(j.abs)
+		if err != nil {
+			return
+		}
+		// A file that moved keeps its book, which is whole already.
+		if moved, err := s.Store.MissingWithFingerprint(ctx, fp); err != nil || moved {
+			return
+		}
+		// One that can't be read is reported when it's read whole.
+		if books, err := s.extract(ctx, j, fp); err == nil {
+			_, _ = s.indexAll(ctx, root, j, fp, books)
+		}
+	}, p)
+	return true, ctx.Err()
+}
+
+// settle puts the books saved in their series, dates and lists.
+func (s *Scanner) settle(ctx context.Context, root Root, dates hints) error {
+	if err := s.placeBooks(ctx, root); err != nil {
+		s.Log.Warn("books not placed in their series", "library", root.Name, "err", err)
+	}
+	if err := s.dateComics(ctx, root.ID, dates); err != nil {
+		s.Log.Warn("comics not dated", "library", root.Name, "err", err)
+	}
+	if err := s.Store.ShowOrphanedCopies(ctx); err != nil {
+		return err
+	}
+	if err := s.Store.TakeRatings(ctx); err != nil {
+		s.Log.Warn("Calibre's ratings not taken", "err", err)
+	}
+	if err := s.Store.MatchLists(ctx); err != nil {
+		s.Log.Warn("reading lists not matched", "err", err)
+	}
+	return nil
+}
+
 // unchanged reports whether a file's books are up to date, returning them. A file's
 // books are its issues when it's an archive of several, and books it no longer
 // holds are kept as missing for a while, so those don't count.
@@ -661,31 +727,37 @@ func unchanged(states []store.FileState, size, mtime int64, version int) ([]stor
 
 // process parses changed files in parallel and saves them.
 func (s *Scanner) process(ctx context.Context, root Root, jobs []job, stats *Stats, p *progress) {
-	if len(jobs) == 0 {
-		return
+	workers := runtime.NumCPU()
+	if stats.Listed > 0 {
+		workers = max(1, workers/2) // people are browsing meanwhile
 	}
-	workers := min(runtime.NumCPU(), 8, len(jobs))
-	ch := make(chan job)
+	p.start("reading", len(jobs))
 	var mu sync.Mutex
+	s.each(ctx, jobs, workers, func(j job) {
+		err := s.processOne(ctx, root, j)
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			stats.Failed++
+			s.Log.Warn("cannot read book", "library", root.Name, "path", j.rel, "err", err)
+			_ = s.Store.RecordScanError(ctx, root.ID, j.rel, j.size, j.mtime, scanReason(j.format, err))
+		} else {
+			stats.Saved++
+		}
+	}, p)
+}
+
+// each runs fn on every job, a few at a time.
+func (s *Scanner) each(ctx context.Context, jobs []job, workers int, fn func(job), p *progress) {
+	ch := make(chan job)
 	var wg sync.WaitGroup
-	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range min(workers, 8, len(jobs)) {
+		wg.Go(func() {
 			for j := range ch {
-				err := s.processOne(ctx, root, j)
-				mu.Lock()
-				if err != nil {
-					stats.Failed++
-					s.Log.Warn("cannot read book", "library", root.Name, "path", j.rel, "err", err)
-					_ = s.Store.RecordScanError(ctx, root.ID, j.rel, j.size, j.mtime, scanReason(j.format, err))
-				} else {
-					stats.Saved++
-				}
-				mu.Unlock()
+				fn(j)
 				p.read.Add(1)
 			}
-		}()
+		})
 	}
 	for _, j := range jobs {
 		if ctx.Err() != nil {
@@ -757,11 +829,11 @@ func extractBook(ctx context.Context, j job) (_ []*extracted, err error) {
 	}
 	switch j.format {
 	case "epub":
-		return one(extractEPUB(ctx, j.abs))
+		return one(extractEPUB(ctx, j.abs, j.quick))
 	case "cbz", "cbr", "cb7", "cbt", "images":
-		return extractComic(j.kind, j.rel, j.abs)
+		return extractComic(j.kind, j.rel, j.abs, j.quick)
 	case "pdf":
-		return one(extractPDF(ctx, j.abs))
+		return one(extractPDF(ctx, j.abs, j.quick))
 	default:
 		return nil, fmt.Errorf("unsupported format %q", j.format)
 	}
@@ -815,6 +887,10 @@ func (s *Scanner) index(ctx context.Context, root Root, j job, fp string, ex *ex
 	if !comicFormats[b.Format] {
 		p := placeBook(root.Kind, store.Placed{RelPath: b.RelPath, Format: b.Format, Tagged: b.Tagged, Title: b.Title})
 		b.Series, b.SeriesIndex, b.Volume, b.Chapter, b.Special = p.Series, p.Index, p.Volume, p.Chapter, p.Special
+	}
+	if j.quick {
+		b.ExtractVersion = 1
+		return s.Store.SaveBook(ctx, &b)
 	}
 	b.HasCover = len(ex.cover) > 0
 	id, err := s.Store.SaveIndexedBook(ctx, &b, ex.text)

@@ -1,9 +1,8 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { memo, type CSSProperties } from 'react'
 import { detailHref, seriesHref, type BookSummary, type SeriesSummary } from '../api'
 import { coverDate } from '../bookDates'
 import { readCount, seriesYears } from '../series'
 import type { ShelfLayout } from '../shelfView'
-import { BookArt } from './BookArt'
 import { BookCover } from './BookCover'
 import styles from '../pages/pages.module.css'
 import extra from '../pages/library.module.css'
@@ -18,13 +17,18 @@ function Progress({ label, value }: { label: string; value: number }) {
 /** Books chosen on a shelf, to do something with all of them (B10.7). */
 export type Selection = { ids: ReadonlySet<string>; toggle: (book: BookSummary) => void }
 
-function Tile({ href, name, hint, cover, title, detail, progress, layout, done, fresh, chosen, choose }: {
-  href: string; name: string; hint: string; cover: ReactNode; title: string; detail: string; progress: number
+/** Drawn again only when what it shows changes, so a long shelf can grow quickly. */
+const Tile = memo(function Tile({ href, name, hint, artist, art, artTitle, title, detail, progress, layout, done, fresh, chosen, choose }: {
+  href: string; name: string; hint: string
+  /** The cover's address, and the title and author on one made up for a book without it. */
+  artist?: string; art?: string; artTitle?: string
+  title: string; detail: string; progress: number
   layout: ShelfLayout; done?: boolean
   /** How many books are new in a series you read (B10.14). */
   fresh?: number
   chosen?: boolean; choose?: () => void
 }) {
+  const cover = <BookCover key={art ?? href} title={artTitle ?? title} author={artist} src={art} size="grid" />
   if (choose) {
     const box = <span className={extra.check} aria-hidden="true">{chosen ? '✓' : ''}</span>
     return layout === 'list' ? <li className={styles.listItem}>
@@ -58,7 +62,7 @@ function Tile({ href, name, hint, cover, title, detail, progress, layout, done, 
       {detail && <span className={`t-caption ${styles.secondary}`}>{detail}</span>}
     </a>}
   </li>
-}
+})
 
 const shelfStyle = (width: number) => ({ '--cover-w': `${width}px` }) as CSSProperties
 
@@ -84,7 +88,7 @@ export function ShelfItems({ books, layout, coverWidth, label, order, group, row
             <h3 className="t-card-title" dir="auto">{book.series || 'Other comics'}</h3>
           </li>] : []),
         <Tile key={book.id} href={detailHref(book.id, order)} name={`Details for ${book.title}`}
-          hint={[book.title, date].filter(Boolean).join(' · ')} cover={<BookArt book={book} size="grid" />}
+          hint={[book.title, date].filter(Boolean).join(' · ')} artist={book.authors[0]} art={book.cover?.small} artTitle={book.title}
           title={label?.(book) ?? book.title} detail={detail} progress={book.state.totalProgression} done={finished} layout={layout}
           chosen={selection?.ids.has(book.id)} choose={selection && (() => selection.toggle(book))} />,
       ]
@@ -98,7 +102,7 @@ export function SeriesItems({ series, layout, coverWidth, row }: {
 }) {
   return <ul className={row ? extra.row : layout === 'list' ? styles.shelfList : styles.grid} style={shelfStyle(coverWidth)}>
     {series.map((s) => <Tile key={s.id} href={seriesHref(s.id)} name={[s.name, readCount(s), s.new ? `${s.new} new` : ''].filter(Boolean).join(', ')} fresh={s.new} hint={`${s.name} · ${readCount(s)}`}
-      cover={<BookCover key={s.cover?.small ?? s.id} title={s.name} src={s.cover?.small} size="grid" />}
+      art={s.cover?.small}
       title={s.name} detail={[readCount(s), layout === 'list' ? seriesYears(s) : ''].filter(Boolean).join(' · ')}
       progress={s.progression} done={s.finished >= s.books} layout={layout} />)}
   </ul>
