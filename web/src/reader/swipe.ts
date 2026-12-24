@@ -22,3 +22,12 @@ export function swipeStep(dx: number, dy: number, ms: number, rtl: boolean): -1 
 export function tapSide(x: number): -1 | 0 | 1 {
   return x < 1 / 3 ? -1 : x > 2 / 3 ? 1 : 0
 }
+
+/** How far apart two fingers are. */
+export const apart = (a: Touch, b: Touch) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+
+/** The text-size step for a finished pinch: 1 for fingers moved apart, -1 for together, 0 for neither (B3.7). */
+export function pinchStep(from: number, to: number): -1 | 0 | 1 {
+  if (from <= 0 || Math.abs(to - from) < 24) return 0
+  return to / from > 1.15 ? 1 : from / to > 1.15 ? -1 : 0
+}

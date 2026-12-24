@@ -66,6 +66,7 @@ const entries: { category: Category; id: string; label: string; keywords?: strin
   { category: 'storage', id: 'restore', label: 'Import backup', keywords: 'restore library zip' },
   { category: 'storage', id: 'storage', label: 'What’s kept on this computer', keywords: 'space disk size folder location path data books notes' },
   { category: 'storage', id: 'caches', label: 'Caches', keywords: 'clear delete space pages covers limit' },
+  { category: 'storage', id: 'text-search', label: 'Search inside books', keywords: 'full text words index epub pdf find delete' },
   { category: 'storage', id: 'server', label: 'Server settings', keywords: 'sync account connect sign in offline' },
   { category: 'storage', id: 'koreader', label: 'KOReader sync', keywords: 'e-reader kobo kindle progress place kosync' },
 ]

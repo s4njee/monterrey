@@ -157,6 +157,8 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     // Where a pencil is (pencil.js): the page answers with text.
                     "pencil" -> pencil(call, result)
+                    // A drawing just tapped (drawings.js).
+                    "drawing" -> askPage("window.__cafeDrawing ? __cafeDrawing() : 'none'", result)
                     "watchMouse" -> {
                         mouseWatched = call.arguments == true
                         wheelTurns = false
@@ -371,6 +373,8 @@ class MainActivity : FlutterFragmentActivity() {
             "Enter" -> KeyEvent.KEYCODE_ENTER
             "Esc" -> KeyEvent.KEYCODE_ESCAPE
             "/" -> KeyEvent.KEYCODE_SLASH
+            "=" -> KeyEvent.KEYCODE_EQUALS
+            "-" -> KeyEvent.KEYCODE_MINUS
             else -> KeyEvent.keyCodeFromString("KEYCODE_$name")
         }
         if (code == KeyEvent.KEYCODE_UNKNOWN) return null
@@ -496,9 +500,16 @@ class MainActivity : FlutterFragmentActivity() {
         val density = resources.displayMetrics.density
         val x = (call.argument<Double>("x")!! * density - corner[0]) / page.width
         val y = (call.argument<Double>("y")!! * density - corner[1]) / page.height
-        page.evaluateJavascript(
+        askPage(
             "window.__cafePencil ? __cafePencil('$step', $x * innerWidth, $y * innerHeight) : ''",
-        ) { answer ->
+            result,
+        )
+    }
+
+    /** Runs a script in the page on the screen, and answers with the text it gives. */
+    private fun askPage(script: String, result: MethodChannel.Result) {
+        val page = shownPage() ?: return result.success("")
+        page.evaluateJavascript(script) { answer ->
             result.success(runCatching { JSONTokener(answer).nextValue() as? String }.getOrNull().orEmpty())
         }
     }

@@ -96,12 +96,12 @@ struct Finished {
     finished: i64,
 }
 
-fn day_of(ms: i64) -> Option<NaiveDate> {
+pub(crate) fn day_of(ms: i64) -> Option<NaiveDate> {
     Local.timestamp_millis_opt(ms).single().map(|at| at.date_naive())
 }
 
 /// Keeps a title from being read as a formula by a spreadsheet.
-fn csv_text(s: &str) -> String {
+pub(crate) fn csv_text(s: &str) -> String {
     if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{s}") } else { s.to_string() }
 }
 

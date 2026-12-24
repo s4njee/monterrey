@@ -216,6 +216,8 @@ const shortcuts: [string, [string, string][]][] = [
     ['S (PDF)', 'Read or copy the current page as text'],
     ['R', 'Read aloud, and pause it'],
     ['A', 'Reading settings'],
+    ['+ −', 'Larger and smaller text in an EPUB'],
+    ['0', 'Text size as in your settings'],
     ['F', 'Full screen (the page)'],
     [`${mod}+F`, 'Search in an EPUB or PDF'],
     ['Esc', 'Close a panel'],

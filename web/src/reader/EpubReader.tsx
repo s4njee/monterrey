@@ -1,14 +1,14 @@
 // The authenticated EPUB reader and the locator harness share one Readium navigator.
 import { DecorationStyleType, EpubNavigator, EpubPreferences, TextAlignment, type EpubNavigatorListeners } from '@readium/navigator'
 import { HttpFetcher, Locator, LocatorLocations, Manifest, Publication } from '@readium/shared'
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, bookPath, type Chapter, type ReadingLocator } from '../api'
 import { eInk } from '../eInk'
 import { reducedMotion } from '../inputSettings'
 import { desktop, systemDictionary } from '../platform'
 import { readerThemes, type ReaderThemeName } from '../styles/tokens'
 import demo from '../spike/SpikeReader.module.css'
-import { loadForMeasuring, proseRatio, zerosFor } from './lineLength'
+import { fittingGutter, loadForMeasuring, proseRatio, zerosFor } from './lineLength'
 import { pageAnchor } from './pageAnchor'
 import { desktopPublication } from './desktopPublication'
 import { webPublication } from './webPublication'
@@ -24,11 +24,11 @@ import { placeOf, syncsWith } from './quotes'
 import { PassageDialog, type PassageAction } from './PassageDialog'
 import { FinishNotice, ResumeNotice, finishPrompt, resumePrompt } from './ReaderOptions'
 import { ReadingSettingsPanel } from './ReadingSettingsPanel'
-import { localFontId, presentationCapabilities, typeMeasure, type DesktopTypography } from './typography'
+import { localFontId, presentationCapabilities, steppedSize, typeMeasure, type DesktopTypography } from './typography'
 import { installFontRule, useLocalFont } from './localFonts'
 import { serverFontId, serverFontRule, useServerFonts } from './serverFonts'
 import { markZoom } from './pageZoom'
-import { fontFamily, fontFor, fontScale, fontStack, pagePalette, recordReading, resolve, warmthTint, type ReadingSettings } from './readingSettings'
+import { fontFamily, fontFor, fontScale, fontStack, pagePalette, recordReading, resolve, textSizes, warmthTint, type ReadingSettings } from './readingSettings'
 import { publicationNamesFont } from './bookFonts'
 import { marginChars, marginGutters } from './readingDefaults'
 import { useMedia } from './useMedia'
@@ -102,7 +102,7 @@ const demoSettings = resolve({})
 
 function preferencesFor(
   palette: { bg: string; ink: string; isDark: boolean }, s: ReadingSettings,
-  columns?: number, fontSize?: number, fixed = false, typography?: DesktopTypography, managedFamily?: string,
+  columns?: number, fontSize?: number, fixed = false, typography?: DesktopTypography, managedFamily?: string, gutter?: number,
 ) {
   // The surround is themed by ReaderShell. Do not inject palette or text
   // variables into a fixed-layout desktop page.
@@ -129,7 +129,7 @@ function preferencesFor(
     // Margins are a line length (backlog R2.3): ts-toolkit measures characters in
     // the chosen font and narrows the column to fit; the gutter is only the edge,
     // smaller for Minimal and Slim margins.
-    pageGutter: typography?.padding ?? 24 * marginGutters[typography?.margins ?? s.margins],
+    pageGutter: typography?.padding ?? gutter ?? 24 * marginGutters[typography?.margins ?? s.margins],
     ...(typography ? { scrollPaddingLeft: typography.padding, scrollPaddingRight: typography.padding } : {}),
     optimalLineLength: length,
     maximalLineLength: length,
@@ -352,14 +352,20 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     void loadForMeasuring(family).then(() => { if (live) setMeasured((m) => !m) })
     return () => { live = false }
   }, [family])
+  // A single page of text gives its margins to the line where there isn't room for both (B3.10).
+  const [width, setWidth] = useState(0)
+  useLayoutEffect(() => { setWidth(container.current?.clientWidth ?? 0) }, [])
+  const gutter = desktop || fixed || columns === 2 ? undefined
+    : fittingGutter(width, fontSize ?? fontScale(settings.textSize), marginChars[settings.margins], marginChars.normal, family,
+      24 * marginGutters[settings.margins])
   const preferencesKey = JSON.stringify(desktop && fixed ? [columns] : [
     palette.bg, palette.ink, settings.font, settings.textSize, settings.margins, settings.layout,
-    settings.lineHeight, settings.justify, settings.hyphens, settings.paragraphSpacing, settings.letterSpacing, settings.wordSpacing, fontSize, bookId ? columns : null, measured, typography, localFont?.family,
+    settings.lineHeight, settings.justify, settings.hyphens, settings.paragraphSpacing, settings.letterSpacing, settings.wordSpacing, fontSize, bookId ? columns : null, measured, typography, localFont?.family, gutter,
   ])
   const columnsNow = useEffectEvent(() => columns)
   const initialPreferences = useEffectEvent(() => {
     appliedPreferences.current = preferencesKey
-    return preferencesFor(palette, settings, bookId ? columns : undefined, fontSize, fixed, typography, localFont?.family)
+    return preferencesFor(palette, settings, bookId ? columns : undefined, fontSize, fixed, typography, localFont?.family, gutter)
   })
   /**
    * Sizes a fixed-layout book's pages for the reader's fit and zoom, and after a page turn
@@ -383,6 +389,27 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     ? (reader.book.wordCount ?? 0) / reader.book.pageCount : 0
   const sampleWords = useRef(wordsPerPosition)
   useEffect(() => { sampleWords.current = wordsPerPosition }, [wordsPerPosition])
+
+  // One text size up or down, said in a small label for a moment (B3.7).
+  const [sizeSaid, setSizeSaid] = useState<string>()
+  const sizeTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(sizeTimer.current), [])
+  function stepSize(step: -1 | 0 | 1) {
+    if (!reader) return
+    let said: string
+    if (reader.typography) {
+      const size = step ? steppedSize(reader.typography.type.size, step) : undefined
+      reader.typography.change({ size: size ?? null })
+      said = size ? `${size} px` : 'as in your settings'
+    } else {
+      const size = step ? Math.max(0, Math.min(textSizes - 1, settings.textSize + step)) : undefined
+      reader.setReading({ textSize: size })
+      said = size === undefined ? 'as in your browser' : `${size + 1} of ${textSizes}`
+    }
+    setSizeSaid(`Text size ${said}`)
+    window.clearTimeout(sizeTimer.current)
+    sizeTimer.current = window.setTimeout(() => setSizeSaid(undefined), 1600)
+  }
 
   function clearSelection() {
     for (const frame of container.current?.querySelectorAll('iframe') ?? []) {
@@ -544,7 +571,11 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         frameLoaded: (view) => {
           const frame = view.frameElement
           if (frame) frame.setAttribute('title', view.document.title || 'Book text')
-          if (!fixed) markZoom(view.document)
+          if (!fixed) {
+            markZoom(view.document)
+            // A pinch changes the text size instead of the browser's zoom (B3.7).
+            view.document.documentElement.style.touchAction = 'pan-x pan-y'
+          }
           const file = fileIn(view.document)
           if (!fixed && file) placeMarkers(view.document, (pageList.current?.idsIn(file) ?? [])
             .map((id) => elementNamed(view.document, id)).filter((element) => element !== undefined))
@@ -697,6 +728,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       }
       if (element.clientWidth === width) return
       width = element.clientWidth
+      setWidth(width)
       resizing.current = true
       window.clearTimeout(timer)
       timer = window.setTimeout(() => returnToPlace(nav.current), 250)
@@ -721,7 +753,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     const revision = ++preferencesRevision.current
     window.clearTimeout(release.current)
     if (!fixed) resizing.current = true
-    const next = preferencesFor(palette, settings, bookId ? columns : undefined, fontSize, fixed, typography, localFont?.family)
+    const next = preferencesFor(palette, settings, bookId ? columns : undefined, fontSize, fixed, typography, localFont?.family, gutter)
     pendingPreferences.current = pendingPreferences.current.catch(() => {}).then(async () => {
       if (revision !== preferencesRevision.current || nav.current !== navigator) return
       try {
@@ -739,7 +771,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         if (revision === preferencesRevision.current) resizing.current = false
       }
     })
-  }, [ready, palette, settings, fontSize, typography, localFont, columns, bookId, preferencesKey, returnToPlace, fixed, showView])
+  }, [ready, palette, settings, fontSize, typography, localFont, columns, bookId, gutter, preferencesKey, returnToPlace, fixed, showView])
 
   useEffect(() => {
     selections.current = highlights.live
@@ -945,7 +977,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     const placeName = (at: ReadingLocator) => markPlace(at, chapters, [])
     return <ReaderShell title={reader.book.title || title} back={reader.back} page={page} total={total}
       rememberKey={reader.book.id} aloud={aloud}
-      ready={ready} rtl={rtl} wheelTurns={fixed ? !fixedScrolls : settings.layout !== 'scroll'} turn={turn}
+      ready={ready} rtl={rtl} textSize={fixed ? undefined : stepSize} wheelTurns={fixed ? !fixedScrolls : settings.layout !== 'scroll'} turn={turn}
       selectPassage={ready && apiPath ? selectPassage : undefined}
       selectionActive={Boolean(selection || draft)}
       bookSidebar={desktop ? {
@@ -1132,6 +1164,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           setRevision((n) => n + 1)
         }}>Retry</button>
       </div>}
+      <p className={styles.sizeSaid} role="status">{sizeSaid && <span>{sizeSaid}</span>}</p>
       {passages && <PassageDialog passages={passages} close={() => setPassages(undefined)} apply={applyPassage} />}
       {highlights.error && !draft && <p className={styles.readerNotice} role="alert">{highlights.error}</p>}
       {wordLookup.overlay}

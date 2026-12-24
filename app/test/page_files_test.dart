@@ -68,6 +68,11 @@ void main() {
     );
     expect(text, isNot(contains('__cafePageWidth')));
     expect(text, contains('__cafeTapZones'));
+    // A tap on a drawing is taken before a tap at a side.
+    expect(
+      text.indexOf('__cafeDrawing'),
+      lessThan(text.indexOf('__cafeTapZones')),
+    );
     // A fixed-layout page stops before the script for printed pages.
     expect(
       text.indexOf('if (fixed) return;'),

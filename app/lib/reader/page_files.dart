@@ -29,6 +29,9 @@ abstract final class PageFiles {
   /// Players in the book's pages (B15.6).
   static const media = '$_folder/media.js';
 
+  /// A tap on a drawing (SVG), held for the app to show it full screen (B3.3).
+  static const drawings = '$_folder/drawings.js';
+
   /// The words a pencil is dragged over (B7.5).
   static const pencil = '$_folder/pencil.js';
 
@@ -48,7 +51,8 @@ abstract final class PageFiles {
     required bool fixed,
     required bool printed,
   }) => [
-    if (!fixed) tapZones, // first: it may move the tap the next one sees
+    if (!fixed) drawings, // first: it keeps its taps from the others
+    if (!fixed) tapZones, // next: it may move the tap the next one sees
     androidVerticalTaps,
     media,
     if (!fixed) androidPageWidth,
@@ -84,6 +88,7 @@ $tools
   else styles();
 ${read(media)}
   if (fixed) return;
+${read(drawings)}
 ${read(tapZones)}
 ${read(printedPage)}
 ${read(screenSpan)}

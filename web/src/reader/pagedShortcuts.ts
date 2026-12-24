@@ -14,3 +14,8 @@ export function pagedCommand(key: string, shifted: boolean) {
   if (shifted && key !== '+') return undefined
   return pagedCommands.find(({ keys }) => (keys as readonly string[]).includes(key.toLowerCase()))?.action
 }
+
+/** The text-size step for a key held with Ctrl or Command (B3.7); 0 is back to the default. */
+export function textSizeKey(key: string): -1 | 0 | 1 | undefined {
+  return key === '+' || key === '=' ? 1 : key === '-' || key === '_' ? -1 : key === '0' ? 0 : undefined
+}

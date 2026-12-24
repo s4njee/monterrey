@@ -294,6 +294,15 @@ pub(crate) fn export_stats(app: &AppHandle, label: &str, core: &Core, body: &[u8
     save(app, label, "Save your reading", name, ("CSV", "csv"), &csv)
 }
 
+/// Saves the books a shelf shows as a CSV file (B17.10). `query` is the shelf's.
+pub(crate) fn export_list(app: &AppHandle, label: &str, core: &Core, body: &[u8]) -> Response {
+    let request: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
+    match core.list_csv(request["query"].as_str().unwrap_or_default()) {
+        Ok(csv) => save(app, label, "Save this list of books", "Cafe books.csv", ("CSV", "csv"), &csv),
+        Err(error) => Response::error(400, &error),
+    }
+}
+
 fn save(app: &AppHandle, label: &str, title: &str, name: &str, kind: (&str, &str), bytes: &[u8]) -> Response {
     let Some(window) = app.get_webview_window(label) else {
         return Response::error(400, "Open a Monterrey window to save this file.");

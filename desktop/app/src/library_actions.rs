@@ -34,7 +34,7 @@ pub(crate) fn backup(app: &AppHandle, label: &str, core: &Core, restore: bool) -
     }
 }
 
-fn write_backup(core: &Core, path: &Path) -> Result<(), String> {
+pub(crate) fn write_backup(core: &Core, path: &Path) -> Result<(), String> {
     // The document portal grants access to the selected filename, not its siblings.
     #[cfg(all(target_os = "linux", feature = "flatpak"))]
     if std::env::var_os("XDG_RUNTIME_DIR").is_some_and(|dir| path.starts_with(Path::new(&dir).join("doc"))) {

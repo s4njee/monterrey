@@ -40,6 +40,7 @@ class IosPageScript {
           PageFiles.printedPage,
           PageFiles.screenSpan,
           PageFiles.media,
+          PageFiles.drawings,
           PageFiles.tapZones,
           PageFiles.pencil,
         ])

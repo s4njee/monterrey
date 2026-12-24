@@ -2,6 +2,7 @@
 // saying so; the reader needs to know, to show a note over the page or offer the way back (B4.1).
 
 import { mediaAt } from './bookMedia'
+import { drawingAt, drawnPicture, paperBehind } from './drawings'
 
 export type FrameTaps = {
   /** A link in the text, as written there. */
@@ -9,10 +10,12 @@ export type FrameTaps = {
   /** A picture to look at closely. */
   picture: (picture: Picture) => void
 }
-export type Picture = { src: string; caption: string }
+/** [paper] is the colour behind it, for one with clear parts. */
+export type Picture = { src: string; caption: string; paper?: string }
 
 const slip = 6 // pixels a click may move
 const smallest = 32 // pixels: ornaments and icons aren't pictures to open
+const smallestDrawing = 64
 const XLINK = 'http://www.w3.org/1999/xlink'
 
 const elementOf = (target: EventTarget | null): Element | null => {
@@ -42,6 +45,17 @@ export function pictureAt(target: EventTarget | null): Picture | undefined {
   return { src: new URL(src, image.ownerDocument.baseURI).href, caption: caption.replace(/\s+/g, ' ').trim() }
 }
 
+/** A drawing in the page itself, such as a diagram (B3.3). */
+export function inlineDrawing(target: EventTarget | null) {
+  const svg = drawingAt(elementOf(target))
+  if (!svg) return
+  const box = svg.getBoundingClientRect()
+  if (Math.min(box.width, box.height) < smallestDrawing) return
+  const caption = svg.closest('figure')?.querySelector('figcaption')?.textContent ||
+    svg.getAttribute('aria-label') || svg.querySelector('title')?.textContent || ''
+  return { svg, caption: caption.replace(/\s+/g, ' ').trim() }
+}
+
 /** A link's place in the publication, or undefined when it leads out of the book. */
 export function insideBook(href: string, file: string, root: string) {
   try {
@@ -68,11 +82,18 @@ export function watchEpubTaps(host: HTMLElement, taps: FrameTaps) {
       if (doc.getSelection()?.isCollapsed === false) return
       const href = linkAt(event.target)
       const picture = href ? undefined : pictureAt(event.target)
-      if (!href && !picture) return
+      const drawing = href || picture ? undefined : inlineDrawing(event.target)
+      if (!href && !picture && !drawing) return
       // Not to Readium, which would follow the link too or turn the page.
       event.stopPropagation()
       if (href) taps.link(href, doc)
       else if (picture) taps.picture(picture)
+      else if (drawing) {
+        const paper = paperBehind(drawing.svg)
+        void drawnPicture(drawing.svg).then((src) => {
+          if (attached.get(frame)?.doc === doc) taps.picture({ src, caption: drawing.caption, paper })
+        })
+      }
     }
     // Enter on a focused link is a click without a pointer.
     const click = (event: MouseEvent) => {

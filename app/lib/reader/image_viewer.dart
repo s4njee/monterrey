@@ -102,6 +102,10 @@ class _BookImageViewerState extends State<BookImageViewer>
                       // Figures are often small bitmaps: keep edges sharp
                       // when zoomed rather than smearing them.
                       filterQuality: FilterQuality.medium,
+                      // Line art is often clear where the paper shows.
+                      frameBuilder: (context, child, frame, _) => frame == null
+                          ? child
+                          : ColoredBox(color: Colors.white, child: child),
                       loadingBuilder: (context, child, progress) =>
                           progress == null
                           ? child

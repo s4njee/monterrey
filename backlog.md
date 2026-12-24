@@ -335,12 +335,14 @@ On tablets, Readium turns a wide table into one cell per line, and long lines of
   823 px high, with its caption below it on the same 950 px page. Before, it was 979 px, and the
   caption fell to the next page. The app's Readium scales the root font instead, so it needs no
   zoom fix.
-- [ ] SVG figures open full screen like other images.
-  *21 December 2026:* still open. Only the app opens pictures full screen; the web has no picture
-  viewer. Flutter can't draw SVG, so a tapped `.svg` figure would fail to load. The app also
-  isn't told about taps on SVG drawn inline in the page: Android only listens for `img`, and on
-  iOS, Readium only reports images. This needs an SVG package for the app
-  (`flutter_svg` or `jovial_svg`), plus a tap script for inline SVG on Android and iOS.
+- [x] SVG figures open full screen like other images.
+  *24 December 2026:* web, desktop and app, for SVG files and for drawings written into the page.
+  Such a drawing keeps the look the page's styles give it. In the app the page itself draws the
+  picture, because Flutter can't: a script (`app/assets/reader/drawings.js`) holds the tap and makes
+  a PNG. Pictures with clear parts now show on white rather than black. Checked in Chromium with
+  the textbook fixture (`web/e2e/reading-tools.mjs`), and the app's script in a page of its own as
+  Android and iOS use it (`web/e2e/app-drawings.mjs`). Not checked: a phone or tablet, and the
+  desktop's window. A drawing's text falls back to a system font when the book brings its own.
 
 **B3.4 — Right-to-left and vertical books in the app (P1, L)** · was R3.4, F1.2
 The web and the desktop passed the Linux checks for Arabic and vertical Japanese.
@@ -383,6 +385,13 @@ The desktop separates this book from the defaults.
 **B3.7 — Change the text size without opening settings (P1, S)** · was R1.5, PR-18
 - [ ] A pinch on an EPUB page, or Ctrl and the plus or minus key on the web, changes the size one
   step and keeps your place. A small label shows the new size.
+  *24 December 2026:* built on every client; the app's pinch still has to be tried on a phone or
+  tablet. On the web Ctrl (or ⌘) with + or − changes the text instead of the browser's zoom in an
+  EPUB that reflows, and with 0 goes back to the usual size; so do + − and 0 alone, a pinch on a
+  trackpad or touch screen, and Ctrl with the wheel. On the desktop Ctrl + and − still zoom the
+  window, so there it's the keys alone. In the app a pinch or a keyboard's Ctrl (⌘) with + − 0. The
+  page goes back to the same words afterwards. Checked in Chromium, the touch pinch with simulated
+  fingers (`web/e2e/reading-tools.mjs`); the app has tests (`page_taps_test.dart`).
 
 **B3.8 — Page colours of your own, and by time of day (P2, M)** · was SRV-18, THM-3 · partly new
 The desktop has palettes you can edit and share.
@@ -450,7 +459,9 @@ The desktop has palettes you can edit and share.
   21, 23.5 and 26 px (before: 62, 62, 60.5, 54 and 50). Line breaks cost about 4 of the 66. Phones
   keep their margins. Readium's stylesheet also stopped every line near 80 characters, so Slim and
   Minimal couldn't fill one wide page; `paper.css` lifts that (Minimal 79 to 114, Slim 78 to 90).
-  The web still runs short upright at the same size: 60.5, 53 and 48 at 21, 23.5 and 26 px.
+  *24 December 2026:* the web's margins give way too. In Chromium at 744 × 1133, full lines
+  averaged 63, 63, 60 and 55 characters at 19, 21, 23.5 and 26 px (before: 63, 60, 55 and 48, with
+  the same book). Still open: measuring lines on an iPad.
 
 **B3.11 — Reading aids (P2, M)** · New
 - [ ] A reading ruler dims the page except for a band of one to five lines. It moves with a tap, a
@@ -1803,29 +1814,60 @@ Built and checked on Linux, apart from what's below.
 - [ ] On macOS, Windows and Flatpak, check Settings, themes, look-up and saving notes.
 
 **B17.5 — Search inside every local book (P2, L)** · was desktop FTS-1
-- [ ] An index built in the background, kept on this computer, and easy to delete.
+- [x] An index built in the background, kept on this computer, and easy to delete.
+  *24 December 2026:* off until the reader turns it on, from a library search or **Storage & Sync**.
+  EPUBs (converted books too) and PDFs with text; scans and comics have no words to find. It's a file
+  of its own (`book-text.sqlite3`), and deleting it turns the search off. Pieces of text and places are
+  the server's, with shared cases in `design/book-text.json`. In a made-up library of 300 long books, a
+  search took under a second. Tried in the desktop's window on Linux with two EPUBs and a PDF.
 
 **B17.6 — Convert and repackage (P2, L)** · was desktop CNV-1, CNV-3
-- [ ] Save a CBR, CB7, CBT or image folder as CBZ.
-- [ ] Convert several DRM-free books with presets, progress and a check of each result.
+- [x] Save a CBR, CB7, CBT or image folder as CBZ.
+  *24 December 2026:* **Save copies…** for the books chosen on a shelf, and **Save a copy…** for one.
+  Pages are unchanged and in reading order, with the comic's own ComicInfo. One issue of an archive
+  with several becomes a CBZ of its own.
+- [x] Convert several DRM-free books with presets, progress and a check of each result.
+  *24 December 2026:* in the same panel: EPUB, EPUB for e-ink, AZW3, and A5 PDF, through the reader's own
+  Calibre. Each result is opened again: every page of a CBZ, the words of an EPUB. The first three were
+  tried with Calibre 7.6; for PDF only Calibre's own command was, as it won't lay out pages for the
+  test machine's root user.
 
 **B17.7 — Change the files themselves, if you ask (P2, L)** · was desktop EDT-1, EDT-2
-- [ ] Write edited details into an EPUB or CBZ, with a backup, keeping your place and notes.
-- [ ] Prototype an EPUB editor with preview, validation and undo before committing to one.
+- [x] Write edited details into an EPUB or CBZ, with a backup, keeping your place and notes.
+  *24 December 2026:* **Details in the file…** in a local book's actions. The title, authors, series,
+  number and tags are written, not the cover. The new file is checked before it replaces the old one,
+  and **Put the original back** undoes it. Signed EPUBs, archives of several issues and copies of a
+  server's books are left alone.
+- [x] Prototype an EPUB editor with preview, validation and undo before committing to one.
+  *24 December 2026:* in [spikes/epub-editor](spikes/epub-editor/README.md), which works and advises
+  against a full editor for now: Calibre and Sigil have one, and changing text can lose highlights.
 
 **B17.8 — Copy to a device (P2, M)** · was desktop DEV-1, DEV-2
-- [ ] Copy books to a folder or drive with a naming pattern. Look at MTP afterwards.
+- [x] Copy books to a folder or drive with a naming pattern. Look at MTP afterwards.
+  *24 December 2026:* **Save copies…** too. Names suit FAT drives and Windows, nothing there is
+  replaced, and copies are read back. Tried in the desktop's window on Linux with a folder; not with a
+  real drive or e-reader. MTP looked at, and left out: Linux shows such a device as a folder, which can
+  be picked, but macOS and Windows don't, and a library for it would add to a program close to its size
+  limit. Most e-readers connect as a drive.
 
 **B17.9 — Scripts and extensions (P2, M)** · was desktop CLI-1, EXT-1
-- [ ] `--add`, `--list`, `--export-notes` and `--backup` work without a window. Extensions wait until
+- [x] `--add`, `--list`, `--export-notes` and `--backup` work without a window. Extensions wait until
   those have settled.
+  *24 December 2026:* also beside a running app, which shows added books straight away. Tried on Linux
+  without a display; not on macOS or Windows.
 
 **B17.10 — Share and list your library (P2, L)** · was desktop CAT-1, SRV-5
-- [ ] Open a saved filter as its own library and export the list as CSV.
-- [ ] Document sharing a local library through the optional server.
+- [x] Open a saved filter as its own library and export the list as CSV.
+  *24 December 2026:* **Open as library** and **Export this list as CSV…** in the desktop's filters.
+- [x] Document sharing a local library through the optional server.
+  *24 December 2026:* in [desktop/README.md](desktop/README.md#sharing-this-computers-books).
 
 **B17.11 — News as a book (P2, L)** · was desktop NEWS-1
-- [ ] A feed you subscribe to becomes an EPUB on a schedule, keeping a few past issues.
+- [x] A feed you subscribe to becomes an EPUB on a schedule, keeping a few past issues.
+  *24 December 2026:* **News feeds…** on the desktop's Catalogs page, with RSS and Atom, every day or
+  every week while the app is open. Pictures are left out, so no other site learns what is read.
+  Issues with highlights or notes stay. Tried with a feed on the same computer. Recipes with code of
+  their own are left out.
 
 ---
 

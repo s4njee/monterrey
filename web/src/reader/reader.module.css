@@ -215,6 +215,15 @@
 .markCorner[data-note] svg:first-child { margin-top: 6px; }
 .footnote { max-height: 40vh; overflow-y: auto; font: 400 16px/1.5 var(--font-serif); }
 .footnote p { margin: 10px 0; }
+.sizeSaid { position: absolute; z-index: 4; inset: 14px 0 auto; margin: 0; text-align: center; pointer-events: none; }
+.sizeSaid span {
+  display: inline-block;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--color-ink);
+  color: var(--color-bg);
+  font: 500 14px var(--font-sans);
+}
 .imageViewer {
   inline-size: 100vw;
   block-size: 100dvh;

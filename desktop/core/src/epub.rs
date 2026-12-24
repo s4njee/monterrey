@@ -110,8 +110,7 @@ impl Epub {
         if protected(&mut zip)? {
             return Err(PROTECTED.into());
         }
-        let container = read_markup(&mut zip, "META-INF/container.xml")?.ok_or("no META-INF/container.xml")?;
-        let opf_path = first_attr(&container, b"rootfile", "full-path").ok_or("no rootfile in container.xml")?;
+        let opf_path = Self::package_path(&mut zip)?;
         let opf = read_markup(&mut zip, &opf_path)?.ok_or("the package document (OPF) is missing")?;
         let opf_dir = parent_dir(&opf_path);
 
@@ -331,6 +330,12 @@ impl Epub {
     }
 
     /// A file inside the EPUB by its (decoded) path.
+    /// Where the package document is.
+    pub(crate) fn package_path(zip: &mut Zip) -> Result<String, String> {
+        let container = read_markup(zip, "META-INF/container.xml")?.ok_or("no META-INF/container.xml")?;
+        first_attr(&container, b"rootfile", "full-path").ok_or_else(|| "no rootfile in container.xml".into())
+    }
+
     pub fn read(&self, href: &str) -> Result<Option<Vec<u8>>, String> {
         let mime = mime_for(href);
         let is_markup =
@@ -873,7 +878,7 @@ static DECLARED: LazyLock<Regex> = LazyLock::new(|| {
 /// that whatever it says it is, and otherwise the XML declaration decides, its label read as
 /// browsers do (ISO-8859-1 means Windows-1252). The rules are the server's
 /// (server/internal/rwpm/encoding.go), and design/epub-encodings.json holds both to them.
-fn decode_markup(bytes: Vec<u8>) -> String {
+pub(crate) fn decode_markup(bytes: Vec<u8>) -> String {
     match bytes.as_slice() {
         [0xFF, 0xFE, rest @ ..] => return UTF_16LE.decode_without_bom_handling(rest).0.into_owned(),
         [0xFE, 0xFF, rest @ ..] => return UTF_16BE.decode_without_bom_handling(rest).0.into_owned(),
@@ -894,7 +899,7 @@ fn decode_markup(bytes: Vec<u8>) -> String {
     })
 }
 
-fn first_attr(xml: &str, tag: &[u8], attr: &str) -> Option<String> {
+pub(crate) fn first_attr(xml: &str, tag: &[u8], attr: &str) -> Option<String> {
     let mut reader = Reader::from_str(xml);
     loop {
         match reader.read_event() {
