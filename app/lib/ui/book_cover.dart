@@ -162,16 +162,14 @@ class BookCover extends StatelessWidget {
       titleHeight,
       authorSize,
       authorTracking,
-      authorOpacity,
     ) = switch (size) {
-      CoverSize.grid => (const EdgeInsets.all(10), 13.0, 1.15, 8.0, 0.10, 0.8),
+      CoverSize.grid => (const EdgeInsets.all(10), 13.0, 1.15, 8.0, 0.10),
       CoverSize.card => (
         const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
         16.0,
         1.1,
         9.0,
         0.12,
-        0.8,
       ),
       CoverSize.hero => (
         const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
@@ -179,7 +177,6 @@ class BookCover extends StatelessWidget {
         1.05,
         10.0,
         0.14,
-        0.85,
       ),
     };
     return ColoredBox(
@@ -227,7 +224,7 @@ class BookCover extends StatelessWidget {
                     style: PaperText.coverAuthor.copyWith(
                       fontSize: aSize,
                       letterSpacing: aSize * authorTracking,
-                      color: fg.withValues(alpha: authorOpacity),
+                      color: fg,
                     ),
                   ),
                 ],

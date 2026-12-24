@@ -1,4 +1,5 @@
-import { contrast, contrastingInk } from '../colors'
+import { contrast, contrastingInk, legibleColor, mixColor } from '../colors'
+import { readerThemes } from '../styles/tokens'
 import { pageColorDefaults } from './readingDefaults'
 import { useContext, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Chapter } from '../api'
@@ -67,6 +68,8 @@ type Props = {
   place: PlaceBook
   /** How far through the book the page is, from 0 to 1. */
   progress: number
+  /** How far through its chapter the screen is, where one numbered page can take several turns. */
+  chapterProgress?: number
   /** Page palette, separate from the desktop chrome. */
   palette?: { bg: string; ink: string; isDark: boolean }
   /** Warmth wash over the page (CSS colour), if any. */
@@ -447,6 +450,14 @@ export function ReaderShell(props: Props) {
     }
   }, [])
 
+  // A numbered page can take several turns, so the place within it is said too. The space at the end
+  // makes the words new when even that is the same, or a screen reader says nothing.
+  const through = props.wheelTurns ? props.chapterProgress ?? 0 : 0
+  const [turned, setTurned] = useState({ page, through, within: false, odd: false })
+  if (ready && (turned.page !== page || turned.through !== through)) {
+    setTurned({ page, through, within: turned.page === page && through > 0, odd: !turned.odd })
+  }
+
   const displayedPage = Math.max(1, Math.min(total || 1, scrub ?? page))
   function commitSeek() {
     if (scrub === undefined) return
@@ -456,15 +467,22 @@ export function ReaderShell(props: Props) {
 
   const printed = scrub === undefined ? props.printed ?? props.printedAt?.(page) : props.printedAt?.(displayedPage)
   const pageText = printed ? `Page ${printed} · ${displayedPage} of ${total}` : `Page ${displayedPage} of ${total}`
+  const turnedPrinted = props.printed ?? props.printedAt?.(page)
+  const turnedTo = (turnedPrinted ? `Page ${turnedPrinted}, ${page} of ${total}` : `Page ${page} of ${total}`) +
+    (turned.within ? `, ${Math.round(turned.through * 100)}% of the chapter${turned.odd ? '\u00a0' : ''}` : '')
   const footerKind = footerShown(props.place, displayedPage, footer)
   const footerStatus = footerText(props.place, displayedPage, scrub === undefined ? props.progress : displayedPage / (total || 1), footer)
   const marked = props.marks?.here.some((mark) => mark.kind === 'bookmark')
 
   const palette = props.palette
+  // The controls stay legible on custom colours that are hard to read, so they can be put right (B3.8).
+  const ink = palette && (contrast(palette.ink, palette.bg) < pageColorDefaults.minContrast ? contrastingInk(palette.bg) : palette.ink)
   const paletteStyle = (palette && (desktop
     ? { '--reader-view-bg': palette.bg, '--reader-view-ink': palette.ink }
-    // The controls stay legible on custom colours that are hard to read, so they can be put right (B3.8).
-    : { '--color-bg': palette.bg, '--color-ink': contrast(palette.ink, palette.bg) < pageColorDefaults.minContrast ? contrastingInk(palette.bg) : palette.ink })) as CSSProperties | undefined
+    : { '--color-bg': palette.bg, '--color-ink': ink })) as CSSProperties | undefined
+  // The app's quieter text colour is made for Paper and Night, and is too faint on the pages between them (B15.3).
+  const chromeStyle = (palette && ink && !desktop && palette.bg !== readerThemes.paper.bg && palette.bg !== readerThemes.night.bg
+    ? { '--color-text-secondary': legibleColor(mixColor(ink, palette.bg, 0.3), ink, [palette.bg]) } : undefined) as CSSProperties | undefined
   const quickSettings = <>
     {props.settings}
     {desktop && <button className={styles.control} type="button"
@@ -476,7 +494,7 @@ export function ReaderShell(props: Props) {
     data-chrome={chromeIdle && !keepChrome ? 'idle' : undefined}
     data-theme={!desktop && palette ? (palette.isDark ? 'paper-night' : 'paper') : undefined}
     style={paletteStyle}>
-    <header className={styles.readerHeader} data-reader-chrome="">
+    <header className={styles.readerHeader} data-reader-chrome="" style={chromeStyle}>
       <div className={styles.readerLeading}>
         <a href={props.back} className={styles.back} aria-label={`Back to ${props.backLabel ?? 'book details'}`}>‹ <span>{props.backLabel ?? 'Book details'}</span></a>
         {bookSidebar && <button type="button" className={styles.control} ref={bookSidebarButton}
@@ -527,9 +545,11 @@ export function ReaderShell(props: Props) {
       {notice && <div className={styles.readerNotice}>{notice}</div>}
     </div>
     </div>
-    <footer className={styles.footer} data-reader-chrome="">
+    <footer className={styles.footer} data-reader-chrome="" style={chromeStyle}>
       {props.selection}
       <span className="visually-hidden" role="status">{props.announcement}</span>
+      {/* A page turn in words, said wherever the focus is (B15.3). The scrubber says its own value. */}
+      <span className="visually-hidden" role="status" data-page-announcement="">{!ready || total <= 0 ? 'Opening book…' : turnedTo}</span>
       {scrub !== undefined && props.seekPreview && <div className={styles.preview} aria-hidden="true">{props.seekPreview(displayedPage)}</div>}
       <input className={styles.scrubber} type="range" dir="ltr" min="1" max={total || 1}
         disabled={!ready || total <= 1} value={displayedPage} aria-label="Go to page"
@@ -538,7 +558,7 @@ export function ReaderShell(props: Props) {
         onChange={(event) => setScrub(Number(event.target.value))}
         onPointerUp={commitSeek} onKeyUp={commitSeek} onBlur={commitSeek}
         onPointerCancel={() => setScrub(undefined)} />
-      <div className={styles.pageNumber} aria-live="polite">
+      <div className={styles.pageNumber}>
         {!ready || total <= 0 ? <span>Opening book…</span>
           : footerKind !== 'none' ? <button type="button" className={styles.pageJumpButton} title="Go to page (G)"
             onClick={(event) => openReaderDialog('page', event.currentTarget)}

@@ -947,7 +947,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         label: `Back to page ${back.target.printed ?? back.target.locator.locations.position ?? ''}`.trim(), go: goBack,
       }}
       printed={shown.printed} place={placeBook(reader.book, total || reader.book.pageCount)}
-      progress={locator?.locations.totalProgression ?? 0}
+      progress={locator?.locations.totalProgression ?? 0} chapterProgress={fixed ? undefined : locator?.locations.progression}
       goTo={printedLabels.length ? { labels: printedLabels, go: (index) => {
         const target = printedPlace(index)
         if (target) void jumpTo(target)

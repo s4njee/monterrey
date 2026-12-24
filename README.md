@@ -450,6 +450,7 @@ make web-dev          # Vite dev server, proxying /api to :8080
 make app-run          # the app on a connected device or emulator
 make desktop-run      # the desktop reader
 make test             # Go, web and Flutter tests (the Go tests need the sample library)
+make web-accessibility  # WCAG 2.2 AA and keyboard checks of the web app in Chrome
 make lint             # token check, go vet + staticcheck, tsc + oxlint, flutter analyze
 make ci-local         # every CI job in fresh containers, against a clean checkout
 ```

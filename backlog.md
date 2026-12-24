@@ -1606,8 +1606,15 @@ against the vulnerability database, which cloud threads can't reach. npm's audit
   nothing cut off.
 
 **B15.3 — The web for everyone (P1, M)** · was SRV-19
-- [ ] Everything works by keyboard with visible focus. CI checks the library, reader and panels
+- [x] Everything works by keyboard with visible focus. CI checks the library, reader and panels
   against WCAG 2.2 AA.
+
+  24 December 2026: `make web-accessibility` opens every page, the EPUB, PDF and comic readers and
+  their panels in Chromium on a temporary server, checks them with axe in light, dark and on each
+  page colour, tabs through them, and looks for anything cut off at 320 pixels. It found and this
+  fixed: page turns within a numbered page that weren't announced, focus lost when a panel closed,
+  controls too faint on Dusk pages, and comic picture settings cut off at the side. A book's own
+  text isn't checked, because it's the publisher's.
 - [ ] VoiceOver on iPad Safari and NVDA on Firefox read a book and announce page turns.
 
 **B15.4 — Screen readers on the desktop (P1, S)** · was desktop A11Y-1, SD3.3, THM, TXT

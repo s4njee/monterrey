@@ -42,7 +42,7 @@ server-lint: ## go vet + staticcheck
 	cd server && $(GO) vet ./... && $(GO) run $(STATICCHECK) ./...
 
 # --- web ------------------------------------------------------------------------
-.PHONY: web-dev web-test web-lint web-build
+.PHONY: web-dev web-test web-lint web-build web-accessibility
 web/node_modules: web/package-lock.json
 	cd web && npm ci
 	@touch $@
@@ -55,6 +55,9 @@ web-test: web/node_modules ## Vitest
 
 web-lint: web/node_modules ## Typecheck + oxlint
 	cd web && npm run typecheck && npm run lint
+
+web-accessibility: web-build ## WCAG 2.2 AA and keyboard checks in Chrome (CHROME names another browser)
+	web/e2e/accessibility.sh
 
 web-build: web/node_modules ## Production build into web/dist
 	cd web && npm run build

@@ -509,7 +509,7 @@ button.avatar {
   .table td:nth-child(2) {
     display: none;
   }
-  .table .rowActions {
+  .rowActions {
     white-space: normal;
   }
 }
@@ -1156,7 +1156,6 @@ a.primaryButton {
 }
 .libraryPicker button[aria-pressed='true'] .libraryCount {
   color: inherit;
-  opacity: 0.8;
 }
 .libraryCount {
   margin-left: 4px;
