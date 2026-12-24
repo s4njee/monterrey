@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import { startTextSearch } from '../textSearch'
 import { formatBytes } from '../pages/uploadFormat'
 import styles from './desktopSettings.module.css'
 
@@ -14,10 +15,16 @@ const parts: Record<string, Part> = {
     what: 'The list of your books, places, shelves, bookmarks and reading settings. For books that are also on your server, places, shelves and bookmarks sync. The server sign-in and window sizes are here too, and stay out of backups.' },
   notes: { name: 'Quotes, notes and words', backup: true,
     what: 'Quotes and notes sync for books that are also on your server. Words you look up stay on this computer.' },
+  text: { name: 'Search inside books', backup: false,
+    what: 'The words of the EPUBs and PDFs on this computer, so a library search can find them.',
+    clear: 'The words go, and library searches look at titles, authors and series only. Your books, places and notes stay. If you turn it on again, Monterrey reads the books again.' },
   covers: { name: 'Covers of your books', backup: true, what: 'Small copies, with any cover you chose yourself.' },
   books: { name: 'Books you downloaded', backup: false,
-    what: 'From Project Gutenberg, catalogs and free comics. Copy this folder yourself to keep them safe.' },
+    what: 'From Project Gutenberg, catalogs, free comics and news feeds. Copy this folder yourself to keep them safe.' },
   downloads: { name: 'Books from your server', backup: false, what: 'Kept for reading offline. The server has the originals.' },
+  originals: { name: 'Originals of files you changed', backup: false,
+    what: 'Kept when you write edited details into a book’s file, so you can put them back.',
+    clear: 'The originals go, and the changed files can’t be put back as they were. The books in your folders stay.' },
   converted: { name: 'Converted books', backup: false,
     what: 'EPUBs made of your MOBI, AZW3 and FB2 files, which stay as they are. Each goes when its book leaves the library.' },
   reading: { name: 'Fonts and dictionaries', backup: false, what: 'The ones you added.' },
@@ -61,6 +68,19 @@ export function StorageOverview() {
     }
   }
 
+  async function turnOn() {
+    setBusy(true)
+    setError('')
+    try {
+      await startTextSearch()
+      setStorage(await api<Storage>('GET', endpoint))
+      setMessage('Your books are being read in the background. Search the library to see how far it is.')
+    } catch (e) { setError((e as Error).message) } finally {
+      setBusy(false)
+      heading.current?.focus()
+    }
+  }
+
   const row = (item: Item) => {
     const part = parts[item.id]
     return part && <li key={item.id}>
@@ -69,14 +89,17 @@ export function StorageOverview() {
         ? `They may take up to ${formatBytes(storage.downloadLimit)}.` : 'There’s no limit; you can set one on the Server page.'}`}</p>
       {!item.cache && <p>{part.backup ? 'Included in backups.' : 'Not in backups.'}</p>}
       <p className={styles.path}>{item.path}</p>
-      {part.clear && (asking === item.id
-        ? <div role="group" aria-label={`Clear ${part.name}`}>
+      {item.id === 'text' && item.bytes === 0 ? <button type="button" className={styles.button} disabled={busy} data-setting="text-search"
+        onClick={() => void turnOn()}>Turn on</button> : part.clear && (asking === item.id
+        ? <div role="group" aria-label={item.id === 'text' ? 'Delete the search index' : `Clear ${part.name}`}>
           <p role="alert">{part.clear}</p>
-          <button type="button" className={styles.button} disabled={busy} onClick={() => void clear(item)}>Clear {formatBytes(item.bytes)}</button>
+          <button type="button" className={styles.button} disabled={busy} onClick={() => void clear(item)}>{item.id === 'text' ? 'Delete' : 'Clear'} {formatBytes(item.bytes)}</button>
           {' '}<button type="button" className={styles.button} disabled={busy} onClick={() => setAsking(undefined)}>Keep</button>
         </div>
         : <button type="button" className={styles.button} disabled={busy || item.bytes === 0}
-          aria-label={`Clear ${part.name}…`} onClick={() => { setMessage(''); setAsking(item.id) }}>Clear…</button>)}
+          data-setting={item.id === 'text' ? 'text-search' : undefined}
+          aria-label={item.id === 'text' ? 'Delete the search index…' : `Clear ${part.name}…`}
+          onClick={() => { setMessage(''); setAsking(item.id) }}>{item.id === 'text' ? 'Delete…' : 'Clear…'}</button>)}
     </li>
   }
 

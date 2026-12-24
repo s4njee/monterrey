@@ -22,6 +22,7 @@ pub(crate) enum ImportResult {
     Failed { message: String },
     Locked,
     Cover { cover: Option<String> },
+    Text { pages: Vec<String> },
 }
 
 #[derive(Deserialize)]
@@ -43,6 +44,8 @@ struct Job {
     token: u64,
     expires: Instant,
     cover_only: bool,
+    /// Its words are wanted, for the search inside books (B17.5).
+    text: bool,
 }
 
 impl Core {
@@ -57,7 +60,9 @@ impl Core {
             return Response::json(&json!({"busy": true})).no_store();
         }
         queue.active = None;
-        let Some(book) = self.store.pending_pdf(queue.preferred.take().as_deref()) else {
+        let pending = self.store.pending_pdf(queue.preferred.take().as_deref());
+        let text = pending.is_none();
+        let Some(book) = pending.or_else(|| self.pending_pdf_text()) else {
             return Response::no_content();
         };
         queue.serial += 1;
@@ -67,9 +72,11 @@ impl Core {
             token: queue.serial,
             expires: Instant::now() + LEASE,
             cover_only: book.pdf_cover_pending(),
+            text,
         };
         let response = Response::json(&json!({
             "id": job.id, "revision": job.revision, "token": job.token, "size": book.size, "coverOnly": job.cover_only,
+            "text": job.text,
         }))
         .no_store();
         queue.active = Some(job);
@@ -92,6 +99,23 @@ impl Core {
         let Ok(result) = serde_json::from_value::<ImportResult>(body["result"].clone()) else {
             return Response::error(400, "Invalid PDF inspection result.");
         };
+        if job.text {
+            let book = self.store.book(&job.id).filter(|book| revision(book) == job.revision);
+            queue.active = None;
+            let Some(book) = book else {
+                return Response::error(409, "The PDF changed while its text was read.");
+            };
+            match result {
+                ImportResult::Text { pages } => {
+                    if let Err(error) = self.save_pdf_text(&book, &pages) {
+                        self.text.fail(&book, error);
+                    }
+                }
+                ImportResult::Failed { message } => self.text.fail(&book, message),
+                _ => self.text.fail(&book, "Its text couldn’t be read.".into()),
+            }
+            return Response::no_content();
+        }
         let response = match self.store.finish_pdf(&job.id, &job.revision, job.cover_only, result) {
             Ok(true) => Response::no_content(),
             Ok(false) => Response::error(409, "The PDF changed during inspection. Open it again."),

@@ -8,9 +8,11 @@ use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::cbz::STOPPED;
 use crate::textbook;
 
 const NO_CALIBRE: &str = "Kindle and FB2 books need Calibre, which turns them into EPUBs. Install it from calibre-ebook.com and open the file again, or use an EPUB copy.";
@@ -120,6 +122,30 @@ impl Converter {
         Ok(out)
     }
 
+    pub(crate) fn installed(&self) -> bool {
+        self.program().is_some()
+    }
+
+    /// Has Calibre make `made` of a book, in the format its extension names (copies.rs).
+    pub(crate) fn make(
+        &self,
+        path: &Path,
+        made: &Path,
+        tmp: &Path,
+        options: &[String],
+        stop: &AtomicBool,
+    ) -> Result<(), String> {
+        if group(path) == Some(Group::Kindle) {
+            check(path)?;
+        }
+        let program = self.program().ok_or("This needs Calibre. Install it from calibre-ebook.com.")?;
+        let options: Vec<&str> = options.iter().map(String::as_str).collect();
+        match run(&program, path, tmp, made, &options, stop)? {
+            (true, _) => Ok(()),
+            (false, said) => Err(refusal(&said)),
+        }
+    }
+
     /// Removes the EPUBs of books no longer in the library, once they are a day old.
     pub(crate) fn sweep(&self, known: &HashSet<String>) {
         let Ok(entries) = fs::read_dir(&self.dir) else { return };
@@ -166,31 +192,41 @@ fn text(path: &Path, fingerprint: &str, made: &Path) -> Result<(), String> {
 }
 
 fn calibre(program: &Path, path: &Path, tmp: &Path, made: &Path) -> Result<(), String> {
-    let (mut done, mut said) = run(program, path, tmp, made, &["--epub-version=3"])?;
+    let go = AtomicBool::new(false);
+    let plain = "--no-default-epub-cover";
+    let (mut done, mut said) = run(program, path, tmp, made, &[plain, "--epub-version=3"], &go)?;
     if !done && said.contains("upgrade_to_epub3") {
         // The last step fails for every book in Calibre 7.6 on Python 3.12, which is
         // what Ubuntu 24.04 has. An EPUB 2 reads as well.
-        (done, said) = run(program, path, tmp, made, &[])?;
+        (done, said) = run(program, path, tmp, made, &[plain], &go)?;
     }
-    if done {
-        return Ok(());
-    }
+    if done { Ok(()) } else { Err(refusal(&said)) }
+}
+
+/// Why Calibre made nothing, from what it said.
+fn refusal(said: &str) -> String {
     if said.contains("DRMError") {
-        return Err(PROTECTED.into());
+        return PROTECTED.into();
     }
     let last = said.lines().rev().map(str::trim).find(|l| !l.is_empty()).unwrap_or("it gave no reason");
-    Err(format!("Calibre couldn’t convert the book: {last}"))
+    format!("Calibre couldn’t convert the book: {last}")
 }
 
 /// Runs Calibre once: whether it made the book, and what it said.
-fn run(program: &Path, path: &Path, tmp: &Path, made: &Path, options: &[&str]) -> Result<(bool, String), String> {
+fn run(
+    program: &Path,
+    path: &Path,
+    tmp: &Path,
+    made: &Path,
+    options: &[&str],
+    stop: &AtomicBool,
+) -> Result<(bool, String), String> {
     let log = tmp.join("log");
     let said = File::create(&log).map_err(|e| e.to_string())?;
     let mut command = Command::new(program);
     command
         .arg(path) // absolute, so it can't be taken for an option
         .arg(made)
-        .arg("--no-default-epub-cover")
         .args(options)
         .current_dir(tmp)
         .env("CALIBRE_CONFIG_DIRECTORY", tmp.join("config"))
@@ -213,6 +249,11 @@ fn run(program: &Path, path: &Path, tmp: &Path, made: &Path, options: &[&str]) -
                 let _ = child.wait();
                 return Err("Calibre took too long to convert the book.".into());
             }
+            Ok(None) if stop.load(Ordering::Relaxed) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(STOPPED.into());
+            }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
             Err(e) => return Err(e.to_string()),
         }
@@ -223,7 +264,7 @@ fn run(program: &Path, path: &Path, tmp: &Path, made: &Path, options: &[&str]) -
 }
 
 /// Refuses a Kindle or FB2 file that can't be converted, without running anything.
-fn check(path: &Path) -> Result<(), String> {
+pub(crate) fn check(path: &Path) -> Result<(), String> {
     let mut f = File::open(path).map_err(|e| format!("The file can’t be read: {e}"))?;
     let mut head = Vec::new();
     f.by_ref().take(1024).read_to_end(&mut head).map_err(|e| e.to_string())?;

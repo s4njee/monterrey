@@ -233,6 +233,17 @@ impl Quotes {
         Ok(self.snapshot()?.into_iter().filter(|row| !row.deleted).map(|row| (row.key, row.quote)).collect())
     }
 
+    /// The words looked up in a book still belong to it after its file changes (B17.7).
+    pub(crate) fn move_words(&self, from: &Book, to: &Book) -> Result<(), String> {
+        let mut slot = self.lock()?;
+        let tx = slot.as_mut().unwrap().transaction().map_err(|_| UNAVAILABLE)?;
+        let (old, new) = (book_key(from), book_key(to));
+        register(&tx, &new, &to.title, to.kind.format()).map_err(|_| UNAVAILABLE)?;
+        tx.execute("UPDATE OR REPLACE words SET book_key=?2 WHERE book_key=?1", params![old, new])
+            .map_err(|_| UNAVAILABLE)?;
+        tx.commit().map_err(|_| UNAVAILABLE.into())
+    }
+
     /// Marks the rows of `table` as gone, once they're kept as highlights or marks.
     pub fn forget(&self, table: &'static str, of: &BTreeSet<(String, String)>) -> Result<(), String> {
         if of.is_empty() {

@@ -11,8 +11,11 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 use serde_json::{Value, json};
 
+use crate::book_text::BookText;
+use crate::browse::Scope;
 use crate::comic::{Comic, ExtractionAction, PageState};
 use crate::comic_dates;
+use crate::copies::Copies;
 use crate::dictionary::Dictionaries;
 use crate::epub::Epub;
 use crate::free_comics::FreeComics;
@@ -22,6 +25,7 @@ use crate::images::{PAGE_WIDTH_STEP, resize_jpeg};
 use crate::koreader::Koreader;
 use crate::manga::Manga;
 use crate::model::{Book, Kind, TocEntry};
+use crate::news::News;
 use crate::opds::{Opds, is_stream};
 use crate::open::folder_id;
 use crate::pdf::{self, Queue};
@@ -88,6 +92,9 @@ pub struct Core {
     free_comics: FreeComics,
     pub(crate) opds: Opds,
     koreader: Koreader,
+    pub(crate) text: BookText,
+    pub(crate) copies: Copies,
+    pub(crate) news: News,
     /// Catalog addresses with keys in them just moved to the keychain (B13.1), so the
     /// app forgets pages it saved with them.
     pub addresses_moved: bool,
@@ -140,6 +147,9 @@ impl Core {
         Self {
             addresses_moved,
             dictionaries: Dictionaries::new(store.data_dir()),
+            text: BookText::new(store.data_dir()),
+            copies: Copies::default(),
+            news: News::new(store.data_dir()),
             store,
             server,
             gutenberg: Gutenberg::default(),
@@ -221,6 +231,14 @@ impl Core {
         }
         open.insert(book.id.clone(), epub.clone());
         Ok(epub)
+    }
+
+    /// Forgets what was read of a book, whose file changed while it stays the same book.
+    pub(crate) fn close_book(&self, book: &Book) {
+        for id in [Some(&book.id), book.server_id.as_ref()].into_iter().flatten() {
+            self.epubs.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+            self.comics.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        }
     }
 
     fn comic(&self, book: &Book) -> Result<Arc<Comic>, String> {
@@ -448,6 +466,18 @@ impl Core {
             ("GET", ["api", "local"]) => self.local_info(),
             ("GET", ["api", "local", "storage"]) => self.storage(),
             ("DELETE", ["api", "local", "storage", id]) => self.clear_storage(id),
+            ("GET", ["api", "local", "news"]) => self.news(),
+            ("POST", ["api", "local", "news"]) => self.subscribe(&body()),
+            ("PUT", ["api", "local", "news", id]) => self.change_subscription(id, &body()),
+            ("DELETE", ["api", "local", "news", id]) => self.unsubscribe(id),
+            ("POST", ["api", "local", "news", id, "now"]) => self.news_now(id),
+            ("GET", ["api", "local", "copies"]) => self.copies_state(),
+            ("POST", ["api", "local", "copies"]) => self.start_copies(&body()),
+            ("POST", ["api", "local", "copies", "preview"]) => self.preview_copies(&body()),
+            ("POST", ["api", "local", "copies", "stop"]) => self.stop_copies(),
+            ("GET", ["api", "local", "text"]) => self.text_state(),
+            ("POST", ["api", "local", "text"]) => self.start_text(),
+            ("GET", ["api", "local", "text", "search"]) => self.search_text(req.query),
             ("GET", ["api", "local", "gutenberg"]) => self.gutenberg.listing(
                 &self.store,
                 q.get("q").map_or("", String::as_str),
@@ -540,6 +570,10 @@ impl Core {
             ("POST", ["api", "local", "rescan"]) => self.rescan_folders(&q),
             (method @ ("PUT" | "DELETE"), ["api", "local", "books", id, "metadata"]) => {
                 self.metadata_overlay(id, (method == "PUT").then_some(req.body))
+            }
+            ("GET", ["api", "local", "books", id, "file"]) => self.file_details(id),
+            (method @ ("POST" | "DELETE"), ["api", "local", "books", id, "file"]) => {
+                self.change_file(id, method == "POST")
             }
             ("POST", ["api", "local", "books", id, "hide"]) => self.hide_book(id),
             ("GET", ["api", "local", "catalog", "facets"]) => self.catalog_facets(),
@@ -695,8 +729,8 @@ impl Core {
     }
 
     /// The books a view of the library lists: another copy of an issue isn't one (B9.4).
-    pub(crate) fn books_listed(&self, folder: Option<&Path>) -> Vec<Book> {
-        let mut books = self.books_in_view(folder);
+    pub(crate) fn books_listed(&self, scope: Option<&Scope>) -> Vec<Book> {
+        let mut books = self.books_in_view(scope);
         let downloads = self.server.downloads_canonical();
         comic_dates::hide_copies(
             &mut books,
@@ -709,9 +743,13 @@ impl Core {
         books
     }
 
-    fn books_in_view(&self, folder: Option<&Path>) -> Vec<Book> {
-        match folder {
-            Some(path) => {
+    fn books_in_view(&self, scope: Option<&Scope>) -> Vec<Book> {
+        match scope {
+            Some(Scope::Filter { filters, within }) => {
+                let books = self.books_in_view(within.as_deref());
+                self.filtered(filters, &books).into_iter().map(|(book, _)| book).collect()
+            }
+            Some(Scope::Folder(path)) => {
                 self.all_books().into_iter().filter(|book| !book.remote && book.path.starts_with(path)).collect()
             }
             None => self.all_books(),
@@ -720,11 +758,11 @@ impl Core {
 
     fn home(&self, q: &HashMap<String, String>) -> Response {
         let folder_id = q.get("folder").map_or("", String::as_str);
-        let folder = match self.folder_scope(folder_id) {
+        let folder = match self.view_scope(folder_id) {
             Ok(folder) => folder,
             Err(error) => return error,
         };
-        let books = self.books_listed(folder.as_deref());
+        let books = self.books_listed(folder.as_ref());
         let mut counts = json!({"reading": 0, "want": 0, "finished": 0, "stopped": 0});
         let mut current: Option<(&Book, BookState, i64)> = None;
         for b in &books {
@@ -764,14 +802,14 @@ impl Core {
         .cached("no-store")
     }
 
-    /// The collections with books in a folder, or in the whole library for "".
+    /// The collections with books in a folder or saved filter, or in the whole library for "".
     pub(crate) fn collections(&self, folder: &str) -> Response {
-        let folder = match self.folder_scope(folder) {
-            Ok(folder) => folder,
+        let scope = match self.view_scope(folder) {
+            Ok(scope) => scope,
             Err(error) => return error,
         };
-        let ids = folder.map(|path| {
-            self.books_in_view(Some(&path)).into_iter().map(|book| book.id).collect::<std::collections::HashSet<_>>()
+        let ids = scope.map(|scope| {
+            self.books_in_view(Some(&scope)).into_iter().map(|book| book.id).collect::<std::collections::HashSet<_>>()
         });
         let hidden = self.hidden_ids();
         let list: Vec<Value> = self
@@ -978,9 +1016,16 @@ impl Core {
     /// Highlights and page notes from every book (B7.1), as the server lists them, and
     /// whether each book's sync.
     fn all_notes(&self) -> Response {
+        match self.notes_of_all() {
+            Ok(books) => Response::json(&json!({"books": books})).no_store(),
+            Err(error) => Response::error(507, &error).no_store(),
+        }
+    }
+
+    pub(crate) fn notes_of_all(&self) -> Result<Vec<Value>, String> {
         let books = self.all_books();
-        if let Err(error) = self.adopt_notes(&books) {
-            return Response::error(507, &error).no_store();
+        if !self.store.profile().only_read() {
+            self.adopt_notes(&books)?;
         }
         let live = |items: BTreeMap<String, SyncItem>, page_notes: bool| -> Vec<SyncItem> {
             let mut items: Vec<_> = items
@@ -1014,7 +1059,7 @@ impl Core {
             ));
         }
         found.sort_by(|a, b| a.0.cmp(&b.0));
-        Response::json(&json!({"books": found.into_iter().map(|(_, book)| book).collect::<Vec<_>>()})).no_store()
+        Ok(found.into_iter().map(|(_, book)| book).collect())
     }
 
     fn put_mark(&self, b: &Book, id: &str, body: &Value) -> Response {
@@ -1711,12 +1756,12 @@ fn radix36(mut n: i64) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
-fn tail(s: &str, n: usize) -> &str {
+pub(crate) fn tail(s: &str, n: usize) -> &str {
     let count = s.chars().count();
     if count <= n { s } else { &s[s.char_indices().nth(count - n).map_or(0, |(i, _)| i)..] }
 }
 
-fn head(s: &str, n: usize) -> &str {
+pub(crate) fn head(s: &str, n: usize) -> &str {
     s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
 }
 

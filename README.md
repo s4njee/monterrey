@@ -140,7 +140,8 @@ or open your bookmarks, notes and quotes.
 Select text to **highlight** or underline it in colours you can name, and add a **note** with bold,
 italics, lists, links and tags. In the app, a pencil
 dragged over the text highlights it at once. Bookmark any page and name
-the bookmark, add notes to a page, look up a word, and search inside the book. All of them sync
+the bookmark, add notes to a page, look up a word, and search inside the book. A library search looks
+inside every book too; on the desktop you turn that on first. Highlights, notes and bookmarks sync
 between the app, the web and the desktop, and a marked page shows a sign in its corner. **Notes** has
 every note from every book on one page, with search and filters by book, colour and tag, and exports them
 as Markdown or for Readwise. Bring in highlights from a Kindle or KOReader there, and let the desktop
@@ -210,8 +211,9 @@ too. The desktop app adds its own, with no server.
 
 [Cafe Desktop](desktop/README.md) reads EPUB, PDF, CBZ, CBR, CB7, CBT and folders of images from
 your computer with **no server and no account**, and syncs with your server when you connect one.
-It can also browse and download free classics from Project Gutenberg and point you to manga you can
-read free and legally. Packages are 8–9 MB.
+It can also browse and download free classics from Project Gutenberg, point you to manga you can
+read free and legally, search inside every book, make a book of a news feed, save copies for a
+reading device, and write edited details into EPUB and CBZ files. Packages are 8–9 MB.
 
 ## What it reads
 
