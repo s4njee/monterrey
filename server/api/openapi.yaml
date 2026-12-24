@@ -1660,10 +1660,10 @@ paths:
                       type: object
                       description: Present while the library is being scanned
                       properties:
-                        phase: { type: string, enum: [finding, reading], description: Finding files, then reading new and changed ones }
+                        phase: { type: string, enum: [finding, listing, reading], description: "Finding files; listing the new ones, when there are 100 or more, without covers or text; then reading new and changed ones" }
                         found: { type: integer, description: Books found so far }
-                        read: { type: integer, description: New and changed books read so far }
-                        total: { type: integer, description: New and changed books to read, once found }
+                        read: { type: integer, description: Books listed or read so far in this phase }
+                        total: { type: integer, description: Books to list or read in this phase, once found }
         "401": { $ref: "#/components/responses/Error" }
     post:
       operationId: adminCreateLibrary

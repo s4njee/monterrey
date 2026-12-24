@@ -11,7 +11,7 @@ import (
 
 // openRAR reads a RAR archive in one pass, so a solid archive (each file
 // compressed with the ones before it) is decompressed once.
-func openRAR(file string) (*Archive, error) {
+func openRAR(file string, size sizer) (*Archive, error) {
 	rc, err := rardecode.OpenReader(file)
 	if err != nil {
 		return nil, err
@@ -46,7 +46,7 @@ func openRAR(file string) (*Archive, error) {
 				return nil, ErrPassword
 			}
 			p := Page{Name: h.Name, Size: h.UnPackedSize}
-			p.Width, p.Height = pageSize(rc)
+			p.Width, p.Height = size(rc)
 			a.Pages = append(a.Pages, p)
 		}
 	}

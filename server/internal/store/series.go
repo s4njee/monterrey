@@ -134,8 +134,19 @@ func indexTitle(ctx context.Context, tx *sql.Tx, id string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM books_fts WHERE book_id = ?`, id); err != nil {
 		return err
 	}
+	return addTitle(ctx, tx, id)
+}
+
+// addTitle is indexTitle for a book that isn't in the index.
+func addTitle(ctx context.Context, tx *sql.Tx, id string) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO books_fts (book_id, title, authors, series) `+searchedBooks+` WHERE id = ?`, id)
 	return err
+}
+
+// searchedAs is what the index holds of a book.
+func searchedAs(ctx context.Context, tx *sql.Tx, id string) (fields [4]string, err error) {
+	err = tx.QueryRowContext(ctx, searchedBooks+` WHERE id = ?`, id).Scan(&fields[0], &fields[1], &fields[2], &fields[3])
+	return fields, err
 }
 
 // searchedBooks reads what books_fts holds of each book.

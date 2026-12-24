@@ -154,7 +154,9 @@ func extractVersion(format string) int {
 	return ExtractVersion
 }
 
-func extractEPUB(ctx context.Context, file string) (*extracted, error) {
+// extractEPUB reads an EPUB; quickly, it leaves out the cover and what takes reading the text:
+// its words, and where the contents' fragments fall.
+func extractEPUB(ctx context.Context, file string, quick bool) (*extracted, error) {
 	pub, err := rwpm.Open(ctx, file)
 	if err != nil {
 		return nil, err
@@ -239,20 +241,27 @@ func extractEPUB(ctx context.Context, file string) (*extracted, error) {
 		if i < len(byRO) {
 			item.Positions = len(byRO[i])
 		}
+		b.PageCount += item.Positions
+		if quick {
+			b.Spine = append(b.Spine, item)
+			continue
+		}
 		res := pub.Get(ctx, link)
 		if s, rerr := fetcher.ReadResourceAsString(ctx, res); rerr == nil {
 			item.Words = countWords(s)
 			ids[stripFragment(item.Href)] = idProgressions(s)
 			if text.hasRoom() && len(s) <= 8<<20 {
-				text.add(item.Href, b.PageCount+1, item.Positions, rwpm.VisibleText(s))
+				text.add(item.Href, b.PageCount-item.Positions+1, item.Positions, rwpm.VisibleText(s))
 			}
 		}
 		res.Close()
-		b.PageCount += item.Positions
 		b.WordCount += item.Words
 		b.Spine = append(b.Spine, item)
 	}
 
+	if quick {
+		return &extracted{book: b}, nil
+	}
 	placeFragments(b.TOC, ids)
 
 	return &extracted{book: b, cover: epubCover(ctx, pub), text: text.items}, nil
@@ -339,8 +348,14 @@ func convertTOC(links manifest.LinkList) []store.TOCEntry {
 // (backlog-comics C2.1); titles, numbers and dates come from the names (C2.2).
 //
 // kind is the library's, whose rules place the comic in a series, and rel its path there.
-func extractComic(kind, rel, file string) ([]*extracted, error) {
-	a, err := comics.Open(file)
+//
+// Read quickly, it has no cover and its pages no sizes.
+func extractComic(kind, rel, file string, quick bool) ([]*extracted, error) {
+	open := comics.Open
+	if quick {
+		open = comics.OpenNames
+	}
+	a, err := open(file)
 	if err != nil {
 		return nil, err
 	}
@@ -372,7 +387,7 @@ func extractComic(kind, rel, file string) ([]*extracted, error) {
 			all[i] = i
 		}
 		b.TOC = comicChapters(a)
-		return []*extracted{{book: b, cover: comicPages(a, &b, all, a.CoverIndex)}}, nil
+		return []*extracted{{book: b, cover: comicPages(a, &b, all, a.CoverIndex, quick)}}, nil
 	}
 
 	out := make([]*extracted, 0, len(issues))
@@ -392,7 +407,7 @@ func extractComic(kind, rel, file string) ([]*extracted, error) {
 		if a.Info != nil {
 			b.Language = a.Info.LanguageISO
 		}
-		out = append(out, &extracted{book: b, cover: comicPages(a, &b, is.Pages, 0)})
+		out = append(out, &extracted{book: b, cover: comicPages(a, &b, is.Pages, 0, quick)})
 	}
 	return out, nil
 }
@@ -542,7 +557,7 @@ func pageIndex(a *comics.Archive, name string) int {
 
 // comicPages gives the book the archive pages at these indexes and returns the
 // bytes of its cover, the cover'th of them.
-func comicPages(a *comics.Archive, b *store.Book, pages []int, cover int) []byte {
+func comicPages(a *comics.Archive, b *store.Book, pages []int, cover int, quick bool) []byte {
 	for _, n := range pages {
 		p := a.Pages[n]
 		pg := store.Page{Name: p.Name, Width: p.Width, Height: p.Height, Spread: p.Spread()}
@@ -552,6 +567,9 @@ func comicPages(a *comics.Archive, b *store.Book, pages []int, cover int) []byte
 		b.Pages = append(b.Pages, pg)
 	}
 	b.PageCount = len(pages)
+	if quick {
+		return nil
+	}
 	if cover < 0 || cover >= len(pages) {
 		cover = 0
 	}

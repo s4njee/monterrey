@@ -41,9 +41,13 @@ worker.addEventListener('activate', (event) => event.waitUntil((async () => {
   await worker.clients.claim()
 })()))
 
+/** Doesn't open the cache, which would make it again after signing out has removed it: the page
+ *  that's open can still ask for a script. */
+const keptFile = (path: string) => caches.match(path, { cacheName: app })
+
 /** The newest page from the server, or the kept one when it doesn't answer soon. */
 async function page(request: Request) {
-  const kept = async () => (await caches.open(app)).match('/')
+  const kept = () => keptFile('/')
   let slow: number | undefined
   const answer = fetch(request)
   answer.catch(() => {})
@@ -61,7 +65,7 @@ async function page(request: Request) {
 }
 
 async function appFile(request: Request, path: string) {
-  return await (await caches.open(app)).match(path) ?? fetch(request)
+  return await keptFile(path) ?? fetch(request)
 }
 
 async function font(request: Request, path: string) {

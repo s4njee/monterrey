@@ -416,7 +416,7 @@ export type FolderListing = {
 }
 
 /** How far a running scan has got: finding files, then reading new and changed ones. */
-export type ScanProgress = { phase: 'finding' | 'reading'; found: number; read: number; total: number }
+export type ScanProgress = { phase: 'finding' | 'listing' | 'reading'; found: number; read: number; total: number }
 
 /** GET /api/admin/libraries/{id}/undated */
 export type UndatedComic = { id: string; title: string; path: string; part?: string }
