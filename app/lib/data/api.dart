@@ -767,11 +767,17 @@ class MonterreyApi {
   Future<Json> dictionaries() => _request<Json>('/api/dictionaries');
 
   /// Saves a file from the server as it arrives, however large.
-  Future<void> saveTo(String path, File file) async {
+  Future<void> saveTo(
+    String path,
+    File file, {
+    Duration? wait,
+    void Function(int received, int total)? progress,
+  }) async {
     await _http.downloadUri(
       endpoint(path),
       file.path,
-      options: Options(headers: headers),
+      onReceiveProgress: progress,
+      options: Options(headers: headers, receiveTimeout: wait),
     );
   }
 

@@ -14,10 +14,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"monterrey/server/internal/auth"
 	"monterrey/server/internal/backup"
+	"monterrey/server/internal/catalogs"
 	"monterrey/server/internal/comics"
 	"monterrey/server/internal/dictionary"
 	"monterrey/server/internal/freecomics"
@@ -91,6 +93,8 @@ type Options struct {
 	FreeComics *http.Client
 	// Online asks sources of books' details and sends notices; nil uses the defaults.
 	Online *http.Client
+	// Catalogs reaches other servers' catalogs; nil uses the network.
+	Catalogs http.RoundTripper
 
 	// warmer reads pages ahead; tests pass their own to wait for it.
 	warmer *pageWarmer
@@ -113,15 +117,21 @@ type api struct {
 	searches  chan struct{} // EPUBs being searched
 	warm      *pageWarmer
 
-	dictionaries *dictionary.Library
-	free         *freecomics.Library
-	fetches      *comicFetches
-	finishes     uploadFinishes
-	sources      *sources.Client
-	tracking     *tracking
-	notices      *notices.Sender
-	mails        chan struct{} // books being sent by email
-	ready        readiness
+	dictionaries     *dictionary.Library
+	free             *freecomics.Library
+	fetches          *comicFetches
+	finishes         uploadFinishes
+	catalogs         *catalogs.Client
+	catalogBooks     *catalogDownloads
+	catalogCovers    *pagecache.Cache
+	catalogCoversPut atomic.Int64
+	catalogPages     *pagecache.Cache
+	catalogPagesPut  atomic.Int64
+	sources          *sources.Client
+	notices          *notices.Sender
+	ready            readiness
+	tracking         *tracking
+	mails            chan struct{} // books being sent by email
 }
 
 // access levels for routes
@@ -195,6 +205,7 @@ var routes = []route{
 	{"GET", "/api/dictionaries/lookup", user, (*api).lookUpWord},
 	{"GET", "/api/dictionaries/{id}", user, (*api).dictionaryFile},
 	{"GET", "/api/words", user, (*api).listWords},
+	{"GET", "/api/notes", user, (*api).allNotes},
 	{"GET", "/api/manga", user, (*api).mangaPage},
 	{"GET", "/api/manga/cover/{id}", user, (*api).mangaCover},
 	{"POST", "/api/manga/country", user, (*api).setMangaCountry},
@@ -203,6 +214,19 @@ var routes = []route{
 	{"GET", "/api/comics/cover/{id}", user, (*api).comicCover},
 	{"POST", "/api/comics/follow", user, (*api).followComics},
 	{"POST", "/api/comics/download", admin, (*api).adminDownloadComic},
+	{"GET", "/api/catalogs", user, (*api).listCatalogs},
+	{"POST", "/api/catalogs", admin, (*api).addCatalog},
+	{"PATCH", "/api/catalogs/{id}", admin, (*api).updateCatalog},
+	{"DELETE", "/api/catalogs/{id}", admin, (*api).removeCatalog},
+	{"POST", "/api/catalogs/{id}/sign-in", admin, (*api).signInCatalog},
+	{"POST", "/api/catalogs/{id}/address", admin, (*api).moveCatalog},
+	{"GET", "/api/catalogs/{id}/page", user, (*api).catalogPage},
+	{"GET", "/api/catalogs/{id}/search", user, (*api).searchCatalog},
+	{"GET", "/api/catalogs/{id}/cover", user, (*api).catalogCover},
+	{"GET", "/api/catalogs/{id}/pages/{n}", user, (*api).catalogComicPage},
+	{"GET", "/api/catalogs/{id}/file", user, (*api).catalogFile},
+	{"POST", "/api/catalogs/{id}/read", uploader, (*api).keepCatalogBook},
+	{"GET", "/api/catalog-downloads/{id}", uploader, (*api).catalogDownload},
 	{"GET", "/api/libraries", user, (*api).libraries},
 	{"GET", "/api/libraries/{id}/cover", user, (*api).libraryCover},
 	{"GET", "/api/collections", user, (*api).collections},
@@ -325,6 +349,7 @@ var routes = []route{
 	{"GET", "/api/admin/status", admin, (*api).adminStatus},
 	{"POST", "/api/admin/backups", admin, (*api).adminBackup},
 
+	{"GET", "/opds/auth", public, (*api).opdsAuthentication},
 	{"GET", "/opds", opdsReader, (*api).opdsFeed},
 	{"GET", "/opds/{version}", opdsReader, (*api).opdsFeed},
 	{"GET", "/opds/{version}/{section...}", opdsReader, (*api).opdsFeed},
@@ -383,10 +408,14 @@ func New(opts Options) http.Handler {
 		searches:  make(chan struct{}, max(2, runtime.NumCPU())),
 		warm:      opts.warmer,
 
-		dictionaries: dictionary.NewLibrary(filepath.Join(opts.DataDir, "dictionaries")),
-		free:         freecomics.New(filepath.Join(opts.DataDir, "cache", "free-covers"), opts.FreeComics),
-		fetches:      &comicFetches{},
-		sources:      sources.New(opts.Online),
+		dictionaries:  dictionary.NewLibrary(filepath.Join(opts.DataDir, "dictionaries")),
+		free:          freecomics.New(filepath.Join(opts.DataDir, "cache", "free-covers"), opts.FreeComics),
+		fetches:       &comicFetches{},
+		sources:       sources.New(opts.Online),
+		catalogs:      catalogs.New(opts.Catalogs),
+		catalogBooks:  &catalogDownloads{},
+		catalogCovers: pagecache.New(filepath.Join(opts.DataDir, "cache", "catalog-covers"), 200_000_000),
+		catalogPages:  pagecache.New(filepath.Join(opts.DataDir, "cache", "catalog-pages"), 500_000_000),
 	}
 	a.notices = newNotices(a, opts.Online)
 	a.mails = make(chan struct{}, 3)
@@ -394,11 +423,17 @@ func New(opts Options) http.Handler {
 	if works {
 		go a.tracking.run(opts.Background)
 	}
+	a.catalogs.SaveGrant = func(ctx context.Context, id, old, secret string) {
+		if err := a.Store.SetCatalogSecret(context.WithoutCancel(ctx), id, old, secret); err != nil {
+			a.log.Error("catalog token not saved", "err", err)
+		}
+	}
 	if opts.Scanner != nil {
 		opts.Scanner.OnAdded(a.booksArrived)
 	}
 	if opts.DataDir != "" {
 		_ = os.RemoveAll(comicStaging(opts.DataDir)) // left by a download the server was stopped in
+		_ = os.RemoveAll(catalogStaging(opts.DataDir))
 	}
 	if a.warm == nil {
 		a.warm = newPageWarmer()

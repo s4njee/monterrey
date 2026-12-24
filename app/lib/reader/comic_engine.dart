@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/api.dart';
 import '../data/models.dart';
+import '../data/streamed_comics.dart';
 import '../data/reading_settings.dart';
 import '../theme/paper_theme.dart';
 import '../theme/tokens.g.dart';
@@ -299,9 +300,14 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
   Future<void> open({
     File? file,
     MonterreyApi? api,
+    StreamedPages? streamed,
     required bool restart,
   }) async {
-    if (file != null) {
+    if (streamed != null) {
+      pages = streamed.pages;
+      _read = streamed.read(_streamed);
+      _thumbBytes = streamed.read(160);
+    } else if (file != null) {
       final archive = _archive = await ComicArchive.open(file);
       final metadata = book.comicPages;
       pages = [
@@ -663,6 +669,11 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
       final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
       final image = await ui.ImageDescriptor.encoded(buffer);
       if (image.height > 0) _aspects[index] = image.width / image.height;
+      // A catalog doesn't say which pages are spreads (B13.4).
+      if (pages[index].json['spread'] == null && image.width > image.height) {
+        pages[index] = ComicPage({...pages[index].json, 'spread': true});
+        _viewVersion++;
+      }
       image.dispose();
       buffer.dispose();
       if (!_closed) notifyListeners();

@@ -782,6 +782,34 @@ paths:
       responses:
         "200": { description: The dictionary, content: { application/vnd.sqlite3: {} } }
         "404": { $ref: "#/components/responses/Error" }
+  /api/notes:
+    get:
+      operationId: listNotes
+      summary: The user's highlights and page notes from every book (B7.1), by title
+      responses:
+        "200":
+          description: The books that have any, each with what's needed to list its notes under its chapters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  books:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        title: { type: string }
+                        authors: { type: array, items: { type: string } }
+                        format: { type: string }
+                        pageCount: { type: integer }
+                        pageLabels: { type: array, items: { type: string }, description: "As in the book's detail" }
+                        contents: { type: array, items: { type: object }, description: "As in the book's detail" }
+                        highlights: { type: array, items: { $ref: "#/components/schemas/SyncItem" } }
+                        marks: { type: array, items: { $ref: "#/components/schemas/SyncItem" }, description: "Page notes; bookmarks are left out" }
+                        synced: { type: boolean, description: "Cafe on the desktop only: whether the book is on the server too, so its notes sync" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/words:
     get:
       operationId: listWords
@@ -896,6 +924,186 @@ paths:
         "429": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
         "507": { $ref: "#/components/responses/Error" }
+  /api/catalogs:
+    get:
+      operationId: listCatalogs
+      summary: "Other servers' OPDS catalogs that readers browse through this one (B13.9)"
+      responses:
+        "200":
+          description: The catalogs the user sees, none with an age limit that hides unrated books. Their addresses, users and suggestions are for admins only.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Catalogs" } } }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: addCatalog
+      summary: "Admins: add a catalog. Its first page is loaded to check the address and sign-in."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/CatalogLogin" }
+                - type: object
+                  required: [url]
+                  properties:
+                    url: { type: string, description: "Its OPDS address, which may hold a key. Plain http only on the server's own network." }
+                    name: { type: string, maxLength: 120, description: "Omit to use the catalog's own" }
+                    shared: { type: boolean, default: true, description: Whether readers see it, or only admins }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/Catalog" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/CatalogSignIn" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/catalogs/{id}:
+    parameters: [{ $ref: "#/components/parameters/CatalogID" }]
+    patch:
+      operationId: updateCatalog
+      summary: "Admins: rename a catalog, or change whether readers see it"
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { name: { type: string, maxLength: 120 }, shared: { type: boolean } } }
+      responses:
+        "200": { description: The catalogs, content: { application/json: { schema: { $ref: "#/components/schemas/Catalogs" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeCatalog
+      summary: "Admins: remove a catalog. Books kept from it stay."
+      responses:
+        "200": { description: The catalogs left, content: { application/json: { schema: { $ref: "#/components/schemas/Catalogs" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/catalogs/{id}/sign-in:
+    parameters: [{ $ref: "#/components/parameters/CatalogID" }]
+    post:
+      operationId: signInCatalog
+      summary: "Admins: change how the server signs in to a catalog. It's checked first; a refused sign-in leaves the old one."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/CatalogLogin" }
+                - { type: object, properties: { url: { type: string, description: "The page that asked, by its link" } } }
+      responses:
+        "200": { description: Signed in, content: { application/json: { schema: { $ref: "#/components/schemas/Catalog" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/CatalogSignIn" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/catalogs/{id}/address:
+    parameters: [{ $ref: "#/components/parameters/CatalogID" }]
+    post:
+      operationId: moveCatalog
+      summary: "Admins: change a catalog's address, as for a new key. On another server its sign-in is forgotten."
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, required: [url], properties: { url: { type: string } } }
+      responses:
+        "200": { description: Changed, content: { application/json: { schema: { $ref: "#/components/schemas/Catalog" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/catalogs/{id}/page:
+    parameters: [{ $ref: "#/components/parameters/CatalogID" }]
+    get:
+      operationId: catalogPage
+      summary: One page of a catalog
+      parameters: [{ $ref: "#/components/parameters/CatalogLink" }]
+      responses:
+        "200": { description: The page, content: { application/json: { schema: { $ref: "#/components/schemas/CatalogPage" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/CatalogSignIn" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/catalogs/{id}/search:
+    parameters: [{ $ref: "#/components/parameters/CatalogID" }]
+    get:
+      operationId: searchCatalog
+      summary: Search a catalog
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, maxLength: 200 } }
+        - { name: link, in: query, description: "`search` from the page the reader is on", schema: { type: string } }
+      responses:
+        "200": { description: What it found, content: { application/json: { schema: { $ref: "#/components/schemas/CatalogPage" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/CatalogSignIn" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/catalogs/{id}/cover:
+    parameters: [{ $ref: "#/components/parameters/CatalogID" }]
+    get:
+      operationId: catalogCover
+      summary: A cover from a catalog, at most 480 pixels wide
+      parameters: [{ $ref: "#/components/parameters/CatalogLink" }]
+      responses:
+        "200": { description: The cover, content: { image/jpeg: {} } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/catalogs/{id}/pages/{n}:
+    parameters: [{ $ref: "#/components/parameters/CatalogID" }, { name: n, in: path, required: true, description: "The page, from 0", schema: { type: integer } }]
+    get:
+      operationId: catalogComicPage
+      summary: One page of a comic in a catalog, for reading it without downloading it
+      description: Doesn't change the place kept on the catalog's own server.
+      parameters:
+        - { $ref: "#/components/parameters/CatalogLink" }
+        - { name: w, in: query, description: "At most this wide, rounded up to 160 pixels", schema: { type: integer } }
+      responses:
+        "200": { description: The page, content: { image/*: {} } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/catalogs/{id}/file:
+    parameters: [{ $ref: "#/components/parameters/CatalogID" }]
+    get:
+      operationId: catalogFile
+      summary: Download a book from a catalog to this device. The server doesn't keep it.
+      parameters:
+        - { $ref: "#/components/parameters/CatalogLink" }
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [epub, pdf, cbz, cbr, cb7, cbt] } }
+        - { name: title, in: query, description: Names the file when the catalog doesn't, schema: { type: string } }
+      responses:
+        "200": { description: The file, content: { application/octet-stream: {} } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/catalogs/{id}/read:
+    parameters: [{ $ref: "#/components/parameters/CatalogID" }]
+    post:
+      operationId: keepCatalogBook
+      summary: "Readers who may add books: start downloading a book into Uploads. Ask for the download to see it finish."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [href, kind]
+              properties: { href: { type: string }, kind: { type: string, enum: [epub, pdf, cbz, cbr, cb7, cbt] }, title: { type: string } }
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/CatalogDownload" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+  /api/catalog-downloads/{id}:
+    get:
+      operationId: catalogDownload
+      summary: "Readers who may add books: how a book's download into Uploads stands"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: The download, content: { application/json: { schema: { $ref: "#/components/schemas/CatalogDownload" } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/libraries:
     get:
       operationId: listLibraries
@@ -1345,6 +1553,8 @@ paths:
                 locator: { type: object, description: "Required for active highlights, with selected text in text.highlight. A PDF's has the page in locations.position and its lines in locations.rects, each [left, top, right, bottom] as fractions of the whole page" }
                 note: { type: string }
                 color: { type: string, enum: [paper, rose, sage, lavender], default: paper }
+                style: { type: string, enum: [highlight, underline], description: "Left out, an existing highlight keeps the style it has. Only underline is stored" }
+                tags: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 40 }, description: "Without commas, and each once whatever its case. Left out, an existing highlight keeps the tags it has" }
                 deleted: { type: boolean }
       responses:
         "200": { $ref: "#/components/responses/SyncItem" }
@@ -1403,6 +1613,7 @@ paths:
                 kind: { type: string, enum: [bookmark, pageNote] }
                 locator: { type: object, description: Readium Locator; required unless deleted }
                 note: { type: string, maxLength: 16000, description: 'A page note''s text, which it must have, or a bookmark''s name' }
+                tags: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 40 }, description: "A page note's tags, as a highlight's are" }
                 createdAt: { type: integer, description: Client Unix milliseconds }
                 updatedAt: { type: integer, description: Client Unix milliseconds }
                 deleted: { type: boolean }
@@ -1739,6 +1950,16 @@ paths:
                   files: { type: integer, description: Book files Kavita has }
                   matched: { type: integer, description: Those that are books here }
                   missing: { type: array, items: { type: string }, description: The first 500 paths that aren't }
+                  differ: { type: integer, description: Files that are in another series here than in Kavita }
+                  differences:
+                    type: array
+                    description: The first 500 of them
+                    items:
+                      type: object
+                      properties:
+                        path: { type: string }
+                        kavita: { type: string, description: Its series there }
+                        here: { type: string, description: Its series here, or empty for a book on its own }
                   readers:
                     type: array
                     items:
@@ -2329,7 +2550,14 @@ paths:
       security: [{ opdsBasic: [] }, { bearer: [] }]
       responses:
         "200": { $ref: "#/components/responses/OPDSFeed" }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
+  /opds/auth:
+    get:
+      operationId: getCatalogAuthentication
+      summary: How to sign in to the OPDS catalog, as OPDS Authentication 1.0 describes. A 401 carries the same document.
+      security: []
+      responses:
+        "200": { description: The authentication document, content: { application/opds-authentication+json: { schema: { type: object } } } }
   /opds/{version}:
     get:
       operationId: getVersionedCatalog
@@ -2338,20 +2566,21 @@ paths:
       parameters: [{ $ref: "#/components/parameters/OPDSVersion" }]
       responses:
         "200": { $ref: "#/components/responses/OPDSFeed" }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
         "404": { $ref: "#/components/responses/Error" }
   /opds/{version}/{section}:
     get:
       operationId: getCatalogSection
-      summary: Browse libraries, series, collections, recently added books, or search
+      summary: Browse your shelves and reading lists, libraries, series, collections, recently added books, or search
       security: [{ opdsBasic: [] }, { bearer: [] }]
       parameters:
         - $ref: "#/components/parameters/OPDSVersion"
         - name: section
           in: path
           required: true
-          schema: { type: string, enum: [libraries, library, series, collections, recent, all, search, search.xml] }
-        - { name: id, in: query, description: Library ID for the library section, schema: { type: integer, minimum: 1 } }
+          schema: { type: string, enum: [reading, want, finished, lists, libraries, library, series, collections, recent, all, search, search.xml] }
+        - { name: id, in: query, description: "ID of the library, series or reading list to open", schema: { type: string } }
+        - { name: marks, in: query, description: "1 puts how far you've read before each title (◔ ◑ ◕ ⬤), here and on every page linked from it. The roots take it too.", schema: { type: string, enum: ["1"] } }
         - { name: name, in: query, description: Exact series or collection name, schema: { type: string } }
         - { name: q, in: query, description: OPDS 1.2 search query, schema: { type: string } }
         - { name: query, in: query, description: OPDS 2.0 search query, schema: { type: string } }
@@ -2359,7 +2588,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/OPDSFeed" }
         "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
         "404": { $ref: "#/components/responses/Error" }
   /opds/books/{id}/file:
     get:
@@ -2370,7 +2599,7 @@ paths:
       responses:
         "200": { description: Publication file }
         "206": { description: A range of the original file, when not repacking a comic issue }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
         "404": { $ref: "#/components/responses/Error" }
   /opds/books/{id}/cover:
     get:
@@ -2382,7 +2611,7 @@ paths:
         - { name: size, in: query, schema: { type: string, enum: [sm, md], default: sm } }
       responses:
         "200": { description: JPEG cover, content: { image/jpeg: {} } }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
         "404": { $ref: "#/components/responses/Error" }
   /opds/books/{id}/page/{n}:
     get:
@@ -2396,7 +2625,7 @@ paths:
       responses:
         "200": { description: One unsplit JPEG page, content: { image/jpeg: {} } }
         "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/OPDSSignIn" }
         "404": { $ref: "#/components/responses/Error" }
   /api/collections/{name}:
     patch:
@@ -2440,7 +2669,7 @@ paths:
   /api/me/items:
     get:
       operationId: listUserItems
-      summary: "Your saved filters, shelves, order of collections and goals"
+      summary: "Your saved filters, shelves, order of collections, goals and names of highlight colours"
       parameters:
         - { name: kind, in: query, schema: { type: string } }
         - { name: deleted, in: query, schema: { type: string, enum: ["1"] }, description: "Set to 1 to list what you deleted too, for a client that keeps its own copy" }
@@ -2451,9 +2680,9 @@ paths:
       operationId: putUserItem
       summary: "Save or delete one of them; the newest edit wins"
       parameters:
-        - { name: kind, in: path, required: true, schema: { type: string, enum: [filter, shelves, collections, goal] } }
-        - { name: id, in: path, required: true, schema: { type: string }, description: "A filter's own id, home, order, or a goal's year" }
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [updatedAt], properties: { value: { type: object, description: "filter: name, query, series, pinned. shelves: order, hidden. collections: order. goal: books." }, deleted: { type: boolean }, updatedAt: { type: integer, description: Client Unix milliseconds } } } } } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [filter, shelves, collections, goal, colors] } }
+        - { name: id, in: path, required: true, schema: { type: string }, description: "A filter's own id, home, order, names, or a goal's year" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [updatedAt], properties: { value: { type: object, description: "filter: name, query, series, pinned. shelves: order, hidden. collections: order. goal: books. colors: names, by colour." }, deleted: { type: boolean }, updatedAt: { type: integer, description: Client Unix milliseconds } } } } } }
       responses:
         "200": { description: "The edit that won", content: { application/json: { schema: { $ref: "#/components/schemas/UserItem" } } } }
         "400": { $ref: "#/components/responses/Error" }
@@ -2910,6 +3139,8 @@ components:
     session: { type: apiKey, in: cookie, name: monterrey_session }
     opdsBasic: { type: http, scheme: basic, description: Account username and account password or catalog token }
   parameters:
+    CatalogID: { name: id, in: path, required: true, schema: { type: string } }
+    CatalogLink: { name: url, in: query, description: "A link from one of the catalog's pages. Omit for its first page.", schema: { type: string } }
     Filters:
       name: filters
       in: query
@@ -3044,6 +3275,11 @@ components:
                   createdAt: { type: integer }
                   lastUsedAt: { type: integer }
               password: { type: string, description: Only in the answer to the request that made it }
+    CatalogSignIn:
+      description: "Not allowed or, with `signIn`, the catalog wants a sign-in from the admin"
+      content:
+        application/json:
+          schema: { type: object, properties: { error: { type: string }, signIn: { $ref: "#/components/schemas/CatalogAsk" } } }
     Recognition:
       description: Text recognition on a PDF
       content:
@@ -3059,6 +3295,10 @@ components:
               found: { type: integer, description: "Pages text was found on" }
               language: { type: string }
               error: { type: string }
+    OPDSSignIn:
+      description: The OPDS Authentication 1.0 document, also linked in the Link header
+      content:
+        application/opds-authentication+json: { schema: { type: object } }
     OPDSFeed:
       description: OPDS navigation, acquisitions, or the OpenSearch description for OPDS 1.2
       content:
@@ -3172,6 +3412,100 @@ components:
               anilist: { type: string }
               cover: { type: boolean }
               followed: { type: boolean }
+    Catalog:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        address: { type: string, description: "Admins: its host. The rest can hold a key, and is never sent." }
+        user: { type: string, description: "Admins: who the server signs in as" }
+        token: { type: boolean, description: "Admins: it signs in with a token" }
+        shared: { type: boolean, description: "Admins: whether readers see it" }
+    Catalogs:
+      type: object
+      properties:
+        catalogs: { type: array, items: { $ref: "#/components/schemas/Catalog" } }
+        suggestions:
+          type: array
+          items: { type: object, properties: { name: { type: string }, url: { type: string }, about: { type: string }, user: { type: string, description: What to type as the user name } } }
+        canAdd: { type: boolean }
+        canKeep: { type: boolean, description: "Whether this user may add a catalog's books to the server" }
+    CatalogLogin:
+      type: object
+      description: A name and password, or a token, or nothing for an open catalog
+      properties: { user: { type: string, maxLength: 200 }, password: { type: string }, token: { type: string } }
+    CatalogAsk:
+      type: object
+      description: How to sign in, from the catalog's own sign-in document when it has one
+      properties:
+        title: { type: string }
+        description: { type: string }
+        loginLabel: { type: string }
+        passwordLabel: { type: string }
+        password: { type: boolean }
+        token: { type: boolean }
+    CatalogLinkTo:
+      type: object
+      properties:
+        title: { type: string }
+        href: { type: string, description: A link for this server's own routes. It says nothing about the catalog's address. }
+        about: { type: string }
+        count: { type: integer }
+        active: { type: boolean, description: A filter that's on }
+    CatalogEntry:
+      type: object
+      properties:
+        id: { type: string }
+        title: { type: string }
+        authors: { type: array, items: { type: string } }
+        summary: { type: string }
+        cover: { type: string }
+        open: { type: string, description: "A page about it: a series' issues, or a book's formats" }
+        formats:
+          type: array
+          description: Files Cafe reads, best first
+          items: { type: object, properties: { kind: { type: string }, href: { type: string }, label: { type: string }, size: { type: integer } } }
+        otherFormats: { type: array, items: { type: string } }
+        related: { type: array, items: { $ref: "#/components/schemas/CatalogLinkTo" } }
+        pages: { type: object, description: Its pages can be read without downloading it, properties: { href: { type: string }, count: { type: integer }, lastRead: { type: integer, description: "The last page read there, as that server counts" }, at: { type: integer, description: "The page to go on from, from 0" } } }
+        progress: { type: integer, description: "Percent read on the catalog's own server" }
+        resume: { type: boolean, description: The one the catalog offers to go on with }
+    CatalogPage:
+      type: object
+      description: The same shape for OPDS 1.x and 2.0. The desktop's own catalogs answer with it too.
+      properties:
+        canDownload: { type: boolean, description: "From a server: whether this user may download its books to a device" }
+        title: { type: string }
+        url: { type: string }
+        navigation: { type: array, items: { $ref: "#/components/schemas/CatalogLinkTo" } }
+        entries: { type: array, items: { $ref: "#/components/schemas/CatalogEntry" } }
+        groups:
+          type: array
+          items:
+            type: object
+            properties:
+              title: { type: string }
+              href: { type: string, description: The whole shelf }
+              navigation: { type: array, items: { $ref: "#/components/schemas/CatalogLinkTo" } }
+              entries: { type: array, items: { $ref: "#/components/schemas/CatalogEntry" } }
+        facets:
+          type: array
+          description: Ways to filter or sort
+          items: { type: object, properties: { title: { type: string }, links: { type: array, items: { $ref: "#/components/schemas/CatalogLinkTo" } } } }
+        next: { type: string }
+        previous: { type: string }
+        search: { type: string }
+        total: { type: integer }
+        catalog: { $ref: "#/components/schemas/Catalog" }
+        home: { type: boolean, description: The catalog's first page }
+        canKeep: { type: boolean }
+    CatalogDownload:
+      type: object
+      properties:
+        id: { type: string }
+        state: { type: string, enum: [downloading, done, failed] }
+        bookId: { type: string }
+        error: { type: string }
     FreeComics:
       type: object
       properties:

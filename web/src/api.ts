@@ -254,6 +254,11 @@ export type BookDetail = BookSummary & {
   file: { name: string; size: number; library: string; path?: string; source?: string }
   /** Monterrey Desktop only: where the book is (this computer, the server, or both). */
   desktop?: { local: boolean; server: boolean; downloaded: boolean; serverName: string }
+  /** A comic read from another server's catalog, not a book of the library (B13.4). `back`
+   * is the catalog's page it was opened from. */
+  stream?: { name: string; back: string; canKeep: boolean; kavita?: boolean }
+  /** The Kavita catalog it was downloaded from, by name (B13.8). */
+  kavita?: string
 }
 
 export type BookList = { items: BookSummary[]; total: number; nextCursor: string }
@@ -332,13 +337,14 @@ export function navigate(path: string) {
   dispatchEvent(new PopStateEvent('popstate'))
 }
 
-export function readerHref(id: string, options?: { chapter?: Chapter; restart?: boolean; notes?: boolean; locator?: ReadingLocator; order?: string }) {
+export function readerHref(id: string, options?: { chapter?: Chapter; page?: number; restart?: boolean; notes?: boolean; locator?: ReadingLocator; order?: string }) {
   const query = new URLSearchParams()
   if (options?.order) query.set('in', options.order)
   if (options?.chapter) {
     query.set('chapter', options.chapter.href)
     if (options.chapter.startPosition > 0) query.set('page', String(options.chapter.startPosition))
   }
+  if (options?.page) query.set('page', String(options.page))
   if (options?.restart) query.set('restart', '1')
   if (options?.notes) query.set('notes', '1')
   const anchor = options?.locator ? `#${new URLSearchParams({ loc: JSON.stringify(options.locator) })}` : ''

@@ -6,9 +6,9 @@ import { splitHref } from './footnotes'
 
 export type MarkKind = 'bookmark' | 'pageNote'
 /** `note` is a page note's text, or a bookmark's name. */
-export type MarkValue = { kind?: MarkKind; locator?: ReadingLocator; note?: string; createdAt?: number; deleted?: boolean }
+export type MarkValue = { kind?: MarkKind; locator?: ReadingLocator; note?: string; tags?: string[]; createdAt?: number; deleted?: boolean }
 export type MarkRecord = { id: string; updatedAt: number; value: MarkValue }
-export type Mark = { id: string; updatedAt: number; kind: MarkKind; locator: ReadingLocator; note: string; createdAt: number }
+export type Mark = { id: string; updatedAt: number; kind: MarkKind; locator: ReadingLocator; note: string; tags?: string[]; createdAt: number }
 
 /** The page being shown: page numbers for comics, PDFs and fixed layouts; otherwise a file and
  * how far through it the screen starts and ends. */
@@ -29,7 +29,7 @@ export function markShown(page: ShownPage | undefined, locator: ReadingLocator) 
 export function liveMarks(records: readonly MarkRecord[]): Mark[] {
   return records.flatMap(({ id, updatedAt, value }) =>
     value.deleted || !value.locator?.href || (value.kind !== 'bookmark' && value.kind !== 'pageNote') ? []
-      : [{ id, updatedAt, kind: value.kind, locator: value.locator, note: value.note ?? '', createdAt: value.createdAt ?? updatedAt }])
+      : [{ id, updatedAt, kind: value.kind, locator: value.locator, note: value.note ?? '', tags: value.tags, createdAt: value.createdAt ?? updatedAt }])
     .sort((a, b) => b.createdAt - a.createdAt)
 }
 

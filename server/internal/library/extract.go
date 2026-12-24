@@ -77,6 +77,9 @@ var (
 	blankRE  = regexp.MustCompile(`\n\s*\n\s*`)
 )
 
+// PlainText is plainText for other packages.
+func PlainText(s string) string { return plainText(s) }
+
 // plainText turns an HTML fragment into readable plain text with paragraph breaks.
 func plainText(s string) string {
 	s = scriptRE.ReplaceAllString(s, " ")

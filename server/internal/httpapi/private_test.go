@@ -33,6 +33,8 @@ func TestPrivateShelves(t *testing.T) {
 	admin.json("PUT", "/api/books/"+hush+"/state", map[string]any{"status": "finished", "updatedAt": now}, 200, nil)
 	admin.json("PUT", "/api/books/"+hush+"/collection", map[string]any{"name": "Kept", "updatedAt": now}, 200, nil)
 	admin.json("PUT", "/api/books/"+hush+"/sessions/one-session", map[string]any{"day": time.Now().UTC().Format(time.DateOnly), "seconds": 600, "pages": 4}, 204, nil)
+	admin.json("PUT", "/api/books/"+hush+"/marks/a-note", map[string]any{"kind": "pageNote", "note": "Hush", "createdAt": now, "updatedAt": now,
+		"locator": map[string]any{"href": "2.png", "type": "image/png", "locations": map[string]any{"position": 1}}}, 200, nil)
 	var list listDetail
 	admin.json("POST", "/api/lists", map[string]any{"name": "Both", "entries": []map[string]any{
 		{"bookId": loud}, {"bookId": hush, "series": "Hush", "number": "1"}, {"bookId": hush2}}}, 201, &list)
@@ -83,8 +85,21 @@ func TestPrivateShelves(t *testing.T) {
 		}
 		return out
 	}
-	if got := leaks(admin); len(got) < 8 {
+	if got := leaks(admin); len(got) < 9 || !slices.Contains(got, "/api/notes") {
 		t.Fatalf("while unlocked only these show the book: %v", got)
+	}
+	// Reading apps can't ask for the PIN, so the catalog leaves it out even now.
+	reader := app.device("ada", pw)
+	for _, shelf := range []string{"finished", "all", "series", "lists", "lists?id=" + list.ID} {
+		for _, version := range []string{"v1", "v2"} {
+			res, data := reader.do("GET", "/opds/"+version+"/"+shelf, nil)
+			if res.StatusCode != 200 || strings.Contains(string(data), "Hush") || strings.Contains(string(data), hush) {
+				t.Errorf("OPDS %s %s shows it: %d %s", version, shelf, res.StatusCode, data)
+			}
+			if strings.HasPrefix(shelf, "lists?") && !strings.Contains(string(data), "Loud") {
+				t.Errorf("OPDS %s leaves out the rest of the list: %s", version, data)
+			}
+		}
 	}
 	admin.json("POST", "/api/me/private/lock", nil, 200, &state)
 	if got := leaks(admin); len(got) > 0 {

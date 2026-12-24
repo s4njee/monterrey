@@ -125,6 +125,17 @@ function Result({ move, users, busy, send }: { move: Move; users: User[]; busy: 
         {move.files - move.matched > move.missing.length && <li className="t-caption">and {(move.files - move.matched - move.missing.length).toLocaleString()} more</li>}
       </ul>
     </details>}
+    {move.differ > 0 && <details className={styles.details}>
+      <summary className="t-label">{move.differ.toLocaleString()} {move.differ === 1 ? 'file is' : 'files are'} in another series here</summary>
+      <p className="t-caption">Nothing is renamed or moved. To change a book’s series here, edit its details.</p>
+      <table className={styles.table}>
+        <thead><tr><th>File</th><th>In Kavita</th><th>Here</th></tr></thead>
+        <tbody>{move.differences.map((d) => <tr key={`${d.path}\n${d.here}`}>
+          <td className={styles.mono}>{d.path}</td><td>{d.kavita}</td><td>{d.here || 'On its own'}</td>
+        </tr>)}</tbody>
+      </table>
+      {move.differ > move.differences.length && <p className="t-caption">and {(move.differ - move.differences.length).toLocaleString()} more</p>}
+    </details>}
   </div>
 }
 

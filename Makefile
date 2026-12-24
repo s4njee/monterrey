@@ -79,7 +79,7 @@ app-run: ## Run the app on a connected device/emulator
 .PHONY: up down logs deploy-server deploy-ios deploy-status
 up: ## Build and start the server with Docker Compose (needs .env; see .env.example)
 	@test -f .env || { echo "Create .env first: cp .env.example .env and set BOOKS_DIR"; exit 1; }
-	@mkdir -p data # created here so it is owned by you, not root
+	@mkdir -p data data/kavita # created here so they are owned by you, not root
 	docker compose up -d --build
 	@echo "Monterrey is starting on the port set by MONTERREY_PORT in .env (default 8080)"
 

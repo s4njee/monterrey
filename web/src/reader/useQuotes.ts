@@ -1,70 +1,31 @@
-import { useEffect, useEffectEvent, useState } from 'react'
-import { api } from '../api'
-import { desktop } from '../platform'
-import type { Quote, QuoteInput } from './quotes'
+import { useState } from 'react'
+import type { ReadingLocator } from '../api'
+import type { NoteRecord } from './notes'
+import { placeOf, samePassage } from './quotes'
+import { draftOf, newDraft, type HighlightsState } from './useHighlights'
 
-const changed = 'monterrey:quotes-changed'
-
-export function useQuotes(id?: string) {
-  const path = desktop && id ? `/api/local/books/${encodeURIComponent(id)}/quotes` : undefined
-  const [result, setResult] = useState<{ path: string; items: Quote[] }>()
-  const [error, setError] = useState('')
+/** The desktop's list of quotes: every highlight in the book, newest first. */
+export function useQuotes(highlights: HighlightsState) {
+  // When the last one was saved, so the sidebar shows it.
   const [saved, setSaved] = useState(0)
-  const [loading, setLoading] = useState(false)
   const [removing, setRemoving] = useState<string>()
-  const [revision, reload] = useState(0)
-  const update = useEffectEvent(() => reload((value) => value + 1))
+  const items = highlights.loaded ? [...highlights.live].sort((a, b) => b.updatedAt - a.updatedAt) : undefined
 
-  useEffect(() => {
-    if (!path) return
-    const controller = new AbortController()
-    void api<Quote[]>('GET', path, undefined, { signal: controller.signal })
-      .then((items) => {
-        if (!controller.signal.aborted) { setResult({ path, items }); setError('') }
-      })
-      .catch((reason: Error) => { if (!controller.signal.aborted) setError(reason.message) })
-    return () => controller.abort()
-  }, [path, revision])
-
-  useEffect(() => {
-    if (!path) return
-    const sync = (event: StorageEvent) => { if (event.key === changed && event.newValue?.startsWith(path + ':')) update() }
-    window.addEventListener('storage', sync)
-    return () => window.removeEventListener('storage', sync)
-  }, [path])
-
-  function announce() {
-    try { localStorage.setItem(changed, path + ':' + Date.now()) } catch { /* current window still updates */ }
-    reload((value) => value + 1)
+  async function add(locator: ReadingLocator) {
+    const words = locator.text?.highlight
+    if (!words?.trim()) return false
+    const again = highlights.live.some((record) => samePassage(placeOf(record), locator))
+    const done = again || await highlights.save(newDraft(locator, words))
+    if (done) setSaved((previous) => Math.max(Date.now(), previous + 1))
+    return done
   }
 
-  async function add(input: QuoteInput) {
-    if (!path || loading) return false
-    setLoading(true)
-    setError('')
-    try {
-      const quote = await api<Quote>('POST', path, input)
-      setResult((old) => ({ path, items: [quote, ...(old?.path === path ? old.items : []).filter((item) => item.id !== quote.id)] }))
-      setSaved((previous) => Math.max(Date.now(), previous + 1))
-      announce()
-      return true
-    } catch (reason) {
-      setError((reason as Error).message)
-      return false
-    } finally { setLoading(false) }
+  async function remove(record: NoteRecord) {
+    if (removing) return
+    setRemoving(record.id)
+    await highlights.save(draftOf(record), true)
+    setRemoving(undefined)
   }
 
-  async function remove(quote: Quote) {
-    if (!path || removing) return
-    setRemoving(quote.id)
-    setError('')
-    try {
-      await api('DELETE', `${path}/${encodeURIComponent(quote.id)}`)
-      setResult((old) => old?.path === path ? { path, items: old.items.filter(({ id }) => id !== quote.id) } : old)
-      announce()
-    } catch (reason) { setError((reason as Error).message) }
-    finally { setRemoving(undefined) }
-  }
-
-  return { items: result?.path === path ? result?.items : undefined, error, loading, saved, removing, add, remove }
+  return { items, error: highlights.error, saved, removing, add, remove }
 }

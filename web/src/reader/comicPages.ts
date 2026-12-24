@@ -11,7 +11,10 @@ export type ComicPage = {
   /** Turned a quarter anticlockwise to fill a tall screen (B8.8); width and height are as shown. */
   rotated?: boolean
 }
-export type ComicManifest = { readingDirection: 'rtl' | 'ltr'; pages: ComicPage[]; localCbr?: boolean; comicSource?: string }
+export type ComicManifest = { readingDirection: 'rtl' | 'ltr'; pages: ComicPage[]; localCbr?: boolean; comicSource?: string
+  /** Fetched a page at a time from another server: sizes are known once a page arrives (B13.4). */
+  streamed?: boolean
+}
 export type ComicLayout = 'auto' | 'single' | 'spread' | 'scroll'
 export type ComicFit = 'page' | 'width' | 'height' | 'original'
 export type ComicView = {

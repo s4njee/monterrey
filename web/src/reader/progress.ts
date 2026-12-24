@@ -35,6 +35,7 @@ export class BrowserProgress {
   private timer?: number
   private readonly inFlight = new Set<number>()
   private lastSent = 0
+  private sending: Promise<void> = Promise.resolve()
   private clock = 0
   private ready = false
   private held = false
@@ -147,7 +148,7 @@ export class BrowserProgress {
     const { locator, totalProgression, updatedAt } = current
     this.lastSent = Date.now()
     this.inFlight.add(updatedAt)
-    void api<RemoteProgress>('PUT', `${this.path}/progress`, { locator, totalProgression, updatedAt }, { keepalive: true })
+    this.sending = api<RemoteProgress>('PUT', `${this.path}/progress`, { locator, totalProgression, updatedAt }, { keepalive: true })
       .then((winner) => {
         this.clock = Math.max(this.clock, winner.progressUpdatedAt)
         this.failures = 0
@@ -159,6 +160,12 @@ export class BrowserProgress {
         this.inFlight.delete(updatedAt)
         this.schedule()
       })
+  }
+
+  /** Sends the place now, and waits until it has arrived or failed. */
+  sent() {
+    this.flush()
+    return this.sending
   }
 
   close() {

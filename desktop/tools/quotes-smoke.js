@@ -37,19 +37,19 @@
     }
   }
   function painted(kind, text) {
-    if (kind === 'PDF') return Boolean(document.querySelector('[data-reader-surface] [data-pdf-quote]'))
+    if (kind === 'PDF') return Boolean(document.querySelector('[data-reader-surface] [data-pdf-highlight]'))
     const doc = bookFrame()
     const registry = doc?.defaultView.CSS.highlights
     const native = registry && [...registry.values()].some((highlight) => [...highlight].some((range) => range.toString() === text))
     const overlay = [...(doc?.body.children ?? [])].some((host) =>
-      host.shadowRoot?.querySelector('[data-group="monterrey-quotes"]')?.childElementCount)
+      host.shadowRoot?.querySelector('[data-group="monterrey-highlights"]')?.childElementCount)
     return native || overlay
   }
   try {
     await until(() => bookFrame() || pdfText(), 'Reader did not render selectable text')
     const kind = bookFrame() ? 'EPUB' : 'PDF'
     const selectedText = kind === 'EPUB' ? epubQuote : pdfQuote
-    const url = '/api/local/books/' + location.pathname.split('/').at(-1) + '/quotes'
+    const url = '/api/books/' + location.pathname.split('/').at(-1) + '/highlights'
     await until(sidebar, 'Book sidebar did not open')
     assert([...sidebar().querySelectorAll('[role=tab]')].map((button) => button.textContent.trim()).join(',') === 'Pages,Quotes,Notes,Bookmarks',
       'The sidebar did not provide all four tabs')
@@ -60,7 +60,7 @@
       row.click()
       await until(() => painted(kind, selectedText), 'The saved quote did not repaint after jumping to it')
       const stored = await (await put(url)).json()
-      assert(stored.length === 1 && stored[0].text === selectedText, 'SQLite did not return the same quote after restart')
+      assert(stored.length === 1 && stored[0].value.locator.text.highlight === selectedText, 'The profile did not return the same quote after restart')
       await log(`QUOTES_PASS ${kind} restart`)
       return
     }
@@ -93,7 +93,8 @@
     const row = await until(quoteInSidebar, 'The new quote did not appear in the sidebar')
     assert(row.textContent.includes(selectedText), 'Sidebar changed the selected words')
     const stored = await (await put(url)).json()
-    assert(stored.length === 1 && stored[0].text === selectedText && stored[0].anchor.format === kind.toLowerCase(),
+    assert(stored.length === 1 && stored[0].value.locator.text.highlight === selectedText &&
+      stored[0].value.locator.type === (kind === 'PDF' ? 'application/pdf' : 'application/xhtml+xml'),
       'The saved quote did not contain the selected text and anchor')
     await until(() => painted(kind, selectedText), 'Saving a quote did not visibly highlight the passage')
     tab('Notes').click()

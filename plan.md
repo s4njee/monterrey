@@ -597,14 +597,14 @@ As a laptop reader, I want to read in the browser with the same feel as the app.
 > | S5.1.1 settings sheet | Done (P0/P1) | Swatches Auto/Paper/Sepia/Dusk/Night, warmth 2200–6500 K, 7 sizes, 5 fonts, Page turns/Scroll. Changes preview live behind a clear sheet and sync last-write-wins across devices (web ↔ Android checked). Per-book overrides (P2) are open. |
 > | S5.1.2 advanced typography | Done | Line height, margins, justify, hyphenation and publisher styles. ts-toolkit has no publisher-styles switch, so that toggle only takes effect on mobile. |
 > | S5.2.1 day/night everywhere | Partial | The reader, sheets and dialogs follow the page theme. Goldens still only cover the widget gallery, not every screen. Pressed states were not audited. |
-> | S5.3.1 notes list | Done, design pending | Grouped by chapter, with colour filter, search and jump to passage on both clients. The Claude Design frame for this screen has not been made yet. |
+> | S5.3.1 notes list | Done, design pending | Grouped by chapter, with colour filter, search and jump to passage on both clients. Its frame is option 3a in `design/paper-handoff` (B7.10). |
 > | S5.3.2 export | Done | Markdown via the share sheet on mobile and a download on web. |
 > | S5.4.1 time left | Done | Median of the last 200 page-dwell samples (3 s–5 min, 60–1200 wpm), 250 wpm until 10 samples. CBZ shows pages left. |
 > | S5.4.2 stats (P2) | Open | |
 > | S5.5.1 collections | Not audited | Collections exist from M3. Rename/delete, cover mosaics and series auto-collections have not been checked against this story. |
 > | S5.6.1 library search | Existing | Shipped in M2/M4. Not re-verified in M5. |
 > | S5.6.2 in-book search | Done | Snippets with chapter titles. Jumping highlights the match (decoration group `monterrey-search`). |
-> | S5.7.1 phone layouts | Partial | Below 600 dp: 3-column shelf and 20 px gutters. Library and detail were checked at 1080×2340 and 200% font. There are no phone frames in Claude Design yet, and the landscape two-column reader is open. |
+> | S5.7.1 phone layouts | Partial | Below 600 dp: 3-column shelf and 20 px gutters. Library and detail were checked at 1080×2340 and 200% font. The phone frames are option 3b in `design/paper-handoff` (B7.10); the landscape two-column reader is open. |
 > | S5.7.2 accessibility | Partial | Reduce Motion (Flutter `disableAnimations`, CSS `prefers-reduced-motion`) is done. High-contrast palettes apply when the OS asks (`highContrast` / `prefers-contrast: more`). TalkBack/VoiceOver walkthroughs and the reader chrome at 200% are open. |
 >
 > **Contrast exceptions.** With the default tokens, `text-faint` (2.3–2.8:1) and

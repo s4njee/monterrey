@@ -30,8 +30,10 @@ function remaining(minutes: number) {
 }
 
 /** `actions` adds buttons beside Read (Monterrey Desktop: Download). */
-export function BookDetailPage({ book: original, back, actions, localActions, notice: told = '' }: {
+export function BookDetailPage({ book: original, back, actions, localActions, kavita, notice: told = '' }: {
   book: BookDetail; back: string; actions?: ReactNode; localActions?: ReactNode
+  /** The place in the Kavita it came from (Monterrey Desktop, B13.8). */
+  kavita?: ReactNode
   /** What was just done to the book, to say so. */
   notice?: string
 }) {
@@ -175,6 +177,7 @@ export function BookDetailPage({ book: original, back, actions, localActions, no
         </div>}
         {!book.readingUnavailable && <KoreaderPlace book={book.id} order={order} />}
         {(book.format === 'epub' || book.format === 'pdf') && book.desktop?.server !== false && <SendToKindle book={book.id} />}
+        {kavita}
         {error && <p className={styles.error} role="alert">{error}</p>}
         {notice && <p className={`t-body ${styles.secondary}`} role="status">{notice}</p>}
       </div>

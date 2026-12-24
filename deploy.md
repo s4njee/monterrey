@@ -219,6 +219,10 @@ For each reader, in the invite or later with **Change**, choose:
   rating**, which takes names such as "Teen" and "MA15+", or an age, such as "12+". You also choose
   whether books without a rating are hidden, which they are at first, or shown.
 
+Outside **Catalogs** follow these too: downloading, adding a book to **Uploads**, and the age limit.
+Their books have no age rating, so an age limit hides catalogs unless books without a rating are
+shown.
+
 An admin may do and see everything, except libraries you leave out. Copies a reader has downloaded
 stay on their device when you change any of this. Accounts from before these settings keep what they
 had: they may download, and don't upload or edit.
@@ -394,6 +398,52 @@ narrower kind. They are kept in Cafe's database, and so in its backups. **Discon
 
 Doing it again adds only what is new.
 
+Step 3 also lists the files that are in another series here than in Kavita. Nothing is renamed. If you
+only want that list, look at it and choose **Cancel**. For this, `kavita.db` from the newest zip in
+Kavita's `backups` folder is good enough, without stopping Kavita.
+
+### Kavita beside Cafe
+
+You don't need Kavita: Cafe reads the same books and comics. If you want both, `compose.yaml` can run
+Kavita on the same books, which it can only read.
+
+1. In `.env`, set `COMPOSE_PROFILES=kavita`, and your time zone in `TZ`. `KAVITA_PORT` changes its
+   port from 5000. Then run `tools/deploy.sh server`. On its very first start Kavita stops once with
+   an error about `appsettings-init.json`, and starts by itself a few seconds later.
+2. Open `http://<server>:5000` straight away and create the admin account: whoever does it first is
+   the admin.
+3. Add a library for each folder under `/books`, with Kavita's type for it (Book, Manga or Comic).
+   Kavita wants a folder for each series and leaves out files loose in a library's own folder.
+   Folders mounted in `compose.override.yaml` need the same lines under `kavita:` there.
+4. To turn off its usage reports, look for anonymous usage collection in its server settings.
+
+**Reading it in Cafe.** Copy the OPDS URL from your user settings in Kavita (3rd Party Clients), and
+add it under **Catalogs**. The key in that address works like a password: don't share it, and
+delete it in Kavita's settings if it gets out. A key can have an end date.
+
+**From outside your network.** Never open port 5000 to the internet. Put Kavita behind the same proxy
+or tunnel as Cafe, with https and a host name of its own, and set that name as Kavita's Host Name so
+that its catalog's links are right.
+
+**Backups.** Kavita copies its database and settings to `./data/kavita/backups` every day and keeps 30
+days of them. Cafe's own backups don't include them, so copy that folder off the machine too. To go
+back to one:
+
+```bash
+docker compose stop kavita
+rm -f data/kavita/kavita.db-wal data/kavita/kavita.db-shm
+unzip -o data/kavita/backups/<file>.zip kavita.db appsettings.json -d data/kavita
+docker compose start kavita
+```
+
+**Updating.** The version is pinned in `compose.yaml`, with its digest. Read Kavita's release notes,
+choose **Backup Database** in its tasks, change both, and run `tools/deploy.sh server`. If it goes
+wrong, put the old version back and restore the backup: a newer Kavita changes the database, and an
+older one may not read it.
+
+**Turning it off.** Run `docker compose stop kavita`, then take `COMPOSE_PROFILES` out of `.env`. Cafe
+isn't affected.
+
 ### Backups
 
 Everything worth keeping is in `./data/monterrey.db` (users, reading positions,
@@ -410,7 +460,9 @@ docker compose exec monterrey /app/monterrey backup
 ```
 
 Backups sit on the same disk as the database, so copy `./data/backups` somewhere else as
-well (another disk, or off the machine) for when that disk dies.
+well (another disk, or off the machine) for when that disk dies. If you've added other servers under
+**Catalogs**, their addresses, keys and passwords are in the database and its backups too, so keep
+both private.
 
 **Restoring.** Stop the server first; `restore` refuses to run while it's up. It checks the
 backup before it touches anything, and keeps the database it replaces as
@@ -438,6 +490,13 @@ docker stop monterrey
 docker run --rm --user 65532:65532 -v /srv/monterrey/data:/data monterrey:vps restore /data/backups/<file>
 docker start monterrey
 ```
+
+**Other servers' catalogs.** The server fetches the catalogs an admin adds under **Catalogs**, so it
+has to reach them. In Docker, `localhost` is the container itself: use the other machine's name or
+address, or its service name on a shared Docker network. A catalog may be on your own network, but
+its pages can't send the server to any other private address. Covers are kept in
+`./data/cache/catalog-covers`, up to 200 MB, and comic pages read without downloading them in
+`./data/cache/catalog-pages`, up to 500 MB.
 
 **Disk space.** Resized comic pages are cached in `./data/cache/pages`, up to
 `MONTERREY_PAGE_CACHE` (2 GB). When a disk has less than `MONTERREY_MIN_FREE` (1 GB) free,

@@ -15,6 +15,7 @@ export const gutenbergPage = '/gutenberg'
 export const mangaPage = '/manga'
 export const catalogsPage = '/catalogs'
 export const wordsPage = '/words'
+export const notesPage = '/notes'
 export const browsePage = '/browse'
 export const statsPage = '/stats'
 export const joinPage = '/join'
@@ -130,8 +131,12 @@ export function saveStatsCsv(of: 'days' | 'finished') {
 }
 
 /** Downloads a text made in the page. */
-export function downloadText(name: string, text: string, type: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }))
+export const downloadText = (name: string, text: string, type: string) =>
+  downloadFile(name, new Blob([text], { type: `${type};charset=utf-8` }))
+
+/** Downloads a file made in the page. */
+export function downloadFile(name: string, file: Blob) {
+  const url = URL.createObjectURL(file)
   const link = document.createElement('a')
   link.href = url
   link.download = name
@@ -148,6 +153,29 @@ export function saveHistoryCsv(csv: string) {
 export function saveNotesMarkdown(title: string, markdown: string) {
   return api<{ saved: boolean }>('POST', '/api/local/notes/export', { title, markdown })
 }
+
+/** Shows the native Save dialog for every book's notes, zipped (B7.1). */
+export function saveNotesZip(zip: Blob) {
+  return api<{ saved: boolean }>('POST', '/api/local/notes/export-all', zip)
+}
+
+/** Shows the native Save dialog for the highlights as Readwise takes them (B7.4). */
+export function saveNotesCsv(csv: string) {
+  return api<{ saved: boolean }>('POST', '/api/local/notes/export-csv', { csv })
+}
+
+/** Shows the native Save dialog for a quote's picture (B7.7). */
+export const saveQuotePicture = (picture: File) =>
+  api<{ saved: boolean }>('POST', `/api/local/notes/export-picture?${new URLSearchParams({ name: picture.name })}`, picture)
+
+/** The folder the desktop keeps every book's notes in (B7.4), or null. */
+export type NotesFolder = { folder: string | null }
+export const notesFolder = () => api<NotesFolder>('GET', '/api/local/notes/folder')
+/** Asks for a folder. Cancelling leaves the one there was. */
+export const pickNotesFolder = () => api<NotesFolder>('POST', '/api/local/notes/folder')
+export const stopNotesFolder = () => api<NotesFolder>('DELETE', '/api/local/notes/folder')
+export const updateNotesFolder = (files: { id: string; name: string; text: string }[]) =>
+  api<NotesFolder>('PUT', '/api/local/notes/folder', files)
 
 /** A menu command for the page (Find, Library, Server, Keyboard Shortcuts), sent by the shell. */
 export function onCommand(name: string, handler: () => void) {

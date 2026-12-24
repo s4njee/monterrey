@@ -200,15 +200,16 @@ fn opds2_feeds_read_navigation_publications_and_groups() {
     assert_eq!(feed.search.as_deref(), Some("https://books.example.org/opds/v2/search{?query}"));
     assert_eq!(feed.next.as_deref(), Some("https://books.example.org/opds/v2/catalog?page=2"));
     let titles: Vec<&str> = feed.navigation.iter().map(|l| l.title.as_str()).collect();
-    assert_eq!(titles, ["Libraries", "New this week"]);
+    assert_eq!(titles, ["Libraries"]);
     let moby = &feed.entries[0];
     assert_eq!(moby.title, "Moby-Dick");
     assert_eq!(moby.authors, ["Herman Melville", "Someone Else"]);
     assert_eq!(moby.summary, "A whale.");
     assert_eq!(moby.formats.iter().map(|f| f.kind.as_str()).collect::<Vec<_>>(), ["epub", "pdf"]);
     assert_eq!(moby.cover.as_deref(), Some("https://books.example.org/covers/1-small.jpg"));
-    assert_eq!(feed.entries[1].title, "Persuasion");
-    assert_eq!(feed.entries[1].authors, ["Jane Austen"]);
+    assert_eq!(feed.groups[0].title, "New this week");
+    let persuasion = feed.groups[0].entries.iter().find(|e| e.title == "Persuasion").unwrap();
+    assert_eq!(persuasion.authors, ["Jane Austen"]);
 }
 
 #[test]
@@ -277,6 +278,7 @@ struct TestServer {
     url: String,
     seen: Seen,
     down: Arc<AtomicBool>,
+    bodies: Arc<Mutex<Vec<String>>>,
 }
 
 fn serve(route: Route) -> TestServer {
@@ -284,7 +286,8 @@ fn serve(route: Route) -> TestServer {
     let url = format!("http://{}", listener.local_addr().unwrap());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let down = Arc::new(AtomicBool::new(false));
-    let (log, off) = (seen.clone(), down.clone());
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let (log, off, sent) = (seen.clone(), down.clone(), bodies.clone());
     thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
@@ -310,7 +313,11 @@ fn serve(route: Route) -> TestServer {
                 }
             }
             // Closing with some of the request unread makes Windows drop the answer.
-            io::copy(&mut reader.by_ref().take(length), &mut io::sink()).unwrap();
+            let mut body = String::new();
+            reader.by_ref().take(length).read_to_string(&mut body).unwrap();
+            if !body.is_empty() {
+                sent.lock().unwrap().push(body);
+            }
             log.lock().unwrap().push((path.clone(), auth.clone()));
             let (status, headers, body) = route(&format!("{path}|{}", auth.unwrap_or_default()));
             let mut head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
@@ -322,7 +329,7 @@ fn serve(route: Route) -> TestServer {
             let _ = stream.write_all(&body);
         }
     });
-    TestServer { url, seen, down }
+    TestServer { url, seen, down, bodies }
 }
 
 fn call(core: &Core, method: &str, path: &str, query: &str, body: Value) -> (u16, Value) {
@@ -395,6 +402,23 @@ fn signed_in_catalogs_browse_download_and_work_offline() {
         "the password stays in the keychain"
     );
     assert_eq!(list["suggestions"].as_array().unwrap().len(), SUGGESTIONS.len());
+
+    // The server you're signed in to comes first, until its catalog is added.
+    let mut own: Account = serde_json::from_value(json!({
+        "url": "http://192.168.1.9:8080", "name": "Home", "username": "ada", "userId": 1, "deviceId": 2, "deviceName": "d",
+    }))
+    .unwrap();
+    let first = |own: &Account| {
+        let list: Value = serde_json::from_slice(&core.opds.listing(&core.store, Some(own)).body).unwrap();
+        list["suggestions"][0].clone()
+    };
+    let suggested = first(&own);
+    assert_eq!(
+        (&suggested["name"], &suggested["url"], &suggested["login"]),
+        (&json!("Home"), &json!("http://192.168.1.9:8080/opds/v1/"), &json!("ada"))
+    );
+    own.url = address.strip_suffix("/opds").unwrap_or(&address).to_string();
+    assert_eq!(first(&own)["name"], SUGGESTIONS[0].name);
 
     let (status, page) = call(&core, "GET", &format!("/api/local/catalogs/{id}/page"), "", Value::Null);
     assert_eq!(status, 200, "{page}");
@@ -786,4 +810,198 @@ fn a_basic_password_waits_until_the_catalog_asks() {
     assert_eq!(call(&core, "POST", "/api/local/catalogs", "", body).0, 200);
     let seen: Vec<bool> = server.seen.lock().unwrap().iter().map(|(_, auth)| auth.is_some()).collect();
     assert_eq!(seen, [false, true]);
+}
+
+#[test]
+fn a_comic_streams_a_page_at_a_time_and_keeps_its_place_when_downloaded() {
+    let png = |shade: u8, width: u32| {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(width, 300, image::Rgb([shade; 3]))
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    };
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for n in 0..4u8 {
+        archive.start_file(format!("p{n}.png"), zip::write::SimpleFileOptions::default()).unwrap();
+        archive.write_all(&png(n, 200)).unwrap();
+    }
+    let archive = archive.finish().unwrap().into_inner();
+    let server = serve(Box::new(move |request| {
+        let path = request.split_once('|').unwrap().0;
+        if path.contains("/file") {
+            return (200, vec![("Content-Type", "application/vnd.comicbook+zip".into())], archive.clone());
+        }
+        if path.ends_with("guide.pdf") {
+            return (200, vec![("Content-Type", "application/pdf".into())], b"%PDF-1.4\n%%EOF\n".to_vec());
+        }
+        let Some(n) = path.split("pageNumber=").nth(1).and_then(|n| n.split('&').next()?.parse::<u8>().ok()) else {
+            return shelf();
+        };
+        (200, vec![("Content-Type", "image/png".into())], png(n, if n == 1 { 500 } else { 200 }))
+    }));
+    let (_dir, core) = fresh_core();
+    let secret = "k3yk3yk3yk3yk3y9";
+    let (_, added) = call(
+        &core,
+        "POST",
+        "/api/local/catalogs",
+        "",
+        json!({ "url": format!("{}/api/opds/{secret}", server.url), "name": "Kavita" }),
+    );
+    let catalog = added["id"].as_str().unwrap();
+    let link = |rest: &str| format!("{}/api/opds/__key0__/{rest}", server.url);
+    let comic = json!({
+        "title": "Saga", "authors": ["Ada"], "back": "https://example.org",
+        "pages": { "href": link("image?chapterId=2&pageNumber={pageNumber}"), "count": 4, "lastRead": 2 },
+        "format": { "kind": "cbz", "href": link("file"), "label": "CBZ" },
+    });
+    let open = format!("/api/local/catalogs/{catalog}/stream");
+    let (status, opened) = call(&core, "POST", &open, "", comic.clone());
+    assert_eq!(status, 200, "{opened}");
+    let id = opened["id"].as_str().unwrap();
+    let book = format!("/api/books/{id}");
+
+    let (_, detail) = call(&core, "GET", &book, "", Value::Null);
+    assert_eq!((&detail["title"], &detail["stream"]["canKeep"]), (&json!("Saga"), &json!(true)));
+    assert_eq!(detail["stream"]["back"], format!("/catalogs?catalog={catalog}"), "only this app's own pages");
+    let (_, pages) = call(&core, "GET", &format!("{book}/pages"), "", Value::Null);
+    assert_eq!((pages["pages"].as_array().unwrap().len(), &pages["streamed"]), (4, &json!(true)));
+    let progress = format!("{book}/progress");
+    let (_, place) = call(&core, "GET", &progress, "", Value::Null);
+    assert_eq!(place["locator"]["locations"]["position"], 3, "from where Kavita has it");
+
+    let page = |n: u32, query: &str| {
+        let path = format!("{book}/pages/{n}");
+        core.handle(&Request { method: "GET", path: &path, query, body: &[] })
+    };
+    assert_eq!((page(1, "").status, page(1, "").mime.as_str()), (200, "image/png"));
+    assert_eq!(page(1, "w=160").mime, "image/jpeg", "resized for a small window");
+    assert_eq!(page(4, "").status, 404);
+    let asked: Vec<String> = server.seen.lock().unwrap().iter().map(|(p, _)| p.clone()).collect();
+    let asked: Vec<&String> = asked.iter().filter(|p| p.contains("pageNumber=")).collect();
+    assert_eq!(asked.len(), 1, "a page is fetched once: {asked:?}");
+    assert!(asked[0].contains(secret) && asked[0].contains("saveProgress=false"), "{asked:?}");
+    let (_, sizes) = call(&core, "GET", &format!("/api/local/comics/{id}/geometry"), "", Value::Null);
+    assert_eq!(sizes["sizes"], json!([null, [500, 300], null, null]));
+
+    let at = json!({ "href": "page-2", "type": "image/png", "locations": { "position": 2 } });
+    let turned = json!({ "locator": at, "totalProgression": 0.5, "updatedAt": 1000 });
+    assert_eq!(call(&core, "PUT", &progress, "", turned).0, 200);
+    let view = json!({ "layout": "spread", "direction": "rtl", "fit": "page", "zoom": 1.0 });
+    let view_path = format!("/api/local/comics/{id}/view");
+    assert_eq!(call(&core, "PUT", &view_path, "", view).0, 204);
+    assert_eq!(call(&core, "POST", &open, "", comic.clone()).1["id"], id, "opened again, it is the same comic");
+    assert_eq!(call(&core, "GET", &progress, "", Value::Null).1["locator"]["locations"]["position"], 2);
+    let (_, library) = call(&core, "GET", "/api/books", "", Value::Null);
+    assert_eq!(library["total"], 0, "a streamed comic isn't in the library");
+    assert!(!serde_json::to_string(&core.store.streams()).unwrap().contains(secret));
+
+    server.down.store(true, Ordering::SeqCst);
+    assert_eq!((page(1, "").status, page(3, "").status), (200, 503), "read pages stay, others say why");
+    server.down.store(false, Ordering::SeqCst);
+
+    let (status, kept) = call(&core, "POST", &format!("/api/local/streams/{id}/keep"), "", Value::Null);
+    assert_eq!(status, 200, "{kept}");
+    let kept = kept["id"].as_str().unwrap();
+    let (_, place) = call(&core, "GET", &format!("/api/books/{kept}/progress"), "", Value::Null);
+    assert_eq!((&place["locator"]["href"], &place["locator"]["locations"]["position"]), (&json!("p1.png"), &json!(2)));
+    let (_, view) = call(&core, "GET", &format!("/api/local/comics/{kept}/view"), "", Value::Null);
+    assert_eq!(view["direction"], "rtl");
+
+    // A PDF's pages aren't counted yet when it has just been downloaded.
+    let mut guide = comic;
+    guide["pages"]["href"] = json!(link("image?chapterId=3&pageNumber={pageNumber}"));
+    guide["format"] = json!({ "kind": "pdf", "href": link("guide.pdf"), "label": "PDF" });
+    let (_, opened) = call(&core, "POST", &open, "", guide);
+    let keep = format!("/api/local/streams/{}/keep", opened["id"].as_str().unwrap());
+    let (status, kept) = call(&core, "POST", &keep, "", Value::Null);
+    assert_eq!(status, 200, "{kept}");
+    let kept = format!("/api/books/{}/progress", kept["id"].as_str().unwrap());
+    let (_, place) = call(&core, "GET", &kept, "", Value::Null);
+    assert_eq!(
+        (&place["locator"]["href"], &place["locator"]["locations"]["position"]),
+        (&json!("publication.pdf"), &json!(3))
+    );
+
+    assert_eq!(call(&core, "DELETE", &format!("/api/local/catalogs/{catalog}"), "", Value::Null).0, 200);
+    assert_eq!(call(&core, "GET", &book, "", Value::Null).0, 404);
+}
+
+#[test]
+fn a_place_goes_to_kavita_and_comes_back_when_asked() {
+    let book = include_bytes!("../../tests/fixtures/epub3.epub").to_vec();
+    let read = Arc::new(Mutex::new(2));
+    let theirs = read.clone();
+    let json =
+        |value: Value| (200, vec![("Content-Type", "application/json".to_string())], value.to_string().into_bytes());
+    let kavita = serve(Box::new(move |request| {
+        let (path, auth) = request.split_once('|').unwrap();
+        if path.contains("/download/") {
+            return (200, vec![("Content-Type", "application/epub+zip".into())], book.clone());
+        }
+        if path.starts_with("/kavita/api/Plugin/authenticate?apiKey=k3yk3yk3yk3yk3y9&") {
+            return json(json!({ "token": "t0ken" }));
+        }
+        if path.starts_with("/kavita/api/Reader") && auth != "Bearer t0ken" {
+            return (401, Vec::new(), Vec::new());
+        }
+        match path {
+            "/kavita/api/Reader/chapter-info?chapterId=7" => {
+                json(json!({ "pages": 3, "libraryId": 1, "seriesId": 5, "volumeId": 6 }))
+            }
+            "/kavita/api/Reader/get-progress?chapterId=7" => {
+                json(json!({ "pageNum": *theirs.lock().unwrap(), "lastModifiedUtc": "2026-12-23T20:27:50.8119456" }))
+            }
+            "/kavita/api/Reader/progress" => json(json!(true)),
+            _ => shelf(),
+        }
+    }));
+    let (_dir, core) = fresh_core();
+    let address = format!("{}/kavita/api/opds/k3yk3yk3yk3yk3y9", kavita.url);
+    let (_, added) = call(&core, "POST", "/api/local/catalogs", "", json!({ "url": address, "name": "Kavita" }));
+    let catalog = added["id"].as_str().unwrap();
+    let href = format!("{}/kavita/api/opds/__key0__/series/5/volume/6/chapter/7/download/a.epub", kavita.url);
+    let get = json!({ "href": href, "kind": "epub", "title": "A" });
+    let (status, got) = call(&core, "POST", &format!("/api/local/catalogs/{catalog}/read"), "", get);
+    assert_eq!(status, 200, "{got}");
+    let id = got["id"].as_str().unwrap();
+    assert_eq!(call(&core, "GET", &format!("/api/books/{id}"), "", Value::Null).1["kavita"], "Kavita");
+    assert!(
+        !serde_json::to_string(&core.store.origin(id)).unwrap().contains("k3yk3y"),
+        "the key stays in the keychain"
+    );
+
+    // Theirs is shown, as a place that can be taken here. Nothing here moved.
+    let place = format!("/api/local/kavita-place/{id}");
+    let (status, places) = call(&core, "GET", &place, "", Value::Null);
+    assert_eq!(status, 200, "{places}");
+    let spine = core.store.book(id).unwrap().spine;
+    let count = spine.len() as u64;
+    let at = 2 * count / 3;
+    assert_eq!((&places["here"], &places["unit"]), (&Value::Null, &json!("part")));
+    assert_eq!((&places["theirs"]["part"], &places["theirs"]["at"]), (&json!(at + 1), &json!("2026-12-23T20:27:50Z")));
+    assert_eq!(places["theirs"]["locator"]["href"], spine[at as usize].href);
+    assert_eq!(call(&core, "POST", &place, "", Value::Null).0, 502, "nothing to send yet");
+    assert!(kavita.bodies.lock().unwrap().is_empty());
+
+    // Ours goes there: the part it's in, then all of it once finished.
+    let locator = json!({ "href": spine[0].href, "locations": { "position": 1, "progression": 0.4 } });
+    let progress = json!({ "locator": locator, "totalProgression": 0.1 });
+    assert_eq!(call(&core, "PUT", &format!("/api/books/{id}/progress"), "", progress).0, 200);
+    assert_eq!(call(&core, "POST", &place, "", Value::Null).0, 200);
+    call(&core, "PUT", &format!("/api/books/{id}/state"), "", json!({ "status": "finished" }));
+    assert_eq!(call(&core, "POST", &place, "", Value::Null).0, 200);
+    let sent: Vec<Value> = kavita.bodies.lock().unwrap().iter().map(|b| serde_json::from_str(b).unwrap()).collect();
+    let body = |read: u64| json!({ "libraryId": 1, "seriesId": 5, "volumeId": 6, "chapterId": 7, "pageNum": read });
+    assert_eq!(sent, [body(0), body(3)]);
+
+    // A finished book there is finished here.
+    *read.lock().unwrap() = 3;
+    assert_eq!(call(&core, "GET", &place, "", Value::Null).1["theirs"]["finished"], true);
+
+    // Without its catalog it is only a book.
+    call(&core, "DELETE", &format!("/api/local/catalogs/{catalog}"), "", Value::Null);
+    assert_eq!(call(&core, "GET", &format!("/api/books/{id}"), "", Value::Null).1["kavita"], Value::Null);
+    assert_eq!(call(&core, "GET", &place, "", Value::Null).0, 404);
 }

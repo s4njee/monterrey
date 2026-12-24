@@ -1,6 +1,7 @@
 import type { ReadingLocator } from '../api'
 import type { NoteRecord } from './notes'
 import { pdfLocator } from './pdfLocator'
+import { textOffsets } from './quotes'
 
 /** A line's box on a page: [left, top, right, bottom] as fractions of the whole page, cropped or not. */
 export type LineBox = [number, number, number, number]
@@ -80,6 +81,18 @@ export function pageMarks(records: NoteRecord[]): Map<number, PdfMark[]> {
     const page = highlightPage(record.value.locator), rects = highlightRects(record.value.locator)
     if (page < 1 || !rects.length) continue
     pages.set(page, [...(pages.get(page) ?? []), { record, rects }])
+  }
+  return pages
+}
+
+/** The highlights without boxes that the page's text can give them, by page. */
+export function unplacedMarks(records: NoteRecord[]): Map<number, NoteRecord[]> {
+  const pages = new Map<number, NoteRecord[]>()
+  for (const record of records) {
+    const { deleted, locator } = record.value
+    if (deleted || highlightRects(locator).length || !textOffsets(locator)) continue
+    const page = highlightPage(locator)
+    pages.set(page, [...(pages.get(page) ?? []), record])
   }
   return pages
 }

@@ -24,6 +24,8 @@ const backShownMs = 8000 // the way back stays up for longer after a jump
 type Props = {
   title: string
   back: string
+  /** Where the way back goes, when it isn't the book's details. */
+  backLabel?: string
   page: number
   total: number
   ready: boolean
@@ -476,7 +478,7 @@ export function ReaderShell(props: Props) {
     style={paletteStyle}>
     <header className={styles.readerHeader} data-reader-chrome="">
       <div className={styles.readerLeading}>
-        <a href={props.back} className={styles.back} aria-label="Back to book details">‹ <span>Book details</span></a>
+        <a href={props.back} className={styles.back} aria-label={`Back to ${props.backLabel ?? 'book details'}`}>‹ <span>{props.backLabel ?? 'Book details'}</span></a>
         {bookSidebar && <button type="button" className={styles.control} ref={bookSidebarButton}
           aria-expanded={bookSidebarOpen} aria-controls={bookSidebarOpen ? 'book-sidebar' : undefined}
           onClick={() => toggleBookSidebar(!bookSidebarOpen)}>Sidebar</button>}

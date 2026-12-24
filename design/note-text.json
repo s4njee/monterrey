@@ -1,0 +1,423 @@
+{
+ "description": "How a note's text is written and shown (B7.2): line breaks, **bold**, *italics*, lists and links. Shared by the web and desktop (web/src/reader/noteText.test.ts) and the app (app/test/note_text_test.dart). Places in edits count UTF-16 units.",
+ "shown": [
+  {
+   "name": "a plain note",
+   "note": "Compare this.",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "Compare this."
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "line breaks and paragraphs",
+   "note": "one\ntwo\n\nthree\r\n",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "one"
+       }
+      ],
+      [
+       {
+        "text": "two"
+       }
+      ]
+     ]
+    },
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "three"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "bold and italics",
+   "note": "a **bold** and *slanted* or _slanted_ word",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "a "
+       },
+       {
+        "text": "bold",
+        "bold": true
+       },
+       {
+        "text": " and "
+       },
+       {
+        "text": "slanted",
+        "italic": true
+       },
+       {
+        "text": " or "
+       },
+       {
+        "text": "slanted",
+        "italic": true
+       },
+       {
+        "text": " word"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "both at once",
+   "note": "***all*** and **some *more***",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "all",
+        "bold": true,
+        "italic": true
+       },
+       {
+        "text": " and "
+       },
+       {
+        "text": "some ",
+        "bold": true
+       },
+       {
+        "text": "more",
+        "bold": true,
+        "italic": true
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "stars and underscores that mean themselves",
+   "note": "2*3*4, snake_case_name, 5 * 6 * 7, ** no ** and \\*this\\*",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "2*3*4, snake_case_name, 5 * 6 * 7, ** no ** and *this*"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a list",
+   "note": "Ideas:\n- first\n* **second**\n• third\nafter",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "Ideas:"
+       }
+      ]
+     ]
+    },
+    {
+     "kind": "bullets",
+     "lines": [
+      [
+       {
+        "text": "first"
+       }
+      ],
+      [
+       {
+        "text": "second",
+        "bold": true
+       }
+      ],
+      [
+       {
+        "text": "third"
+       }
+      ]
+     ]
+    },
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "after"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a numbered list",
+   "note": "3. three\n4) four",
+   "blocks": [
+    {
+     "kind": "numbers",
+     "start": 3,
+     "lines": [
+      [
+       {
+        "text": "three"
+       }
+      ],
+      [
+       {
+        "text": "four"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "not a list",
+   "note": "-5 degrees\n1984 was a year",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "-5 degrees"
+       }
+      ],
+      [
+       {
+        "text": "1984 was a year"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "links",
+   "note": "See [the *map*](https://example.org/a_b?c=1) or https://example.org/x_y_z.",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "See "
+       },
+       {
+        "text": "the ",
+        "link": "https://example.org/a_b?c=1"
+       },
+       {
+        "text": "map",
+        "italic": true,
+        "link": "https://example.org/a_b?c=1"
+       },
+       {
+        "text": " or "
+       },
+       {
+        "text": "https://example.org/x_y_z",
+        "link": "https://example.org/x_y_z"
+       },
+       {
+        "text": "."
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "only links to the web and to mail",
+   "note": "[a](javascript:alert(1)) [b](file:///etc/passwd) [c](mailto:ada@example.org)",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "[a](javascript:alert(1)) [b](file:///etc/passwd) "
+       },
+       {
+        "text": "c",
+        "link": "mailto:ada@example.org"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "HTML is only text",
+   "note": "<b>no</b> & <script>",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "<b>no</b> & <script>"
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "other scripts",
+   "note": "**太字**の*斜体* и **жирный**",
+   "blocks": [
+    {
+     "kind": "text",
+     "lines": [
+      [
+       {
+        "text": "太字",
+        "bold": true
+       },
+       {
+        "text": "の*斜体* и "
+       },
+       {
+        "text": "жирный",
+        "bold": true
+       }
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "nothing",
+   "note": "  \n ",
+   "blocks": []
+  }
+ ],
+ "edits": [
+  {
+   "name": "bold a word",
+   "mark": "bold",
+   "text": "one two three",
+   "start": 4,
+   "end": 7,
+   "result": {
+    "text": "one **two** three",
+    "start": 6,
+    "end": 9
+   }
+  },
+  {
+   "name": "and back",
+   "mark": "bold",
+   "text": "one **two** three",
+   "start": 6,
+   "end": 9,
+   "result": {
+    "text": "one two three",
+    "start": 4,
+    "end": 7
+   }
+  },
+  {
+   "name": "italics",
+   "mark": "italic",
+   "text": "one",
+   "start": 0,
+   "end": 3,
+   "result": {
+    "text": "*one*",
+    "start": 1,
+    "end": 4
+   }
+  },
+  {
+   "name": "nothing chosen",
+   "mark": "bold",
+   "text": "one ",
+   "start": 4,
+   "end": 4,
+   "result": {
+    "text": "one ****",
+    "start": 6,
+    "end": 6
+   }
+  },
+  {
+   "name": "spaces at the ends stay outside",
+   "mark": "bold",
+   "text": "one two ",
+   "start": 3,
+   "end": 8,
+   "result": {
+    "text": "one **two** ",
+    "start": 6,
+    "end": 9
+   }
+  },
+  {
+   "name": "a list from lines",
+   "mark": "list",
+   "text": "one\ntwo\nthree",
+   "start": 1,
+   "end": 5,
+   "result": {
+    "text": "- one\n- two\nthree",
+    "start": 0,
+    "end": 11
+   }
+  },
+  {
+   "name": "and back",
+   "mark": "list",
+   "text": "- one\n- two\nthree",
+   "start": 0,
+   "end": 11,
+   "result": {
+    "text": "one\ntwo\nthree",
+    "start": 0,
+    "end": 7
+   }
+  },
+  {
+   "name": "a link",
+   "mark": "link",
+   "text": "see map",
+   "start": 4,
+   "end": 7,
+   "result": {
+    "text": "see [map](https://)",
+    "start": 10,
+    "end": 18
+   }
+  }
+ ]
+}

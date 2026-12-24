@@ -210,9 +210,24 @@ library:
   `?token=`) are kept in the system keychain. Files, links, lists and backups have the host and a
   stand-in for the key. Without a keychain they last until you quit. An address counts as having a
   key when part of it isn't an ordinary catalog word (`desktop/core/src/opds/keys.rs`).
+- **Comics without downloading:** **Read** opens a comic whose catalog streams pages (Kavita, and
+  Komga's `/opds/v1.2/catalog`), from the page you'd reached there. Pages come as you turn, with
+  spreads, direction and zoom as for any comic. Your place is kept on this computer,
+  and Kavita is asked not to move its own unless you choose **Send place to Kavita**. **Download to keep** adds the file to your library
+  and carries your place and view over. Bookmarks, notes and statistics need the downloaded copy.
+- **Your place in Kavita:** the page of a book downloaded from Kavita has **Your place in Kavita…**.
+  It shows both places, then sends yours or takes Kavita's. Nothing moves on its own. In a comic or
+  PDF that's the page; in an EPUB it's the file of the book you're in, because that's all Kavita
+  keeps. A book downloaded before this came needs opening from its catalog once more.
+- **Filters and shelves:** a catalog's filters show as buttons above its books, and grouped shelves
+  such as Komga's **Keep Reading** each get a heading. Shelves you've opened three times or more
+  come first on the catalog's front page, remembered on this computer.
 - **A new key:** choose **Change address**. The catalog's name and downloads stay.
 - **From an earlier version:** addresses move to the keychain the first time it starts. Library
   backups you saved before then may still have a key in them, so make a new key if you've shared one.
+
+When you're signed in to a Cafe server, the page suggests that server's own catalog first, with the
+address and your user name filled in.
 
 The feeds these servers sent, with keys replaced, are test cases in [design/opds](../design/opds/).
 
@@ -325,12 +340,14 @@ them to a CSV file for Anki. Words stay on this computer and are included in lib
 
 Use **Sidebar** to switch between **Pages**, **Quotes**, **Notes**, and **Bookmarks**. Select text
 and right-click **Quote** to save a highlight. Clicking a saved quote returns to
-its passage. Quotes stay on this device and are included in library backups.
+its passage. Quotes and notes sync for books that are also on your server. For other books they
+stay on this computer. Each list says which. They are included in library backups.
 [Desktop quote design and storage](QUOTES.md)
 
 To write a note, right-click a selection and choose **Add note**, or choose
 **Note on this page** in the Notes tab. You can edit, remove, or export saved
-notes there. Existing synced EPUB notes remain under **View existing notes**.
+notes there. **Notes** in the library's header lists every book's highlights and notes, with search,
+filters by book and colour, and **Export all**.
 
 Open CBZ, CBR, CB7, or CBT from **File → Open**, or use **File → Open Image Folder** for a
 folder of page images. The reader’s **Previous comic** and **Next comic** buttons move through
@@ -636,7 +653,7 @@ To smoke-test catalogs, prepend a `globalThis.catalog` line to a copy of
 `desktop/tools/catalogs-smoke.js` as its first lines describe, and start the app with that script, a
 scratch profile and an unlocked keychain. It adds the catalog (trying a wrong password first when
 there is one), opens the shelves you name, checks that the key never reaches the page, and
-downloads a book before printing `CATALOGS_PASS`.
+downloads a book, or reads a comic by its pages and then keeps it, before printing `CATALOGS_PASS`.
 
 To smoke-test Gutenberg, run the debug build with no arguments and the absolute path to
 `desktop/tools/gutenberg-smoke.js` as `MONTERREY_DEV_SCRIPT`. It searches the live catalog,

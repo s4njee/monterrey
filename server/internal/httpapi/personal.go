@@ -166,9 +166,9 @@ func (a *api) putUserItem(w http.ResponseWriter, r *http.Request) {
 		msg = "a valid id is required"
 	} else if req.Deleted {
 		switch kind {
-		case "filter", "shelves", "collections", "goal":
+		case "filter", "shelves", "collections", "goal", "colors":
 		default:
-			msg = "kind must be filter, shelves, collections or goal"
+			msg = "kind must be filter, shelves, collections, goal or colors"
 		}
 	} else {
 		value, msg = readUserItem(kind, id, req.Value)
@@ -247,8 +247,21 @@ func readUserItem(kind, id string, raw json.RawMessage) (value any, msg string) 
 			return nil, "a goal is a year and a number of books"
 		}
 		return g, ""
+	case "colors": // what the highlight colours are called (B7.3); those left out keep their own names
+		var c struct {
+			Names map[string]string `json:"names"`
+		}
+		fine := id == "names" && !bad(&c)
+		for color, name := range c.Names {
+			fine = fine && highlightColors[color] && name != "" && name == strings.TrimSpace(name) &&
+				utf8.RuneCountInString(name) <= 40 && strings.IndexFunc(name, unicode.IsControl) < 0
+		}
+		if !fine {
+			return nil, "the names of highlight colours are at most 40 characters each"
+		}
+		return c, ""
 	}
-	return nil, "kind must be filter, shelves, collections or goal"
+	return nil, "kind must be filter, shelves, collections, goal or colors"
 }
 
 // --- statistics -------------------------------------------------------------------------

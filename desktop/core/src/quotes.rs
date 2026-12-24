@@ -1,19 +1,18 @@
-//! Device-local book identities and saved quotations. Source files, reader
-//! preferences, and the server's annotation protocol remain unchanged.
+//! The annotations database: which books this computer knows, the words looked up
+//! in them (words.rs), and the quotes and notes from before they synced. Those are
+//! highlights now (B7.6): `Store::adopt_notes` moves them, and this file reads them,
+//! from the database and from older backups.
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{
-    model::{Book, Kind},
-    store::SyncItem,
-    util::now_ms,
-};
+use crate::model::{Book, Kind};
 
 const TEXT_MAX: usize = 16_000;
 const ANCHOR_MAX: usize = 32_000;
@@ -35,6 +34,23 @@ pub enum Anchor {
 }
 
 impl Anchor {
+    /// The place as a highlight has it. A PDF quote was kept as places in the page's text
+    /// and not as boxes, so the reader adds those (`rects`) when it next draws the page.
+    pub fn locator(&self, text: &str, pages: usize) -> Value {
+        match self {
+            Self::Epub { locator } => locator.clone(),
+            Self::Pdf { page, first, last } => json!({
+                "href": "publication.pdf", "type": "application/pdf",
+                "locations": {
+                    "position": page, "fragments": [format!("page={page}")], "progression": 0,
+                    "totalProgression": f64::from(*page) / pages.max(*page as usize) as f64,
+                    "textOffsets": {"first": first, "last": last},
+                },
+                "text": {"highlight": text},
+            }),
+        }
+    }
+
     pub fn valid(&self, text: &str, kind: Kind, pages: usize) -> bool {
         let size = serde_json::to_vec(self).map_or(usize::MAX, |encoded| encoded.len());
         !text.trim().is_empty()
@@ -94,6 +110,11 @@ pub(crate) fn book_key(book: &Book) -> String {
         &book.id
     };
     format!("{}:{}", book.kind.format(), id.to_ascii_lowercase())
+}
+
+/// The id given to the quote that was made of a plain highlight, in earlier versions.
+pub(crate) fn copy_of(highlight: &str) -> String {
+    format!("legacy-{:x}", Sha256::digest(highlight.as_bytes()))
 }
 
 fn open(path: &Path) -> Result<Connection, String> {
@@ -207,77 +228,23 @@ impl Quotes {
         tx.commit().map_err(|_| UNAVAILABLE.into())
     }
 
-    pub fn list(&self, book: &Book, legacy: &[SyncItem]) -> Result<Vec<Quote>, String> {
-        let key = book_key(book);
-        let mut slot = self.lock()?;
-        let db = slot.as_mut().unwrap();
-        let tx = db.transaction().map_err(|_| UNAVAILABLE)?;
-        register(&tx, &key, &book.title, book.kind.format()).map_err(|_| UNAVAILABLE)?;
-        // Plain legacy highlights are projected once, leaving existing notes and
-        // the original sync data intact. A removed quote keeps a tombstone.
-        for item in legacy {
-            let id = format!("legacy-{:x}", Sha256::digest(item.id.as_bytes()));
-            if item.value["deleted"].as_bool().unwrap_or(false) {
-                tx.execute("UPDATE quotes SET deleted=1 WHERE book_key=?1 AND id=?2 AND deleted=0", params![key, id])
-                    .map_err(|_| UNAVAILABLE)?;
-                continue;
-            }
-            if item.value["note"].as_str().is_some_and(|note| !note.trim().is_empty()) {
-                continue;
-            }
-            let locator = item.value["locator"].clone();
-            let Some(text) = locator["text"]["highlight"].as_str().map(str::to_string) else { continue };
-            let anchor = Anchor::Epub { locator };
-            if !anchor.valid(&text, book.kind, book.page_count) {
-                continue;
-            }
-            write(&tx, &key, &Quote { id, text, anchor, created_at: item.updated_at }, false)
-                .map_err(|_| UNAVAILABLE)?;
-        }
-        let rows = {
-            let mut statement = tx.prepare(
-                "SELECT id,text,locator,created_at FROM quotes WHERE book_key=?1 AND deleted=0 ORDER BY created_at DESC,id"
-            ).map_err(|_| UNAVAILABLE)?;
-            statement
-                .query_map([&key], |row| decode(row, 0))
-                .map_err(|_| UNAVAILABLE)?
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(|_| UNAVAILABLE)?
-        };
-        tx.commit().map_err(|_| UNAVAILABLE)?;
-        Ok(rows)
+    /// Every saved quote that wasn't removed, with the key of its book.
+    pub fn saved(&self) -> Result<Vec<(String, Quote)>, String> {
+        Ok(self.snapshot()?.into_iter().filter(|row| !row.deleted).map(|row| (row.key, row.quote)).collect())
     }
 
-    pub fn add(&self, book: &Book, text: String, anchor: Anchor) -> Result<Quote, String> {
-        let key = book_key(book);
-        let locator = serde_json::to_vec(&anchor).map_err(|_| UNAVAILABLE)?;
-        let id = format!("quote-{:x}", Sha256::digest(locator));
-        let quote = Quote { id, text, anchor, created_at: now_ms() };
+    /// Marks the rows of `table` as gone, once they're kept as highlights or marks.
+    pub fn forget(&self, table: &'static str, of: &BTreeSet<(String, String)>) -> Result<(), String> {
+        if of.is_empty() {
+            return Ok(());
+        }
         let mut slot = self.lock()?;
         let tx = slot.as_mut().unwrap().transaction().map_err(|_| UNAVAILABLE)?;
-        register(&tx, &key, &book.title, book.kind.format()).map_err(|_| UNAVAILABLE)?;
-        // Explicitly quoting a passage again after removing it is allowed.
-        write(&tx, &key, &quote, false).map_err(|_| UNAVAILABLE)?;
-        tx.execute("UPDATE quotes SET deleted=0 WHERE book_key=?1 AND id=?2 AND deleted=1", params![key, quote.id])
-            .map_err(|_| UNAVAILABLE)?;
-        let stored = tx
-            .query_row(
-                "SELECT id,text,locator,created_at FROM quotes WHERE book_key=?1 AND id=?2",
-                params![key, quote.id],
-                |row| decode(row, 0),
-            )
-            .map_err(|_| UNAVAILABLE)?;
-        tx.commit().map_err(|_| UNAVAILABLE)?;
-        Ok(stored)
-    }
-
-    pub fn remove(&self, book: &Book, id: &str) -> Result<(), String> {
-        let slot = self.lock()?;
-        slot.as_ref()
-            .unwrap()
-            .execute("UPDATE quotes SET deleted=1 WHERE book_key=?1 AND id=?2", params![book_key(book), id])
-            .map(|_| ())
-            .map_err(|_| UNAVAILABLE.into())
+        for (key, id) in of {
+            tx.execute(&format!("UPDATE {table} SET deleted=1 WHERE book_key=?1 AND id=?2"), params![key, id])
+                .map_err(|_| UNAVAILABLE)?;
+        }
+        tx.commit().map_err(|_| UNAVAILABLE.into())
     }
 
     pub fn snapshot(&self) -> Result<Vec<QuoteBackupRow>, String> {

@@ -6,6 +6,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"monterrey/server/internal/auth"
+	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
 )
 
@@ -104,10 +106,46 @@ func (s *opdsAuthState) one(ctx context.Context, key [32]byte) (unlock func(), e
 	}
 }
 
-func opdsUnauthorized(w http.ResponseWriter) {
+const opdsAuthType = "application/opds-authentication+json"
+
+// opdsAuthDocument is the OPDS Authentication 1.0 document. Its error is for clients
+// that show the server's own message.
+func (a *api) opdsAuthDocument(r *http.Request, problem string) (string, []byte) {
+	base := rwpm.RequestBase(r)
+	if a.PublicURL != nil {
+		base = strings.TrimSuffix(a.PublicURL.String(), "/")
+	}
+	id := base + "/opds/auth"
+	doc := map[string]any{
+		"id": id, "title": "Monterrey",
+		"description": "Sign in with your user name and password, or a catalog token as the password.",
+		"links":       []opdsLink{{Rel: "start", Href: base + "/opds", Type: opdsJSON}},
+		"authentication": []any{map[string]any{
+			"type": "http://opds-spec.org/auth/basic", "labels": map[string]string{"login": "User name", "password": "Password or catalog token"},
+		}},
+	}
+	if problem != "" {
+		doc["error"] = problem
+	}
+	body, _ := json.Marshal(doc)
+	return id, body
+}
+
+func (a *api) opdsAuthentication(w http.ResponseWriter, r *http.Request) {
+	_, body := a.opdsAuthDocument(r, "")
+	w.Header().Set("Content-Type", opdsAuthType)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(body)
+}
+
+func (a *api) opdsUnauthorized(w http.ResponseWriter, r *http.Request) {
+	id, body := a.opdsAuthDocument(r, "sign in to the catalog")
+	w.Header().Set("Content-Type", opdsAuthType)
+	w.Header().Add("Link", "<"+id+`>; rel="http://opds-spec.org/auth/document"; type="`+opdsAuthType+`"`)
 	w.Header().Add("WWW-Authenticate", `Basic realm="Monterrey OPDS", charset="UTF-8"`)
 	w.Header().Add("WWW-Authenticate", `Bearer realm="Monterrey OPDS"`)
-	writeError(w, http.StatusUnauthorized, "sign in to the catalog")
+	w.WriteHeader(http.StatusUnauthorized)
+	_, _ = w.Write(body)
 }
 
 // opdsResponse keeps even covers, files, and partial responses out of shared
@@ -141,7 +179,7 @@ func (a *api) requireOPDS(next http.Handler) http.Handler {
 		case basic:
 			u = a.opdsBasicUser(w, r, username, password)
 		default:
-			opdsUnauthorized(w)
+			a.opdsUnauthorized(w, r)
 		}
 		if u != nil {
 			next.ServeHTTP(w, r.WithContext(store.Locked(context.WithValue(r.Context(), userKey, u), u.ID)))
@@ -151,13 +189,13 @@ func (a *api) requireOPDS(next http.Handler) http.Handler {
 
 func (a *api) opdsTokenUser(w http.ResponseWriter, r *http.Request, username, secret string) *store.User {
 	if len(secret) != 43 && (len(secret) != len(opdsTokenPrefix)+43 || !strings.HasPrefix(secret, opdsTokenPrefix)) {
-		opdsUnauthorized(w)
+		a.opdsUnauthorized(w, r)
 		return nil
 	}
 	u, token, err := a.Store.Authenticate(r.Context(), auth.HashSecret(secret))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			opdsUnauthorized(w)
+			a.opdsUnauthorized(w, r)
 		} else {
 			a.internal(w, r, err)
 		}
@@ -166,7 +204,7 @@ func (a *api) opdsTokenUser(w http.ResponseWriter, r *http.Request, username, se
 	_, _, viaBasic := r.BasicAuth()
 	if u.Disabled || token.Kind != "device" || token.Scope != "" && token.Scope != "opds" ||
 		viaBasic && (token.Scope != "opds" || !strings.EqualFold(username, u.Username)) {
-		opdsUnauthorized(w)
+		a.opdsUnauthorized(w, r)
 		return nil
 	}
 	return u
@@ -174,7 +212,7 @@ func (a *api) opdsTokenUser(w http.ResponseWriter, r *http.Request, username, se
 
 func (a *api) opdsBasicUser(w http.ResponseWriter, r *http.Request, username, password string) *store.User {
 	if auth.ValidateUsername(username) != nil || len(password) == 0 || len(password) > 1024 {
-		opdsUnauthorized(w)
+		a.opdsUnauthorized(w, r)
 		return nil
 	}
 	// Normalize equivalent Basic header encodings without retaining the password.
@@ -205,7 +243,7 @@ func (a *api) opdsBasicUser(w http.ResponseWriter, r *http.Request, username, pa
 		a.opdsAuth.remember(key, u.PasswordHash)
 		return u
 	}
-	opdsUnauthorized(w)
+	a.opdsUnauthorized(w, r)
 	return nil
 }
 

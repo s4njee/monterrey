@@ -138,6 +138,10 @@ pub(crate) struct ServerFile {
     /// (B4.2). Earlier versions kept them on this computer and didn't ask for the server's.
     #[serde(default)]
     marks: bool,
+    /// Whether the quotes and notes on text kept here have been sent once (B7.6). Earlier
+    /// versions kept them on this computer.
+    #[serde(default)]
+    highlights: bool,
     #[serde(default)]
     synced_at: i64,
     #[serde(default)]
@@ -1133,10 +1137,14 @@ impl Core {
 
     /// Applies the server's change feed. Returns whether anything changed here.
     fn pull(&self, c: &Client) -> Result<bool, Error> {
-        let (kept, known, marks) = {
+        let (kept, known, marks, highlights) = {
             let file = lock(&self.server.file);
-            (file.cursor, file.history.clone(), file.marks)
+            (file.cursor, file.history.clone(), file.marks, file.highlights)
         };
+        // The highlights kept here are queued before the server's arrive, so those aren't sent back.
+        if !highlights {
+            self.queue_highlights().map_err(local_write)?;
+        }
         let mut cursor = kept;
         let mut changed = false;
         let (mut again, mut restored) = (false, false);
@@ -1176,6 +1184,10 @@ impl Core {
                 if !marks {
                     self.queue_marks().map_err(local_write)?;
                     self.server.update(|f| f.marks = true).map_err(local_write)?;
+                }
+                if !highlights {
+                    self.adopt_notes(&self.all_books()).map_err(local_write)?;
+                    self.server.update(|f| f.highlights = true).map_err(local_write)?;
                 }
                 if again || !history.is_empty() && history != known {
                     let history = history.to_string();
@@ -1314,11 +1326,20 @@ impl Core {
         self.server.enqueue_all(marks.collect())
     }
 
+    /// Queues the highlights of books the server also has.
+    fn queue_highlights(&self) -> Result<(), String> {
+        let highlights = self.store.states().into_iter().flat_map(|(book, st)| {
+            st.highlights.into_values().map(move |h| Change::new("highlight", &book, &h.id, h.updated_at, h.value))
+        });
+        self.server.enqueue_all(highlights.collect())
+    }
+
     /// After signing in: queue this computer's reading of books the server also
     /// has, so both sides end up with the newer values.
     fn reconcile(&self) -> Result<(), String> {
         let books = self.server.remote_books();
         self.queue_marks()?;
+        self.queue_highlights()?;
         for (id, st) in self.store.states() {
             if !books.contains_key(&id) {
                 continue;
@@ -1343,9 +1364,6 @@ impl Core {
             }
             if let Some(at) = st.last_opened_at {
                 self.server.enqueue(Change::new("opened", &id, "", at, json!({"opened": true})))?;
-            }
-            for h in st.highlights.values() {
-                self.server.enqueue(Change::new("highlight", &id, &h.id, h.updated_at, h.value.clone()))?;
             }
             for item in st.diary.values() {
                 self.server.enqueue(Change::new(&item.kind, &id, &item.id, item.updated_at, item.value.clone()))?;

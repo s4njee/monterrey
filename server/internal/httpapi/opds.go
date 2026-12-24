@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"fmt"
+	"maps"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
@@ -38,12 +40,16 @@ type opdsView struct {
 	nav                         []opdsNavItem
 	acquisitions                bool
 	downloads                   bool // the reader may download books
+	// marks puts how far you've read before each title (?marks=1), for apps that don't
+	// show a comic's last page read.
+	marks bool
 }
 
 type opdsNavItem struct {
 	title, section, rel string
 	query               url.Values
 	acquisitions        bool
+	cover               string // a thumbnail's address, or ""
 }
 
 func (v *opdsView) mediaType(acquisitions bool) string {
@@ -58,10 +64,20 @@ func (v *opdsView) mediaType(acquisitions bool) string {
 
 func (v *opdsView) href(section string, query url.Values) string {
 	path := "/opds/" + v.version + "/" + section
+	if v.marks {
+		marked := url.Values{"marks": {"1"}}
+		maps.Copy(marked, query)
+		query = marked
+	}
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
 	return path
+}
+
+func (v *opdsView) otherVersion(version string) string {
+	other := opdsView{version: version, marks: v.marks}
+	return other.href("", nil)
 }
 
 func (v *opdsView) pageHref(page int) string {
@@ -85,10 +101,11 @@ func (v *opdsView) links() []opdsLink {
 	}
 	if v.version == "v1" {
 		links = append(links, opdsLink{Rel: "search", Href: v.href("search.xml", nil), Type: opdsOpenSearch},
-			opdsLink{Rel: "alternate", Href: "/opds/v2/", Type: opdsJSON})
+			opdsLink{Rel: "alternate", Href: v.otherVersion("v2"), Type: opdsJSON})
 	} else {
-		links = append(links, opdsLink{Rel: "search", Href: v.href("search", nil) + "{?query}", Type: opdsJSON, Templated: true},
-			opdsLink{Rel: "alternate", Href: "/opds/v1/", Type: opdsAtomNav})
+		// Without marks: "?marks=1{&query}" is more than many apps can fill in.
+		links = append(links, opdsLink{Rel: "search", Href: "/opds/v2/search{?query}", Type: opdsJSON, Templated: true},
+			opdsLink{Rel: "alternate", Href: v.otherVersion("v1"), Type: opdsAtomNav})
 	}
 	if v.page > 1 {
 		links = append(links, opdsLink{Rel: "previous", Href: v.pageHref(v.page - 1), Type: v.mediaType(v.acquisitions)})
@@ -138,11 +155,16 @@ func (a *api) opdsFeed(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown OPDS version")
 		return
 	}
-	v := opdsView{version: version, section: section, query: make(url.Values), page: 1, downloads: currentUser(r).CanDownload}
+	v := opdsView{version: version, section: section, query: make(url.Values), page: 1, downloads: currentUser(r).CanDownload,
+		marks: r.URL.Query().Get("marks") == "1"}
 	if section == "search.xml" && version == "v1" {
+		template := v.href("search", nil) + "?q={searchTerms}"
+		if v.marks {
+			template = v.href("search", nil) + "&q={searchTerms}"
+		}
 		writeOPDSXML(w, opdsOpenSearch, opdsSearchDescription{
 			Namespace: opdsSearchNS, Name: "Monterrey", Description: "Search books by title, author or series",
-			URL: opdsSearchURL{Type: opdsAtomAcq, Template: v.href("search", nil) + "?q={searchTerms}"},
+			URL: opdsSearchURL{Type: opdsAtomAcq, Template: template},
 		})
 		return
 	}
@@ -162,6 +184,10 @@ func (a *api) opdsFeed(w http.ResponseWriter, r *http.Request) {
 	case "":
 		v.title = "Monterrey"
 		v.nav = []opdsNavItem{
+			{title: "Reading now", section: "reading", acquisitions: true},
+			{title: "Want to read", section: "want", acquisitions: true},
+			{title: "Finished", section: "finished", acquisitions: true},
+			{title: "Reading lists", section: "lists"},
 			{title: "Libraries", section: "libraries"},
 			{title: "Series", section: "series"},
 			{title: "Collections", section: "collections"},
@@ -235,7 +261,8 @@ func (a *api) opdsFeed(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			for _, s := range series.Series {
-				v.nav = append(v.nav, opdsNavItem{title: s.Name, section: section, query: url.Values{"id": {s.ID}}, acquisitions: true})
+				v.nav = append(v.nav, opdsNavItem{title: s.Name, section: section, query: url.Values{"id": {s.ID}}, acquisitions: true,
+					cover: opdsCover(s.Cover, "sm", s.CoverUpdatedAt)})
 			}
 			v.total = series.Total
 		} else {
@@ -247,6 +274,43 @@ func (a *api) opdsFeed(w http.ResponseWriter, r *http.Request) {
 			for _, c := range collections {
 				v.nav = append(v.nav, opdsNavItem{title: c.Name, section: section, query: url.Values{"name": {c.Name}}, acquisitions: true})
 			}
+		}
+	case "reading", "want", "finished":
+		v.title = map[string]string{"reading": "Reading now", "want": "Want to read", "finished": "Finished"}[section]
+		v.acquisitions, opts.Status, opts.Sort = true, section, "recent"
+	case "lists":
+		if id := q.Get("id"); id != "" {
+			list, err := a.Store.ReadingList(ctx, uid, id)
+			if err != nil {
+				if !notFound(w, err) {
+					a.internal(w, r, err)
+				}
+				return
+			}
+			v.title, v.up, v.acquisitions = list.Name, section, true
+			v.query.Set("id", id)
+			opts.ListID = id
+			break
+		}
+		v.title = "Reading lists"
+		lists, err := a.Store.ReadingLists(ctx, uid)
+		if err != nil {
+			a.internal(w, r, err)
+			return
+		}
+		v.total = len(lists)
+		offset := min(v.total, opts.Offset)
+		for _, l := range lists[offset:min(v.total, offset+opdsLimit)] {
+			item := opdsNavItem{title: l.Name, section: section, query: url.Values{"id": {l.ID}}, acquisitions: true}
+			first, err := a.Store.ListBooks(ctx, store.ListOptions{UserID: uid, ListID: l.ID, Limit: 1})
+			if err != nil {
+				a.internal(w, r, err)
+				return
+			}
+			if len(first.Books) > 0 && first.Books[0].HasCover {
+				item.cover = opdsCover(first.Books[0].ID, "sm", first.Books[0].UpdatedAt)
+			}
+			v.nav = append(v.nav, item)
 		}
 	case "recent":
 		v.title, v.acquisitions, opts.Sort = "Recently added", true, "added"
@@ -279,7 +343,7 @@ func (a *api) opdsFeed(w http.ResponseWriter, r *http.Request) {
 			}
 			v.books, v.total = found.Books, found.Total
 		}
-	} else if v.total == 0 { // the series come a page at a time already
+	} else if v.total == 0 { // the series and lists come a page at a time already
 		v.total = len(v.nav)
 		offset := min(v.total, opts.Offset)
 		v.nav = v.nav[offset:min(v.total, offset+opdsLimit)]
@@ -299,6 +363,9 @@ type opdsLink struct {
 	Templated  bool                `json:"templated,omitempty" xml:"-"`
 	Properties *opdsLinkProperties `json:"properties,omitempty" xml:"-"`
 	Count      int                 `json:"-" xml:"pse:count,attr,omitempty"`
+	// The last page read, from 1, and when.
+	LastRead     int    `json:"-" xml:"pse:lastRead,attr,omitempty"`
+	LastReadDate string `json:"-" xml:"pse:lastReadDate,attr,omitempty"`
 }
 
 type opdsLinkProperties struct {
@@ -321,6 +388,45 @@ func (v *opdsView) navLink(item opdsNavItem) opdsLink {
 	return opdsLink{Rel: rel, Href: v.href(item.section, item.query), Type: v.mediaType(item.acquisitions), Title: item.title}
 }
 
+// opdsCover is the address of a book's cover, "" without a book. Its version changes
+// with the cover, so apps can keep it.
+func opdsCover(book, size string, updated int64) string {
+	if book == "" {
+		return ""
+	}
+	return fmt.Sprintf("/opds/books/%s/cover?size=%s&v=%d", url.PathEscape(book), size, updated)
+}
+
+// lastPageRead counts a comic's pages from 1, as OPDS-PSE does; 0 is not started.
+func lastPageRead(b store.BookWithState) int {
+	n := len(b.Pages)
+	if b.State.Status == "finished" {
+		return n
+	}
+	page, _, _ := locatorPosition(b.State.Locator)
+	if page == 0 {
+		page = int(math.Ceil(b.State.TotalProgression * float64(n)))
+	}
+	return min(max(page, 0), n)
+}
+
+// markedTitle is a title with how far you've read before it, in the signs Kavita uses,
+// which some reading apps know.
+func (v *opdsView) markedTitle(b store.BookWithState) string {
+	at := b.State.TotalProgression
+	switch {
+	case !v.marks || b.State.Status != "finished" && at == 0:
+		return b.Title
+	case b.State.Status == "finished":
+		return "⬤ " + b.Title
+	case at < 0.5:
+		return "◔ " + b.Title
+	case at < 0.75:
+		return "◑ " + b.Title
+	}
+	return "◕ " + b.Title
+}
+
 // opdsPublicationLinks are a book's file, for a reader who may download, its pages for one
 // that streams comics, and its cover.
 func opdsPublicationLinks(b store.BookWithState, downloads bool) (links, images []opdsLink) {
@@ -334,14 +440,22 @@ func opdsPublicationLinks(b store.BookWithState, downloads bool) (links, images 
 		links = append(links, opdsLink{Rel: opdsAcq, Href: path + "/file", Type: mime})
 	}
 	if n := len(b.Pages); comicFormat(b.Format) && n > 0 {
-		links = append(links, opdsLink{Rel: opdsPSE, Href: path + "/page/{pageNumber}?maxWidth={maxWidth}", Type: "image/jpeg",
-			Templated: true, Count: n, Properties: &opdsLinkProperties{NumberOfItems: n}})
+		stream := opdsLink{Rel: opdsPSE, Href: path + "/page/{pageNumber}?maxWidth={maxWidth}", Type: "image/jpeg",
+			Templated: true, Count: n, Properties: &opdsLinkProperties{NumberOfItems: n}}
+		if stream.LastRead = lastPageRead(b); stream.LastRead > 0 {
+			switch {
+			case b.State.ProgressUpdated != nil:
+				stream.LastReadDate = time.UnixMilli(*b.State.ProgressUpdated).UTC().Format(time.RFC3339)
+			case b.State.LastOpenedAt != nil:
+				stream.LastReadDate = time.Unix(*b.State.LastOpenedAt, 0).UTC().Format(time.RFC3339)
+			}
+		}
+		links = append(links, stream)
 	}
 	if b.HasCover {
-		revision := fmt.Sprintf("&v=%d", b.UpdatedAt)
 		images = []opdsLink{
-			{Rel: opdsImage, Href: path + "/cover?size=md" + revision, Type: "image/jpeg"},
-			{Rel: opdsThumb, Href: path + "/cover?size=sm" + revision, Type: "image/jpeg"},
+			{Rel: opdsImage, Href: opdsCover(b.ID, "md", b.UpdatedAt), Type: "image/jpeg"},
+			{Rel: opdsThumb, Href: opdsCover(b.ID, "sm", b.UpdatedAt), Type: "image/jpeg"},
 		}
 	}
 	return
@@ -430,15 +544,20 @@ func (v *opdsView) writeAtom(w http.ResponseWriter) {
 	}
 	for _, n := range v.nav {
 		link := v.navLink(n)
-		doc.Entries = append(doc.Entries, opdsAtomEntry{ID: opdsID(link.Href), Title: n.title, Updated: date, Links: []opdsLink{link}})
+		links := []opdsLink{link}
+		if n.cover != "" {
+			links = append(links, opdsLink{Rel: opdsThumb, Href: n.cover, Type: "image/jpeg"})
+		}
+		doc.Entries = append(doc.Entries, opdsAtomEntry{ID: opdsID(link.Href), Title: n.title, Updated: date, Links: links})
 	}
 	for _, b := range v.books {
 		links, images := opdsPublicationLinks(b, v.downloads)
 		links = append(links, images...)
 		if b.Series != "" {
-			links = append(links, opdsLink{Rel: "collection", Href: v.href("series", seriesQuery(b)), Title: b.Series, Type: opdsAtomAcq})
+			// Not "collection": Thorium splits a shelf into a group for each one.
+			links = append(links, opdsLink{Rel: "related", Href: v.href("series", seriesQuery(b)), Title: b.Series, Type: opdsAtomAcq})
 		}
-		doc.Entries = append(doc.Entries, opdsAtomEntry{ID: "urn:monterrey:book:" + b.ID, Title: b.Title,
+		doc.Entries = append(doc.Entries, opdsAtomEntry{ID: "urn:monterrey:book:" + b.ID, Title: v.markedTitle(b),
 			Updated: time.Unix(b.UpdatedAt, 0).UTC().Format(time.RFC3339), Authors: opdsAuthors(b), Summary: b.Description,
 			Language: b.Language, Publisher: b.Publisher, Identifiers: b.Identifiers, Links: links})
 	}
@@ -462,7 +581,7 @@ func (v *opdsView) writeJSON(w http.ResponseWriter) {
 	} else if v.acquisitions {
 		pub := make([]opdsJSONPublication, 0, len(v.books))
 		for _, b := range v.books {
-			md := map[string]any{"title": b.Title, "identifier": "urn:monterrey:book:" + b.ID}
+			md := map[string]any{"title": v.markedTitle(b), "identifier": "urn:monterrey:book:" + b.ID}
 			if b.Description != "" {
 				md["description"] = b.Description
 			}

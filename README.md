@@ -136,11 +136,15 @@ or open your bookmarks, notes and quotes.
 
 ### Highlights, notes and bookmarks
 
-Select text to **highlight** it in a choice of colours or add a **note**. Bookmark any page and name
-the bookmark, add notes to a page, look up a word, and search inside the book. Bookmarks and page
-notes sync between the app, the web and the desktop, and a marked page shows a sign in its corner. In
-the app, every note from every book is
-on one page, and exports as Markdown.
+Select text to **highlight** or underline it in colours you can name, and add a **note** with bold,
+italics, lists, links and tags. In the app, a pencil
+dragged over the text highlights it at once. Bookmark any page and name
+the bookmark, add notes to a page, look up a word, and search inside the book. All of them sync
+between the app, the web and the desktop, and a marked page shows a sign in its corner. **Notes** has
+every note from every book on one page, with search and filters by book, colour and tag, and exports them
+as Markdown or for Readwise. Bring in highlights from a Kindle or KOReader there, and let the desktop
+keep a file of notes for each book in a folder, such as an Obsidian vault. Share a quote as text or as a
+picture with its title and author, and have the library show a few past highlights each day.
 
 ### Find your way
 
@@ -195,8 +199,11 @@ mail server to send with.
 their account under **Account** and choose series on their pages. Cafe then sends the number of the last volume or
 chapter they finished there, and whether they're reading the series or completed it, and nothing else.
 
-The desktop app also reads other servers' catalogs. It was checked with
-[Kavita, Komga and Calibre](desktop/README.md#catalogs-from-other-servers).
+Cafe also reads other servers' catalogs, checked with
+[Kavita, Komga and Calibre](desktop/README.md#catalogs-from-other-servers). An admin adds one on the
+**Catalogs** page, and the web and the app browse it through your server, so its address, key and
+password never reach a reader. Each reader's [permissions](deploy.md#readers-and-invites) count there
+too. The desktop app adds its own, with no server.
 
 ### The desktop app
 
@@ -364,6 +371,12 @@ Add your server's address followed by `/opds` in a reader's catalog settings: `/
 clients and comic page streaming, `/opds/v2/` for OPDS 2.0. Sign in with your Cafe username and
 password, or create a catalog token under **Account → Catalog access (OPDS)** and paste it as the
 password. Tokens only work on the read-only catalog, and can be revoked under **Your devices**.
+
+The catalog has your own shelves (Reading now, Want to read, Finished) and reading lists beside the
+libraries, series and collections. In 1.2, a comic's page stream says the last page you read, for
+apps that open there. For apps that don't, add `?marks=1` (`/opds/v1/?marks=1`) to see how far
+you've read before each title: ◔ ◑ ◕, and ⬤ for finished. `tools/opds-check.py` checks both
+versions against the published schemas.
 
 For your own scripts, **Account → Tokens for scripts** makes a token for the [HTTP
 API](server/api/openapi.yaml), read-only or read and write:

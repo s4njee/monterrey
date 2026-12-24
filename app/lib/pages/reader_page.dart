@@ -19,6 +19,7 @@ import '../data/reading_marks.dart';
 import '../data/reading_session.dart';
 import '../data/reading_settings.dart';
 import '../data/reading_sync.dart';
+import '../data/streamed_comics.dart';
 import '../data/sync_journal.dart';
 import '../data/session.dart';
 import '../reader/comic_engine.dart';
@@ -66,6 +67,8 @@ class ReaderPage extends StatefulWidget {
     this.order = '',
     this.restart = false,
     this.streamComic = false,
+    this.streamed,
+    this.keep,
   });
 
   final Session session;
@@ -80,6 +83,11 @@ class ReaderPage extends StatefulWidget {
   final String order;
   final bool restart;
   final bool streamComic;
+
+  /// The pages of a comic in another server's catalog (B13.4), and how to
+  /// download it: the copy and whose it is.
+  final StreamedPages? streamed;
+  final Future<(Session, Book)> Function()? keep;
 
   /// The book on the screen, if one is being read.
   static Book? get reading => _ReaderPageState._reading?._book;
@@ -217,6 +225,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    unawaited(session.refreshColorNames());
     _reading = this;
     WidgetsBinding.instance.addObserver(this);
     _controls.addListener(_updateSystemBars);
@@ -309,7 +318,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     try {
       final needsDetail = _book.file.isEmpty;
       final book = needsDetail ? await session.detail(_book) : _book;
-      final streaming = widget.streamComic && !session.downloaded(book);
+      final streaming =
+          widget.streamed != null ||
+          (widget.streamComic && !session.downloaded(book));
       var ready = streaming ? book : await session.downloadBook(book);
       if (!mounted || _closing) return;
       if (widget.startAt case final Json start) {
@@ -505,6 +516,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
         await engine.open(
           file: file,
           api: session.api,
+          streamed: widget.streamed,
           restart: widget.restart,
         );
       } else if (ready.pdf) {
@@ -823,12 +835,16 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       await _translate(selected);
       return;
     }
-    if (action != 'quote' && action != 'note') return;
+    if (!const {'quote', 'note', 'pencil'}.contains(action)) return;
     final anchor = passageLocator(locator, selected);
     final existing = session.highlights(_book.id).where((item) {
       final saved = item.value['locator'];
       return saved is Json && samePassage(saved, anchor);
     }).firstOrNull;
+    if (action == 'pencil') {
+      if (existing == null) await _pencilled(anchor);
+      return;
+    }
     if (action == 'quote' && existing != null) {
       ScaffoldMessenger.of(_ctx)
           .showSnackBar(const SnackBar(content: Text('Quote already saved.')));
@@ -840,6 +856,48 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
       noteOnly: action == 'note',
       record: existing,
     );
+  }
+
+  /// Saves what a pencil was dragged over at once (B7.5), and offers to undo
+  /// it: the drag may have been meant for the page.
+  Future<void> _pencilled(Json locator) async {
+    final id = newReadingMarkId();
+    Future<void> save(Json data, {int after = 0}) => session.saveHighlight(
+      _book,
+      id,
+      data,
+      after: after,
+      accountKey: _account,
+    );
+    try {
+      await save({'locator': locator, 'color': 'paper', 'note': ''});
+      if (!mounted || _closing) return;
+      ScaffoldMessenger.of(_ctx)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Highlighted.'),
+            persist: false,
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () => unawaited(
+                save(
+                  {'deleted': true},
+                  after: DateTime.now().millisecondsSinceEpoch,
+                ).catchError((Object _) {
+                  if (mounted && !_closing) {
+                    setState(() => _notice = 'Could not undo this highlight.');
+                  }
+                }),
+              ),
+            ),
+          ),
+        );
+    } catch (_) {
+      if (mounted && !_closing) {
+        setState(() => _notice = 'Could not save this highlight.');
+      }
+    }
   }
 
   Future<void> _highlightTapped(String id) async {
@@ -871,6 +929,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               locator: locator,
               record: record,
               noteOnly: noteOnly,
+              colorNames: session.colorNames,
             )
           : {'locator': locator, 'color': 'paper', 'note': ''};
       if (data != null && mounted && !_closing) {
@@ -1071,6 +1130,55 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             setState(() => _notice = 'Could not save your current page.');
           }
         });
+  }
+
+  bool _keeping = false;
+
+  /// Downloads a catalog's comic and reads on in the copy, at the same page and
+  /// shown the same way.
+  Future<void> _keepStreamed() async {
+    if (_keeping) return;
+    setState(() {
+      _keeping = true;
+      _notice = null;
+    });
+    try {
+      final (to, book) = await widget.keep!();
+      _flush();
+      await _saving;
+      if (_locator case final Json locator) {
+        final page = locatorPosition(locator) ?? 1;
+        await to.savePosition(
+          to.account,
+          book.id,
+          locator,
+          (page / book.pageCount).clamp(0, 1),
+        );
+      }
+      final chosen = await session.local.bookSettings(_account, _book.id);
+      for (final MapEntry(:key, :value) in chosen.entries) {
+        final name = key.replaceAll(_book.id, book.id);
+        if (await to.local.setting(to.account, name) == null) {
+          await to.local.setSetting(to.account, name, value);
+        }
+      }
+      if (!mounted) return;
+      unawaited(
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                ReaderPage(session: to, book: to.withLocalState(book)),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _controls.value = true;
+      setState(() {
+        _keeping = false;
+        _notice = errorMessage(error, 'The comic couldn’t be downloaded.');
+      });
+    }
   }
 
   void _flushAndSync() {
@@ -2229,7 +2337,24 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                                 : 'Unlock rotation',
                             onPressed: _toggleRotation,
                           ),
-                        if (engine != null)
+                        if (widget.keep != null && engine != null)
+                          _keeping
+                              ? const Padding(
+                                  padding: EdgeInsets.all(14),
+                                  child: SizedBox.square(
+                                    dimension: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      semanticsLabel: 'Downloading',
+                                    ),
+                                  ),
+                                )
+                              : IconButton(
+                                  icon: const Icon(Icons.download_outlined),
+                                  tooltip: 'Download to keep',
+                                  onPressed: _keepStreamed,
+                                ),
+                        if (engine != null && widget.streamed == null)
                           IconButton(
                             icon: const Icon(Icons.bookmark_add_outlined),
                             selectedIcon: const Icon(Icons.bookmark),
@@ -2256,7 +2381,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                             tooltip: 'Pages',
                             onPressed: () => _pageGrid(engine!),
                           ),
-                        if (engine != null)
+                        if (engine != null && widget.streamed == null)
                           _marked(
                             shown == _Panel.marks,
                             IconButton(

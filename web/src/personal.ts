@@ -18,6 +18,9 @@ export const saveShelves = (value: ShelfLayoutChoice) => put('shelves', 'home', 
 export const saveCollectionOrder = (order: string[]) => put('collections', 'order', { order })
 export const saveGoal = (year: number, books: number) => books > 0 ? put('goal', String(year), { books })
   : api('PUT', `/api/me/items/goal/${year}`, { deleted: true, updatedAt: Date.now() })
+export const highlightNames = (signal?: AbortSignal) =>
+  api<Item<{ names: Record<string, string> }>[]>('GET', '/api/me/items?kind=colors', undefined, { signal }).then((items) => items[0]?.value.names ?? {})
+export const saveHighlightNames = (names: Record<string, string>) => put('colors', 'names', { names })
 export const goalFor = (year: number, signal?: AbortSignal) => api<Item<{ books: number }>[]>('GET', '/api/me/items?kind=goal', undefined, { signal })
   .then((items) => items.find((i) => i.id === String(year))?.value.books ?? 0)
 

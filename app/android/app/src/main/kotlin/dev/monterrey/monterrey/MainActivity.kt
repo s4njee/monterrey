@@ -33,10 +33,12 @@ import android.widget.TextView
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
+import org.json.JSONTokener
 
 class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -142,6 +144,8 @@ class MainActivity : FlutterFragmentActivity() {
                             ) { moved -> result.success(moved == "true") }
                         }
                     }
+                    // Where a pencil is (pencil.js): the page answers with text.
+                    "pencil" -> pencil(call, result)
                     "watchMouse" -> {
                         mouseWatched = call.arguments == true
                         wheelTurns = false
@@ -466,6 +470,21 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         return shown
+    }
+
+    private fun pencil(call: MethodCall, result: MethodChannel.Result) {
+        val page = shownPage()
+        val step = call.argument<String>("step").orEmpty().filter { it.isLetter() }
+        if (page == null || page.width == 0 || page.height == 0) return result.success("")
+        val corner = IntArray(2).also(page::getLocationInWindow)
+        val density = resources.displayMetrics.density
+        val x = (call.argument<Double>("x")!! * density - corner[0]) / page.width
+        val y = (call.argument<Double>("y")!! * density - corner[1]) / page.height
+        page.evaluateJavascript(
+            "window.__cafePencil ? __cafePencil('$step', $x * innerWidth, $y * innerHeight) : ''",
+        ) { answer ->
+            result.success(runCatching { JSONTokener(answer).nextValue() as? String }.getOrNull().orEmpty())
+        }
     }
 
     private val pdfPages = PdfPages { pdf?.invokeMethod("selected", it) }

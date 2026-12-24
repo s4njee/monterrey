@@ -112,7 +112,8 @@ String wordId(String word) {
 const wordsCsvHeader =
     '#separator:Comma\n#html:false\n#columns:Word,Meaning,Sentence,Book\n';
 
-String _field(String text) {
+/// One field of a CSV file.
+String csvField(String text) {
   final safe = RegExp(r'^[=+\-@\t]').hasMatch(text) ? "'$text" : text;
   return RegExp('[",\r\n]').hasMatch(safe)
       ? '"${safe.replaceAll('"', '""')}"'
@@ -120,7 +121,7 @@ String _field(String text) {
 }
 
 String wordsCsvRow(String word, String meaning, String sentence, String book) =>
-    [word, meaning, sentence, book].map(_field).join(',');
+    [word, meaning, sentence, book].map(csvField).join(',');
 
 String wordsCsv(Iterable<(KeptWord, String)> words) =>
     wordsCsvHeader +

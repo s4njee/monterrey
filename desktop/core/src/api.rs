@@ -4,7 +4,7 @@
 //!
 //! Desktop additions live under `/api/local/` (folders, adding files).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -22,12 +22,12 @@ use crate::images::{PAGE_WIDTH_STEP, resize_jpeg};
 use crate::koreader::Koreader;
 use crate::manga::Manga;
 use crate::model::{Book, Kind, TocEntry};
-use crate::opds::Opds;
+use crate::opds::{Opds, is_stream};
 use crate::open::folder_id;
 use crate::pdf::{self, Queue};
 use crate::profile::{BLOCKED, ProfileFile};
 use crate::server::{Change, MemorySecrets, Secrets, Server, remote_as_book};
-use crate::store::{BookState, ComicView, Progress, Store};
+use crate::store::{BookState, ComicView, Progress, Store, SyncItem};
 use crate::upscale::Upscale;
 use crate::util::{mime_for, now_ms, percent_decode, query_pairs, strip_markup};
 use crate::words::Word;
@@ -94,6 +94,32 @@ pub struct Core {
     epubs: Mutex<HashMap<String, Arc<Epub>>>,
     comics: Mutex<HashMap<String, Arc<Comic>>>,
     pub(crate) pdf_queue: Mutex<Queue>,
+}
+
+pub(crate) const HIGHLIGHT_COLORS: [&str; 4] = ["paper", "rose", "sage", "lavender"];
+
+/// A highlight's or a page note's tags (B7.3), as the server checks them; the old ones when `body` has none.
+fn tags(body: &Value, old: &Value) -> Result<Value, &'static str> {
+    if body["tags"].is_null() {
+        return Ok(if old["tags"].is_array() { old["tags"].clone() } else { json!([]) });
+    }
+    let list = body["tags"].as_array().ok_or("tags are a list")?;
+    let mut seen = HashSet::new();
+    let fine = |tag: &Value| {
+        tag.as_str().is_some_and(|tag| {
+            (1..=40).contains(&tag.chars().count())
+                && tag == tag.trim()
+                && !tag.contains(|c: char| c == ',' || c.is_control())
+                && seen.insert(tag.to_lowercase())
+        })
+    };
+    if !list.iter().all(fine) {
+        return Err("a tag is 1 to 40 characters without commas, and is given once");
+    }
+    if list.len() > 20 {
+        return Err("a note has at most 20 tags");
+    }
+    Ok(body["tags"].clone())
 }
 
 impl Core {
@@ -237,6 +263,17 @@ impl Core {
             self.server.keep_unlocked();
         }
         match (req.method, s.as_slice()) {
+            // A catalog's comic read without downloading it isn't a book of the library (B13.4).
+            (_, ["api", "books", id, rest @ ..]) if is_stream(id) => {
+                let width = q.get("w").and_then(|w| w.parse().ok()).unwrap_or_default();
+                self.opds.read_stream(&self.store, req, id, rest, width)
+            }
+            ("GET", ["api", "local", "comics", id, "geometry"]) if is_stream(id) => {
+                self.opds.read_stream(&self.store, req, id, &["geometry"], 0)
+            }
+            ("GET", ["api", "local", "comics", id, "view"]) if is_stream(id) => self.comic_view(id, None),
+            ("PUT", ["api", "local", "comics", id, "view"]) if is_stream(id) => self.comic_view(id, Some(req.body)),
+            ("POST", ["api", "local", "streams", id, "keep"]) => self.opds.keep_stream(&self.store, id),
             ("GET", ["api", "setup"]) => Response::json(&json!({"needsSetup": false})),
             ("GET", ["api", "info"]) => Response::json(&json!({"name": "Monterrey Desktop", "desktop": true})),
             ("GET", ["api", "me"]) => Response::json(&json!({"user": local_user()})),
@@ -276,6 +313,15 @@ impl Core {
             ("GET", ["api", "books"]) => self.list_books(req.query),
             ("GET", ["api", "books", "decades"]) => self.decades(req.query),
             ("GET", ["api", "books", id]) => self.with_book(id, |b| self.detail(b)),
+            ("GET", ["api", "local", "kavita-place", id]) => {
+                self.with_book(id, |b| self.opds.kavita_place(&self.store, b))
+            }
+            ("POST", ["api", "local", "kavita-place", id]) if is_stream(id) => {
+                self.opds.send_kavita_place(&self.store, id, None)
+            }
+            ("POST", ["api", "local", "kavita-place", id]) => {
+                self.with_book(id, |b| self.opds.send_kavita_place(&self.store, &b.id, Some(b)))
+            }
             ("GET", ["api", "books", id, "next"]) => self.next_book(id, req.query),
             ("GET", ["api", "books", id, "diary"]) => self.with_book(id, |b| self.diary(b)),
             ("PUT", ["api", "books", id, "review"]) => self.with_book(id, |b| self.put_review(b, &body())),
@@ -321,100 +367,21 @@ impl Core {
             ("GET", ["api", "local", "koreader"]) => self.koreader.account(&self.store),
             ("PUT", ["api", "local", "koreader"]) => self.koreader.sign_in(&self.store, &body()),
             ("DELETE", ["api", "local", "koreader"]) => self.koreader.sign_out(&self.store),
-            ("GET", ["api", "books", id, "marks"]) => self.with_book(id, |b| self.marks(b)),
+            ("GET", ["api", "books", id, "marks"]) => {
+                self.with_book(id, |b| self.kept_notes(b, |store| store.marks(&b.id)))
+            }
             ("PUT", ["api", "books", id, "marks", mark]) => self.with_book(id, |b| {
                 if req.body.len() > 96 * 1024 {
                     return Response::error(413, "This mark is too large");
                 }
                 self.put_mark(b, mark, &body())
             }),
-            ("GET", ["api", "local", "books", id, "quotes"]) => {
-                self.with_book(id, |b| match self.store.quotes.list(b, &self.store.highlights(&b.id)) {
-                    Ok(quotes) => Response::json(&json!(quotes)).no_store(),
-                    Err(error) => Response::error(507, &error).no_store(),
-                })
+            ("GET", ["api", "books", id, "highlights"]) => {
+                self.with_book(id, |b| self.kept_notes(b, |store| store.highlights(&b.id)))
             }
-            ("POST", ["api", "local", "books", id, "quotes"]) => self.with_book(id, |b| {
-                if req.body.len() > 64 * 1024 {
-                    return Response::error(413, "Select a shorter passage to quote.").no_store();
-                }
-                let mut input = body();
-                let Some(text) = input["text"].as_str().map(str::to_owned) else {
-                    return Response::error(400, "Select some book text to quote.").no_store();
-                };
-                let Ok(anchor) = serde_json::from_value::<crate::quotes::Anchor>(input["anchor"].take()) else {
-                    return Response::error(400, "The quote does not have a valid reading location.").no_store();
-                };
-                if !anchor.valid(&text, b.kind, b.page_count) {
-                    return Response::error(400, "Select a valid passage in this book to quote.").no_store();
-                }
-                match self.store.quotes.add(b, text, anchor) {
-                    Ok(quote) => Response::json(&json!(quote)).no_store(),
-                    Err(error) => Response::error(507, &error).no_store(),
-                }
-            }),
-            ("DELETE", ["api", "local", "books", id, "quotes", quote]) => {
-                self.with_book(id, |b| match self.store.quotes.remove(b, quote) {
-                    Ok(()) => Response::no_content().no_store(),
-                    Err(error) => Response::error(507, &error).no_store(),
-                })
-            }
-            ("GET", ["api", "local", "books", id, "notes"]) => {
-                self.with_book(id, |b| match self.store.quotes.list_notes(b) {
-                    Ok(notes) => Response::json(&json!(notes)).no_store(),
-                    Err(error) => Response::error(507, &error).no_store(),
-                })
-            }
-            ("POST", ["api", "local", "books", id, "notes"]) => self.with_book(id, |b| {
-                if req.body.len() > 96 * 1024 {
-                    return Response::error(413, "Use a shorter note or passage.").no_store();
-                }
-                let mut input = body();
-                let Ok(target) = serde_json::from_value::<crate::notes::Target>(input["target"].take()) else {
-                    return Response::error(400, "Choose the text this note is about.").no_store();
-                };
-                if matches!(target, crate::notes::Target::Page { .. }) {
-                    return Response::error(400, "A note on a page is saved as a mark.").no_store();
-                }
-                if !target.valid(b.kind, b.page_count) {
-                    return Response::error(400, "The passage does not belong to this book.").no_store();
-                }
-                let Some(text) = input["body"].as_str().map(str::trim).filter(|text| crate::notes::valid_body(text))
-                else {
-                    return Response::error(400, "Write a non-empty note of up to 16,000 bytes.").no_store();
-                };
-                match self.store.quotes.add_note(b, text, target) {
-                    Ok(note) => Response::json(&json!(note)).no_store(),
-                    Err(error) => Response::error(507, &error).no_store(),
-                }
-            }),
-            ("PUT", ["api", "local", "books", id, "notes", note]) => self.with_book(id, |b| {
-                if req.body.len() > 96 * 1024 {
-                    return Response::error(413, "Use a shorter note.").no_store();
-                }
-                let input = body();
-                let Some(text) = input["body"].as_str().map(str::trim).filter(|text| crate::notes::valid_body(text))
-                else {
-                    return Response::error(400, "Write a non-empty note of up to 16,000 bytes.").no_store();
-                };
-                match self.store.quotes.edit_note(b, note, text) {
-                    Ok(Some(note)) => Response::json(&json!(note)).no_store(),
-                    Ok(None) => Response::error(404, "This note is no longer available.").no_store(),
-                    Err(error) => Response::error(507, &error).no_store(),
-                }
-            }),
-            ("DELETE", ["api", "local", "books", id, "notes", note]) => {
-                self.with_book(id, |b| match self.store.quotes.delete_note(b, note) {
-                    Ok(()) => Response::no_content().no_store(),
-                    Err(error) => Response::error(507, &error).no_store(),
-                })
-            }
-            ("GET", ["api", "books", id, "highlights"]) => self.with_book(id, |b| {
-                Response::json(&serde_json::to_value(self.store.highlights(&b.id)).unwrap_or_default())
-                    .cached("no-store")
-            }),
+            ("GET", ["api", "notes"]) => self.all_notes(),
             ("PUT", ["api", "books", id, "highlights", hid]) => {
-                self.with_book(id, |b| self.put_highlight(b, hid, body()))
+                self.with_book(id, |b| self.put_highlight(b, hid, &body()))
             }
             ("PUT", ["api", "books", id, "collection"]) => self.with_book(id, |b| self.set_collection(b, body())),
             ("GET", ["api", "books", id, "cover"]) => self.with_book(id, |b| {
@@ -491,9 +458,11 @@ impl Core {
                 _ => Response::error(404, "Cover not found.").no_store(),
             },
             ("POST", ["api", "local", "gutenberg", "read"]) => self.gutenberg.read(&self.store, body()),
-            ("GET", ["api", "local", "catalogs"]) => self.opds.listing(&self.store),
+            ("GET", ["api", "local", "catalogs"]) => self.opds.listing(&self.store, self.server.account().as_ref()),
             ("POST", ["api", "local", "catalogs"]) => self.opds.add(&self.store, body()),
-            ("DELETE", ["api", "local", "catalogs", id]) => self.opds.remove(&self.store, id),
+            ("DELETE", ["api", "local", "catalogs", id]) => {
+                self.opds.remove(&self.store, id, self.server.account().as_ref())
+            }
             ("POST", ["api", "local", "catalogs", id, "sign-in"]) => self.opds.sign_in(&self.store, id, body()),
             ("POST", ["api", "local", "catalogs", id, "address"]) => self.opds.move_to(&self.store, id, body()),
             ("GET", ["api", "local", "catalogs", id, "page"]) => {
@@ -509,6 +478,7 @@ impl Core {
                 self.opds.cover(&self.store, id, q.get("url").map(String::as_str).unwrap_or_default())
             }
             ("POST", ["api", "local", "catalogs", id, "read"]) => self.opds.read(&self.store, id, body()),
+            ("POST", ["api", "local", "catalogs", id, "stream"]) => self.opds.stream(&self.store, id, body()),
             ("GET", ["api", "local", "manga"]) => self.manga.listing(&self.store),
             ("GET", ["api", "local", "manga", "cover", id]) => match id.parse::<u32>() {
                 Ok(id) if id != 0 => self.manga.cover(&self.store.cache, id),
@@ -534,9 +504,9 @@ impl Core {
             ("POST", ["api", "local", "comics", id, "siblings"]) => {
                 self.with_book(id, |b| self.comic_siblings(b, Some(body())))
             }
-            ("GET", ["api", "local", "comics", id, "view"]) => self.with_book(id, |b| self.comic_view(b, None)),
+            ("GET", ["api", "local", "comics", id, "view"]) => self.with_book(id, |b| self.book_view(b, None)),
             ("PUT", ["api", "local", "comics", id, "view"]) => {
-                self.with_book(id, |b| self.comic_view(b, Some(req.body)))
+                self.with_book(id, |b| self.book_view(b, Some(req.body)))
             }
             ("POST", ["api", "local", "folders"]) => self.add_folder(body()),
             ("PUT", ["api", "local", "folders", "kind"]) => self.set_folder_kind(&body()),
@@ -900,6 +870,7 @@ impl Core {
                 _ => json!({"pages": format!("/api/books/{}/pages", b.id)}),
             },
             "desktop": {"local": true, "server": on_server, "downloaded": downloaded, "serverName": server},
+            "kavita": self.opds.kavita_of(&self.store, &b.id),
         });
         if let (Some(d), Some(extra)) = (d.as_object_mut(), extra.as_object()) {
             for (k, v) in extra {
@@ -986,17 +957,62 @@ impl Core {
         Response::json(&progress_json(Some(&saved)))
     }
 
-    /// Bookmarks and page notes (B4.2), as the server lists them.
-    fn marks(&self, b: &Book) -> Response {
-        let adopted = match self.store.adopt_page_notes(std::slice::from_ref(b)) {
-            Ok(items) => items,
-            Err(error) => return Response::error(507, &error).no_store(),
-        };
-        let changes = adopted.into_iter().map(|m| Change::new("mark", &m.book_id, &m.id, m.updated_at, m.value));
-        if let Err(error) = self.server.enqueue_all(changes.collect()) {
+    /// A book's highlights or marks (B4.2), as the server lists them.
+    fn kept_notes(&self, b: &Book, list: impl Fn(&Store) -> Vec<SyncItem>) -> Response {
+        match self.adopt_notes(std::slice::from_ref(b)) {
+            Ok(()) => Response::json(&json!(list(&self.store))).no_store(),
+            Err(error) => Response::error(507, &error).no_store(),
+        }
+    }
+
+    /// Files the quotes and notes of earlier versions, and sends those the server's books have.
+    pub(crate) fn adopt_notes(&self, books: &[Book]) -> Result<(), String> {
+        let adopted = self.store.adopt_notes(books)?;
+        self.server.enqueue_all(
+            adopted.into_iter().map(|i| Change::new(&i.kind, &i.book_id, &i.id, i.updated_at, i.value)).collect(),
+        )
+    }
+
+    /// Highlights and page notes from every book (B7.1), as the server lists them, and
+    /// whether each book's sync.
+    fn all_notes(&self) -> Response {
+        let books = self.all_books();
+        if let Err(error) = self.adopt_notes(&books) {
             return Response::error(507, &error).no_store();
         }
-        Response::json(&json!(self.store.marks(&b.id))).no_store()
+        let live = |items: BTreeMap<String, SyncItem>, page_notes: bool| -> Vec<SyncItem> {
+            let mut items: Vec<_> = items
+                .into_values()
+                .filter(|i| i.value["deleted"] != true && (!page_notes || i.value["kind"] == "pageNote"))
+                .collect();
+            items.sort_by_key(|i| i.seq);
+            items
+        };
+        let mut found: Vec<(String, Value)> = Vec::new();
+        for book in &books {
+            let st = self.store.state(&book.id);
+            let (highlights, marks) = (live(st.highlights.clone(), false), live(st.marks.clone(), true));
+            if highlights.is_empty() && marks.is_empty() {
+                continue;
+            }
+            // A book on the server only has its chapters in the last detail fetched.
+            let detail = book.remote.then(|| self.server.remote_book(&book.id)).flatten().and_then(|rb| rb.detail);
+            let contents = match &detail {
+                Some(detail) => detail["contents"].clone(),
+                None => json!(contents(book, &st)),
+            };
+            let labels = detail.map(|detail| detail["pageLabels"].clone()).filter(Value::is_array);
+            found.push((
+                book.sort_title.clone(),
+                json!({
+                    "id": book.id, "title": book.title, "authors": book.authors, "format": book.kind.format(),
+                    "pageCount": book.page_count, "contents": contents, "pageLabels": labels.unwrap_or(json!([])),
+                    "highlights": highlights, "marks": marks, "synced": self.server.on_server(&book.id),
+                }),
+            ));
+        }
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        Response::json(&json!({"books": found.into_iter().map(|(_, book)| book).collect::<Vec<_>>()})).no_store()
     }
 
     fn put_mark(&self, b: &Book, id: &str, body: &Value) -> Response {
@@ -1030,6 +1046,13 @@ impl Core {
             value["locator"] = locator.clone();
             value["note"] = json!(note.trim());
             value["createdAt"] = json!(created);
+            if kind == "pageNote" {
+                let old = self.store.marks(&b.id).into_iter().find(|m| m.id == id).map(|m| m.value).unwrap_or_default();
+                value["tags"] = match tags(body, &old) {
+                    Ok(tags) => tags,
+                    Err(message) => return Response::error(400, message),
+                };
+            }
         }
         let at = body["updatedAt"].as_i64().unwrap_or_else(now_ms);
         let item = match self.store.put_mark(&b.id, id, at, value) {
@@ -1044,7 +1067,7 @@ impl Core {
         Response::json(&json!(item))
     }
 
-    fn put_highlight(&self, b: &Book, id: &str, body: Value) -> Response {
+    fn put_highlight(&self, b: &Book, id: &str, body: &Value) -> Response {
         if !matches!(b.kind, Kind::Epub | Kind::Pdf) || !valid_item_id(id) {
             return Response::error(400, "a valid highlight id in an EPUB or PDF is required");
         }
@@ -1052,7 +1075,7 @@ impl Core {
         let mut value = json!({"deleted": deleted});
         if !deleted {
             let color = body["color"].as_str().filter(|c| !c.is_empty()).unwrap_or("paper");
-            if !["paper", "rose", "sage", "lavender"].contains(&color) {
+            if !HIGHLIGHT_COLORS.contains(&color) {
                 return Response::error(400, "unknown highlight color");
             }
             let note = body["note"].as_str().unwrap_or("");
@@ -1065,6 +1088,17 @@ impl Core {
             value["locator"] = body["locator"].clone();
             value["color"] = json!(color);
             value["note"] = json!(note);
+            let old =
+                self.store.highlights(&b.id).into_iter().find(|h| h.id == id).map(|h| h.value).unwrap_or_default();
+            // The server is always told, as leaving one out means keeping it.
+            value["style"] = match body["style"].as_str().or(old["style"].as_str()).unwrap_or("highlight") {
+                style @ ("highlight" | "underline") => json!(style),
+                _ => return Response::error(400, "style must be highlight or underline"),
+            };
+            value["tags"] = match tags(body, &old) {
+                Ok(tags) => tags,
+                Err(message) => return Response::error(400, message),
+            };
         }
         let at = body["updatedAt"].as_i64().unwrap_or_else(now_ms);
         let item = match self.store.put_highlight(&b.id, id, at, value) {
@@ -1286,10 +1320,14 @@ impl Core {
         Response::json(&json!({"previous": name(previous), "next": name(next)})).no_store()
     }
 
-    fn comic_view(&self, book: &Book, body: Option<&[u8]>) -> Response {
+    fn book_view(&self, book: &Book, body: Option<&[u8]>) -> Response {
         if !book.kind.is_comic() {
             return Response::error(404, "No comic view settings for this title.").no_store();
         }
+        self.comic_view(&book.id, body)
+    }
+
+    fn comic_view(&self, id: &str, body: Option<&[u8]>) -> Response {
         if let Some(body) = body {
             let Some(view) = (body.len() <= 2048)
                 .then(|| serde_json::from_slice::<ComicView>(body).ok())
@@ -1298,12 +1336,12 @@ impl Core {
             else {
                 return Response::error(400, "Choose valid comic view settings.").no_store();
             };
-            return match self.store.save_comic_view(&book.id, view) {
+            return match self.store.save_comic_view(id, view) {
                 Ok(()) => Response::no_content(),
                 Err(error) => Response::error(507, &error).no_store(),
             };
         }
-        Response::json(&json!(self.store.state(&book.id).comic_view)).no_store()
+        Response::json(&json!(self.store.state(id).comic_view)).no_store()
     }
 
     fn cbr_status(&self, book: &Book, n: &str, command: Option<Value>) -> Response {
@@ -1647,7 +1685,7 @@ fn local_user() -> Value {
     json!({"id": USER_ID, "username": "You", "isAdmin": false, "disabled": false, "createdAt": 0, "libraryIds": []})
 }
 
-fn progress_json(p: Option<&Progress>) -> Value {
+pub(crate) fn progress_json(p: Option<&Progress>) -> Value {
     match p {
         Some(p) if !p.locator.is_null() => json!({
             "locator": p.locator, "totalProgression": p.total_progression, "progressUpdatedAt": p.progress_updated_at,
@@ -1682,7 +1720,7 @@ fn head(s: &str, n: usize) -> &str {
 
 // --- contents, as server/internal/httpapi/books.go ------------------------------------
 
-fn strip_fragment(href: &str) -> String {
+pub(crate) fn strip_fragment(href: &str) -> String {
     percent_decode(href.split('#').next().unwrap_or("").trim_start_matches('/'))
 }
 

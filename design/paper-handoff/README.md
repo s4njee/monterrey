@@ -7,6 +7,9 @@ In `Reader Mockups.dc.html`, the relevant options are:
 - **1a — Paper** (day theme)
 - **2a — Paper · Night** (night theme)
 
+- **3a — Notes** (every book's notes, one book's notes, sharing a quote)
+- **3b — Phone** (the three screens below 600 points)
+
 Options 1b and 1c are unchosen explorations; ignore them except for the **reading settings sheet in 1b**, which is the reference for the theme/typography picker (see Interactions).
 
 ## About the Design Files
@@ -77,11 +80,27 @@ Layout (vertical stack, horizontal page padding 40px):
    - Scrubber: 3px track `line`, fill `progress-soft` to current %, 11px accent thumb.
    - Row: "Page 301 of 880" left, "18 min left in chapter" right — DM Sans 400 12px `text-faint`.
 
+### 4. Notes (3a)
+**Purpose:** Find, read and share highlights and notes from every book.
+
+1. Header: "Notes" as the Library's title. Right: "Export all" (secondary pill), then "•••" for the other exports. The web has the menu's choices as buttons.
+2. Tools (`margin-top: 22px`, gap 12px): search, book and tag in fields with bg `surface`, radius 14px, padding 11px 16px. On a phone the search has a row to itself. The app has books and tags as chips.
+3. Colours: pills with a 10px dot, padding 6px 12px, DM Sans 500 12px. The chosen one has bg `accent` at 12% and `accent` text. A colour shows the reader's own name for it.
+4. A switch for past highlights in the library, off at first.
+5. Each book: title Literata 500 20px, author DM Sans 13px `text-secondary`, then an eyebrow for each chapter, and "Page notes" last.
+6. Each highlight: a 4px bar in its colour at the start, 14px from the text; quote Literata 400 16px/1.5; note DM Sans 14px; tags DM Sans 500 12px `accent`; page DM Sans 13px `text-tertiary`, with Share at the end; 1px `line` below. An underlined one has a 2px line under the quote. A page note has no bar.
+   Bars: paper `#E6C796`, rose `#E9AD9D`, sage `#B9CB8C`, lavender `#CCB2DF`, by day and night.
+7. One book's notes open over the page, as a sheet with radius 22px. Tapping a note goes to its passage.
+8. Share quote: the picture first (1080 pixels wide, at least square: quote, a short `accent` rule, title, author), then "Share picture" and "Share text".
+
+### 5. On a phone (3b)
+Below 600 points the page gutters are 20px, the shelf has three covers in a row, tabs scroll sideways, and the detail page is one column with the cover above the title. Type sizes stay the same. "From your highlights" shows only when it's turned on: cards 250px wide or more, radius 14px, 1px `line`, scrolling sideways.
+
 ---
 
 ## Interactions & Behavior
 - **Library:** tap continue card or cover → Book Detail (or straight into Reading View for in-progress books — product decision). Tabs filter the shelf. "Recent ▾" opens sort menu (Recent, Title, Author, Progress).
-- **Book Detail:** "Continue" → Reading View at last position. "Notes" → highlights/notes list (not designed). Contents row → jump to chapter.
+- **Book Detail:** "Continue" → Reading View at last position. "Notes" → that book's notes (3a). Contents row → jump to chapter.
 - **Reading View:**
   - Tap right/left third or swipe → next/prev page (page-curl or slide, ~250ms ease-out). Center tap toggles chrome (fade 200ms).
   - Drag scrubber to seek; show a page/chapter tooltip while dragging.
@@ -136,5 +155,5 @@ Night extra: continue-card cover gets an ambient glow `0 0 40px rgba(224,160,74,
 - Sample text is from *Middlemarch* (George Eliot, public domain).
 
 ## Files
-- `Reader Mockups.dc.html` — all mockups. Paper = option **1a**, Paper · Night = option **2a**, settings sheet reference = option **1b** (third screen). Open in a browser.
+- `Reader Mockups.dc.html` — all mockups. Paper = option **1a**, Paper · Night = option **2a**, settings sheet reference = option **1b** (third screen), Notes = option **3a**, phone = option **3b**. Open in a browser.
 - `support.js` — runtime needed to open the HTML file. Not part of the design.

@@ -3,11 +3,11 @@ import { useEffect, useMemo, useState, type MouseEvent, type RefObject } from 'r
 import type { Chapter } from '../api'
 import { HighlightDialog } from './HighlightDialog'
 import { lookupTerm } from './lookup'
-import { NotesPanel } from './NotesPanel'
+import type { NoteRecord } from './notes'
 import { PassageDialog, type Passage } from './PassageDialog'
-import { highlightPage, markAt, pageMarks, pdfHighlightAt, type PdfHighlightLocator } from './pdfHighlights'
+import { markAt, pageMarks, pdfHighlightAt, unplacedMarks, type PdfHighlightLocator } from './pdfHighlights'
 import { sentenceAround } from './sentence'
-import { draftOf, newDraft, useHighlights, type HighlightDraft } from './useHighlights'
+import { draftOf, newDraft, type HighlightDraft, type HighlightsState } from './useHighlights'
 import type { useWordLookup } from './useWordLookup'
 import styles from './reader.module.css'
 
@@ -45,24 +45,24 @@ function passage(root: Element, total: number): Passage<PdfHighlightLocator> | u
   } }
 }
 
-export function usePdfHighlights({ book, always, dark, viewport, wordLookup, search, go }: {
+export function usePdfHighlights({ book, highlights, focused, dark, viewport, wordLookup, search }: {
   book?: { id: string; title: string; authors: string[]; pageCount: number; contents?: Chapter[] | null }
-  /** Whether Notes shows with nothing in it. */
-  always: boolean
+  highlights: HighlightsState
+  /** The highlight gone to from a list. */
+  focused?: string
   dark: boolean
   viewport: RefObject<HTMLElement | null>
   wordLookup: ReturnType<typeof useWordLookup>
   search: (text: string) => void
-  go: (page: number) => void
 }) {
-  const highlights = useHighlights(book?.id)
   const [selected, setSelected] = useState<Selected>()
   const [draft, setDraft] = useState<HighlightDraft>()
   const [passages, setPassages] = useState<Passage<PdfHighlightLocator>[]>()
-  const { records } = highlights
+  const { records, place } = highlights
   const total = book?.pageCount ?? 0
-  const marks = useMemo(() => ({ pages: pageMarks(records), dark }), [records, dark])
-  const live = useMemo(() => records.filter((record) => !record.value.deleted), [records])
+  const pages = useMemo(() => ({ pages: pageMarks(records), unplaced: unplacedMarks(records) }), [records])
+  const marks = useMemo(() => ({ ...pages, dark, focused, total, place: (record: NoteRecord, at: unknown) => { void place(record, at) } }),
+    [pages, dark, focused, total, place])
 
   useEffect(() => {
     if (!book?.id) return
@@ -128,10 +128,7 @@ export function usePdfHighlights({ book, always, dark, viewport, wordLookup, sea
     selectButton: book && <button className={styles.control} type="button" title="Select passage"
       onClick={selectPassage}>Select passage</button>,
     selectPassage: book && selectPassage,
-    notes: book && (always || live.length) ? (close: () => void) => <NotesPanel records={live} chapters={book.contents ?? []}
-      pageCount={total} title={book.title} authors={book.authors}
-      go={(record) => { go(highlightPage(record.value.locator)); close() }}
-      edit={(record) => { highlights.setError(''); setDraft(draftOf(record)) }} /> : undefined,
+    edit: (record: NoteRecord) => { highlights.setError(''); setDraft(draftOf(record)) },
     overlay: book && <>
       {selected && !draft && <div className={styles.pdfSelection} role="toolbar" aria-label="Selected text" data-pdf-selection=""
         style={{ left: `clamp(8rem, ${selected.x}px, calc(100vw - 8rem))`, top: `min(${selected.y + 10}px, calc(100dvh - 4.5rem))` }}
@@ -150,7 +147,7 @@ export function usePdfHighlights({ book, always, dark, viewport, wordLookup, sea
         setPassages(undefined)
         act(action, anchor)
       }} />}
-      {draft && <HighlightDialog existing={draft.updatedAt > 0} quote={draft.quote} note={draft.note} color={draft.color}
+      {draft && <HighlightDialog draft={draft}
         change={(next) => setDraft({ ...draft, ...next })} close={() => setDraft(undefined)}
         save={() => { void highlights.save(draft).then((ok) => { if (ok) setDraft(undefined) }) }}
         remove={() => { void highlights.save(draft, true).then((ok) => { if (ok) setDraft(undefined) }) }}
