@@ -1794,12 +1794,16 @@ Built and checked on Linux, apart from what's below.
   limit. Most e-readers connect as a drive.
 
 **B17.9 — Scripts and extensions (P2, M)** · was desktop CLI-1, EXT-1
-- [ ] `--add`, `--list`, `--export-notes` and `--backup` work without a window. Extensions wait until
+- [x] `--add`, `--list`, `--export-notes` and `--backup` work without a window. Extensions wait until
   those have settled.
+  *24 December 2026:* also beside a running app, which shows added books straight away. Tried on Linux
+  without a display; not on macOS or Windows.
 
 **B17.10 — Share and list your library (P2, L)** · was desktop CAT-1, SRV-5
-- [ ] Open a saved filter as its own library and export the list as CSV.
-- [ ] Document sharing a local library through the optional server.
+- [x] Open a saved filter as its own library and export the list as CSV.
+  *24 December 2026:* **Open as library** and **Export this list as CSV…** in the desktop's filters.
+- [x] Document sharing a local library through the optional server.
+  *24 December 2026:* in [desktop/README.md](desktop/README.md#sharing-this-computers-books).
 
 **B17.11 — News as a book (P2, L)** · was desktop NEWS-1
 - [ ] A feed you subscribe to becomes an EPUB on a schedule, keeping a few past issues.

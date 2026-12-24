@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { api } from '../api'
+import { desktop, filterScope, folderHref, saveListCsv } from '../platform'
 import { formats, kinds, languageName, type BookFilters, type Term, type TermRole } from '../filters'
 import { forgetFilter, newId, saveFilter, savedFilters, type SavedFilter } from '../personal'
 import styles from '../pages/pages.module.css'
@@ -88,6 +89,7 @@ export function FilterPanel({ filters, status, query, series, onChange, onStatus
     {saved.length > 0 && <div><h3>Saved filters</h3>
       <ul className={extra.ordered}>{saved.map(({ id, value }) => <li key={id}>
         <span className={extra.orderedName}><button type="button" className={styles.linkButton} onClick={() => onOpen(value)}>{value.name}</button></span>
+        {desktop && <a className={extra.small} href={folderHref(filterScope(id))} aria-label={`Open ${value.name} as its own library`}>Open as library</a>}
         <button type="button" className={extra.small} aria-pressed={value.pinned}
           onClick={() => { void act(() => saveFilter(id, { ...value, pinned: !value.pinned }), value.pinned ? `${value.name} taken off the home page.` : `${value.name} pinned to the home page.`) }}>
           {value.pinned ? 'Pinned' : 'Pin'}</button>
@@ -103,6 +105,10 @@ export function FilterPanel({ filters, status, query, series, onChange, onStatus
       <label className={extra.checkLabel}><input type="checkbox" checked={pin} onChange={(e) => setPin(e.target.checked)} /> Pin to the home page</label>
       <button type="submit" className={styles.secondaryButton} disabled={!name.trim()}>{same ? 'Replace' : 'Save'}</button>
     </form>
+    {desktop && <div><button type="button" className={styles.secondaryButton} onClick={() => {
+      setMessage('')
+      saveListCsv(query).then(({ saved }) => { if (saved) setMessage('List saved.') }, (e: Error) => setMessage(e.message))
+    }}>Export this list as CSV…</button></div>}
     {message && <p className="t-caption" role="status">{message}</p>}
   </section>
 }

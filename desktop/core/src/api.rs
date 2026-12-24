@@ -12,6 +12,7 @@ use base64::Engine;
 use serde_json::{Value, json};
 
 use crate::book_text::BookText;
+use crate::browse::Scope;
 use crate::comic::{Comic, ExtractionAction, PageState};
 use crate::comic_dates;
 use crate::copies::Copies;
@@ -708,8 +709,8 @@ impl Core {
     }
 
     /// The books a view of the library lists: another copy of an issue isn't one (B9.4).
-    pub(crate) fn books_listed(&self, folder: Option<&Path>) -> Vec<Book> {
-        let mut books = self.books_in_view(folder);
+    pub(crate) fn books_listed(&self, scope: Option<&Scope>) -> Vec<Book> {
+        let mut books = self.books_in_view(scope);
         let downloads = self.server.downloads_canonical();
         comic_dates::hide_copies(
             &mut books,
@@ -722,9 +723,13 @@ impl Core {
         books
     }
 
-    fn books_in_view(&self, folder: Option<&Path>) -> Vec<Book> {
-        match folder {
-            Some(path) => {
+    fn books_in_view(&self, scope: Option<&Scope>) -> Vec<Book> {
+        match scope {
+            Some(Scope::Filter { filters, within }) => {
+                let books = self.books_in_view(within.as_deref());
+                self.filtered(filters, &books).into_iter().map(|(book, _)| book).collect()
+            }
+            Some(Scope::Folder(path)) => {
                 self.all_books().into_iter().filter(|book| !book.remote && book.path.starts_with(path)).collect()
             }
             None => self.all_books(),
@@ -733,11 +738,11 @@ impl Core {
 
     fn home(&self, q: &HashMap<String, String>) -> Response {
         let folder_id = q.get("folder").map_or("", String::as_str);
-        let folder = match self.folder_scope(folder_id) {
+        let folder = match self.view_scope(folder_id) {
             Ok(folder) => folder,
             Err(error) => return error,
         };
-        let books = self.books_listed(folder.as_deref());
+        let books = self.books_listed(folder.as_ref());
         let mut counts = json!({"reading": 0, "want": 0, "finished": 0, "stopped": 0});
         let mut current: Option<(&Book, BookState, i64)> = None;
         for b in &books {
@@ -777,14 +782,14 @@ impl Core {
         .cached("no-store")
     }
 
-    /// The collections with books in a folder, or in the whole library for "".
+    /// The collections with books in a folder or saved filter, or in the whole library for "".
     pub(crate) fn collections(&self, folder: &str) -> Response {
-        let folder = match self.folder_scope(folder) {
-            Ok(folder) => folder,
+        let scope = match self.view_scope(folder) {
+            Ok(scope) => scope,
             Err(error) => return error,
         };
-        let ids = folder.map(|path| {
-            self.books_in_view(Some(&path)).into_iter().map(|book| book.id).collect::<std::collections::HashSet<_>>()
+        let ids = scope.map(|scope| {
+            self.books_in_view(Some(&scope)).into_iter().map(|book| book.id).collect::<std::collections::HashSet<_>>()
         });
         let hidden = self.hidden_ids();
         let list: Vec<Value> = self

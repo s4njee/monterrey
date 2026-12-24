@@ -2,7 +2,8 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'rea
 import { LookBack } from '../components/LookBack'
 import { useLooksBack } from '../reader/lookBack'
 import { api, readerHref, type BookList, type BookSummary, type CollectionSummary, type Decades, type Home, type LibrarySummary, type SeriesList, type SeriesSummary, type ShelfStatus } from '../api'
-import { desktop, onCommand, type LocalFolder } from '../platform'
+import { desktop, filterScope, onCommand, type LocalFolder } from '../platform'
+import { savedFilters, type SavedFilter } from '../personal'
 import { coverMax, coverMin, defaultSort, sortOf, sorts, type Sort } from '../libraryAppearance'
 import { BookArt } from '../components/BookArt'
 import { SeriesItems, ShelfItems, type Selection } from '../components/ShelfItems'
@@ -205,6 +206,8 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
   const looksBack = useLooksBack()
   const continueLink = useRef<HTMLAnchorElement>(null)
   const offeredContinue = useRef(false)
+  const [saved, setSaved] = useState<{ id: string; value: SavedFilter }[]>([])
+  const activeFilter = saved.find(({ id }) => filterScope(id) === folder)?.value
   const activeFolder = localFolders?.find(({ id }) => id === folder)
   const atHome = filters.tab === 'home' && !folder
   const collectionIndex = filters.tab === 'collections' && !filters.collection && !filters.query.trim()
@@ -275,6 +278,14 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
     setSearch(true)
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>('input[type="search"]')?.focus())
   }), [])
+
+  // On the desktop, a saved filter can be opened as a library of its own (B17.10).
+  useEffect(() => {
+    if (!desktop) return
+    const controller = new AbortController()
+    savedFilters(controller.signal).then(setSaved).catch(() => {})
+    return () => controller.abort()
+  }, [revision, filtering])
 
   // A server's libraries, to pick one (Monterrey Desktop's own catalog has none).
   useEffect(() => {
@@ -419,11 +430,11 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
     filters.tab === 'reading' ? 'Books you start reading appear here.' :
     filters.tab === 'want' ? 'Mark a book as Want to read to add it here.' :
     filters.tab === 'finished' ? 'Finished books appear here.' :
-    folder ? 'There are no readable books in this folder yet.' : 'There are no books on this shelf.'
+    activeFilter ? 'No books match this saved filter.' : folder ? 'There are no readable books in this folder yet.' : 'There are no books on this shelf.'
 
   return <>
     <header className={styles.header}>
-      <h1 className="t-screen-title" dir="auto">{activeFolder?.name ?? (folder ? 'Library folder' : activeLibrary?.name ?? 'Library')}</h1>
+      <h1 className="t-screen-title" dir="auto">{activeFolder?.name ?? activeFilter?.name ?? (folder ? 'Library folder' : activeLibrary?.name ?? 'Library')}</h1>
       <nav className={styles.headerActions} aria-label="Library controls">
         <button type="button" className={styles.circleButton} aria-label={search ? 'Close search' : 'Search library'}
           aria-expanded={search} onClick={() => {
@@ -438,13 +449,15 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
         {headerActions}
       </nav>
     </header>
-    {onFolderChange && (folder || Boolean(localFolders?.length)) && <div className={styles.folderControl}>
+    {onFolderChange && (folder || Boolean(localFolders?.length) || saved.length > 0) && <div className={styles.folderControl}>
       <label>
         <span>Browse library</span>
         <select value={folder} className={styles.shelfSort} onChange={(e) => onFolderChange(e.target.value)}>
           <option value="">All books</option>
-          {folder && !activeFolder && <option value={folder}>This folder</option>}
+          {folder && !activeFolder && !activeFilter && <option value={folder}>This folder</option>}
           {localFolders?.map(({ id, name, path }) => <option key={id} value={id} title={path}>{name}</option>)}
+          {saved.length > 0 && <optgroup label="Saved filters">
+            {saved.map(({ id, value }) => <option key={id} value={filterScope(id)}>{value.name}</option>)}</optgroup>}
         </select>
       </label>
     </div>}

@@ -21,6 +21,16 @@ const SHELF: usize = 20;
 
 pub(crate) type Row = (Book, BookState);
 
+/// What a view of the library is limited to: one of its folders, or a saved filter opened as
+/// a library of its own (B17.10).
+pub(crate) enum Scope {
+    Folder(PathBuf),
+    Filter { filters: Box<Filters>, within: Option<Box<Scope>> },
+}
+
+/// Before a saved filter's id, where a view has a folder's.
+const FILTER: &str = "filter:";
+
 /// A listing's filters, as its query has them.
 #[derive(Clone, Default)]
 pub(crate) struct Filters {
@@ -383,12 +393,30 @@ impl Core {
     }
 
     /// The books a listing's filters keep, each with its reading state.
+    pub(crate) fn view_scope(&self, id: &str) -> Result<Option<Scope>, Response> {
+        self.scope_within(id, 0)
+    }
+
+    fn scope_within(&self, id: &str, depth: usize) -> Result<Option<Scope>, Response> {
+        let Some(filter) = id.strip_prefix(FILTER) else {
+            return Ok(self.folder_scope(id)?.map(Scope::Folder));
+        };
+        let saved = self.store.item("filter", filter).filter(|item| !item.deleted());
+        // A filter can be saved within another; two that name each other can't be followed.
+        let Some(saved) = saved.filter(|_| depth < 4) else {
+            return Err(Response::error(404, "This saved filter was deleted.").no_store());
+        };
+        let filters = Filters::read(saved.value["query"].as_str().unwrap_or_default())?;
+        let within = self.scope_within(filters.get("folder"), depth + 1)?.map(Box::new);
+        Ok(Some(Scope::Filter { filters: Box::new(filters), within }))
+    }
+
     pub(crate) fn listing(&self, filters: &Filters) -> Result<Vec<Row>, Response> {
-        let books = self.books_listed(self.folder_scope(filters.get("folder"))?.as_deref());
+        let books = self.books_listed(self.view_scope(filters.get("folder"))?.as_ref());
         Ok(self.filtered(filters, &books))
     }
 
-    fn filtered(&self, filters: &Filters, books: &[Book]) -> Vec<Row> {
+    pub(crate) fn filtered(&self, filters: &Filters, books: &[Book]) -> Vec<Row> {
         let collection = filters.get("collection");
         let members = (!collection.is_empty()).then(|| self.store.collections().remove(collection).unwrap_or_default());
         let words: Vec<String> = filters.get("q").to_lowercase().split_whitespace().map(String::from).collect();
@@ -522,8 +550,8 @@ impl Core {
             Ok(filters) => filters,
             Err(error) => return error,
         };
-        let books = match self.folder_scope(filters.get("folder")) {
-            Ok(folder) => self.books_listed(folder.as_deref()),
+        let books = match self.view_scope(filters.get("folder")) {
+            Ok(scope) => self.books_listed(scope.as_ref()),
             Err(error) => return error,
         };
         let found = self.series_of(&filters, &books);

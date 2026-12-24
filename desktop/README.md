@@ -48,9 +48,10 @@ Desktop-only endpoints are under `/api/local/`.
 | `GET /api/local/open-events` | Retained open results and any pending navigation for this window |
 | `POST /api/local/open-events` / `DELETE /api/local/open-events` | Acknowledges navigation or dismisses results through a batch number, respectively |
 | `GET /api/local` | Library folders, book counts, and source availability |
-| `GET /api/books`, `GET /api/home`, `GET /api/collections` with `?folder=<id>` | Limits the desktop view to a library folder and its nested books. Book results also support format, tag, series and status filters. |
+| `GET /api/books`, `GET /api/home`, `GET /api/collections` with `?folder=<id>` | Limits the desktop view to a library folder and its nested books, or to a saved filter with `filter:<id>`. Book results also support format, tag, series and status filters. |
 | `POST /api/local/files` `{paths}` | Adds files by path |
 | `POST /api/local/folders` `{path}` | Adds a folder and scans it |
+| `POST /api/local/library/csv` with `{query}` | Asks where to save, then writes the books of a listing's query as CSV |
 | `DELETE /api/local/folders?folder=<id>` | Removes a folder from the library without deleting files or reading state |
 | `POST /api/local/rescan?folder=<id>` | Rescans one registered folder, or all folders if the id is omitted |
 | `PUT` / `DELETE /api/local/books/<id>/metadata` | Edits or resets the local metadata and cover overlay without changing the source |
@@ -120,6 +121,46 @@ and does not contain the books themselves, server credentials, or the sync queue
 book files separately and reconnect them at the saved paths when restoring. Import merges records
 using their timestamps rather than replacing the whole profile. It reads archive versions 1 and 2
 and writes version 2.
+
+### Saved filters as libraries, and lists
+
+**Open as library** beside a saved filter in **Filters** shows just the books it finds, with their own
+home page, collections, series, decades and search. **Browse library** lists saved filters beside your folders. The books are looked up
+each time, so new ones appear by themselves. Deleting the filter deletes no books.
+
+**Export this list as CSV…** in the same panel saves the books shown, with their authors, series, tags,
+status, collections and file. Words that a spreadsheet would run as a formula get a `'` in front.
+
+### Commands without a window
+
+```
+monterrey --add <file or folder>…    Add books to the library without opening them
+monterrey --list [--json] [file]     List the library as CSV, or as JSON
+monterrey --export-notes [file.md]   Write every highlight and note as Markdown
+monterrey --backup <file.zip>        Save a library backup
+```
+
+They need no display, so a scheduled job can run them, and work while the app is open. A list or
+export goes to the terminal when no file is named; a file that is there is replaced. Books on
+private shelves stay out of lists and notes while the shelves are locked. The exit code is 0 when
+everything worked, 1 when something didn't, and 2 for a mistake in the command.
+
+### Sharing this computer's books
+
+Monterrey Desktop doesn't serve its books to other devices. To read them on a phone or in a
+browser, or to share them, run the Cafe server on this computer or another one that can read the same folders:
+
+1. Follow the [quick start](../README.md#quick-start), with the folder that holds your books as
+   `/path/to/your/books`. The server only reads it, so the desktop can keep using the same folder.
+2. Open `http://localhost:8080`, make the admin account, and add the folder as a library.
+3. In the desktop, choose **Server** in the library and sign in at that address. A book in both
+   places is recognised by its contents and listed once; its place, highlights and notes start to sync.
+4. Invite other people from **Admin → Readers**. Each has their own reading history, and you choose
+   which libraries they see.
+
+What you've edited or grouped on the desktop (titles, covers, collections of books that are only
+here) stays on it. Before you open the server to the internet, read
+[deploy.md](../deploy.md#security-limits). Share only books you have the right to share.
 
 ## Build and run
 

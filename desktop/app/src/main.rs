@@ -632,7 +632,8 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                 | "/api/local/notes/export-csv"
                 | "/api/local/notes/export-picture"
                 | "/api/local/words/export"
-                | "/api/local/stats/export",
+                | "/api/local/stats/export"
+                | "/api/local/library/csv",
             ) => {
                 if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
                     Response::error(403, "This action must start in the reader.")
@@ -646,6 +647,8 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                     note_actions::export_csv(app, label, request.body())
                 } else if path == "/api/local/notes/export-picture" {
                     note_actions::export_picture(app, label, request.uri().query().unwrap_or(""), request.body())
+                } else if path == "/api/local/library/csv" {
+                    note_actions::export_list(app, label, &core, request.body())
                 } else if path == "/api/local/stats/export" {
                     note_actions::export_stats(app, label, &core, request.body())
                 } else if path == "/api/local/words/export" {
