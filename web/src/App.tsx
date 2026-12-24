@@ -18,16 +18,17 @@ import { useNotesFolder } from './notesFolder'
 import { OpenResultsContext, useOpenResults, type OpenBatch } from './desktopOpen'
 import { useAppAppearance } from './useAppAppearance'
 import { openDesktopSettings } from './desktopSettings'
+import { onDemand } from './onDemand'
 import { useCoverWidth } from './libraryAppearance'
 import { presentationKind, type PresentationKind } from './reader/typography'
 
 // Each page is a script of its own, loaded when it's first opened; the library is the one that's
 // there from the start (B16.12).
-const BookReader = lazy(() => import('./reader/BookReader'))
-const AdminBookActions = lazy(() => import('./components/AdminActions').then((m) => ({ default: m.AdminBookActions })))
+const BookReader = onDemand(() => import('./reader/BookReader').then((m) => m.default), <p className={styles.shelfStatus} role="status">Opening book…</p>)
+const AdminBookActions = onDemand(() => import('./components/AdminActions').then((m) => m.AdminBookActions), null)
 const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })))
 const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })))
-const BookDetailPage = lazy(() => import('./pages/BookDetailPage').then((m) => ({ default: m.BookDetailPage })))
+const BookDetailPage = onDemand(() => import('./pages/BookDetailPage').then((m) => m.BookDetailPage), <p className={styles.shelfStatus} role="status">Loading book…</p>)
 const BrowsePage = lazy(() => import('./pages/BrowsePage').then((m) => ({ default: m.BrowsePage })))
 const CatalogsPage = lazy(() => import('./pages/CatalogsPage').then((m) => ({ default: m.CatalogsPage })))
 const GutenbergPage = lazy(() => import('./pages/GutenbergPage').then((m) => ({ default: m.GutenbergPage })))
@@ -70,6 +71,8 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
   const [retrying, setRetrying] = useState(false)
   const [notice, setNotice] = useState('')
   const back = libraryHref()
+
+  useEffect(() => { void (read ? BookReader : BookDetailPage).load().catch(() => {}) }, [read])
 
   useEffect(() => {
     let request: AbortController | undefined
@@ -148,9 +151,7 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
 
   // Old bookmarks and direct reader URLs should still give useful book details.
   return (read || book.stream) && !book.readingUnavailable
-    ? <Suspense fallback={<p className={styles.shelfStatus} role="status">Opening book…</p>}>
-        <BookReader book={book} user={user} appDark={appDark} />
-      </Suspense>
+    ? <BookReader book={book} user={user} appDark={appDark} />
     : <main className={styles.page}>
         <BookDetailPage key={`${JSON.stringify(book.desktop)}${desktop ? '' : revision}`} book={book} back={back}
           localActions={desktop && book.desktop?.local ? <parts.LocalBookActions book={book}
