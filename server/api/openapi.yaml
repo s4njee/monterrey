@@ -1241,7 +1241,7 @@ paths:
         - { name: status, in: query, description: "unread: not started", schema: { type: string, enum: [reading, want, finished, stopped, unread] } }
         - { name: library, in: query, schema: { type: integer } }
         - { name: q, in: query, description: "Prefix search over title, author and series", schema: { type: string } }
-        - { name: text, in: query, description: "Set to 1 to also search indexed EPUB and PDF text and return up to three passages per book", schema: { type: string, enum: ["1"] } }
+        - { name: text, in: query, description: "Set to 1 to also search indexed EPUB and PDF text and return up to three passages per book. Books whose title, author or series matches come first, then those with the words only in their text, each in the order sort asks for", schema: { type: string, enum: ["1"] } }
         - { name: sort, in: query, description: "published: by cover date, then series and issue (the chronology's reading order). grouped: by series, each in issue order.", schema: { type: string, enum: [recent, added, title, author, progress, published, grouped, series], default: recent } }
         - { name: series, in: query, description: "A series' id, or none for books in no series; sort=series puts its books in reading order", schema: { type: string } }
         - { name: decade, in: query, description: "Comics from one decade (1960 for 1960–1969), or undated comics", schema: { type: string, example: "1960" } }

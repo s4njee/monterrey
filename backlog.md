@@ -1312,6 +1312,10 @@ The desktop can do this for local books.
   `filters.test.ts`, `library_in_order.rs`). Offline, the app filters what is downloaded.
 - [x] A filter can be saved, pinned to the home page, and synced.
   *22 December 2026:* a filter saved in the browser showed on the app's home page.
+- [x] A search lists books whose title, author or series matches before those with the words only in
+  their text.
+  *24 December 2026:* the server does it for every client, on every page and in every sort
+  (`TestSearchPutsMatchingTitlesFirst`). A common word used to bury the book it names.
 
 **B10.6 — Reading lists (P1, M)** · was F2.5, SRV-11
 - [x] An ordered list mixes books and issues from any series. Keep it private, or have an admin
