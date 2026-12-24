@@ -148,9 +148,9 @@ void main() {
       final root = Directory.systemTemp.createTempSync('monterrey-screens-');
       final local = LocalLibrary(root, NativeDatabase.memory());
       final server = _Recorded();
-      late final Session session;
+      late final _Reader session;
       await tester.runAsync(() async {
-        session = Session(local)
+        session = _Reader(local)
           ..server = Uri.parse('http://cafe.local:8080')
           ..active = Uri.parse('http://cafe.local:8080')
           ..username = 'ada'
@@ -169,7 +169,7 @@ void main() {
         );
         expect(await sync.run(), isTrue);
         sync.close();
-        await session.loadAccount();
+        await session.load();
         if (name == 'shelf') {
           await local.setSetting(session.account, 'libraryTab', '-1');
         }
@@ -208,6 +208,12 @@ void main() {
     await tester.runAsync(local.close);
     root.deleteSync(recursive: true);
   });
+}
+
+/// A reader signed in without a server.
+class _Reader extends Session {
+  _Reader(super.local);
+  Future<void> load() => loadAccount();
 }
 
 /// The server's recorded answers.
