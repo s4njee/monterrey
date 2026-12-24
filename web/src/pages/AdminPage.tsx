@@ -8,7 +8,6 @@ import {
   type ScanError,
   type ServerStatus,
   type UndatedComic,
-  type UpdateStatus,
   type User,
 } from '../api'
 import { mayDo } from '../access'
@@ -24,7 +23,7 @@ import { EInkSettings } from '../components/EInkSettings'
 import { Link } from '../components/Link'
 import { LibrariesSection } from './LibrariesSection'
 import { LibraryCare } from './LibraryCare'
-import { releaseNotes } from './releaseNotes'
+import { NewerRelease } from '../components/NewerRelease'
 import { every } from './taskText'
 import { ReadersSection } from './ReadersSection'
 import { PrivateSection } from '../components/PrivateShelves'
@@ -319,20 +318,6 @@ export function AdminPage({ me }: { me: User }) {
   )
 }
 
-/** A release newer than this server, with what changed: breaking changes come first (B1.8). */
-function NewerRelease({ newer, version }: { newer: NonNullable<UpdateStatus['newer']>; version: string }) {
-  return <div className={`${styles.notice} ${styles.release}`}>
-    <strong>Cafe {newer.version} is available.</strong> This server is {version}.{' '}
-    <a className={styles.linkButton} href={newer.page} target="_blank" rel="noreferrer">See the release</a>
-    {newer.notes && <details>
-      <summary>What changed</summary>
-      {releaseNotes(newer.notes).map((block, i) => block.kind === 'heading' ? <h3 key={i} className="t-label">{block.text}</h3>
-        : block.kind === 'list' ? <ul key={i}>{block.items.map((item, j) => <li key={j}>{item}</li>)}</ul>
-        : <p key={i}>{block.text}</p>)}
-    </details>}
-  </div>
-}
-
 /** Version, disk space, the comic page cache and backups, with anything that needs attention first. */
 function ServerSection({ status, onBackup, onCheck }: {
   status: ServerStatus
@@ -368,7 +353,7 @@ function ServerSection({ status, onBackup, onCheck }: {
           {w}
         </p>
       ))}
-      {status.update?.newer && <NewerRelease newer={status.update.newer} version={status.version} />}
+      {status.update?.newer && <NewerRelease of="server" newer={status.update.newer} version={status.version} />}
       <dl className={styles.facts}>
         <dt>Version</dt>
         <dd>

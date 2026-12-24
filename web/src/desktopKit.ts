@@ -1,5 +1,6 @@
 // What only Monterrey Desktop shows, in a script of its own that a browser never loads
 // (backlog B16.12). See desktopParts.ts.
+export { UpdateNotice } from './components/AppUpdates'
 export { DesktopActions, DesktopBookActions, DesktopChrome, DesktopWelcome, ServerLink } from './components/DesktopActions'
 export { DesktopSettings } from './components/DesktopSettings'
 export { DesktopProfile, DesktopStartupNotice } from './components/DesktopProfile'

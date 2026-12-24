@@ -159,7 +159,9 @@ An unsigned `.msi` builds in CI, and the program itself read all four formats on
 **B1.7 — Desktop updates (P1, M)** · was desktop UPD-1, SD4.3 · after B1.5, B1.6
 - [ ] Linux updates through its package manager or Flatpak. macOS and Windows use signed updates.
 - [ ] Checking for updates is off until the reader turns it on. A failed update leaves the old
-  version working.
+  version working. *24 December 2026:* the check is done: once a day when it's turned on in
+  Settings, or by a button, with a link to the release and what changed. It installs nothing, since
+  that needs the signing keys. Seen in the window on Linux with a stand-in for GitHub.
 
 **B1.8 — Safe server updates (P1, S)** · was SRV-3, S6.1.2
 The server already refuses a database from a newer version.

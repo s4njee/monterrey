@@ -366,8 +366,9 @@ Every setting is an environment variable, described in [.env.example](.env.examp
   [monitoring](deploy.md#watching-the-server).
 - **Backups:** `monterrey backup` and `monterrey restore` run from the same binary.
   `MONTERREY_BACKUP_COMMAND` [copies each backup off the machine](deploy.md#backups).
-- **Updates:** **Admin** shows when a newer release is out and what changed. The database is backed up
-  before a new version changes it, and put back if that fails. See [Updating](deploy.md#updating).
+- **Updates:** **Admin** shows when a newer release is out and what changed. The desktop can too, once
+  that's turned on in its settings. The server's database is backed up before a new version changes
+  it, and put back if that fails. See [Updating](deploy.md#updating).
 - **Text from scans:** an admin can have a scanned PDF's text read, under **Page text** in the
   browser. The Docker image has [Tesseract](https://github.com/tesseract-ocr/tesseract) for this,
   with English; [deploy.md](deploy.md#text-from-scanned-pdfs) says how to add languages.

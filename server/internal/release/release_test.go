@@ -2,9 +2,11 @@ package release
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"monterrey/server/internal/store"
@@ -12,12 +14,33 @@ import (
 )
 
 func TestVersions(t *testing.T) {
-	order := []string{"0.9.12", "1.0.0-rc.2", "1.0.0-rc.10", "1.0.0", "1.0.1-rc.1", "1.0.1", "1.2.0", "1.10.0", "2.0.0"}
-	for i, a := range order {
-		for j, b := range order {
+	// Shared with the desktop (core/src/updates.rs).
+	data, err := os.ReadFile("../../../design/releases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases struct {
+		Order, NotVersions []string
+		Pages              []struct{ Body, Notes string }
+	}
+	if err := json.Unmarshal(data, &cases); err != nil || len(cases.Order) == 0 || len(cases.Pages) == 0 {
+		t.Fatal(cases, err)
+	}
+	for i, a := range cases.Order {
+		for j, b := range cases.Order {
 			if got := Newer(a, b); got != (i > j) {
 				t.Errorf("Newer(%s, %s) = %v", a, b, got)
 			}
+		}
+		for _, other := range cases.NotVersions {
+			if Newer(a, other) || Newer(other, a) {
+				t.Errorf("%q isn't a version", other)
+			}
+		}
+	}
+	for _, page := range cases.Pages {
+		if got := changes(page.Body); got != page.Notes {
+			t.Errorf("changes(%q) = %q", page.Body, got)
 		}
 	}
 	if !Newer("v1.1.0", "1.0.0") || Newer("1.0.0", "dev") || Newer("next", "1.0.0") || Newer("1.0", "0.1.0") {

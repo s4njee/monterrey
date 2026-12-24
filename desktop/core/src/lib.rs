@@ -47,6 +47,7 @@ pub mod server;
 mod storage;
 pub mod store;
 mod textbook;
+mod updates;
 pub mod upscale;
 pub mod util;
 mod words;
