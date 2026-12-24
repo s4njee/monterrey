@@ -160,10 +160,10 @@ jobs:
           python -m pip install pillow
           tools/sample-library/fetch.sh
       - run: cargo fmt --check
-      - run: cargo clippy -p monterrey-core -p monterrey-desktop --all-targets -- -D warnings
+      - run: cargo clippy -p monterrey-core -p monterrey-pictures -p monterrey-desktop --all-targets -- -D warnings
       - name: Check the Flatpak portal build
         run: cargo clippy --locked -p monterrey-desktop --no-default-features --features flatpak -- -D warnings
-      - run: cargo test -p monterrey-core -p monterrey-desktop
+      - run: cargo test -p monterrey-core -p monterrey-pictures -p monterrey-desktop
         env:
           MONTERREY_REQUIRE_SAMPLE_LIBRARY: '1'
       - name: Build desktop release bundles and enforce size budgets

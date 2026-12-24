@@ -1,0 +1,16 @@
+# Decoding, scaling and encoding of comic pages and covers. It's a crate of its own because
+# the generic code of `image` is compiled with the crate that calls it: this one keeps its
+# speed while the rest of the core is compiled for size (see ../Cargo.toml).
+[package]
+name = "monterrey-pictures"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
+imagesize = "0.14"
+
+[dev-dependencies]
+zip = { version = "=9.2.3", default-features = false, features = ["deflate"] }

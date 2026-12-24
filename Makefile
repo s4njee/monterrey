@@ -104,10 +104,10 @@ desktop-run: web-build ## Run Monterrey Desktop (release build) with the files i
 	cd desktop && cargo run --release -p monterrey-desktop -- $(ARGS)
 
 desktop-test: ## Rust core tests (reads tools/sample-library if downloaded)
-	cd desktop && cargo test -p monterrey-core
+	cd desktop && cargo test -p monterrey-core -p monterrey-pictures
 
 desktop-lint: ## rustfmt + clippy for the desktop crates
-	cd desktop && cargo fmt --check && cargo clippy -p monterrey-core -p monterrey-desktop -- -D warnings
+	cd desktop && cargo fmt --check && cargo clippy -p monterrey-core -p monterrey-pictures -p monterrey-desktop -- -D warnings
 
 desktop-bundle: web/node_modules ## Build the .deb and .rpm for this machine (cargo tauri build)
 	cd desktop/app && cargo tauri build
