@@ -48,16 +48,22 @@ Desktop-only endpoints are under `/api/local/`.
 | `GET /api/local/open-events` | Retained open results and any pending navigation for this window |
 | `POST /api/local/open-events` / `DELETE /api/local/open-events` | Acknowledges navigation or dismisses results through a batch number, respectively |
 | `GET /api/local` | Library folders, book counts, and source availability |
-| `GET /api/books`, `GET /api/home`, `GET /api/collections` with `?folder=<id>` | Limits the desktop view to a library folder and its nested books. Book results also support format, tag, series and status filters. |
+| `GET /api/books`, `GET /api/home`, `GET /api/collections` with `?folder=<id>` | Limits the desktop view to a library folder and its nested books, or to a saved filter with `filter:<id>`. Book results also support format, tag, series and status filters. |
 | `POST /api/local/files` `{paths}` | Adds files by path |
 | `POST /api/local/folders` `{path}` | Adds a folder and scans it |
+| `GET /api/local/news`, `POST` `{url, every, keep}`, `PUT` and `DELETE …/<id>`, `POST …/<id>/now` | Feeds that become books: `every` is `day` or `week`, `keep` 1 to 30 issues |
+| `POST /api/local/library/csv` with `{query}` | Asks where to save, then writes the books of a listing's query as CSV |
 | `DELETE /api/local/folders?folder=<id>` | Removes a folder from the library without deleting files or reading state |
 | `POST /api/local/rescan?folder=<id>` | Rescans one registered folder, or all folders if the id is omitted |
 | `PUT` / `DELETE /api/local/books/<id>/metadata` | Edits or resets the local metadata and cover overlay without changing the source |
 | `POST /api/local/books/<id>/hide` | Hides a local book without deleting the file or its reading state |
 | `GET /api/local/catalog/facets`, `GET` / `PUT /api/local/catalog/searches` | Lists available tags and series, and reads or updates saved searches |
 | `GET /api/local/start`, `PUT` `{start}` | What a start without files opens: `book`, `library`, `gutenberg`, or `null` for what was open last time |
-| `GET /api/local/storage`, `DELETE /api/local/storage/<id>` | Where each part of the data and cache folders is and how much room it takes; clears a cache (`pages`, `web-covers`, `gutenberg-catalog`) and nothing else |
+| `GET /api/local/storage`, `DELETE /api/local/storage/<id>` | Where each part of the data and cache folders is and how much room it takes; clears a cache (`pages`, `web-covers`, `gutenberg-catalog`) or deletes the search index (`text`) or the kept originals of changed files (`originals`), and nothing else |
+| `GET /api/local/copies`, `POST` `{books, preset, pattern}`, `POST …/preview`, `…/stop`, `…/folder` | Copies books to the folder picked last: `same`, `cbz`, `epub`, `small-epub`, `azw3` or `pdf`, named by a pattern of `{title}`, `{author}`, `{series}`, `{number}` and `{year}`. One job at a time |
+| `GET /api/local/text`, `POST` | Whether searching inside books is on, how many are read and which couldn't be; turns it on |
+| `GET /api/local/text/search?q=` | Books with the words inside, and up to three places in each. Takes the filters of `/api/books` |
+| `GET /api/local/books/<id>/file`, `POST`, `DELETE` | Which edited details the EPUB or CBZ doesn't have, or why it can't take them; writes them into it; puts the original back |
 | `POST /api/local/library/backup`, `/restore`, `/reveal` | Opens the native save or open dialog, or shows the book in the file manager |
 | `GET /api/local/server` | Server account, connection state, last sync, changes waiting |
 | `GET /api/local/server/discover` | Servers found on the network (mDNS) |
@@ -98,6 +104,11 @@ While Monterrey is open, registered folders are checked every two seconds. Missi
 their book references until the source reconnects. **Book actions** lets you edit metadata or a
 cover, reveal the original, or hide the book. Explicitly opening a hidden source makes it visible again.
 
+**Details in the file…** writes edited titles, authors, series and tags into an EPUB or CBZ. Everything
+else in the file is copied as it is, the new file is read back before it takes the old one's place, and
+the original is kept in `originals/` in the data folder, so it can be put back. The book keeps its id,
+place, highlights and notes. Nothing is written unless you ask for it there.
+
 Comics are dated and named as a Monterrey server does it: from ComicInfo.xml, a `197406 ` date at
 the start of the name, a year in brackets, or the date of another issue in the same series. An
 archive holding several dated issue folders, such as `198602 X-Factor v1 001/`, is listed as one
@@ -117,6 +128,46 @@ and does not contain the books themselves, server credentials, or the sync queue
 book files separately and reconnect them at the saved paths when restoring. Import merges records
 using their timestamps rather than replacing the whole profile. It reads archive versions 1 and 2
 and writes version 2.
+
+### Saved filters as libraries, and lists
+
+**Open as library** beside a saved filter in **Filters** shows just the books it finds, with their own
+home page, collections, series, decades and search. **Browse library** lists saved filters beside your folders. The books are looked up
+each time, so new ones appear by themselves. Deleting the filter deletes no books.
+
+**Export this list as CSV…** in the same panel saves the books shown, with their authors, series, tags,
+status, collections and file. Words that a spreadsheet would run as a formula get a `'` in front.
+
+### Commands without a window
+
+```
+monterrey --add <file or folder>…    Add books to the library without opening them
+monterrey --list [--json] [file]     List the library as CSV, or as JSON
+monterrey --export-notes [file.md]   Write every highlight and note as Markdown
+monterrey --backup <file.zip>        Save a library backup
+```
+
+They need no display, so a scheduled job can run them, and work while the app is open. A list or
+export goes to the terminal when no file is named; a file that is there is replaced. Books on
+private shelves stay out of lists and notes while the shelves are locked. The exit code is 0 when
+everything worked, 1 when something didn't, and 2 for a mistake in the command.
+
+### Sharing this computer's books
+
+Monterrey Desktop doesn't serve its books to other devices. To read them on a phone or in a
+browser, or to share them, run the Cafe server on this computer or another one that can read the same folders:
+
+1. Follow the [quick start](../README.md#quick-start), with the folder that holds your books as
+   `/path/to/your/books`. The server only reads it, so the desktop can keep using the same folder.
+2. Open `http://localhost:8080`, make the admin account, and add the folder as a library.
+3. In the desktop, choose **Server** in the library and sign in at that address. A book in both
+   places is recognised by its contents and listed once; its place, highlights and notes start to sync.
+4. Invite other people from **Admin → Readers**. Each has their own reading history, and you choose
+   which libraries they see.
+
+What you've edited or grouped on the desktop (titles, covers, collections of books that are only
+here) stays on it. Before you open the server to the internet, read
+[deploy.md](../deploy.md#security-limits). Share only books you have the right to share.
 
 ## Build and run
 
@@ -190,6 +241,18 @@ and whether backups and sync include it. Comic pages, covers from the web and Pr
 catalog are caches, made again when they're needed. **Clear…** says what goes before it does. If a
 setting can't be saved, a notice says so, and the change lasts until you close the window.
 
+A library search looks at titles, authors and series. It can also look **inside the EPUBs and PDFs on
+this computer**: turn that on under a search's results, or in Storage & Sync. Monterrey then reads your
+books in the background, once each, and keeps their words in a file on this computer. The file isn't in
+backups or sync, and deleting it in Storage & Sync turns the search off. Kindle books need Calibre, as
+for reading them.
+
+**Save copies…** appears when you choose books on a shelf, and **Save a copy…** in a book's details. Pick a
+folder, a drive or an e-reader that shows up as one, how the files are named, and what to save: the
+files as they are, comics as CBZ, or books converted by Calibre for another reader. Files already there
+are never replaced, and each copy is read back to check it. A copy cut short leaves nothing under the
+book's name.
+
 In **Appearance**, choose Follow system, Paper, Paper Night, or Slate. You can build
 a named palette from any built-in theme, preview it before applying, and import
 or export a palette as JSON. **Use Paper** restores the built-in light theme.
@@ -243,6 +306,16 @@ When you're signed in to a Cafe server, the page suggests that server's own cata
 address and your user name filled in.
 
 The feeds these servers sent, with keys replaced, are test cases in [design/opds](../design/opds/).
+
+### News feeds
+
+**News feeds…** on the Catalogs page subscribes to an RSS or Atom feed, by its address or its
+website's. Every day or every week, while the app is open, what is new becomes an EPUB in the library,
+with a chapter for each article and a series for the feed. It keeps 3 to 30 issues and deletes older
+ones, but never one that's being read or has highlights or notes. Only the feed is asked for: pictures
+are left out, and many feeds hold only the start of each article, with a link to the rest. Unsubscribing
+keeps the issues there are. Subscriptions are in `news.json` and issues in `news/` in the data folder;
+library backups have neither.
 
 ### Manga and comics
 
@@ -658,7 +731,10 @@ XDG_DATA_HOME=/tmp/m/data XDG_CACHE_HOME=/tmp/m/cache MONTERREY_DEV_SCRIPT=turn.
 `desktop/tools/input-start-smoke.js` tries the wheel and arrow keys in the comic it's started with.
 Started again without files, it prints the page it opened on, to check the startup choice in
 `windows.json` or a book that has moved. `two-windows-settings-smoke.js`, started without files,
-changes settings in two windows at once.
+changes settings in two windows at once. `text-search-smoke.js` turns on the search inside books and opens
+a match; its header says which books to start it with. So does `copies-smoke.js`, which saves
+copies of every book to a folder. `saved-filter-smoke.js`, `file-details-smoke.js` and
+`news-smoke.js` try a saved filter as a library, writing details into a file, and a news feed.
 
 To smoke-test Settings, use `desktop/tools/settings-smoke.js` as the absolute
 `MONTERREY_DEV_SCRIPT` path and open `desktop/core/tests/fixtures/epub3.epub`

@@ -4,6 +4,8 @@
 //!
 //!   monterrey [book.epub | document.pdf | comic.cbz | comic.cbr | folder]…
 //!
+//! `--add`, `--list`, `--export-notes` and `--backup` work without a window (`cli.rs`).
+//!
 //! Files given on the command line or dropped on a window are added to the
 //! library and opened; folders become library folders. A second start hands its
 //! files to the running app. Without files, the windows open at
@@ -16,6 +18,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod cli;
+mod copy_actions;
 mod diagnostics;
 mod font_actions;
 mod keychain;
@@ -126,6 +130,12 @@ fn main() {
         }
         false
     };
+    if !probe_active {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        if let Some(code) = cli::run(&args, &context.config().identifier) {
+            std::process::exit(code);
+        }
+    }
     keep_menu_in_window();
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     // Already running: it opens the files (or comes forward) instead.
@@ -146,6 +156,12 @@ fn main() {
         builder
     } else {
         builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            if args.get(1).is_some_and(|arg| arg == "--add") {
+                let paths = forwarded_paths(args.into_iter().skip(1).filter(|arg| arg != "--").collect(), &cwd);
+                let app = app.clone();
+                std::thread::spawn(move || added_elsewhere(&app, &paths));
+                return;
+            }
             app.state::<StartupOpens>().dispatch(app, forwarded_paths(args, &cwd));
         }))
     };
@@ -220,10 +236,39 @@ fn main() {
                 });
             }
 
+            {
+                let core = Arc::downgrade(&core);
+                std::thread::spawn(move || {
+                    while let Some(core) = core.upgrade() {
+                        let busy = core.index_book_text();
+                        core.rest_book_text(busy);
+                    }
+                });
+            }
+
+            if !probe_active {
+                // News as books (B17.11), a minute after the start and then from time to time.
+                let core = Arc::downgrade(&core);
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_secs(60));
+                        let Some(core) = core.upgrade() else { break };
+                        if core.make_news() {
+                            library_changed(&handle);
+                        }
+                    }
+                });
+            }
+
             #[cfg(unix)]
             if !probe_active {
                 let handle = app.handle().clone();
-                single::listen(move |message| handle.state::<StartupOpens>().dispatch(&handle, message.paths));
+                let adding = handle.clone();
+                single::listen(
+                    move |message| handle.state::<StartupOpens>().dispatch(&handle, message.paths),
+                    move |paths| added_elsewhere(&adding, &paths),
+                );
             }
 
             let args: Vec<_> = args.into_iter().chain(app.state::<StartupOpens>().read_pending()).collect();
@@ -382,6 +427,16 @@ fn opened_elsewhere(app: &AppHandle, paths: &[PathBuf]) {
         core.add_paths(paths)
     };
     deliver_open(app, None, report, true);
+}
+
+/// `monterrey --add` while the app is open: the books join the library, and nothing opens.
+fn added_elsewhere(app: &AppHandle, paths: &[PathBuf]) -> cli::Added {
+    let report = app.state::<Arc<Core>>().add_library_paths(paths);
+    if report.has_failures() {
+        app.state::<Arc<Diagnostics>>().record("open-failed");
+    }
+    library_changed(app);
+    cli::Added { added: !report.has_failures(), text: cli::told(&report) }
 }
 
 fn open_dropped(app: &AppHandle, label: &str, paths: &[PathBuf]) {
@@ -592,7 +647,8 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                 | "/api/local/notes/export-csv"
                 | "/api/local/notes/export-picture"
                 | "/api/local/words/export"
-                | "/api/local/stats/export",
+                | "/api/local/stats/export"
+                | "/api/local/library/csv",
             ) => {
                 if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
                     Response::error(403, "This action must start in the reader.")
@@ -606,6 +662,8 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                     note_actions::export_csv(app, label, request.body())
                 } else if path == "/api/local/notes/export-picture" {
                     note_actions::export_picture(app, label, request.uri().query().unwrap_or(""), request.body())
+                } else if path == "/api/local/library/csv" {
+                    note_actions::export_list(app, label, &core, request.body())
                 } else if path == "/api/local/stats/export" {
                     note_actions::export_stats(app, label, &core, request.body())
                 } else if path == "/api/local/words/export" {
@@ -614,6 +672,7 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                     note_actions::export(app, label, request.body())
                 }
             }
+            ("POST", "/api/local/copies/folder") => copy_actions::pick(app, label, &core),
             ("GET", "/api/local/notes/folder") => notes_folder::status(&core),
             (_, "/api/local/notes/folder")
                 if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") =>

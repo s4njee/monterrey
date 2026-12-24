@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EPUB editor prototype</title>
+<style>
+  :root { color-scheme: light dark; font: 15px system-ui, sans-serif }
+  body { margin: 0; height: 100vh; display: grid; grid: auto 1fr auto / 220px 1fr 1fr }
+  header { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #8884 }
+  #files, #problems { overflow: auto; margin: 0; padding: 8px; list-style: none }
+  #files button { width: 100%; text-align: left; border: 0; background: none; padding: 5px 8px; font: inherit; overflow-wrap: anywhere }
+  #files [aria-current] { background: #8883; font-weight: 600 }
+  textarea { border: 1px solid #8884; padding: 12px; font: 14px/1.5 ui-monospace, monospace; resize: none; tab-size: 2 }
+  iframe { width: 100%; height: 100%; border: 0; background: #fff }
+  #problems { grid-column: 1 / -1; max-height: 24vh; border-top: 1px solid #8884 }
+  .error::before { content: 'Error: '; font-weight: 600 }
+  .warning::before { content: 'Warning: ' }
+</style>
+<header>
+  <label>Open an EPUB <input type="file" id="open" accept=".epub"></label>
+  <button id="undo" disabled>Undo</button><button id="redo" disabled>Redo</button>
+  <button id="save" disabled>Save as a new file</button><span id="status" role="status"></span>
+</header>
+<nav aria-label="Files"><ul id="files"></ul></nav>
+<textarea id="source" aria-label="The file’s text" spellcheck="false" disabled></textarea>
+<iframe id="preview" title="Preview" sandbox></iframe>
+<ul id="problems" aria-label="Problems"></ul>
+<script type="module">
+  import { History, decode, isText, preview, readPackage, unzip, validate, zip } from './epub.js'
+  const $ = (id) => document.getElementById(id)
+  let history, current, chapter, title = 'book', timer, saved = 0
+
+  function show(name) {
+    current = name
+    // Some books' chapters are called .xml, so the book's own list decides.
+    if (readPackage(history.files).items?.some((i) => i.path === name && i.type === 'application/xhtml+xml')) chapter = name
+    $('source').value = decode(history.files.find((f) => f.name === name).data)
+    for (const b of $('files').querySelectorAll('button')) b.toggleAttribute('aria-current', b.textContent === name)
+    check()
+  }
+  function check() {
+    // A style sheet shows in the chapter that was looked at last.
+    if (chapter) $('preview').srcdoc = preview(history.files, chapter)
+    const problems = validate(history.files), errors = problems.filter((p) => p.level === 'error').length
+    $('problems').replaceChildren(...problems.map((p) => {
+      const li = document.createElement('li')
+      li.className = p.level
+      li.textContent = `${p.name}${p.name && ': '}${p.message}`
+      return li
+    }))
+    $('undo').disabled = history.now === 0
+    $('redo').disabled = history.now === history.states.length - 1
+    $('save').disabled = errors > 0 || history.now === saved
+    $('status').textContent = errors ? `${errors} to fix before saving` : history.now === saved ? '' : 'Not saved'
+  }
+  $('open').onchange = async (event) => {
+    const file = event.target.files[0]
+    if (!file) return
+    try {
+      const files = await unzip(await file.arrayBuffer())
+      history = new History(files)
+      saved = 0
+      title = file.name.replace(/\.epub$/i, '')
+      const first = readPackage(files).spine?.[0]?.path ?? files.find((f) => isText(f.name)).name
+      $('files').replaceChildren(...files.filter((f) => isText(f.name)).map(({ name }) => {
+        const li = document.createElement('li'), b = document.createElement('button')
+        b.textContent = name
+        b.onclick = () => show(name)
+        li.append(b)
+        return li
+      }))
+      $('source').disabled = false
+      show(first)
+    } catch (e) { $('status').textContent = e.message }
+  }
+  $('source').oninput = () => {
+    history.change(current, $('source').value)
+    clearTimeout(timer)
+    timer = setTimeout(check, 250)
+  }
+  const move = (by) => { const name = history?.move(by); if (name) show(name) }
+  $('undo').onclick = () => move(-1)
+  $('redo').onclick = () => move(1)
+  // The text field's own undo knows one file; this one knows the book.
+  addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+    const by = e.key.toLowerCase() === 'z' ? (e.shiftKey ? 1 : -1) : e.key.toLowerCase() === 'y' ? 1 : 0
+    if (by) { e.preventDefault(); move(by) }
+  })
+  $('save').onclick = async () => {
+    const blob = await zip(history.files)
+    // Read it back before it counts as saved.
+    const again = await unzip(await blob.arrayBuffer())
+    if (again.length !== history.files.length || validate(again).some((p) => p.level === 'error')) { $('status').textContent = 'The new file didn’t pass its check.'; return }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `${title} (edited).epub`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    saved = history.now
+    check()
+  }
+  addEventListener('beforeunload', (e) => { if (history && history.now !== saved) e.preventDefault() })
+</script>
+</html>

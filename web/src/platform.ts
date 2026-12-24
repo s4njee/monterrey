@@ -126,6 +126,12 @@ export function saveWordsCsv(csv: string) {
 }
 
 /** Shows the native Save dialog for the reader's own statistics. */
+/** Saves the books a shelf shows, by its query, as a CSV file (B17.10). */
+export const saveListCsv = (query: string) => api<{ saved: boolean }>('POST', '/api/local/library/csv', { query })
+
+/** A saved filter opened as a library of its own (B17.10): it stands where a folder's id does. */
+export const filterScope = (id: string) => `filter:${id}`
+
 export function saveStatsCsv(of: 'days' | 'finished') {
   return api<{ saved: boolean }>('POST', '/api/local/stats/export', { of })
 }

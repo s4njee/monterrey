@@ -61,6 +61,8 @@ pub struct Profile {
     /// What each file held when it was last read or saved, so a save needn't parse the
     /// file again to know that it's sound (B16.11).
     known: Mutex<BTreeMap<ProfileFile, Vec<u8>>>,
+    /// For a look at the profile beside a running app: nothing is saved.
+    only_read: bool,
 }
 
 enum Loaded<T> {
@@ -72,7 +74,15 @@ enum Loaded<T> {
 
 impl Profile {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir, status: Mutex::default(), known: Mutex::default() }
+        Self { dir, status: Mutex::default(), known: Mutex::default(), only_read: false }
+    }
+
+    pub(crate) fn to_read(dir: PathBuf) -> Self {
+        Self { only_read: true, ..Self::new(dir) }
+    }
+
+    pub(crate) fn only_read(&self) -> bool {
+        self.only_read
     }
 
     pub fn dir(&self) -> &Path {
@@ -129,6 +139,9 @@ impl Profile {
 
     /// Commits the new value before the caller changes its live state.
     pub fn save<T: Serialize + DeserializeOwned>(&self, file: ProfileFile, value: &T) -> Result<(), String> {
+        if self.only_read {
+            return Err("The profile was only opened to be read.".into());
+        }
         let path = self.path(file);
         let mut status = self.status.lock().unwrap();
         if !status.recovery.is_empty() {

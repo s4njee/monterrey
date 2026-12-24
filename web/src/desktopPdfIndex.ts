@@ -69,6 +69,7 @@ export function startPdfIndex(onError: (message: string) => void) {
     clearTimeout(timer)
     if (active) void release(active)
     removeEventListener('monterrey:library-changed', wake)
+    removeEventListener('monterrey:text-search', wake)
     removeEventListener('popstate', wake)
     removeEventListener('pagehide', leave)
   }
@@ -76,6 +77,7 @@ export function startPdfIndex(onError: (message: string) => void) {
     if (!event.persisted) stop()
   }
   addEventListener('monterrey:library-changed', wake)
+  addEventListener('monterrey:text-search', wake)
   addEventListener('popstate', wake)
   addEventListener('pagehide', leave)
   wake()
