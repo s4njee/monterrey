@@ -301,6 +301,10 @@ same cases (`design/tap-zones.json`): the sides turn pages and the middle shows 
 Before, on a phone, a tap near the middle turned the page too, and in comics the controls couldn't be
 hidden. Typing in a field no longer zooms the page on an iPhone, and a double tap doesn't zoom. Still
 open: Safari itself, and Chrome on a real Android phone. WebKit in CI has no browser bars or safe areas.
+WebKit's runs found two faults, fixed: near the side it gave one tap to the page and to the hidden
+button there, which turned two pages, and a tap just after a chapter changed was lost. Opening a book
+from its cover failed there four times and then passed without a change to the page, so the cause isn't
+known: worth a look on a real iPhone.
 
 **B2.9 — The server and desktop agree on every book (P1, M)** · was desktop EPUB-2, SD1.2.1
 - [x] CI compares the manifests both produce for the sample EPUBs, against a running server.

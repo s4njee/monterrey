@@ -3,6 +3,7 @@
 // Requires a disposable server whose library is make_fixtures.py's; tools/with-test-server.sh starts one:
 //   tools/with-test-server.sh <server binary> node web/e2e/touch.mjs [screenshot folder]
 // BROWSER=webkit uses Safari's engine; DEVICES="iPhone 15,Pixel 7" picks Playwright's profiles.
+// TURN=slide or TURN=fade turns the pages that way (B3.12), and RULER=3 reads with the ruler (B3.11).
 // Playwright's WebKit isn't Safari: its toolbars, safe areas and long press need a real device.
 import assert from 'node:assert/strict'
 import { mkdirSync } from 'node:fs'
@@ -14,6 +15,7 @@ const username = process.env.MONTERREY_TEST_USER ?? 'ada'
 const password = process.env.MONTERREY_TEST_PASSWORD ?? 'a disposable password'
 const out = process.argv[2]
 const engine = process.env.BROWSER ?? 'chromium'
+const aids = { turn: process.env.TURN ?? 'none', ruler: Number(process.env.RULER ?? 0) }
 const names = (process.env.DEVICES ?? 'iPhone 15,iPad Mini').split(',').map((name) => name.trim())
 if (out) mkdirSync(out, { recursive: true })
 const browser = await { chromium, webkit }[engine].launch(
@@ -35,7 +37,8 @@ const pages = {
 /** One flow on one device, in a window of its own, so that they can all run at once. */
 async function run(name, flow) {
   const { defaultBrowserType: _, ...device } = devices[name] ?? assert.fail(`Playwright has no ${name}`)
-  const context = await browser.newContext({ ...device, reducedMotion: 'reduce' })
+  const context = await browser.newContext({ ...device, reducedMotion: aids.turn === 'none' ? 'reduce' : 'no-preference' })
+  await context.addInitScript((aids) => localStorage.setItem('monterrey.reading-aids', JSON.stringify(aids)), aids)
   // What reached the page, for a tap that seems lost.
   await context.addInitScript(() => {
     const from = window === top ? 'page' : 'book'

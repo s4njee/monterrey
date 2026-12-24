@@ -135,6 +135,7 @@ jobs:
         run: tools/with-test-server.sh "$SERVER" node web/e2e/touch.mjs browser-pictures
         env:
           DEVICES: iPhone 15,iPad Mini,Pixel 7
+          TURN: slide # pages turn at once in WebKit's run
       - name: iPhone and iPad in WebKit
         if: ${{ !cancelled() }}
         run: tools/with-test-server.sh "$SERVER" node web/e2e/touch.mjs browser-pictures
