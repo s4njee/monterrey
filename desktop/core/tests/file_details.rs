@@ -92,7 +92,8 @@ fn an_epub_takes_its_details_and_stays_the_same_book() {
         manifest["metadata"]["title"].to_string()
     };
     let core = Core::new(Store::open(dir.path().join("data"), dir.path().join("cache")));
-    core.store.add_folder(&folder).unwrap();
+    // The library knows the folder by its full path, which on Windows is written another way.
+    let folder = core.store.add_folder(&folder).unwrap().folder;
     let id = core.store.books()[0].id.clone();
     let file = format!("/api/local/books/{id}/file");
     assert_eq!(call(&core, "GET", &file, Value::Null).1, json!({"changes": [], "why": null, "original": false}));
@@ -149,8 +150,9 @@ fn an_epub_takes_its_details_and_stays_the_same_book() {
     same(&core);
     let moved = folder.join("moved.epub");
     fs::rename(&path, &moved).unwrap();
-    core.store.scan_folder(&folder);
+    assert_eq!(core.store.scan_folder(&folder).unavailable, None);
     same(&core);
+    assert!(core.store.books()[0].path.ends_with("moved.epub"));
     drop(core);
     let core = Core::new(Store::open(dir.path().join("data"), dir.path().join("cache")));
     same(&core);
