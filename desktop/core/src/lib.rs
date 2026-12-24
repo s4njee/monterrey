@@ -37,6 +37,7 @@ mod rar;
 pub mod remote;
 mod series;
 pub mod server;
+mod storage;
 pub mod store;
 mod textbook;
 pub mod upscale;

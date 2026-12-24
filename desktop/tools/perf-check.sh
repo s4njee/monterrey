@@ -25,7 +25,7 @@ fi
 target=$here/target/perf
 bin=${PERF_BINARY:-$target/release/monterrey}
 if ((build)) && [[ -z ${PERF_BINARY:-} ]]; then
-  npm --prefix "$here/../web" run build >/dev/null
+  npm --prefix "$here/../web" run build -- --mode desktop >/dev/null
   (cd "$here" && CARGO_TARGET_DIR=$target cargo build --release -p monterrey-desktop --features perf)
 fi
 [[ -x $bin ]] || { echo "perf-check: no instrumented binary at $bin" >&2; exit 2; }

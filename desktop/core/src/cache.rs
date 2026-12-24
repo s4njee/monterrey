@@ -176,6 +176,19 @@ impl Cache {
         }
     }
 
+    /// Removes everything kept in these folders of the cache; a comic still being unpacked
+    /// stays. Whether all of it went.
+    pub(crate) fn clear(&self, folders: &[&str]) -> bool {
+        let mut state = self.lock();
+        let keys: Vec<_> =
+            state.entries.keys().filter(|key| folders.iter().any(|folder| key.starts_with(folder))).cloned().collect();
+        let mut all = true;
+        for key in keys {
+            all &= state.writer.as_ref() != Some(&key) && self.evict(&mut state, &key);
+        }
+        all
+    }
+
     pub(crate) fn page(&self, id: &str, variant: &str) -> Option<Vec<u8>> {
         let key = page_key(id, variant)?;
         self.read(&mut self.lock(), &key, &key)

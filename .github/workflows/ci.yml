@@ -137,7 +137,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Web app (embedded in the binary)
         working-directory: web
-        run: npm ci && npm run build
+        run: npm ci && npm run build -- --mode desktop
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'

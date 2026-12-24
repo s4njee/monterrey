@@ -1736,21 +1736,30 @@ Sync asks the server every 30 seconds.
 
 **B17.1 — How it starts and what it shows (P1, S)** · was desktop GEN-1
 Settings explains startup but doesn't let you choose it.
-- [ ] Start with the last book, the library or the Gutenberg page. Set the default sort and cover
+- [x] Start with the last book, the library or the Gutenberg page. Set the default sort and cover
   size. A missing book falls back to the library.
+  *24 December 2026:* under **Library & Startup**. Without a choice it starts as before, with what was
+  open last time. The library says which book was missing. Tried in the desktop's window on Linux.
 
 **B17.2 — Input and motion (P1, S)** · was desktop GEN-2
-- [ ] Choose what the wheel and arrow keys do in paged reading. Reduce motion follows the system or
+- [x] Choose what the wheel and arrow keys do in paged reading. Reduce motion follows the system or
   stays on.
+  *24 December 2026:* the wheel can turn pages either way or not at all; the arrow keys can use left and
+  right, all four, always forward for right and down (for right-to-left books), or none. Tried in the
+  desktop's window on Linux with a comic.
 
 **B17.3 — Storage in plain view (P1, S)** · was desktop GEN-3
-- [ ] Settings shows where books, notes and caches live, their sizes and limits, and what backups
+- [x] Settings shows where books, notes and caches live, their sizes and limits, and what backups
   and sync include. Clearing a cache says first what goes.
+  *24 December 2026:* under **Storage & Sync**. Only caches can be cleared. On a Mac, the web view keeps
+  appearance settings outside this folder, so they aren't counted.
 
 **B17.4 — Settings that hold on every system (P1, S)** · was desktop SET-1, SET-2, SET-3, RDR-3
 Built and checked on Linux, apart from what's below.
-- [ ] Two windows changing different settings keep both changes, and a failed save is shown. Confirm
+- [x] Two windows changing different settings keep both changes, and a failed save is shown. Confirm
   with tests that upgrades and resets behave by scope.
+  *24 December 2026:* `web/src/settingsScopes.test.ts`, and two real windows on Linux
+  (`desktop/tools/two-windows-settings-smoke.js`).
 - [ ] On macOS, Windows and Flatpak, check Settings, themes, look-up and saving notes.
 
 **B17.5 — Search inside every local book (P2, L)** · was desktop FTS-1

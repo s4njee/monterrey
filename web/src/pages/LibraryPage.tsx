@@ -3,7 +3,7 @@ import { LookBack } from '../components/LookBack'
 import { useLooksBack } from '../reader/lookBack'
 import { api, detailHref, readerHref, type BookList, type BookSummary, type CollectionSummary, type Decades, type Home, type LibrarySummary, type SeriesList, type SeriesSummary, type ShelfStatus } from '../api'
 import { desktop, onCommand, type LocalFolder } from '../platform'
-import { coverMax, coverMin } from '../libraryAppearance'
+import { coverMax, coverMin, defaultSort, sortOf, sorts, type Sort } from '../libraryAppearance'
 import { BookArt } from '../components/BookArt'
 import { coverDate } from '../bookDates'
 import { SeriesItems, ShelfItems, type Selection } from '../components/ShelfItems'
@@ -22,9 +22,7 @@ const tabs = { home: 'Home', all: 'All books', reading: 'Reading', want: 'Want t
   unread: 'Not started', stopped: 'Stopped reading' }
 /** Shelves chosen in the filters; they have a tab only while they're open. */
 const extraTabs = ['unread', 'stopped']
-const sorts = { recent: 'Recent', added: 'Recently added', title: 'Title', author: 'Author', progress: 'Progress' }
 type Tab = keyof typeof tabs
-type Sort = keyof typeof sorts
 type Filters = {
   tab: Tab; sort: Sort; query: string; collection: string; source: string
   /** 'none' for books in no series, or one series by name, in searches saved by an older Monterrey Desktop. */
@@ -43,12 +41,11 @@ function readFilters(): Filters {
   const query = new URLSearchParams(location.search)
   // The bare address is the home page; one with anything else is a shelf.
   const tab = query.get('shelf') ?? (query.size ? 'all' : 'home')
-  const sort = query.get('sort') ?? 'recent'
   const decade = isDecade(query.get('decade') ?? '') ? query.get('decade') ?? '' : ''
   const year = query.get('year') ?? ''
   return {
     tab: Object.hasOwn(tabs, tab) ? tab as Tab : 'all',
-    sort: Object.hasOwn(sorts, sort) ? sort as Sort : 'recent',
+    sort: sortOf(query.get('sort')) ?? defaultSort(),
     query: query.get('q') ?? '',
     collection: tab === 'collections' ? query.get('collection') ?? '' : '',
     source: query.get('source') ?? '',
@@ -72,7 +69,7 @@ function filterParams(filters: Filters, folder: string) {
   if (filters.library) query.set('library', filters.library)
   if (filters.tab !== 'home') query.set('shelf', filters.tab)
   if (filters.view) query.set('view', filters.view)
-  if (filters.sort !== 'recent') query.set('sort', filters.sort)
+  if (filters.sort !== defaultSort()) query.set('sort', filters.sort)
   if (filters.query) query.set('q', filters.query)
   if (filters.tab === 'collections' && filters.collection) query.set('collection', filters.collection)
   if (filters.source) query.set('source', filters.source)

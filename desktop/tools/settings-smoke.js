@@ -72,8 +72,34 @@
     assert(document.querySelector('[aria-label="Text size, 26 pixels"]'), 'Aa did not reflect the Settings change')
     link.click()
 
-    const resume = await query('resume', 'resume')
-    assert(resume.tagName === 'SUMMARY', 'Resume does not focus the startup information')
+    // How it starts, the wheel and arrow keys, motion and storage (B17.1 to B17.3).
+    const start = await query('resume', 'start')
+    await check(() => start.getAttribute('aria-busy') === 'false', 'The startup choice did not load')
+    set(start, 'library')
+    await check(async () => (await call('/api/local/start')).start === 'library', 'The startup choice was not saved')
+    set(start, '')
+    await check(async () => (await call('/api/local/start')).start === null, 'The startup choice was not cleared')
+    set(await query('default sort', 'sort'), 'title')
+    set(await query('wheel', 'wheel'), 'off')
+    set(await query('arrow keys', 'arrows'), 'all')
+    set(await query('motion', 'motion'), 'reduced')
+    await check(() => document.documentElement.hasAttribute('data-reduce-motion'), 'Reduce motion was not applied')
+    const input = JSON.parse(localStorage.getItem('monterrey.input'))
+    assert(input.wheel === 'off' && input.arrows === 'all' && input.motion === 'reduced' &&
+      localStorage.getItem('monterrey.shelfSort') === 'title', `Reading input was not saved: ${JSON.stringify(input)}`)
+    set(surface().querySelector('[data-setting=motion]'), 'system')
+    category('Storage & Sync')
+    const caches = await check(() => surface().querySelector('[data-setting=caches]'), 'Storage was not measured')
+    const pages = caches.parentElement.querySelector('[aria-label="Clear Comic pages…"]')
+    assert(pages, 'The comic cache has no Clear button')
+    if (!pages.disabled) {
+      pages.click()
+      const warning = await check(() => surface().querySelector('[role=alert]'), 'Clearing did not say what goes')
+      assert(warning.textContent.includes('Your comics, places and notes stay'), warning.textContent)
+      warning.parentElement.querySelector('button').click()
+      await check(() => surface().querySelector('[aria-label="Clear Comic pages…"]')?.disabled, 'The comic cache was not cleared')
+    }
+    await log(`SETTINGS_STORAGE ${surface().querySelectorAll('[data-setting=caches] ~ ul li, [data-setting=storage] ~ ul li').length}`)
     const theme = await query('dark mode', 'theme')
     set(theme, 'paper-night')
     await check(() => document.documentElement.dataset.theme === 'paper-night' &&
@@ -103,9 +129,11 @@
     const cover = await query('cover size', 'cover-size')
     set(cover, '185')
     esc()
-    await check(() => !surface() && focused() === settings &&
-      document.querySelector('input[aria-label="Cover size"]')?.value === '185',
-      'Closing did not restore library focus or apply cover size')
+    await check(() => !surface() && focused() === settings, 'Closing did not restore library focus')
+    button('All books').click()
+    await check(() => document.querySelector('input[aria-label="Cover size"]')?.value === '185' &&
+      document.querySelector('select[aria-label="Sort shelf"]')?.value === 'title',
+      'The shelf did not use the cover size and sort')
     await log('SETTINGS_PASS')
   } catch (error) {
     await log(`SETTINGS_FAIL ${error.message || error}\n${error.stack || ''}`)

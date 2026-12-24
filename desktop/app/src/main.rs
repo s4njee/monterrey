@@ -66,6 +66,9 @@ const INIT_SCRIPT: &str = if cfg!(target_os = "macos") {
 const SKIPPED_AFTER_CRASH: &str =
     "Not opened because the previous session stopped unexpectedly. Open it again from the library.";
 
+const MISSING_AT_START: &str =
+    "This book isn’t where it was when you last read it. Reconnect its drive, or open the file again.";
+
 /// File associations and second instances can deliver paths before the main window exists.
 struct StartupOpens(Mutex<Option<Vec<PathBuf>>>);
 
@@ -228,7 +231,7 @@ fn main() {
             if blocked {
                 guard.record("profile-recovery-required");
             }
-            let report = if blocked {
+            let mut report = if blocked {
                 OpenReport::rejected(&args, BLOCKED)
             } else if guard.skip_launch_files() {
                 OpenReport::rejected(&args, SKIPPED_AFTER_CRASH)
@@ -241,13 +244,17 @@ fn main() {
             let open_page = initial_open_page(&core, &report);
             let session = app.state::<Windows>().session();
             let pages = if !blocked && guard.notice().is_none() && args.is_empty() {
-                // A clean launch uses Discover, including for an old library-only
-                // session. An actual reading session still resumes as before.
-                if session.is_empty() || session.as_slice() == ["/"] {
-                    vec![windows::HOME_PAGE.into()]
-                } else {
-                    session
-                }
+                let missing = std::cell::RefCell::new(Vec::new());
+                let pages = windows::start_pages(app.state::<Windows>().start(), session, core.last_read(), |id| {
+                    let there = core.can_open(id);
+                    if !there && let Some(book) = core.book(id) {
+                        missing.borrow_mut().push(book.path);
+                    }
+                    there
+                });
+                // The library's Opened panel says which book it was, and offers to find it.
+                report = OpenReport::rejected(&missing.into_inner(), MISSING_AT_START);
+                pages
             } else {
                 vec![open_page.clone().unwrap_or_else(|| "/".into())]
             };
@@ -670,6 +677,32 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                         _ => Response::error(400, "Choose zoom out, zoom in, or reset."),
                     }
                 }
+            }
+            ("GET", "/api/local/start") => Response {
+                cache: Some("no-store"),
+                ..Response::json(&json!({"start": app.state::<Windows>().start()}))
+            },
+            ("PUT", "/api/local/start") => {
+                if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") {
+                    return local_response(path, Response::error(403, "This action must start in Settings."));
+                }
+                #[derive(serde::Deserialize)]
+                struct Choice {
+                    start: Option<windows::Start>,
+                }
+                match serde_json::from_slice::<Choice>(request.body()) {
+                    Ok(Choice { start }) => match app.state::<Windows>().set_start(start) {
+                        Ok(()) => Response::json(&json!({"start": start})),
+                        Err(error) => Response::error(507, &error),
+                    },
+                    Err(_) => Response::error(400, "Choose the last book, the library or Project Gutenberg."),
+                }
+            }
+            ("DELETE", p)
+                if p.starts_with("/api/local/storage/")
+                    && request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") =>
+            {
+                Response::error(403, "Clear a cache from Monterrey Settings.")
             }
             // Ctrl/middle click on a book: a window of its own.
             ("POST", "/api/local/windows") => {

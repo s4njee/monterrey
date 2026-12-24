@@ -40,7 +40,7 @@ modules:
         npm_config_cache: /run/build/monterrey/npm-cache
     build-commands:
       - npm --prefix web ci --no-audit --no-fund
-      - npm --prefix web run build
+      - npm --prefix web run build -- --mode desktop
       - cargo build --locked --release --manifest-path desktop/Cargo.toml -p monterrey-desktop --no-default-features --features flatpak
       - install -Dm755 desktop/target/release/monterrey /app/bin/monterrey
       - install -Dm644 desktop/packaging/linux/monterrey.desktop /app/share/applications/dev.monterrey.Monterrey.desktop

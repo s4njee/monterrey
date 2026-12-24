@@ -7,7 +7,8 @@ the PDF and does not save the password. DRM removal and encrypted comic archives
 [plan.md](plan.md) for goals and milestones, and [ADR 0005](../docs/adr/0005-desktop-toolkit.md)
 for why it's Tauri.
 
-**Size budget: 20 MB** for the binary and every installer bundle (`make desktop-size`).
+**Size budget: 20 MB** for the binary and every installer bundle (`make desktop-size`). Desktop builds of
+the web app (`npm run build -- --mode desktop`, or `macos`) leave out what only a browser asks for.
 The universal macOS binary holds two copies, one per chip, and each is measured on its own.
 The tested Linux release candidate was 12.9 MB before packaging, with installers of 8.1–8.9 MB.
 
@@ -55,6 +56,8 @@ Desktop-only endpoints are under `/api/local/`.
 | `PUT` / `DELETE /api/local/books/<id>/metadata` | Edits or resets the local metadata and cover overlay without changing the source |
 | `POST /api/local/books/<id>/hide` | Hides a local book without deleting the file or its reading state |
 | `GET /api/local/catalog/facets`, `GET` / `PUT /api/local/catalog/searches` | Lists available tags and series, and reads or updates saved searches |
+| `GET /api/local/start`, `PUT` `{start}` | What a start without files opens: `book`, `library`, `gutenberg`, or `null` for what was open last time |
+| `GET /api/local/storage`, `DELETE /api/local/storage/<id>` | Where each part of the data and cache folders is and how much room it takes; clears a cache (`pages`, `web-covers`, `gutenberg-catalog`) and nothing else |
 | `POST /api/local/library/backup`, `/restore`, `/reveal` | Opens the native save or open dialog, or shows the book in the file manager |
 | `GET /api/local/server` | Server account, connection state, last sync, changes waiting |
 | `GET /api/local/server/discover` | Servers found on the network (mDNS) |
@@ -176,6 +179,16 @@ Open **Settings** from the library header, **Edit → Settings** on Linux and Wi
 or **Monterrey → Settings** on macOS. Use Ctrl+, (Cmd+, on macOS) from any screen.
 The Aa panel links directly to Reading. Search for a setting such as “font size,”
 then select a result to focus its control. Escape closes Settings and returns focus.
+
+**Library & Startup** sets what Monterrey opens with: what was open last time, the last book you
+read, your library or Project Gutenberg. It also sets the order shelves open in and the size of
+covers. In **Reading**, choose what the mouse wheel and the arrow keys do where a book has pages to
+turn. **Accessibility → Motion** stops page slides and fades even when the system allows them.
+
+**Storage & Sync** lists what Monterrey keeps on this computer: where it is, how much room it takes,
+and whether backups and sync include it. Comic pages, covers from the web and Project Gutenberg's
+catalog are caches, made again when they're needed. **Clear…** says what goes before it does. If a
+setting can't be saved, a notice says so, and the change lasts until you close the window.
 
 In **Appearance**, choose Follow system, Paper, Paper Night, or Slate. You can build
 a named palette from any built-in theme, preview it before applying, and import
@@ -417,8 +430,8 @@ instrumentation. It runs offline and uses a disposable filesystem to test an act
 
 After an unexpected exit, Monterrey starts in the library and explains why it did not
 restore the previous windows or open files supplied at launch. It keeps your saved reading
-positions. A book that is no longer at its saved location offers a link back to the
-library, a retry, and the normal file picker.
+positions. If the book you were reading is no longer at its saved location, the library opens
+instead and its **Opened** panel says which book it was.
 
 `monterrey.log` stays in the desktop data folder, beside `state.json`. It keeps at most
 128 KiB of recent diagnostic events, does not include book paths or credentials, and is
@@ -641,6 +654,11 @@ at a scratch folder to keep your own library out of it:
 ```bash
 XDG_DATA_HOME=/tmp/m/data XDG_CACHE_HOME=/tmp/m/cache MONTERREY_DEV_SCRIPT=turn.js cargo run -p monterrey-desktop -- book.epub
 ```
+
+`desktop/tools/input-start-smoke.js` tries the wheel and arrow keys in the comic it's started with.
+Started again without files, it prints the page it opened on, to check the startup choice in
+`windows.json` or a book that has moved. `two-windows-settings-smoke.js`, started without files,
+changes settings in two windows at once.
 
 To smoke-test Settings, use `desktop/tools/settings-smoke.js` as the absolute
 `MONTERREY_DEV_SCRIPT` path and open `desktop/core/tests/fixtures/epub3.epub`

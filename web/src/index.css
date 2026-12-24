@@ -64,6 +64,12 @@ button[aria-disabled="true"] {
   white-space: nowrap;
 }
 
+/* Motion reduced by choice, in Settings (B17.2). */
+:root[data-reduce-motion] :is(*, *::before, *::after) {
+  transition-duration: 0ms !important;
+  animation-duration: 0ms !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
