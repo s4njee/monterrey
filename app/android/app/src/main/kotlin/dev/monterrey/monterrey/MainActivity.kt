@@ -159,6 +159,18 @@ class MainActivity : FlutterFragmentActivity() {
                     "pencil" -> pencil(call, result)
                     // A drawing just tapped (drawings.js).
                     "drawing" -> askPage("window.__cafeDrawing ? __cafeDrawing() : 'none'", result)
+                    // The ruler, scrolling and held taps (aids.js), in the
+                    // page on the screen or in every one.
+                    "aid" -> {
+                        val ask = call.argument<String>("ask") ?: "{}"
+                        val script = "window.__cafeAid ? __cafeAid($ask) : ''"
+                        if (call.argument<Boolean>("all") == true) {
+                            webViews(window.decorView) { it.evaluateJavascript(script, null) }
+                            result.success("")
+                        } else {
+                            askPage(script, result)
+                        }
+                    }
                     "watchMouse" -> {
                         mouseWatched = call.arguments == true
                         wheelTurns = false

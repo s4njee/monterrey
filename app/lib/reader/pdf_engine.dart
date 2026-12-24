@@ -21,6 +21,7 @@ import 'pdf_crop.dart';
 import 'pdf_position.dart';
 import 'read_aloud.dart';
 import 'reader_engine.dart';
+import 'reading_aids.dart';
 import 'tap_zones.dart';
 
 enum PdfPageLayout {
@@ -482,6 +483,17 @@ class PdfEngine extends ChangeNotifier implements ReaderEngine {
 
   @override
   Future<void> turn(bool forward) async {
+    final context = _viewKey.currentContext;
+    return PageFade.turn(context, pageTurn(), () => _turnNow(forward));
+  }
+
+  @override
+  bool get rolls => false;
+
+  @override
+  Future<Rolling> roll(double pace) async => Rolling.off;
+
+  Future<void> _turnNow(bool forward) async {
     final animated = turnSlides(_viewKey.currentContext, pageTurn());
     // Android: Readium would leave a whole page at the side of the screen.
     if (Platform.isAndroid &&

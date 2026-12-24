@@ -2702,9 +2702,10 @@ paths:
   /api/me/items:
     get:
       operationId: listUserItems
-      summary: "Your saved filters, shelves, order of collections, goals and names of highlight colours"
+      summary: "Your saved filters, shelves, order of collections, goals, names of highlight colours and settings for one book"
       parameters:
         - { name: kind, in: query, schema: { type: string } }
+        - { name: id, in: query, schema: { type: string }, description: "Only the one with this id, such as a book's for kind reading" }
         - { name: deleted, in: query, schema: { type: string, enum: ["1"] }, description: "Set to 1 to list what you deleted too, for a client that keeps its own copy" }
       responses:
         "200": { description: "What you keep", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/UserItem" } } } } }
@@ -2713,9 +2714,9 @@ paths:
       operationId: putUserItem
       summary: "Save or delete one of them; the newest edit wins"
       parameters:
-        - { name: kind, in: path, required: true, schema: { type: string, enum: [filter, shelves, collections, goal, colors] } }
-        - { name: id, in: path, required: true, schema: { type: string }, description: "A filter's own id, home, order, names, or a goal's year" }
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [updatedAt], properties: { value: { type: object, description: "filter: name, query, series, pinned. shelves: order, hidden. collections: order. goal: books. colors: names, by colour." }, deleted: { type: boolean }, updatedAt: { type: integer, description: Client Unix milliseconds } } } } } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [filter, shelves, collections, goal, colors, reading] } }
+        - { name: id, in: path, required: true, schema: { type: string }, description: "A filter's own id, home, order, names, a goal's year, or for reading the book's id" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [updatedAt], properties: { value: { type: object, description: "filter: name, query, series, pinned. shelves: order, hidden. collections: order. goal: books. colors: names, by colour. reading: the settings chosen for one book, as in /api/me/settings (version 2) without themeSchedule." }, deleted: { type: boolean }, updatedAt: { type: integer, description: Client Unix milliseconds } } } } } }
       responses:
         "200": { description: "The edit that won", content: { application/json: { schema: { $ref: "#/components/schemas/UserItem" } } } }
         "400": { $ref: "#/components/responses/Error" }

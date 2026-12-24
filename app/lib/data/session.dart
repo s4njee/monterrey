@@ -42,6 +42,14 @@ import 'saved_listings.dart';
 import 'sync_client.dart';
 import 'sync_journal.dart';
 import 'words.dart';
+import '../reader/reading_aids.dart' show ReadingAids;
+
+/// A book's own reading settings (B3.6), null once given up, when they were
+/// changed and whether the server has yet to hear.
+typedef _OwnReading = ({ReadingSettings? settings, int at, bool dirty});
+
+/// The book ids the server takes.
+final _serverId = RegExp(r'^[a-zA-Z0-9_-]{1,80}$');
 
 /// The book to go on with. Tells its listeners each time it's set, also to
 /// null again: "nothing" is news to a widget that still shows a book.
@@ -139,9 +147,104 @@ class Session extends ChangeNotifier {
   /// The reading settings in effect now: a schedule sets the page theme and
   /// warmth by time of day (B3.8). Listeners hear when the schedule switches.
   ReadingSettings get readingNow {
-    if (eInk) return reading.onEInk;
+    if (eInk) return reading.withOwn(ownReading).onEInk;
     _watchSchedule();
-    return reading.inEffect(clock());
+    return reading.inEffect(clock()).withOwn(ownReading);
+  }
+
+  /// Settings of the books that have their own (B3.6), by book. One without
+  /// settings was given up here and waits for the server to hear.
+  Map<String, _OwnReading> _ownReading = {};
+
+  /// The settings of the open book, or null when it follows the reader's.
+  ReadingSettings? get ownReading =>
+      _ownReading[_openBooks.lastOrNull]?.settings;
+
+  /// The settings a change on the open page starts from: the reader's, or
+  /// what the book shows when it has its own.
+  ReadingSettings get readingHere => ownReading == null
+      ? reading
+      : reading.inEffect(clock()).withOwn(ownReading);
+
+  /// Changes the settings from the open page: the book's when it has its own,
+  /// or else the reader's. A schedule is always the reader's.
+  Future<void> setReadingHere(ReadingSettings value) async {
+    final own = ownReading;
+    if (own == null) return setReading(value);
+    final before = readingHere;
+    if (value.themeSchedule != before.themeSchedule) {
+      await setReading(reading.withSchedule(value.themeSchedule));
+    }
+    final next = own.changedBy(before, value);
+    if (next != own) await keepOwnReading(next);
+  }
+
+  /// Gives the open book [settings] of its own, or with null none.
+  Future<void> keepOwnReading(ReadingSettings? settings) async {
+    final id = _openBooks.lastOrNull;
+    if (id == null) return;
+    final at = _timestamp(_ownReading[id]?.at ?? 0);
+    _ownReading[id] = (settings: settings, at: at, dirty: true);
+    notifyListeners();
+    await _storeOwnReading(account);
+    unawaited(syncReading());
+  }
+
+  Future<void> _storeOwnReading(String key) => local.setSetting(
+    key,
+    'ownReading',
+    jsonEncode({
+      for (final MapEntry(key: id, value: own) in _ownReading.entries)
+        id: {
+          'settings': ?own.settings?.toJson(),
+          'at': own.at,
+          if (own.dirty) 'dirty': true,
+        },
+    }),
+  );
+
+  /// Takes newer settings of books from the server, then sends those changed
+  /// here. The newest edit of a book's wins.
+  Future<void> _syncOwnReading(MonterreyApi client, String key) async {
+    final theirs = await client.items('reading', deleted: true);
+    if (api != client || account != key) return;
+    var changed = false;
+    for (final item in theirs) {
+      final id = item['id'] as String;
+      final at = item['updatedAt'] as int, value = item['value'] as Json;
+      final mine = _ownReading[id];
+      if (at <= (mine?.at ?? 0)) continue;
+      if (value['deleted'] == true) {
+        if (_ownReading.remove(id) != null) changed = true;
+        continue;
+      }
+      _ownReading[id] = (
+        settings: ReadingSettings.fromJson(
+          value,
+          version: ReadingDefaults.version,
+        ),
+        at: at,
+        dirty: false,
+      );
+      changed = true;
+    }
+    for (final id in _ownReading.keys.toList()) {
+      final own = _ownReading[id]!;
+      // Books of other catalogs can have ids the server doesn't take.
+      if (!own.dirty || !_serverId.hasMatch(id)) continue;
+      await client.putItem('reading', id, own.settings?.toJson(), at: own.at);
+      if (api != client || account != key) return;
+      if (_ownReading[id]?.at != own.at) continue;
+      changed = true;
+      if (own.settings == null) {
+        _ownReading.remove(id);
+      } else {
+        _ownReading[id] = (settings: own.settings, at: own.at, dirty: false);
+      }
+    }
+    if (!changed) return;
+    await _storeOwnReading(key);
+    notifyListeners();
   }
 
   /// Notifies at the schedule's next switch, checking at least each minute
@@ -728,7 +831,7 @@ class Session extends ChangeNotifier {
       api: client,
       journal: journal,
       deviceId: _deviceId,
-      quiet: _booksOpen > 0,
+      quiet: bookOpen,
       saving: _savingPower,
       onChanged: (changed) => _synced(key, changed),
     )..schedule(Duration.zero);
@@ -740,15 +843,16 @@ class Session extends ChangeNotifier {
   }
 
   /// Books open: the next one opens before the last one has closed.
-  int _booksOpen = 0;
-  bool get bookOpen => _booksOpen > 0;
+  /// The books on screen, the newest last: one opens before the last closes.
+  final _openBooks = <String>[];
+  bool get bookOpen => _openBooks.isNotEmpty;
   bool _savingPower = false;
 
   /// A book opened or closed: with one open, the server is asked less often
   /// (B16.9).
-  void readingBook(bool open) {
-    _booksOpen += open ? 1 : -1;
-    _sync?.quiet = _booksOpen > 0;
+  void readingBook(String id, bool open) {
+    open ? _openBooks.add(id) : _openBooks.remove(id);
+    _sync?.quiet = bookOpen;
     if (!open) {
       _sync?.schedule(_sync!.interval);
       return;
@@ -935,13 +1039,35 @@ class Session extends ChangeNotifier {
       _readingAt = 0;
       _readingDirty = false;
     }
+    final own = await local.setting(key, 'ownReading');
+    _ownReading = {
+      if (own != null)
+        for (final MapEntry(key: id, :value)
+            in (jsonDecode(own) as Json).cast<String, Json>().entries)
+          id: (
+            settings: value['settings'] == null
+                ? null
+                : ReadingSettings.fromJson(
+                    value['settings'] as Json,
+                    version: ReadingDefaults.version,
+                  ),
+            at: value['at'] as int,
+            dirty: value['dirty'] == true,
+          ),
+    };
     wordsPerMinute =
         double.tryParse(await local.setting(key, 'wpm') ?? '') ?? 250;
     storageLimit =
         int.tryParse(await local.setting(key, 'storageLimit') ?? '') ?? 0;
-    pageTurn =
-        PageTurn.values.asNameMap()[await local.setting(key, 'pageTurn')] ??
-        PageTurn.slide;
+    _pageTurn = PageTurn.values
+        .asNameMap()[await local.setting(key, 'pageTurn')];
+    rulerLines = (int.tryParse(await local.setting(key, 'ruler') ?? '') ?? 0)
+        .clamp(0, ReadingAids.rulerMost);
+    autoScroll = await local.setting(key, 'autoScroll') == 'true';
+    scrollSpeed =
+        (int.tryParse(await local.setting(key, 'scrollSpeed') ?? '') ??
+                ReadingAids.usualSpeed)
+            .clamp(1, ReadingAids.speeds);
     eInk = await local.setting(key, 'eInk') == 'true';
     eInkRefresh =
         int.tryParse(await local.setting(key, 'eInkRefresh') ?? '') ??
@@ -1075,6 +1201,11 @@ class Session extends ChangeNotifier {
         _readingDirty = false;
         await _storeReading(key);
         if (changed) notifyListeners();
+      }
+      try {
+        await _syncOwnReading(client, key);
+      } on AppError {
+        // A server from before B3.6, or offline: kept for the next sync.
       }
       if (_speedSamples.isNotEmpty) {
         final batch = List<Json>.of(_speedSamples);
@@ -1722,7 +1853,41 @@ class Session extends ChangeNotifier {
   int storageLimit = 0;
 
   /// How pages turn on a tap, on this device (TAB-4).
-  PageTurn pageTurn = PageTurn.slide;
+  PageTurn get pageTurn => _pageTurn ?? PageTurn.slide;
+  PageTurn? _pageTurn;
+
+  /// How an EPUB's do (B3.12). They turned at once before there was a choice,
+  /// and still do until it's made: the slide holds a tap for a moment.
+  PageTurn get epubTurn => _pageTurn ?? PageTurn.none;
+
+  /// Lines the reading ruler shows, on this device; 0 for none (B3.11).
+  int rulerLines = 0;
+
+  Future<void> setRulerLines(int value) async {
+    if (value == rulerLines) return;
+    rulerLines = value;
+    notifyListeners();
+    await local.setSetting(account, 'ruler', '$value');
+  }
+
+  /// Whether scrolled pages offer to scroll by themselves, on this device, and
+  /// how fast.
+  bool autoScroll = false;
+  int scrollSpeed = ReadingAids.usualSpeed;
+
+  Future<void> setAutoScroll(bool value) async {
+    if (value == autoScroll) return;
+    autoScroll = value;
+    notifyListeners();
+    await local.setSetting(account, 'autoScroll', '$value');
+  }
+
+  Future<void> setScrollSpeed(int value) async {
+    if (value == scrollSpeed) return;
+    scrollSpeed = value;
+    notifyListeners();
+    await local.setSetting(account, 'scrollSpeed', '$value');
+  }
 
   /// Whether this device has an e-ink screen (B12.7): nothing moves, and
   /// everything is black on white.
@@ -1760,8 +1925,8 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> setPageTurn(PageTurn value) async {
-    if (value == pageTurn) return;
-    pageTurn = value;
+    if (value == _pageTurn) return;
+    _pageTurn = value;
     notifyListeners();
     await local.setSetting(account, 'pageTurn', value.name);
   }

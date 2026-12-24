@@ -21,6 +21,7 @@ import 'panels.dart';
 import 'comic_source.dart';
 import 'page_turns.dart';
 import 'reader_engine.dart';
+import 'reading_aids.dart';
 import 'spreads.dart';
 import 'tap_zones.dart';
 
@@ -211,6 +212,13 @@ class ComicEngine extends ChangeNotifier implements ReaderEngine {
 
   @override
   bool get tapTurns => mode != ComicLayout.scroll;
+
+  @override
+  bool get rolls => mode == ComicLayout.scroll;
+
+  @override
+  Future<Rolling> roll(double pace) async =>
+      _viewport?.roll(pace) ?? Rolling.off;
 
   @override
   bool get wheelTurns => tapTurns && !(_viewport?._panning ?? false);
@@ -925,6 +933,33 @@ class _ComicViewportState extends State<_ComicViewport> {
     move(zone == TapZone.forward);
   }
 
+  /// Scrolls the strip on by itself (B3.11). The reader's finger stops it, and
+  /// it goes on from there when next asked.
+  Rolling roll(double pace) {
+    final scroll = _scroll;
+    if (scroll == null || !scroll.hasClients) return Rolling.off;
+    final position = scroll.position;
+    final left = position.maxScrollExtent - position.pixels;
+    if (pace == 0) {
+      if (_pace != 0) scroll.jumpTo(position.pixels);
+      _pace = 0;
+      return Rolling.off;
+    }
+    if (left < 1) return Rolling.end;
+    if (_moving && pace == _pace) return Rolling.on;
+    _pace = pace;
+    unawaited(
+      scroll.animateTo(
+        position.maxScrollExtent,
+        duration: Duration(milliseconds: (left / pace * 1000).ceil()),
+        curve: Curves.linear,
+      ),
+    );
+    return Rolling.on;
+  }
+
+  double _pace = 0;
+
   /// Moves on by a page, or by what the screen holds of a larger one.
   void move(bool forward) {
     final scroll = _scroll;
@@ -966,7 +1001,11 @@ class _ComicViewportState extends State<_ComicViewport> {
     );
     // The reader's choice, and always under Reduce Motion: no slide.
     if (!turnSlides(context, engine.pageTurn())) {
-      _pageController.jumpToPage(target);
+      unawaited(
+        PageFade.turn(context, engine.pageTurn(), () async {
+          if (_pageController.hasClients) _pageController.jumpToPage(target);
+        }),
+      );
       return;
     }
     unawaited(

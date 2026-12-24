@@ -195,7 +195,16 @@ if (only !== 'pages') {
   await reader('PDF', 'A Small Field Guide', ['Contents', 'Notes', 'Search', 'Page text', 'Bookmarks', 'Reading settings'])
   await reader('comic', 'Sample Series #2', ['Thumbnails', 'Bookmarks', 'Reading settings'])
   await page.setViewportSize({ width: 390, height: 844 })
+  await page.evaluate(() => localStorage.setItem('monterrey.reading-aids', '{"ruler":3,"scroll":true}'))
   await reader('EPUB on a phone', 'Notes and Links', ['Contents', 'Reading settings'])
+  // A strip that scrolls by itself has its bar on the page (B3.11).
+  await reader('comic on a phone', 'Sample Series #2', [])
+  await page.getByRole('button', { name: 'Reading settings' }).click()
+  await page.locator('select:has(option[value="scroll"])').selectOption('scroll')
+  await page.keyboard.press('Escape')
+  await page.getByRole('group', { name: 'Automatic scrolling' }).waitFor()
+  await check(page, 'comic, automatic scrolling')
+  await walk('comic, automatic scrolling')
 }
 await browser.close()
 if (problems.length) {

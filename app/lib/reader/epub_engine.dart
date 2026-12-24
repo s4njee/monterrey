@@ -27,6 +27,7 @@ import 'page_taps.dart';
 import 'print_page_list.dart';
 import 'read_aloud.dart';
 import 'reader_engine.dart';
+import 'reading_aids.dart';
 import 'readium_aloud.dart';
 import 'fixed_layout.dart';
 import 'page_turns.dart';
@@ -50,7 +51,15 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     this.drawingTapped,
     this.textStepped,
     this.tapZones = usualTaps,
+    this.pageTurn = instantTurns,
+    this.rulerLines = noRuler,
   });
+
+  /// How pages turn (B3.12).
+  final ValueGetter<PageTurn> pageTurn;
+
+  /// Lines the reading ruler shows, 0 for none (B3.11).
+  final ValueGetter<int> rulerLines;
 
   /// What a tap at the sides does (B5.3).
   final ValueGetter<TapZones> tapZones;
@@ -100,7 +109,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   late EPUBPreferences _preferences;
   String _applied = '';
   late PaperColors _colors;
-  late ReadingSettings _settings;
+  ReadingSettings _settings = const ReadingSettings();
   late double _textScale;
   Size _window = Size.zero;
 
@@ -290,6 +299,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
         if (status == ReadiumReaderStatus.ready) {
           _ready = true;
           _tellTapZones();
+          tellAids();
           if (!_shown.isCompleted) _shown.complete();
           unawaited(
             _readium.setEPUBPreferences(_preferences).catchError(failed),
@@ -304,6 +314,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
         if (!_ready) return;
         _tellShown(locator);
         _tellTapZones(); // a page just loaded doesn't know them yet
+        tellAids();
         if (!_settling || _anchor == null) {
           _anchor = locator;
         } else if (!_returned) {
@@ -613,6 +624,73 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
   @override
   bool get turning => false;
 
+  @override
+  bool get rolls => !tapTurns;
+
+  @override
+  Future<Rolling> roll(double pace) async =>
+      switch (await ReadingAids.page({'scroll': pace}, all: pace == 0)) {
+        'on' => Rolling.on,
+        'end' => Rolling.end,
+        _ => Rolling.off,
+      };
+
+  /// Moves the ruler to the next lines, or those before; false at the end of
+  /// the page, which then turns.
+  Future<bool> moveRuler(bool forward) async =>
+      await ReadingAids.page({'step': forward}) == 'moved';
+
+  /// Whether a turn slides or fades, so Readium, which turns at once on a tap,
+  /// doesn't get the taps at the sides.
+  bool get _turnShows =>
+      pageTurn() == PageTurn.fade ||
+      turnSlides(_viewKey.currentContext, pageTurn());
+
+  /// Tells the pages about the ruler and the taps to hold (aids.js), again as
+  /// others load.
+  void tellAids() {
+    if (book.fixed || !_ready || _closed) return;
+    final ruler = rulerLines(), held = tapTurns && _turnShows;
+    if (ruler == 0 && !held && !_aided) return;
+    _aided = ruler > 0 || held;
+    final paper = _colors.bg.toARGB32() & 0xFFFFFF;
+    void tell() => unawaited(
+      ReadingAids.page({
+        'look': {
+          'ruler': ruler,
+          'paper': '#${paper.toRadixString(16).padLeft(6, '0')}',
+          'scrolled': !tapTurns || _scrollsVertically,
+          'rtl': book.rtl,
+          'zones': tapZones().name,
+          'held': held && !_scrollsVertically,
+        },
+      }, all: true).catchError((Object _) => ''),
+    );
+    tell();
+    _aidAgain?.cancel();
+    _aidAgain = Timer(const Duration(milliseconds: 600), tell);
+  }
+
+  bool _aided = false;
+  Timer? _aidAgain;
+
+  /// A tap may have been for the ruler, or held for the app to turn the page.
+  Future<void> _aidTapped() async {
+    if (!_aided) return;
+    final shown = controls.value;
+    try {
+      final tap = await ReadingAids.tapped();
+      if (tap == null || _closed) return;
+      if (tap == 'ruler') {
+        controls.value = shown; // the tap may have reached Readium too
+      } else {
+        _tapTurn(tap == 'forward');
+      }
+    } catch (_) {
+      // The page has gone, or has no script.
+    }
+  }
+
   /// Readium keeps its own pages.
   @override
   void freeMemory() {}
@@ -644,6 +722,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
           return SideTaps(
             rtl: book.rtl,
             zones: tapZones,
+            all: () => _turnShows,
             turn: _tapTurn,
             toggleControls: () => controls.value = !controls.value,
             child: Stack(
@@ -779,6 +858,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
 
   /// Readium says nothing of a tap on a drawing, so the page is asked.
   Future<void> _pageTapped(Offset at) async {
+    unawaited(_aidTapped());
     final told = drawingTapped;
     if (told == null || _asking || !_ready) return;
     _asking = true;
@@ -920,8 +1000,6 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     rtl: book.rtl,
     zones: tapZones,
     paged: paged,
-    // Without the slide, always: Readium turns the page instantly on a tap
-    // in the text, so a tap in the margin does the same (TAB-4).
     turn: _tapTurn,
     toggleControls: () => controls.value = !controls.value,
   );
@@ -940,14 +1018,22 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
             true) {
       return;
     }
-    await (book.fixed && _columns == 2
-        ? _turnSpread(forward)
-        : turnReadium(
-            _readium,
-            _viewKey.currentContext,
-            forward: forward,
-            animated: false,
-          ));
+    final view = _viewKey.currentContext;
+    final choice = tapTurns ? pageTurn() : PageTurn.none;
+    if (view != null && !view.mounted) return;
+    final slides = turnSlides(view, choice);
+    await PageFade.turn(
+      view,
+      choice,
+      () => book.fixed && _columns == 2
+          ? _turnSpread(forward)
+          : turnReadium(
+              _readium,
+              _viewKey.currentContext,
+              forward: forward,
+              animated: slides,
+            ),
+    );
   }
 
   @override
@@ -1178,6 +1264,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     _settings = _asRead(settings);
     _textScale = textScale;
     _tellTapZones();
+    tellAids();
     await _update();
   }
 
@@ -1238,6 +1325,7 @@ class EpubEngine extends ChangeNotifier implements ReaderEngine {
     }
     _settle?.cancel();
     _tellAgain?.cancel();
+    _aidAgain?.cancel();
     _layout.dispose();
     dispose();
     await _recordings?.clear();

@@ -5,6 +5,9 @@ import 'package:flutter/services.dart';
 enum ReaderCommand {
   forward('Next page'),
   back('Previous page'),
+  rulerDown('Reading ruler down'),
+  rulerUp('Reading ruler up'),
+  roll('Start or pause scrolling'),
   chapterStart('Start of the chapter'),
   chapterEnd('End of the chapter'),
   goToPage('Go to a page'),
@@ -28,7 +31,9 @@ enum ReaderCommand {
   /// Said in the list of shortcuts.
   final String label;
 
-  bool get turns => this == forward || this == back;
+  /// Goes on while the key is held.
+  bool get turns =>
+      this == forward || this == back || this == rulerDown || this == rulerUp;
 }
 
 /// A key on its own, or with Shift, or with Ctrl (Command on an iPad).
@@ -68,10 +73,13 @@ class ReaderShortcut {
 /// Every key the reader takes, the right way round for the book: in a
 /// right-to-left one, the left arrow turns forward. Page-turner remotes send
 /// arrows or Page Up and Page Down. [text] is for books whose text can change
-/// size.
+/// size, [ruler] for one with the reading ruler on, and [rolls] for one that
+/// scrolls by itself.
 List<ReaderShortcut> readerShortcuts({
   required bool rtl,
   bool text = false,
+  bool ruler = false,
+  bool rolls = false,
 }) => [
   ReaderShortcut(
     LogicalKeyboardKey.arrowRight,
@@ -83,17 +91,17 @@ List<ReaderShortcut> readerShortcuts({
     'Left',
     rtl ? ReaderCommand.forward : ReaderCommand.back,
   ),
-  const ReaderShortcut(
+  ReaderShortcut(
     LogicalKeyboardKey.arrowDown,
     'Down',
-    ReaderCommand.forward,
-    listed: false,
+    ruler ? ReaderCommand.rulerDown : ReaderCommand.forward,
+    listed: ruler,
   ),
-  const ReaderShortcut(
+  ReaderShortcut(
     LogicalKeyboardKey.arrowUp,
     'Up',
-    ReaderCommand.back,
-    listed: false,
+    ruler ? ReaderCommand.rulerUp : ReaderCommand.back,
+    listed: ruler,
   ),
   const ReaderShortcut(
     LogicalKeyboardKey.pageDown,
@@ -107,10 +115,10 @@ List<ReaderShortcut> readerShortcuts({
     ReaderCommand.back,
     listed: false,
   ),
-  const ReaderShortcut(
+  ReaderShortcut(
     LogicalKeyboardKey.space,
     'Space',
-    ReaderCommand.forward,
+    rolls ? ReaderCommand.roll : ReaderCommand.forward,
   ),
   const ReaderShortcut(
     LogicalKeyboardKey.space,
@@ -216,6 +224,8 @@ ReaderCommand? readerCommand(
   bool primary = false,
   bool alt = false,
   bool text = false,
+  bool ruler = false,
+  bool rolls = false,
 }) {
   if (alt) return null;
   // Some layouts say what Shift made of the key.
@@ -234,10 +244,13 @@ ReaderCommand? readerCommand(
     LogicalKeyboardKey.numpad0 => LogicalKeyboardKey.digit0,
     _ => key,
   };
-  final command = readerShortcuts(rtl: rtl, text: text)
-      .where((s) => s.key == key && s.shift == shift && s.primary == primary)
-      .firstOrNull
-      ?.command;
+  final command =
+      readerShortcuts(rtl: rtl, text: text, ruler: ruler, rolls: rolls)
+          .where(
+            (s) => s.key == key && s.shift == shift && s.primary == primary,
+          )
+          .firstOrNull
+          ?.command;
   if (command == null) return null;
   // Esc closes the panel from anywhere, and Ctrl+F searches from anywhere.
   if (command == ReaderCommand.close || primary) return command;

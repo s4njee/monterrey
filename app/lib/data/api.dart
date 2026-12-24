@@ -564,16 +564,18 @@ class MonterreyApi {
   }
 
   /// What the reader keeps in their account: saved filters, the order of
-  /// shelves and collections, goals. [value] null deletes one.
-  Future<List<Json>> items(String kind) async =>
-      (await _request<List<Object?>>('/api/me/items?kind=$kind')).cast<Json>();
-  Future<void> putItem(String kind, String id, Json? value) =>
+  /// shelves and collections, goals, a book's reading settings. [value] null deletes one.
+  Future<List<Json>> items(String kind, {bool deleted = false}) async =>
+      (await _request<List<Object?>>(
+        '/api/me/items?kind=$kind${deleted ? '&deleted=1' : ''}',
+      )).cast<Json>();
+  Future<void> putItem(String kind, String id, Json? value, {int? at}) =>
       _request<Object?>(
         '/api/me/items/$kind/${Uri.encodeComponent(id)}',
         method: 'PUT',
         data: {
           if (value == null) 'deleted': true else 'value': value,
-          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          'updatedAt': at ?? DateTime.now().millisecondsSinceEpoch,
         },
       );
 

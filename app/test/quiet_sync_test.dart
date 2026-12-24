@@ -203,7 +203,8 @@ class _Api extends MonterreyApi {
   int details = 0;
 
   @override
-  Future<List<Json>> items(String kind) async => const [];
+  Future<List<Json>> items(String kind, {bool deleted = false}) async =>
+      const [];
 
   @override
   Future<Json> syncChanges(int cursor) async => {

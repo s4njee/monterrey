@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -65,9 +66,11 @@ const noBookFont = 'This book doesn’t name a font, so it reads in Literata.';
 enum ReadingLayout { paged, scroll }
 
 /// How a page turns on a tap (backlog-tablet TAB-4). Kept on each device, not
-/// synced: a slow tablet may want *None* while a phone keeps the slide.
+/// synced: a slow tablet may want *None* while a phone keeps the slide. The fade
+/// (B3.12) moves nothing.
 enum PageTurn {
   slide('Slide'),
+  fade('Soft fade'),
   none('None');
 
   const PageTurn(this.label);
@@ -243,6 +246,27 @@ class ReadingSettings {
         ...toJson(),
         ...values,
       }, version: ReadingDefaults.version);
+
+  /// These settings with a book's own over them (B3.6).
+  ReadingSettings withOwn(ReadingSettings? own) =>
+      own == null ? this : withPreset(own.toJson());
+
+  /// The book's own settings after [before] was changed to [after] on its
+  /// page: what changed is the book's, and what was taken away follows the
+  /// reader's again. The schedule is never a book's.
+  ReadingSettings changedBy(ReadingSettings before, ReadingSettings after) {
+    final was = before.toJson(), now = after.toJson(), own = toJson();
+    for (final key in {...was.keys, ...now.keys}) {
+      if (jsonEncode(was[key]) == jsonEncode(now[key])) continue;
+      if (now[key] case final Object value) {
+        own[key] = value;
+      } else {
+        own.remove(key);
+      }
+    }
+    own.remove('themeSchedule');
+    return ReadingSettings.fromJson(own, version: ReadingDefaults.version);
+  }
 
   /// These settings with no text size of the reader's own: it follows the
   /// system's.

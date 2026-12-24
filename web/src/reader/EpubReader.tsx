@@ -3,8 +3,6 @@ import { DecorationStyleType, EpubNavigator, EpubPreferences, TextAlignment, typ
 import { HttpFetcher, Locator, LocatorLocations, Manifest, Publication } from '@readium/shared'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, bookPath, type Chapter, type ReadingLocator } from '../api'
-import { eInk } from '../eInk'
-import { reducedMotion } from '../inputSettings'
 import { desktop, systemDictionary } from '../platform'
 import { readerThemes, type ReaderThemeName } from '../styles/tokens'
 import demo from '../spike/SpikeReader.module.css'
@@ -45,6 +43,10 @@ import { useQuotes } from './useQuotes'
 import { useBookNotes } from './useBookNotes'
 import { applyView, defaultView, saveView, savedView, setPages, zoomStep, type FixedFit, type FixedView } from './fixedLayout'
 import { ReaderShell } from './ReaderShell'
+import { ReadingAidControls } from './ReadingAidControls'
+import { AutoScroll } from './AutoScroll'
+import { turnPage, useReadingAids } from './readingAids'
+import { Ruler } from './ruler'
 import { insideBook, watchEpubTaps, type Picture } from './epubTaps'
 import { elementNamed, footnoteIn, parseMarkup, splitHref } from './footnotes'
 import { ImageViewer } from './ImageViewer'
@@ -76,8 +78,6 @@ const pictureFile = /\.(avif|gif|jpe?g|png|svg|webp)$/i
 const samePlace = (a: Place, b: Place) => normalizeHref(a.locator.href) === normalizeHref(b.locator.href) &&
   a.locator.locations.position === b.locator.locations.position &&
   Math.abs((a.locator.locations.progression ?? 0) - (b.locator.locations.progression ?? 0)) < 0.0005
-// Reduce Motion: turn pages without the slide.
-const animatedTurns = () => !eInk().on && !reducedMotion()
 
 function savedNumber(key: string, fallback: number, min: number, max: number) {
   try {
@@ -241,6 +241,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const onWordDouble = useEffectEvent((event: MouseEvent, root: Element) => wordLookup.double(event, root))
   const onHighlight = useEffectEvent((item: NoteRecord) => openNote(item))
   const dismissWordMenu = wordLookup.dismiss
+  const onTapTurn = useEffectEvent((step: number) => turn(step))
   const arrived = useEffectEvent((l: Locator) => { if (!jumping.current) back.arrived({ locator: l }) })
   /** A link in the text: a note opens over the page, anything else in the book is a jump. */
   const onLink = useEffectEvent(async (href: string, doc: Document, signal: AbortSignal) => {
@@ -404,7 +405,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     } else {
       const size = step ? Math.max(0, Math.min(textSizes - 1, settings.textSize + step)) : undefined
       reader.setReading({ textSize: size })
-      said = size === undefined ? 'as in your browser' : `${size + 1} of ${textSizes}`
+      said = size === undefined ? (reader.bookOnly?.on ? 'as in your settings' : 'as in your browser') : `${size + 1} of ${textSizes}`
     }
     setSizeSaid(`Text size ${said}`)
     window.clearTimeout(sizeTimer.current)
@@ -617,9 +618,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           const width = apiPath ? host.clientWidth : window.innerWidth
           const region = width * (apiPath ? 0.12 : 1 / 3)
           if (e.x < region || e.x > width - region) {
-            userNavigation()
-            if ((e.x > width - region) !== rtl) navigator?.goForward(animatedTurns(), noop)
-            else navigator?.goBackward(animatedTurns(), noop)
+            onTapTurn((e.x > width - region) !== rtl ? 1 : -1)
             return true
           }
           return false
@@ -794,8 +793,8 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     if (bookId) return
     const key = (e: KeyboardEvent) => {
       if ((e.target as Element | null)?.closest?.('textarea, select, input')) return
-      if (e.key === 'ArrowRight') nav.current?.goForward(animatedTurns(), noop)
-      if (e.key === 'ArrowLeft') nav.current?.goBackward(animatedTurns(), noop)
+      if (e.key === 'ArrowRight') nav.current?.goForward(false, noop)
+      if (e.key === 'ArrowLeft') nav.current?.goBackward(false, noop)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -804,8 +803,58 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   function turn(step: number) {
     clearSelection()
     userNavigation()
-    if (step > 0) nav.current?.goForward(animatedTurns(), noop)
-    else nav.current?.goBackward(animatedTurns(), noop)
+    const flip = () => {
+      if (step > 0) nav.current?.goForward(false, noop)
+      else nav.current?.goBackward(false, noop)
+    }
+    if (settings.layout === 'scroll' && !fixed) flip()
+    else turnPage(container.current, step > 0 !== rtl ? 1 : -1, flip) // (B3.12)
+  }
+
+  // The reading ruler (B3.11), one in each frame: text that reflows has lines to follow.
+  const aids = useReadingAids()
+  const rulers = useRef(new Map<Document, Ruler>())
+  const rulerLines = !reader || fixed ? 0 : aids.ruler
+  const rulerOn = rulerLines > 0, paper = palette.bg, scrolls = !fixed && settings.layout === 'scroll'
+  useEffect(() => {
+    const element = container.current, made = rulers.current
+    if (!element || !ready || !rulerLines) return
+    const sync = () => {
+      const docs = Array.from(element.querySelectorAll('iframe'), (frame) => frame.contentDocument)
+      for (const [doc, ruler] of made) if (!docs.includes(doc)) { ruler.close(); made.delete(doc) }
+      for (const doc of docs) {
+        const look = { lines: rulerLines, paper, scroll: scrolls, rtl }
+        if (!doc?.body || !doc.defaultView) continue
+        const ruler = made.get(doc)
+        if (ruler) ruler.change(look)
+        else made.set(doc, new Ruler(doc.defaultView, look))
+      }
+    }
+    const observer = new MutationObserver(sync)
+    observer.observe(element, { childList: true, subtree: true })
+    element.addEventListener('load', sync, true)
+    sync()
+    return () => {
+      observer.disconnect()
+      element.removeEventListener('load', sync, true)
+    }
+  }, [ready, rulerLines, paper, scrolls, rtl])
+  useEffect(() => {
+    const made = rulers.current
+    if (rulerOn) return () => {
+      for (const ruler of made.values()) ruler.close()
+      made.clear()
+    }
+  }, [rulerOn])
+
+  /** The frame being read. */
+  function shownDocument() {
+    return Array.from(container.current?.querySelectorAll<HTMLIFrameElement>('iframe') ?? [])
+      .find((frame) => frame.style.visibility !== 'hidden' && frame.getAttribute('aria-hidden') !== 'true')?.contentDocument
+  }
+  function moveRuler(forward: boolean) {
+    const doc = shownDocument()
+    return (doc && rulers.current.get(doc)?.step(forward)) ?? false
   }
 
   /** Keep an explicitly chosen quote, not an earlier line that shares its page. */
@@ -978,6 +1027,9 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     return <ReaderShell title={reader.book.title || title} back={reader.back} page={page} total={total}
       rememberKey={reader.book.id} aloud={aloud}
       ready={ready} rtl={rtl} textSize={fixed ? undefined : stepSize} wheelTurns={fixed ? !fixedScrolls : settings.layout !== 'scroll'} turn={turn}
+      ruler={rulerLines ? moveRuler : undefined}
+      // Reading aloud moves the page itself.
+      autoScroll={scrolls && aids.scroll && !aloud?.on ? <AutoScroll target={() => shownDocument()?.scrollingElement} next={() => turn(1)} /> : undefined}
       selectPassage={ready && apiPath ? selectPassage : undefined}
       selectionActive={Boolean(selection || draft)}
       bookSidebar={desktop ? {
@@ -1091,7 +1143,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         typography={!fixed && reader.typography ? { ...reader.typography, bookFont } : undefined} bookFont={bookFont}
         managed={reader.typography?.managed} applyPreset={reader.applyReadingPreset}
         formatNote={desktop ? presentationCapabilities[fixed ? 'fixed' : 'epub'].note : undefined}
-        pageScope={reader.pageThemeScope}
+        pageScope={reader.pageThemeScope} bookOnly={reader.bookOnly}
         reset={reader.resetReading} isDefault={reader.readingIsDefault} chosen={reader.readingChosen} type={!fixed}>
         <label className={styles.option}>Pages
           <select data-setting="epub-pages" value={pageChoice} onChange={(e) => {
@@ -1132,6 +1184,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           </div>
           <p className="t-caption">Scroll to see the rest of a page that’s bigger than the screen.</p>
         </>}
+        <ReadingAidControls ruler={!fixed} scrolls={scrolls} />
       </ReadingSettingsPanel>}
       announcement={ready && offer ? resumePrompt(offer) : finish ? finishPrompt : undefined}
       notice={ready && offer ? <><ResumeNotice offer={offer}
