@@ -1612,12 +1612,28 @@ Sync asks the server every 30 seconds.
 **B16.11 — Big libraries (P0, M)** · was SRV-5, C1.6, desktop LIB-6
 - [ ] **50,000 files on a Raspberry Pi 4:** listed within 30 minutes and rescanned within a minute,
   with covers and search filled in behind.
+  *23 December 2026:* a scan that finds 100 new files or more lists them first, and fills in covers, page
+  sizes and search text after. 50,000 small made-up books on a 4-core cloud machine: listed in
+  79 seconds, read whole in 22 minutes, rescanned in 1.3 seconds (`TestPerformanceBig`). Still to
+  do: a real Raspberry Pi 4, with real books on its drive.
 - [ ] **20,000 books:** the library shows in under a second and scrolls smoothly on the web and app.
-- [ ] The desktop moves to SQLite if 5,000 books or page turns miss their limits.
+  *23 December 2026:* with 20,000 books the web shows its first covers in 0.5 seconds. More come by
+  themselves near the end of the shelf, and scrolling through 6,000 made no pause over 100 ms
+  (`web/e2e/library-5000.mjs`, Chromium). With 50,000 every list answers within 0.6 seconds.
+  Still to do: the app, on a device.
+- [x] The desktop moves to SQLite if 5,000 books or page turns miss their limits.
+  *23 December 2026:* not needed yet. With 5,000 books and 500 of them begun, a page turn is saved in
+  10 ms (limit 20 ms), and filters answer within their 200 ms. Saving was about three times slower
+  before. With all 5,000 begun it takes about 45 ms, so a library like that would need the move.
+  Measured by `measure_filters_on_five_thousand_books`.
 
 **B16.12 — A quick web app (P1, M)** · was SRV-22
-- [ ] The library loads under 250 KB of script, checked in CI. Readers load when a book opens.
-- [ ] The grid draws only the rows on screen.
+- [x] The library loads under 250 KB of script, checked in CI. Readers load when a book opens.
+  *23 December 2026:* 109 KB as the server now sends it, compressed (341 KB unpacked), down from 602 KB.
+  Every page but the library is a script of its own. `npm run size` fails over 150 KB.
+- [x] The grid draws only the rows on screen.
+  *23 December 2026:* the browser skips tiles that are off screen (`content-visibility`), so find in
+  page, keyboards and screen readers still reach them. Tried in Chromium only.
 - [ ] From a Pi over Wi-Fi, the first page shows in 2 seconds and a book opens in 1.
 
 ---

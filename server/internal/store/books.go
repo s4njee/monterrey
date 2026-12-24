@@ -300,12 +300,13 @@ func (s *Store) saveBook(ctx context.Context, b *Book, passages *[]Passage) (str
 	now := s.nowUnix()
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		var id string
+		added := false
 		err := tx.QueryRowContext(ctx, `SELECT id FROM books WHERE library_id = ? AND rel_path = ? AND part = ?`, b.LibraryID, b.RelPath, b.Part).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			err = tx.QueryRowContext(ctx, `SELECT id FROM books WHERE fingerprint = ? AND missing_since IS NOT NULL ORDER BY missing_since DESC LIMIT 1`, b.Fingerprint).Scan(&id)
 		}
 		if errors.Is(err, sql.ErrNoRows) {
-			id = randomID()
+			id, added = randomID(), true
 			if _, err := tx.ExecContext(ctx, `INSERT INTO books (id, library_id, rel_path, part, format, size, mtime, fingerprint, title, sort_title, added_at, updated_at)
 				VALUES (?, ?, ?, ?, ?, 0, 0, '', '', '', ?, ?)`, id, b.LibraryID, b.RelPath, b.Part, b.Format, now, now); err != nil {
 				return err
@@ -318,6 +319,10 @@ func (s *Store) saveBook(ctx context.Context, b *Book, passages *[]Passage) (str
 			return err
 		}
 		if b.SeriesID, b.Series, err = s.linkSeries(ctx, tx, b.LibraryID, b.Series); err != nil {
+			return err
+		}
+		searched, err := searchedAs(ctx, tx, id)
+		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE books SET library_id = ?, rel_path = ?, part = ?, format = ?, size = ?, mtime = ?, fingerprint = ?,
@@ -338,13 +343,30 @@ func (s *Store) saveBook(ctx context.Context, b *Book, passages *[]Passage) (str
 		if _, err := tx.ExecContext(ctx, `DELETE FROM scan_errors WHERE library_id = ? AND rel_path = ?`, b.LibraryID, b.RelPath); err != nil {
 			return err
 		}
-		err = indexBook(ctx, tx, b)
+		// Finding a book's entry in the search index takes reading all of it, so it's only
+		// replaced when it changes (B16.11).
+		if added {
+			err = addTitle(ctx, tx, id)
+		} else if now, nerr := searchedAs(ctx, tx, id); nerr != nil {
+			err = nerr
+		} else if now != searched {
+			err = indexTitle(ctx, tx, id)
+		}
+		if err == nil {
+			err = indexTerms(ctx, tx, b)
+		}
 		if err == nil && passages != nil {
 			err = replacePassages(ctx, tx, id, b.Fingerprint, *passages)
 		}
 		return err
 	})
 	return b.ID, err
+}
+
+// MissingWithFingerprint reports whether a book whose file is gone had this fingerprint.
+func (s *Store) MissingWithFingerprint(ctx context.Context, fingerprint string) (found bool, err error) {
+	err = s.DB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM books WHERE fingerprint = ? AND missing_since IS NOT NULL)`, fingerprint).Scan(&found)
+	return found, err
 }
 
 // MarkOtherPartsMissing flags a file's books other than keep as missing: issues that

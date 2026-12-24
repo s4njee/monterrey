@@ -38,6 +38,11 @@ func indexBook(ctx context.Context, tx *sql.Tx, b *Book) error {
 	if err := indexTitle(ctx, tx, b.ID); err != nil {
 		return err
 	}
+	return indexTerms(ctx, tx, b)
+}
+
+// indexTerms writes the names a book can be browsed by.
+func indexTerms(ctx context.Context, tx *sql.Tx, b *Book) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM book_terms WHERE book_id = ?`, b.ID); err != nil {
 		return err
 	}

@@ -58,6 +58,9 @@ struct Status {
 pub struct Profile {
     dir: PathBuf,
     status: Mutex<Status>,
+    /// What each file held when it was last read or saved, so a save needn't parse the
+    /// file again to know that it's sound (B16.11).
+    known: Mutex<BTreeMap<ProfileFile, Vec<u8>>>,
 }
 
 enum Loaded<T> {
@@ -69,7 +72,7 @@ enum Loaded<T> {
 
 impl Profile {
     pub fn new(dir: PathBuf) -> Self {
-        Self { dir, status: Mutex::default() }
+        Self { dir, status: Mutex::default(), known: Mutex::default() }
     }
 
     pub fn dir(&self) -> &Path {
@@ -111,7 +114,10 @@ impl Profile {
     pub fn load<T: Default + DeserializeOwned>(&self, file: ProfileFile) -> T {
         let path = self.path(file);
         match read::<T>(&path) {
-            Loaded::Good(value, _) => value,
+            Loaded::Good(value, bytes) => {
+                self.known.lock().unwrap().insert(file, bytes);
+                value
+            }
             loaded => {
                 if let Some(issue) = Self::issue(&path, loaded) {
                     self.status.lock().unwrap().recovery.insert(file, issue);
@@ -128,24 +134,32 @@ impl Profile {
         if !status.recovery.is_empty() {
             return Err(BLOCKED.into());
         }
-        let previous = match read::<T>(&path) {
-            Loaded::Good(_, bytes) => Some(bytes),
-            loaded => {
-                if let Some(issue) = Self::issue(&path, loaded) {
-                    status.recovery.insert(file, issue);
-                    return Err(BLOCKED.into());
+        let known = self.known.lock().unwrap().remove(&file);
+        let previous = match known.filter(|known| fs::read(&path).is_ok_and(|now| now == *known)) {
+            Some(bytes) => Some(bytes),
+            // Changed by something else since: it's checked whole.
+            None => match read::<T>(&path) {
+                Loaded::Good(_, bytes) => Some(bytes),
+                loaded => {
+                    if let Some(issue) = Self::issue(&path, loaded) {
+                        status.recovery.insert(file, issue);
+                        return Err(BLOCKED.into());
+                    }
+                    None
                 }
-                None
-            }
+            },
         };
         let save = || -> io::Result<Option<String>> {
             let bytes = encode(value)?;
-            if previous.as_deref() == Some(bytes.as_slice()) {
-                return Ok(None);
-            }
-            fs::create_dir_all(&self.dir)?;
-            let dir = Directory::open(&self.dir)?;
-            replace(&dir, &path, &bytes, previous.as_deref(), stage)
+            let saved = if previous.as_deref() == Some(bytes.as_slice()) {
+                None
+            } else {
+                fs::create_dir_all(&self.dir)?;
+                let dir = Directory::open(&self.dir)?;
+                replace(&dir, &path, &bytes, previous.as_deref(), stage)?
+            };
+            self.known.lock().unwrap().insert(file, bytes);
+            Ok(saved)
         };
         match save() {
             Ok(None) => Ok(()), // A no-op is not evidence that the folder is writable again.
@@ -254,12 +268,15 @@ fn read<T: DeserializeOwned>(path: &Path) -> Loaded<T> {
 }
 
 fn encode<T: Serialize>(value: &T) -> io::Result<Vec<u8>> {
-    let mut value = serde_json::to_value(value).map_err(io::Error::other)?;
-    value
-        .as_object_mut()
-        .ok_or_else(|| io::Error::other("Expected a profile object"))?
-        .insert("schemaVersion".into(), Value::from(VERSION));
-    serde_json::to_vec(&value).map_err(io::Error::other)
+    // Written straight out: by way of a Value, it took three times as long.
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Versioned<'a, T> {
+        schema_version: u64,
+        #[serde(flatten)]
+        value: &'a T,
+    }
+    serde_json::to_vec(&Versioned { schema_version: VERSION, value }).map_err(io::Error::other)
 }
 
 struct Directory {
