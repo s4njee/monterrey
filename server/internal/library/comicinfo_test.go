@@ -36,7 +36,7 @@ func writeComic(t *testing.T, file, info string, pages ...string) {
 
 func extractOne(t *testing.T, file string) store.Book {
 	t.Helper()
-	out, err := extractComic(store.KindComics, filepath.Base(file), file)
+	out, err := extractComic(store.KindComics, filepath.Base(file), file, false)
 	if err != nil || len(out) != 1 {
 		t.Fatalf("extract %s: %d books, %v", file, len(out), err)
 	}

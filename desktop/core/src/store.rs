@@ -225,7 +225,8 @@ struct StateFile {
     collection_deletions: BTreeMap<String, BTreeMap<String, i64>>,
     #[serde(default, skip_serializing_if = "MangaState::is_empty")]
     manga: MangaState,
-    /// OPDS catalogs the reader added (SA-1), oldest first. Passwords are in the keychain.
+    /// OPDS catalogs the reader added (SA-1), oldest first. Passwords, and addresses with
+    /// a key in them, are in the keychain.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     catalogs: Vec<crate::opds::SavedCatalog>,
     /// Saved filters, shelves, the order of collections and goals, by "kind/id" (B10.3, B10.5).
@@ -1540,6 +1541,15 @@ impl Store {
 
     pub(crate) fn update_catalogs(&self, f: impl FnOnce(&mut Vec<crate::opds::SavedCatalog>)) -> Result<(), String> {
         self.update_state(|s| f(&mut s.catalogs))
+    }
+
+    /// Changes the catalogs and leaves no earlier copy of the file, which had their keys.
+    pub(crate) fn forget_catalog_addresses(
+        &self,
+        f: impl FnOnce(&mut Vec<crate::opds::SavedCatalog>),
+    ) -> Result<(), String> {
+        self.update_catalogs(f)?;
+        self.profile.forget_previous(ProfileFile::Reading)
     }
 
     pub(crate) fn follow_manga(&self, id: u32, follow: bool) -> Result<(), String> {

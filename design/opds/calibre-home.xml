@@ -1,0 +1,63 @@
+<?xml version='1.0' encoding='utf-8'?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" xmlns:opds="http://opds-spec.org/2010/catalog">
+  <title>calibre Library</title>
+  <subtitle>Books in your library</subtitle>
+  <author>
+    <name>calibre</name>
+    <uri>https://calibre-ebook.com</uri>
+  </author>
+  <id>urn:calibre:main</id>
+  <icon>/favicon.png</icon>
+  <updated>2026-12-23T17:58:29+00:00</updated>
+  <link type="application/atom+xml" rel="search" title="Search" href="/opds/search/{searchTerms}?library_id=calib"/>
+  <link type="application/atom+xml;type=feed;profile=opds-catalog" rel="start" href="/opds?library_id=calib"/>
+  <entry>
+    <title>By Newest</title>
+    <id>calibre-navcatalog:f1355d16a9205884b9402f48db1a007cd3758486</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <content type="text">Books sorted by Date</content>
+    <link type="application/atom+xml;type=feed;profile=opds-catalog" href="/opds/navcatalog/4f6e6577657374?library_id=calib"/>
+  </entry>
+  <entry>
+    <title>By Title</title>
+    <id>calibre-navcatalog:c4ef1741d02493dce8af9a678bfc13fc54c94bcf</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <content type="text">Books sorted by Title</content>
+    <link type="application/atom+xml;type=feed;profile=opds-catalog" href="/opds/navcatalog/4f7469746c65?library_id=calib"/>
+  </entry>
+  <entry>
+    <title>By Authors</title>
+    <id>calibre-navcatalog:a270dc5ca6078ab293abaf87d94a685fd741179f</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <content type="text">Books sorted by Authors</content>
+    <link type="application/atom+xml;type=feed;profile=opds-catalog" href="/opds/navcatalog/4e617574686f7273?library_id=calib"/>
+  </entry>
+  <entry>
+    <title>By Languages</title>
+    <id>calibre-navcatalog:f7cd1ed0595144dda35e762fb1fb9367a9c8dc32</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <content type="text">Books sorted by Languages</content>
+    <link type="application/atom+xml;type=feed;profile=opds-catalog" href="/opds/navcatalog/4e6c616e677561676573?library_id=calib"/>
+  </entry>
+  <entry>
+    <title>By Series</title>
+    <id>calibre-navcatalog:9e6af57ed71e722366680de82bc6ba84bac7f733</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <content type="text">Books sorted by Series</content>
+    <link type="application/atom+xml;type=feed;profile=opds-catalog" href="/opds/navcatalog/4e736572696573?library_id=calib"/>
+  </entry>
+  <entry>
+    <title>By Tags</title>
+    <id>calibre-navcatalog:4d2cb79937ef539877120178b1d1d3ea3bb42fe2</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <content type="text">Books sorted by Tags</content>
+    <link type="application/atom+xml;type=feed;profile=opds-catalog" href="/opds/navcatalog/4e74616773?library_id=calib"/>
+  </entry>
+  <entry>
+    <title>Library: calib</title>
+    <id>calibre-library:calib</id>
+    <updated>2026-12-23T17:58:29+00:00</updated>
+    <content type="text">Change calibre library to: calib</content>
+    <link type="application/atom+xml;type=feed;profile=opds-catalog" href="/opds?library_id=calib"/>
+  </entry>
+</feed>

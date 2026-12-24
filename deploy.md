@@ -108,8 +108,12 @@ books, when the server has Calibre: see [Kindle and FB2 books](#kindle-and-fb2-b
    The first scan of a big comics library reads every page's size (for two-page
    spreads) and makes covers. On the home server, 1,538 of the Marvel comics (58 GB) took 3 minutes,
    with a 16 MB database and 242 MB of covers, so the whole set (about 23,000 comics) should
-   take under an hour, with about 250 MB of database and 4 GB of covers in `./data`. Comics
-   appear as they're read, and the admin page shows how far the scan has got.
+   take under an hour, with about 250 MB of database and 4 GB of covers in `./data`.
+
+   A scan that finds 100 new files or more lists them all first, without covers, page sizes or
+   text to search. You can browse and read them while the second pass fills those in, on half of
+   the processor. The admin page shows how far each pass has got. A server that's stopped on the
+   way carries on with its next scan. Kindle and FB2 books are listed in the second pass.
 
 2. Start it:
 
@@ -384,6 +388,23 @@ docker start monterrey
 **Disk space.** Resized comic pages are cached in `./data/cache/pages`, up to
 `MONTERREY_PAGE_CACHE` (2 GB). When a disk has less than `MONTERREY_MIN_FREE` (1 GB) free,
 uploads are refused, pages stop being cached, and **Admin → Server** says so.
+
+## Installing from the browser and reading offline
+
+Browsers let a page be installed and store books only over **https**, or on `localhost`. At a plain
+`http://` address on your network, **Keep for offline** isn't offered. The Caddy and Cloudflare
+Tunnel setups below have https already; on a home network, `tailscale serve` gives it too.
+
+- **What is stored:** the books you keep, and Cafe's own pages. Nothing is stored until you keep a
+  first book, and removing the last one removes it all. **Offline** in the menu lists them with
+  their sizes.
+- **What works without the server:** opening the kept books, your place, highlights, bookmarks,
+  notes and saved words. They're sent when the server answers again, and the newest change wins.
+  The rest of the library, search and the diary need the server.
+- **Safari** can clear what a site stores after a week without a visit. Installing Cafe (Share →
+  Add to Home Screen, or File → Add to Dock on a Mac) avoids that.
+- **Signing out** sends what's waiting, then removes the kept books from that browser.
+- A reverse proxy must not add its own caching to `/sw.js`, or browsers keep an old version.
 
 ## Security limits
 

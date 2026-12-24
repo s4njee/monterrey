@@ -22,6 +22,7 @@ import '../data/reading_sync.dart';
 import '../data/sync_journal.dart';
 import '../data/session.dart';
 import '../reader/comic_engine.dart';
+import '../reader/e_ink_refresh.dart';
 import '../reader/page_grid.dart';
 import '../reader/epub_check.dart';
 import '../reader/epub_engine.dart';
@@ -80,11 +81,15 @@ class ReaderPage extends StatefulWidget {
   final bool restart;
   final bool streamComic;
 
+  /// The book on the screen, if one is being read.
+  static Book? get reading => _ReaderPageState._reading?._book;
+
   @override
   State<ReaderPage> createState() => _ReaderPageState();
 }
 
 class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
+  static _ReaderPageState? _reading;
   final _controls = ValueNotifier(true);
   late final _account = session.account;
   late Book _book = widget.book;
@@ -164,6 +169,9 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   String _searchQuery = '';
   int _searchStarts = 0;
 
+  /// Page turns, counted for e-ink screens (B12.7).
+  final _turns = ValueNotifier(0);
+
   /// Whether the tap zones are showing, the first time a book opens on a
   /// tablet (TAB-1).
   bool _tapHint = false;
@@ -210,6 +218,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     unawaited(session.refreshColorNames());
+    _reading = this;
     WidgetsBinding.instance.addObserver(this);
     _controls.addListener(_updateSystemBars);
     session.readingBook(true);
@@ -946,6 +955,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             (locator['locations'] as Json?)?['progression'];
     if (moved) _awake.activity();
     if (moved) _undoImageTurn(before, locator);
+    if (moved && before != null) _turns.value++;
     // Back to a place by turning pages: it isn't offered any more. Not while
     // a jump is still landing, when Readium can report the old page once.
     if (DateTime.now().difference(_jumpedAt) > const Duration(seconds: 2)) {
@@ -1200,6 +1210,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     _closing = true;
+    if (_reading == this) _reading = null;
     _awake.close();
     _brightness.close();
     if (_heldApplied != null) unawaited(holdOrientation(null));
@@ -1218,6 +1229,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     FocusManager.instance.removeListener(_listShortcuts);
     unawaited(_systemShortcuts.clear());
     _keys.dispose();
+    _turns.dispose();
     _panelKeys.dispose();
     _controls.removeListener(_updateSystemBars);
     _controls.dispose();
@@ -2191,6 +2203,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                         : ReadingMarksTab.notes,
                   ),
                 ),
+              ),
+            if (session.eInk)
+              Positioned.fill(
+                child: EInkRefresh(turns: _turns, every: session.eInkRefresh),
               ),
             if (session.readingNow.warmthTint case final Color tint)
               Positioned.fill(

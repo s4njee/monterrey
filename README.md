@@ -58,8 +58,8 @@ have.
   and warmth for night reading, and controls that step out of the way.
 - **Comics and manga as first-class books.** Spreads, right-to-left reading, a vertical strip
   for webtoons, and one book per issue for long runs.
-- **Works offline.** Downloaded books open anywhere, and what you do offline is sent when you're
-  back.
+- **Works offline.** Downloaded books open anywhere, in the apps and in the browser, and what you
+  do offline is sent when you're back.
 
 Code name: **Monterrey**, which is the name you'll still see in the code, commands and settings
 (`MONTERREY_*`).
@@ -158,11 +158,17 @@ choose what it says: pages left, time left in the chapter or the book, the perce
 Your place, shelves, highlights, notes and collections stay in step between devices. If another
 device has read further, Cafe asks whether to **jump there or stay**. At home, the app finds your
 server on the Wi-Fi by itself. Add an **away address** (Tailscale or a tunnel) and it switches when
-you leave home and back when you return.
+you leave home and back when you return. The app and the desktop can also be signed in to **several
+servers**, showing one library at a time.
 
 Downloads queue with progress, pause and resume, carry on in the background, and pick up after a
 restart. Set a storage limit: finished books go first, and books you're still reading are never
-removed.
+removed. In the app, **Keep the next few ready** on a series, reading list, collection or shelf
+downloads its next three unread books on Wi-Fi as you finish others.
+
+On an e-ink reader, turn on **E-ink screen**: black on white, no animation, and the whole screen
+redrawn every few pages. The app has a **Continue reading** widget for the home screen of a phone or
+tablet.
 
 ### Open a book without a server
 
@@ -173,7 +179,7 @@ in later, and an admin can add those books to the server with their notes.
 ### Share with family and friends
 
 Each person gets their own account, shelves, places and notes, and sees only the libraries you
-choose. Sign out a lost phone from the web, reset passwords, and upload books from the browser.
+choose. Sign out a lost phone from any other device, reset passwords, and upload books from the browser.
 The server backs up its database every night and stops uploads before the disk fills.
 
 ### Works with your other reading apps
@@ -182,6 +188,9 @@ Cafe serves an [OPDS](https://specs.opds.io/opds-1.2.html) catalog at `/opds`, i
 2.0, with [OPDS-PSE](https://anansi-project.github.io/docs/opds-pse/specs/v1.0) page streaming for
 comics. Apps such as KOReader can browse, search and download from your library, signed in with
 your password or a catalog token you can revoke.
+
+The desktop app also reads other servers' catalogs. It was checked with
+[Kavita, Komga and Calibre](desktop/README.md#catalogs-from-other-servers).
 
 ### The desktop app
 
@@ -260,7 +269,10 @@ age rating they're shown.
 
 ### 3. Read everywhere
 
-- **In a browser:** you're already there.
+- **In a browser:** you're already there. **Install and read offline**, under **Account** (or
+  **Admin**), says how to install Cafe as an app of its own, and **Keep for offline** on a book's
+  page stores it in the browser. Both need https, or a browser on the server's own computer
+  ([deploy.md](deploy.md#installing-from-the-browser-and-reading-offline)).
 - **On a phone or tablet:** build the app with Flutter ([app/README.md](app/README.md)). It finds
   your server on your home network, so you only need to sign in.
 - **On a computer:** see [Cafe Desktop](desktop/README.md).
@@ -302,7 +314,8 @@ Every setting is an environment variable, described in [.env.example](.env.examp
   Kavita's database, and shows what matches first. **Your reading** saves and adds a reading history as
   a Goodreads-style CSV.
 - **Scanning:** file watching picks up changes within seconds, and a full rescan runs every
-  `MONTERREY_SCAN_INTERVAL` (6 hours) unless a library has its own interval. A missing file is kept for `MONTERREY_MISSING_GRACE`
+  `MONTERREY_SCAN_INTERVAL` (6 hours) unless a library has its own interval. A big library is listed
+  first, then its covers and searchable text fill in while you browse. A missing file is kept for `MONTERREY_MISSING_GRACE`
   (30 days).
 - **Discovery:** the server announces itself as `_monterrey._tcp` over mDNS when it uses the host's
   network. Otherwise, add it in the app by address, such as `192.168.1.10:8080`.

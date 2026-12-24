@@ -1,3 +1,4 @@
+import { browsePage } from '../platform'
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../api'
 import { Link } from '../components/Link'
@@ -5,7 +6,6 @@ import { roles, termHref, type Role } from '../filters'
 import styles from './pages.module.css'
 import extra from './library.module.css'
 
-export const browsePage = '/browse'
 type Names = { items: { name: string; books: number }[]; total: number }
 
 /** Every author, artist, genre and so on in the library, each leading to its books (B10.5). */

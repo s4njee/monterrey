@@ -622,6 +622,14 @@ fn account_password_and_devices_on_the_server() {
     let list = json(&call(&core, "GET", "/api/local/server/devices", Value::Null));
     let here = list.as_array().unwrap().iter().find(|d| d["current"] == true).expect("this computer").clone();
     assert!(list.as_array().unwrap().iter().any(|d| d["id"] == ipad_id && d["current"] == false), "{list}");
+    for (id, name) in [(&here["id"], "Study computer"), (&json!(ipad_id), "Kitchen iPad")] {
+        let r = call(&core, "PATCH", &format!("/api/local/server/devices/{id}"), json!({"name": format!(" {name} ")}));
+        assert_eq!(r.status, 200);
+        assert!(json(&r).as_array().unwrap().iter().any(|d| d["id"] == *id && d["name"] == name));
+    }
+    assert_eq!(json(&call(&core, "GET", "/api/local/server", Value::Null))["account"]["deviceName"], "Study computer");
+    let r = call(&core, "PATCH", &format!("/api/local/server/devices/{ipad_id}"), json!({"name": " "}));
+    assert_eq!(r.status, 400);
     let r = call(&core, "DELETE", &format!("/api/local/server/devices/{}", here["id"]), Value::Null);
     assert_eq!(r.status, 409, "this computer signs out with Sign out");
     let r = call(&core, "DELETE", &format!("/api/local/server/devices/{ipad_id}"), Value::Null);
@@ -638,6 +646,7 @@ fn account_password_and_devices_on_the_server() {
     let r = call(&core, "POST", "/api/local/server/password", json!({"current": password, "new": changed}));
     assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
     assert_eq!(json(&r)["state"], "online");
+    assert_eq!(json(&r)["account"]["deviceName"], "Study computer", "keeps the name it was given");
     assert!(ipad.json("GET", "/api/me", None).unwrap_err().signed_out());
     assert_eq!(call(&core, "GET", "/api/local/server/devices", Value::Null).status, 200);
     let r = call(&core, "POST", "/api/local/server/password", json!({"current": changed, "new": password}));
@@ -786,4 +795,129 @@ fn series_and_personal_data_sync_with_a_server() {
     other.json("PUT", &format!("{book}/readings/r{mark}"), Some(&json!({"deleted": true, "updatedAt": at}))).unwrap();
     other.json("DELETE", &format!("/api/me/devices/{other_device}"), None).unwrap();
     send("POST", "/api/local/server/sign-out", Value::Null);
+}
+
+/// B12.5: two accounts signed in at once, each with its own books, shelves, downloads and
+/// unsent changes. `MONTERREY_TEST_SERVER_2` is another server with the same administrator.
+#[test]
+fn several_servers() {
+    let (Ok(address), Ok(second), Ok(admin), Ok(admin_password)) = (
+        std::env::var("MONTERREY_TEST_SERVER"),
+        std::env::var("MONTERREY_TEST_SERVER_2"),
+        std::env::var("MONTERREY_TEST_USER"),
+        std::env::var("MONTERREY_TEST_PASSWORD"),
+    ) else {
+        eprintln!("skipped: set MONTERREY_TEST_SERVER, MONTERREY_TEST_SERVER_2 and the test user");
+        return;
+    };
+    // A reader of its own on both, so the other tests' reading isn't touched.
+    let user = format!("several-{}", std::process::id());
+    let password = format!("{user}-password");
+    let admins = [&address, &second].map(|address| {
+        let login = json!({"username": admin, "password": admin_password, "client": "device", "deviceName": "Test admin", "platform": "ios"});
+        let reply = Client::new(address, None).json("POST", "/api/auth/login", Some(&login)).unwrap();
+        let client = Client::new(address, reply["token"].as_str().map(String::from));
+        let libraries: Vec<Value> = client.json("GET", "/api/libraries", None).unwrap().as_array().unwrap().iter().map(|l| l["id"].clone()).collect();
+        let new = json!({"username": user, "password": password, "isAdmin": false, "libraryIds": libraries});
+        let id = client.json("POST", "/api/admin/users", Some(&new)).unwrap()["id"].clone();
+        (client, id)
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Core::new(Store::open(dir.path().join("data"), dir.path().join("cache")));
+    let core = open();
+    let status = |core: &Core| json(&call(core, "GET", "/api/local/server", Value::Null));
+    let sign_in = |core: &Core, address: &str, name: &str| {
+        let login = json!({"address": address, "name": name, "username": user, "password": password});
+        let r = call(core, "POST", "/api/local/server/sign-in", login);
+        assert_eq!(r.status, 200, "{}", String::from_utf8_lossy(&r.body));
+        json(&r)
+    };
+    let elsewhere = |address: &str| {
+        let login = json!({"username": user, "password": password, "client": "device", "deviceName": "Test iPad", "platform": "ios"});
+        let reply = Client::new(address, None).json("POST", "/api/auth/login", Some(&login)).unwrap();
+        Client::new(address, reply["token"].as_str().map(String::from))
+    };
+    let shelf = |core: &Core, name: &str| {
+        let value = json!({"value": {"name": name, "query": "q=x"}, "updatedAt": now()});
+        assert!(call(core, "PUT", &format!("/api/me/items/filter/{name}"), value).status < 300);
+    };
+    let shelves = |core: &Core| {
+        let items = json(&call(core, "GET", "/api/me/items", Value::Null));
+        let mut ids: Vec<String> =
+            items.as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect();
+        ids.retain(|id| ["home", "friend"].contains(&id.as_str()));
+        ids
+    };
+
+    // A book downloaded from the first server, and a shelf there.
+    sign_in(&core, &address, "Home");
+    shelf(&core, "home");
+    let list = json(&call(&core, "GET", "/api/books?source=server&limit=500", Value::Null));
+    let find = |list: &Value| {
+        let id = list["items"].as_array().unwrap().iter().find(|b| b["format"] == "epub").unwrap()["id"].clone();
+        id.as_str().unwrap().to_string()
+    };
+    let mine = find(&list);
+    assert_eq!(call(&core, "POST", "/api/local/server/downloads", json!({"id": mine})).status, 202);
+    core.run_downloads();
+    core.sync_now(true).unwrap();
+    assert_eq!(status(&core)["downloaded"], 1);
+
+    // The second server's books come in place of the first's, whose download can still be read.
+    let there = sign_in(&core, &second, "Friend");
+    assert_eq!(there["account"]["name"], "Friend");
+    assert_eq!(there["others"][0]["name"], "Home");
+    assert_eq!(there["downloaded"], 0, "the download is the other server's");
+    assert_eq!(shelves(&core), Vec::<String>::new(), "shelves stay with their server");
+    shelf(&core, "friend");
+    let theirs = find(&json(&call(&core, "GET", "/api/books?source=server&limit=500", Value::Null)));
+    assert_ne!(mine, theirs);
+    assert_eq!(call(&core, "GET", &format!("/api/books/{mine}/pub/manifest.json"), Value::Null).status, 200);
+    let read = |core: &Core, id: &str, at: i64| {
+        let locator = json!({"href": "a.xhtml", "type": "application/xhtml+xml", "locations": {"position": 1}});
+        let body = json!({"locator": locator, "totalProgression": 0.2, "updatedAt": at});
+        assert_eq!(call(core, "PUT", &format!("/api/books/{id}/progress"), body).status, 200);
+    };
+    let at = now() + 5000;
+    read(&core, &mine, at);
+    read(&core, &theirs, at + 1);
+    assert_eq!(status(&core)["others"][0]["pending"], 1, "waits for its own server");
+    assert_eq!(status(&core)["pending"], 1);
+    core.sync_now(true).unwrap();
+    assert_eq!(status(&core)["others"][0]["pending"], 0, "and is sent without switching");
+    let place = |server: &Client, id: &str| server.json("GET", &format!("/api/books/{id}/progress"), None);
+    let (home, friend) = (elsewhere(&address), elsewhere(&second));
+    assert_eq!(place(&home, &mine).unwrap()["progressUpdatedAt"], at);
+    assert_eq!(place(&friend, &theirs).unwrap()["progressUpdatedAt"], at + 1);
+    let there = friend.json("GET", "/api/me/items", None).unwrap();
+    assert!(!there.as_array().unwrap().iter().any(|i| i["id"] == "home"), "{there}");
+
+    // Unsent changes outlast switching and a restart (its keychain is forgotten here).
+    read(&core, &theirs, at + 10);
+    let key = status(&core)["others"][0]["key"].clone();
+    let back = json(&call(&core, "POST", "/api/local/server/switch", json!({"key": key})));
+    assert_eq!(back["account"]["name"], "Home");
+    assert_eq!(back["others"][0]["pending"], 1);
+    assert_eq!(back["downloaded"], 1);
+    assert_eq!(shelves(&core), ["home"]);
+    assert_eq!(call(&core, "POST", "/api/local/server/switch", json!({"key": "nobody"})).status, 404);
+    drop(core);
+    let core = open();
+    assert_eq!(status(&core)["state"], "expired");
+    assert_eq!(status(&core)["others"][0]["pending"], 1);
+    let again = sign_in(&core, &second, "Friend");
+    assert_eq!(again["others"][0]["name"], "Home", "{again}");
+    core.sync_now(true).unwrap();
+    assert_eq!(shelves(&core), ["friend"]);
+    assert_eq!(place(&friend, &theirs).unwrap()["progressUpdatedAt"], at + 10);
+
+    // Signing out goes back to the other one.
+    let left = json(&call(&core, "POST", "/api/local/server/sign-out", Value::Null));
+    assert_eq!((&left["account"]["name"], &left["others"]), (&json!("Home"), &json!([])));
+    let left = json(&call(&core, "POST", "/api/local/server/sign-out", Value::Null));
+    assert_eq!(left["state"], "signed-out");
+    for (client, id) in admins {
+        client.json("DELETE", &format!("/api/admin/users/{id}"), None).unwrap();
+        let _ = client.json("POST", "/api/auth/logout", None);
+    }
 }

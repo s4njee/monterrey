@@ -1,0 +1,64 @@
+// Run in a debug desktop build via MONTERREY_DEV_SCRIPT, in a disposable profile and with
+// a keychain. Prepend the catalog to test, for example a Kavita on this computer:
+//   globalThis.catalog = { url: 'http://127.0.0.1:5000/api/opds/<key>', book: 'Sample Series - Issue #2', path: ['All Libraries', 'Comics', 'Sample Series'] }
+// `user` and `password` sign in; `secret` is what must never reach the page.
+// See desktop/README.md.
+;(async () => {
+  const { url, user, password, book, path = [], secret = url.split('/').pop() } = globalThis.catalog
+  const log = body => fetch('/api/local/dev-log', { method: 'POST', body })
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const assert = (condition, message) => { if (!condition) throw new Error(message) }
+  const until = async (fn, description) => {
+    for (let i = 0; i < 200; i++) {
+      const value = await fn()
+      if (value) return value
+      await wait(100)
+    }
+    throw new Error(`Timeout waiting for ${description} at ${location.pathname}: ${document.querySelector('main')?.innerText.slice(0, 400)}`)
+  }
+  const field = text => [...document.querySelectorAll('main label')].find(l => l.textContent.startsWith(text))?.querySelector('input')
+  const button = text => [...document.querySelectorAll('main button, main a')].find(b => b.textContent.trim() === text || b.getAttribute('aria-label') === text)
+  const place = text => button(`Open ${text}`) ?? [...document.querySelectorAll('main li a')].find(a => a.textContent.startsWith(text))
+  const set = (input, value) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const hidden = () => assert(!secret || !(location.href + document.documentElement.outerHTML).includes(secret), 'The key reached the page')
+
+  try {
+    if (location.pathname.startsWith('/read/')) return
+    await until(() => document.querySelector('main h1'), 'the first page')
+    await until(async () => {
+      await fetch('/api/local/dev-menu?catalogs', { method: 'POST' })
+      return location.pathname === '/catalogs'
+    }, 'the Catalogs page')
+    set(await until(() => field('Address'), 'the Add a catalog form'), url)
+    set(field('Name'), 'Smoke')
+    if (user) {
+      set(field('User name'), user)
+      await until(() => !field('Password').disabled, 'the password field')
+      set(field('Password'), `${password}-wrong`)
+      button('Add catalog').click()
+      await until(() => document.querySelector('main [role=alert]')?.textContent.includes('didn’t accept'), 'a refused sign-in')
+      await log('CATALOGS_REFUSED')
+      await wait(1500)
+      set(field(document.querySelector('main form').textContent.includes('PIN') ? 'PIN' : 'Password'), password)
+    }
+    button('Add catalog').click()
+    await until(() => location.search.includes('catalog='), 'the catalog')
+    for (const name of path) {
+      (await until(() => place(name), name)).click()
+      await until(() => !place(name) || document.querySelector('main h1').textContent.includes(name), `${name} to open`)
+      hidden()
+    }
+    const read = await until(() => button(`Read ${book}`), `${book}`)
+    hidden()
+    await log('CATALOGS_SHELF')
+    await wait(2500)
+    read.click()
+    await until(() => location.pathname.startsWith('/read/'), 'the reader')
+    await log('CATALOGS_PASS')
+  } catch (error) {
+    await log(`CATALOGS_FAIL ${error.message}`)
+  }
+})()

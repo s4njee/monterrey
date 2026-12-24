@@ -7,7 +7,6 @@ import { dayText, duration, goalFor, monthsOf, saveGoal, timeZone, type Stats } 
 import styles from './pages.module.css'
 import extra from './library.module.css'
 
-export const statsPage = '/stats'
 const monthName = (m: number, month: 'short' | 'long') => new Date(2024, m, 1).toLocaleDateString(undefined, { month })
 
 /** Time read each month: one measure, so one colour and no legend. */

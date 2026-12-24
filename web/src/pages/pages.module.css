@@ -150,6 +150,16 @@
   flex-direction: column;
   gap: var(--space-s8);
 }
+/* Only the rows on screen are laid out and drawn (B16.12). A skipped tile is about as tall as its
+   cover; one that was drawn keeps its height. Drawing stops at the tile's edge, so the padding
+   holds the cover's shadow and outlines. */
+.grid > .gridItem {
+  content-visibility: auto;
+  contain-intrinsic-height: auto calc(var(--cover-w, 150px) * 1.5);
+  min-width: 0;
+  margin: -14px;
+  padding: 14px;
+}
 .shelfTrack {
   height: 3px;
   border-radius: var(--radius-bar);
@@ -316,6 +326,20 @@ button.avatar {
 }
 .rowActions > * + * {
   margin-left: var(--space-s16);
+}
+.deviceName {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-s10);
+  align-items: center;
+}
+.deviceName input {
+  font: inherit;
+  color: var(--color-ink);
+  background: var(--color-fill-subtle);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-control);
+  padding: 6px 10px;
 }
 .mono {
   font-family: ui-monospace, monospace;
@@ -1167,6 +1191,7 @@ a.primaryButton {
   overflow-wrap: anywhere;
 }
 .shelfList { list-style: none; margin: 0; padding: var(--space-s10) 0 0; }
+.listItem { content-visibility: auto; contain-intrinsic-height: auto 77px; }
 .listItem a {
   display: flex; align-items: center; gap: var(--space-s16);
   padding: var(--space-s8) 0;

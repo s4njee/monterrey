@@ -243,7 +243,17 @@ fn measure_filters_on_five_thousand_books() {
                 "tags": ["fiction"],
             }}),
         );
-        state.insert(id, json!({"status": if n % 3 == 0 {"reading"} else {"want"}}));
+        state.insert(
+            id,
+            json!({
+                "status": if n % 3 == 0 {"reading"} else {"want"},
+                "progress": {
+                    "locator": {"href": "text/chapter-12.xhtml", "type": "application/xhtml+xml", "title": "Chapter 12",
+                        "locations": {"position": n, "progression": 0.25, "totalProgression": 0.5}},
+                    "totalProgression": 0.5, "progressUpdatedAt": 1, "deviceName": "This computer",
+                },
+            }),
+        );
     }
     let data = tmp.path().join("data");
     fs::write(
@@ -269,4 +279,28 @@ fn measure_filters_on_five_thousand_books() {
     }
     samples.sort();
     eprintln!("5000 books, 834 matches: median {:?}, maximum {:?} (including JSON parsing)", samples[6], samples[11]);
+    drop(core);
+
+    // Every page turn saves the reader's place, and state.json with it. Over 20 ms, the catalog
+    // is to move to SQLite (B16.11).
+    for begun in [5000, 500] {
+        let books: serde_json::Map<_, _> = state.clone().into_iter().take(begun).collect();
+        fs::write(data.join("state.json"), serde_json::to_vec(&json!({"schemaVersion":1,"books":books})).unwrap())
+            .unwrap();
+        let core = profile(tmp.path());
+        let id = format!("{:020x}", 7);
+        let mut turns: Vec<_> = (0..12)
+            .map(|n| {
+                let start = Instant::now();
+                progress(&core, &id, 100 + i64::from(n), n + 1);
+                start.elapsed()
+            })
+            .collect();
+        turns.sort();
+        let size = fs::metadata(data.join("state.json")).unwrap().len();
+        eprintln!(
+            "a page turn with {begun} books begun ({size} bytes): median {:?}, maximum {:?}",
+            turns[6], turns[11]
+        );
+    }
 }

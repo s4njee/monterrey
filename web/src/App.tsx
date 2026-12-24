@@ -1,47 +1,48 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
+import { lazy, startTransition, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { api, ApiError, bookPath, navigate, seriesPath, type BookDetail, type User } from './api'
 import { Me, mayDo } from './access'
 import { retryLocalPdf } from './desktopPdfIndex'
-import { AdminBookActions } from './components/AdminActions'
 import { Link } from './components/Link'
 import { roles, type Role } from './filters'
 import { listsPage } from './personal'
-import { BrowsePage, browsePage } from './pages/BrowsePage'
-import { ListPage, ListsPage } from './pages/ListsPage'
-import { StatsPage, statsPage } from './pages/StatsPage'
-import { AdminPage } from './pages/AdminPage'
-import { TasksPage } from './pages/TasksPage'
-import { AuthPage } from './pages/AuthPage'
-import { JoinPage, joinPage } from './pages/JoinPage'
-import { DesktopActions, DesktopBookActions, DesktopChrome, DesktopWelcome, ServerLink } from './components/DesktopActions'
-import { DesktopSettings } from './components/DesktopSettings'
-import { DesktopProfile, DesktopStartupNotice, type StartupNotice } from './components/DesktopProfile'
-import { DesktopFolders } from './components/DesktopFolders'
-import { LibraryBackup, LocalBookActions } from './components/DesktopCatalog'
-import { OpenedPanel, OpenFailureAnnouncement } from './components/OpenedPanel'
-import { BookDetailPage } from './pages/BookDetailPage'
-import { CatalogsPage } from './pages/CatalogsPage'
-import { GutenbergPage } from './pages/GutenbergPage'
-import { MangaPage } from './pages/MangaPage'
+import type { StartupNotice } from './components/DesktopProfile'
+import { parts } from './desktopParts'
 import { LibraryPage } from './pages/LibraryPage'
-import { SeriesPage } from './pages/SeriesPage'
-import { ServerPage } from './pages/ServerPage'
-import { NotesPage } from './pages/NotesPage'
-import { WordsPage } from './pages/WordsPage'
+import { KeepForOffline } from './components/KeepForOffline'
+import { backOnline, kept, offlinePage, removeAllKept, sendChanges, unsent, useKept } from './offline/kept'
 import styles from './pages/pages.module.css'
+import { browsePage, catalogsPage, desktop, downloadBooks, folderHref, gutenbergPage, joinPage, mangaPage, notesPage, statsPage, useLocalFolders, useServerStatus, wordsPage } from './platform'
 import { useNotesFolder } from './notesFolder'
-import { catalogsPage, desktop, downloadBooks, folderHref, gutenbergPage, mangaPage, notesPage, useLocalFolders, useServerStatus, wordsPage } from './platform'
 import { OpenResultsContext, useOpenResults, type OpenBatch } from './desktopOpen'
 import { useAppAppearance } from './useAppAppearance'
 import { openDesktopSettings } from './desktopSettings'
 import { useCoverWidth } from './libraryAppearance'
-import { ReadingPreferencesProvider } from './reader/ReadingPreferences'
 import { presentationKind, type PresentationKind } from './reader/typography'
 
+// Each page is a script of its own, loaded when it's first opened; the library is the one that's
+// there from the start (B16.12).
 const BookReader = lazy(() => import('./reader/BookReader'))
+const AdminBookActions = lazy(() => import('./components/AdminActions').then((m) => ({ default: m.AdminBookActions })))
+const AdminPage = lazy(() => import('./pages/AdminPage').then((m) => ({ default: m.AdminPage })))
+const AuthPage = lazy(() => import('./pages/AuthPage').then((m) => ({ default: m.AuthPage })))
+const BookDetailPage = lazy(() => import('./pages/BookDetailPage').then((m) => ({ default: m.BookDetailPage })))
+const BrowsePage = lazy(() => import('./pages/BrowsePage').then((m) => ({ default: m.BrowsePage })))
+const CatalogsPage = lazy(() => import('./pages/CatalogsPage').then((m) => ({ default: m.CatalogsPage })))
+const GutenbergPage = lazy(() => import('./pages/GutenbergPage').then((m) => ({ default: m.GutenbergPage })))
+const JoinPage = lazy(() => import('./pages/JoinPage').then((m) => ({ default: m.JoinPage })))
+const ListPage = lazy(() => import('./pages/ListsPage').then((m) => ({ default: m.ListPage })))
+const ListsPage = lazy(() => import('./pages/ListsPage').then((m) => ({ default: m.ListsPage })))
+const MangaPage = lazy(() => import('./pages/MangaPage').then((m) => ({ default: m.MangaPage })))
+const NotesPage = lazy(() => import('./pages/NotesPage').then((m) => ({ default: m.NotesPage })))
+const OfflinePage = lazy(() => import('./pages/OfflinePage').then((m) => ({ default: m.OfflinePage })))
+const SeriesPage = lazy(() => import('./pages/SeriesPage').then((m) => ({ default: m.SeriesPage })))
+const ServerPage = lazy(() => import('./pages/ServerPage').then((m) => ({ default: m.ServerPage })))
+const StatsPage = lazy(() => import('./pages/StatsPage').then((m) => ({ default: m.StatsPage })))
+const TasksPage = lazy(() => import('./pages/TasksPage').then((m) => ({ default: m.TasksPage })))
+const WordsPage = lazy(() => import('./pages/WordsPage').then((m) => ({ default: m.WordsPage })))
 
 type Phase = { kind: 'loading' } | { kind: 'setup' } | { kind: 'signin' } |
-  { kind: 'ready'; user: User } | { kind: 'offline'; error: string }
+  { kind: 'ready'; user: User; /** The server can't be reached: only kept books open (B12.1). */ away?: boolean } | { kind: 'offline'; error: string }
 
 function DesktopLink({ href, children }: { href: string; children: string }) {
   return <a href={href} className={styles.secondaryButton} onClick={(event) => {
@@ -138,7 +139,7 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
         setError('')
         setRevision((n) => n + 1)
       }}>Retry</button>
-      {unavailable && <DesktopActions />}
+      {unavailable && <parts.DesktopActions />}
     </div> : <p className={styles.shelfStatus} role="status">Loading book…</p>}
   </main>
 
@@ -149,14 +150,14 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
       </Suspense>
     : <main className={styles.page}>
         <BookDetailPage key={`${JSON.stringify(book.desktop)}${desktop ? '' : revision}`} book={book} back={back}
-          localActions={desktop && book.desktop?.local ? <LocalBookActions book={book}
+          localActions={desktop && book.desktop?.local ? <parts.LocalBookActions book={book}
             onChange={() => setRevision((n) => n + 1)} onHidden={() => navigate(back)} />
             : !desktop && mayDo(user).edit ? <AdminBookActions book={book} gone={() => navigate(back)}
               changed={(message) => { setNotice(message); setRevision((n) => n + 1) }} /> : undefined}
           notice={notice}
           actions={desktop
-          ? <DesktopBookActions book={book} onChange={() => setRevision((n) => n + 1)} />
-          : undefined} />
+          ? <parts.DesktopBookActions book={book} onChange={() => setRevision((n) => n + 1)} />
+          : <KeepForOffline book={book} user={user} />} />
       </main>
 }
 
@@ -170,21 +171,23 @@ function libraryHref() {
   return '/'
 }
 
+const opening = <main className={styles.authPage}><p role="status">Opening…</p></main>
+
 /** The app; Monterrey Desktop adds its window-level behaviour (menus, shortcuts). */
 export default function App() {
-  if (!desktop) return <Routes />
-  return <DesktopProfile>
-    {(startup) => <DesktopRoutes startup={startup} />}
-  </DesktopProfile>
+  if (!desktop) return <Suspense fallback={opening}><Routes /></Suspense>
+  return <parts.DesktopProfile>
+    {(startup) => <Suspense fallback={opening}><DesktopRoutes startup={startup} /></Suspense>}
+  </parts.DesktopProfile>
 }
 
 function DesktopRoutes({ startup }: { startup: StartupNotice | null }) {
   useNotesFolder()
   const batches = useOpenResults()
   return <OpenResultsContext value={batches.length > 0}>
-    <OpenFailureAnnouncement batches={batches} />
+    <parts.OpenFailureAnnouncement batches={batches} />
     <Routes startup={startup} opened={batches} />
-    <DesktopChrome />
+    <parts.DesktopChrome />
   </OpenResultsContext>
 }
 
@@ -201,9 +204,11 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   const [signOutError, setSignOutError] = useState('')
   const [server, setServer] = useServerStatus()
   const folders = useLocalFolders(path === '/')
+  const keptBooks = useKept()
 
   useEffect(() => {
-    const onPop = () => setPage(location.pathname + location.search)
+    // The page that's open stays until the next one's script has come.
+    const onPop = () => startTransition(() => setPage(location.pathname + location.search))
     const expired = () => setPhase((current) => current.kind === 'ready' ? { kind: 'signin' } : current)
     addEventListener('popstate', onPop)
     addEventListener('monterrey:session-expired', expired)
@@ -216,30 +221,54 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
   useEffect(() => {
     const controller = new AbortController()
     const options = { signal: controller.signal }
+    // With books to go on with, a server that doesn't answer isn't waited for.
+    const had = kept()
+    const away = had?.books.some((b) => !b.partial) ? had.user : undefined
+    let gaveUp = false
+    const slow = away && setTimeout(() => { gaveUp = true; controller.abort() }, 6000)
     ;(async () => {
       try {
         const { needsSetup } = await api<{ needsSetup: boolean }>('GET', '/api/setup', undefined, options)
         if (needsSetup) return setPhase({ kind: 'setup' })
         const { user } = await api<{ user: User }>('GET', '/api/me', undefined, options)
-        setPhase({ kind: 'ready', user })
+        clearTimeout(slow)
+        await backOnline(user)
+        if (!controller.signal.aborted) setPhase({ kind: 'ready', user })
       } catch (e) {
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted && !gaveUp) return
         if (e instanceof ApiError && e.status === 401) setPhase({ kind: 'signin' })
+        else if (away) setPhase({ kind: 'ready', user: away, away: true })
         else setPhase({ kind: 'offline', error: (e as Error).message })
       }
     })()
-    return () => controller.abort()
+    return () => { clearTimeout(slow); controller.abort() }
   }, [retry])
 
+  // Back on the network: who's signed in is asked again, without leaving the page.
+  const isAway = phase.kind === 'ready' && Boolean(phase.away)
+  useEffect(() => {
+    if (desktop) return
+    const again = () => { if (isAway) setRetry((n) => n + 1); else void sendChanges() }
+    addEventListener('online', again)
+    const timer = setInterval(() => { if (!document.hidden && (isAway || unsent() > 0)) again() }, 30_000)
+    return () => { removeEventListener('online', again); clearInterval(timer) }
+  }, [isAway])
+
   async function signOut() {
+    if (keptBooks.length && !confirm(`Sign out? The ${keptBooks.length === 1 ? 'book' : `${keptBooks.length} books`} kept for offline will be removed from this browser.`)) return
     setSigningOut(true)
     setSignOutError('')
     try {
+      await sendChanges()
+      if (unsent() > 0) return setSignOutError('Some of your places or notes haven’t reached the server yet. Try again when it can be reached.')
       await api('POST', '/api/auth/logout')
+      await removeAllKept()
       setPhase({ kind: 'signin' })
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) setPhase({ kind: 'signin' })
-      else setSignOutError('Could not sign out. Try again when the server is reachable.')
+      if (error instanceof ApiError && error.status === 401) {
+        await removeAllKept()
+        setPhase({ kind: 'signin' })
+      } else setSignOutError('Could not sign out. Try again when the server is reachable.')
     } finally {
       setSigningOut(false)
     }
@@ -259,7 +288,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     </div>
   </main>
   if (phase.kind === 'setup' || phase.kind === 'signin')
-    return <AuthPage mode={phase.kind} onDone={(user) => setPhase({ kind: 'ready', user })} />
+    return <AuthPage mode={phase.kind} onDone={(user) => { void backOnline(user).then(() => setPhase({ kind: 'ready', user })) }} />
 
   const { user } = phase
   const route = /^\/(books|read)\/([a-zA-Z0-9_-]+)$/.exec(path)
@@ -288,10 +317,10 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     const settingsButton = <button className={styles.secondaryButton} type="button"
       onClick={(event) => openDesktopSettings({ trigger: event.currentTarget })}>Settings</button>
     const personal = personalPage(<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>)
-    return <ReadingPreferencesProvider key={user.id} user={user.id}>
+    return <parts.ReadingPreferencesProvider key={user.id} user={user.id}>
       {book || (path === gutenbergPage ? <main className={styles.page}>
         <GutenbergPage
-          actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><DesktopActions />{settingsButton}</>}
+          actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><parts.DesktopActions />{settingsButton}</>}
           library={<DesktopLink href={libraryHref()}>View library</DesktopLink>}
           onRead={navigate}
         />
@@ -299,10 +328,10 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
         <SeriesPage key={path} id={inSeries[1]} back={libraryHref()} actions={account ? (series, _, say) => <button type="button" className={styles.secondaryButton}
           onClick={() => { downloadBooks(series.items.map((b) => b.id)).then(say, (e: Error) => say(e.message)) }}>Download</button> : undefined} />
       </main> : personal ? <main className={styles.page}>{personal}</main> : path === mangaPage ? <main className={styles.page}>
-        <MangaPage onNavigate={navigate} actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><DesktopActions />{settingsButton}</>} />
+        <MangaPage onNavigate={navigate} actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><parts.DesktopActions />{settingsButton}</>} />
       </main> : path === catalogsPage ? <main className={styles.page}>
         <CatalogsPage query={query ?? ''} onNavigate={navigate} onRead={navigate}
-          actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><DesktopActions />{settingsButton}</>} />
+          actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><parts.DesktopActions />{settingsButton}</>} />
       </main> : path === wordsPage ? <main className={styles.page}>
         <WordsPage actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>} />
       </main> : path === notesPage ? <main className={styles.page}>
@@ -310,9 +339,9 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
       </main> : path === '/server' ? <main className={styles.page}>
         <ServerPage back={libraryHref()} onChange={setServer} />
       </main> : <main className={styles.page}>
-        {startup && <DesktopStartupNotice reason={startup} />}
-        {opened && <OpenedPanel batches={opened} />}
-        <DesktopFolders folders={folders} current={folder} onNavigate={(id) => navigate(folderHref(id))} />
+        {startup && <parts.DesktopStartupNotice reason={startup} />}
+        {opened && <parts.OpenedPanel batches={opened} />}
+        <parts.DesktopFolders folders={folders} current={folder} onNavigate={(id) => navigate(folderHref(id))} />
         <LibraryPage key={JSON.stringify([folder, account?.address])}
           sources={folder ? undefined : sources} folder={folder} localFolders={folders}
           onFolderChange={(id) => navigate(folderHref(id))}
@@ -325,15 +354,18 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
             <DesktopLink href={browsePage}>Browse</DesktopLink>
             <DesktopLink href={listsPage}>Reading lists</DesktopLink>
             <DesktopLink href={statsPage}>Statistics</DesktopLink>
-            <DesktopActions /><LibraryBackup /><ServerLink status={server} />{settingsButton}</>}
-          emptyLibrary={<DesktopWelcome />} />
+            <parts.DesktopActions /><parts.LibraryBackup /><parts.ServerLink status={server} />{settingsButton}</>}
+          emptyLibrary={<parts.DesktopWelcome />} />
       </main>)}
-      <DesktopSettings appearance={appearance} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
+      <parts.DesktopSettings appearance={appearance} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
         openServer={() => navigate('/server')} readingKind={kind} />
-    </ReadingPreferencesProvider>
+    </parts.ReadingPreferencesProvider>
   }
 
   if (book) return <Me value={user}>{book}</Me>
+  if (phase.away || path === offlinePage) return <main className={styles.page}>
+    <OfflinePage away={isAway} onRetry={() => setRetry((n) => n + 1)} />
+  </main>
   if (inSeries) return <Me value={user}><main className={styles.page}>
     <SeriesPage key={path} id={inSeries[1]} back={libraryHref()} actions={(series) => mayDo(user).download &&
       <a className={styles.secondaryButton} href={`${seriesPath(series.id)}/file`} download>Download</a>} />
@@ -356,6 +388,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     {link(notesPage, 'Notes')}
     {link(wordsPage, 'Words')}
     {link(mangaPage, 'Manga')}
+    {keptBooks.length > 0 && link(offlinePage, 'Offline')}
     {link('/admin', user.isAdmin ? 'Admin' : 'Account', onAdmin)}
     {themeButton}
     <button className={`${styles.avatar} t-avatar`} type="button" disabled={signingOut}

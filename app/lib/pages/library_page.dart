@@ -7,6 +7,7 @@ import '../data/api.dart';
 import '../data/decades.dart';
 import '../data/device_library.dart';
 import '../data/filters.dart';
+import '../data/keep_ready.dart';
 import '../data/frame_log.dart';
 import '../data/models.dart';
 import '../data/personal.dart';
@@ -23,6 +24,7 @@ import 'browse_page.dart';
 import 'choose_books.dart';
 import 'common.dart';
 import 'device_shelf.dart';
+import 'download_widgets.dart';
 import 'filter_sheet.dart';
 import 'home_shelves.dart';
 import 'lists_page.dart';
@@ -461,6 +463,25 @@ class _LibraryPageState extends State<LibraryPage> {
         year: _decade.year,
       ).query;
 
+  /// What "Keep the next few ready" keeps from here: an open collection's books,
+  /// or an opened shelf's as it's filtered now.
+  ReadySource? get _readySource {
+    if (_showCollections) {
+      final name = _collection;
+      return name == null
+          ? null
+          : ReadySource(ReadyKind.collection, name, name);
+    }
+    if (!_opened || _searching || _showSeries || _status == 'finished') {
+      return null;
+    }
+    return ReadySource(
+      ReadyKind.shelf,
+      _listing(_filters, _status ?? ''),
+      widget.choice?.title ?? 'A shelf',
+    );
+  }
+
   /// The order a book is opened from, for what comes after it (B10.2): a
   /// decade's, else its series.
   String get _readingOrder => _decade.decade.isEmpty || _showCollections
@@ -751,6 +772,7 @@ class _LibraryPageState extends State<LibraryPage> {
       _collections = collections;
       final fromHome = home?['continueReading'] as Json?;
       final serverBook = _resumeFrom(home, downloads);
+      session.continueReading.value = _continue;
       // A downloaded book's cached details can be older than the server's (for
       // example contents positions): refresh this one in the background.
       if (_continue case final Book book
@@ -1751,6 +1773,12 @@ class _LibraryPageState extends State<LibraryPage> {
                       ],
                     ),
                   if (!_unfiltered && !_atHome) _chips(),
+                  if (_readySource case final source?
+                      when session.authenticated && !_offline)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: KeepReadyChip(session: session, source: source),
+                    ),
                   if (!_atHome) const SizedBox(height: 12),
                   if (widget.device case final device? when _atHome && !_opened)
                     DeviceBooksOffer(device: device, session: session),

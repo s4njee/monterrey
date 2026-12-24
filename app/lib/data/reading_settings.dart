@@ -453,6 +453,7 @@ class ReadingSettings {
     AppAccent accent = AppAccent.fallback,
     bool chrome = false,
   }) {
+    if (_blackOnWhite) return PaperTheme.eInk.colors;
     final day = accent.apply(
       highContrast ? PaperColors.paperHighContrast : PaperColors.paper,
       night: false,
@@ -557,12 +558,24 @@ class ReadingSettings {
     _ => false,
   };
 
+  /// Pure black on white needs no tints: its chrome is black on white too.
+  bool get _blackOnWhite =>
+      pageTheme == PageTheme.custom && pageColors == PageColors.eInk;
+
+  /// These settings on an e-ink screen (B12.7), whatever the page theme.
+  ReadingSettings get onEInk => copyWith(
+    pageTheme: PageTheme.custom,
+    pageColors: PageColors.eInk,
+    warmth: 0,
+  );
+
   /// The reader's theme: Paper chrome recoloured to the page palette.
   ThemeData theme({
     required bool night,
     bool highContrast = false,
     AppAccent accent = AppAccent.fallback,
   }) {
+    if (_blackOnWhite) return buildPaperTheme(PaperTheme.eInk);
     final dark = isDark(night: night);
     return buildPaperTheme(
       PaperTheme(

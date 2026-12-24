@@ -56,12 +56,19 @@ type fixture struct {
 
 func newFixture(t *testing.T, files map[string]string) *fixture {
 	t.Helper()
-	ctx := context.Background()
 	samples := sampleDir(t)
-	libDir, dataDir := t.TempDir(), t.TempDir()
+	f := emptyFixture(t)
 	for dst, src := range files {
-		copyFile(t, filepath.Join(samples, src), filepath.Join(libDir, dst))
+		copyFile(t, filepath.Join(samples, src), filepath.Join(f.libDir, dst))
 	}
+	return f
+}
+
+// emptyFixture is a library without books, for tests that write their own.
+func emptyFixture(t *testing.T) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	libDir, dataDir := t.TempDir(), t.TempDir()
 	st, err := store.Open(ctx, ":memory:")
 	if err != nil {
 		t.Fatal(err)

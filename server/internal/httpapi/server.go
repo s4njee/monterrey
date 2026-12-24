@@ -386,7 +386,7 @@ func New(opts Options) http.Handler {
 		// No method in the pattern: "GET /" would conflict with the "/api/" catch-all.
 		mux.Handle("/", spaHandler(opts.Web))
 	}
-	return securityHeaders(logRequests(opts.Logger, mux))
+	return securityHeaders(logRequests(opts.Logger, compress(mux)))
 }
 
 func (a *api) healthz(w http.ResponseWriter, _ *http.Request) {
@@ -464,9 +464,13 @@ func spaHandler(web fs.FS) http.Handler {
 				r.URL.Path = "/"
 			}
 		}
-		if r.URL.Path == "/" || r.URL.Path == "/index.html" {
+		switch r.URL.Path {
+		case "/manifest.webmanifest":
+			w.Header().Set("Content-Type", "application/manifest+json")
+			fallthrough
+		case "/", "/index.html", "/sw.js": // the same name for every version
 			w.Header().Set("Cache-Control", "no-cache")
-		} else {
+		default:
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		files.ServeHTTP(w, r)

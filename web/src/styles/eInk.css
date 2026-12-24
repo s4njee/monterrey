@@ -1,0 +1,47 @@
+/* E-ink screens (B12.7): black on white over every theme and palette. The few greys are for
+   what can't be a line or text. */
+:root[data-e-ink],
+:root[data-e-ink] [data-theme] {
+  --color-bg: #fff !important;
+  --color-surface: #fff !important;
+  --color-ink: #000 !important;
+  --color-text-body: #000 !important;
+  --color-text-secondary: #000 !important;
+  --color-text-tertiary: #000 !important;
+  --color-text-faint: #000 !important;
+  --color-line: #000 !important;
+  --color-line-strong: #000 !important;
+  --color-line-button: #000 !important;
+  --color-track: #aaa !important;
+  --color-accent: #000 !important;
+  --color-on-accent: #fff !important;
+  --color-progress-soft: #555 !important;
+  --color-highlight: #ddd !important;
+  --color-highlight-ink: #000 !important;
+  --color-drop-cap: #000 !important;
+  --color-sheet: #fff !important;
+  --color-sheet-border: #000 !important;
+  --color-handle: #000 !important;
+  --color-fill-subtle: #eee !important;
+  --color-accent-soft: #ddd !important;
+  --color-glow: transparent !important;
+  --color-focus-ring: #000 !important;
+  --color-focus-offset: #fff !important;
+  --color-disabled-ink: #555 !important;
+  --color-disabled-bg: #eee !important;
+  --shadow-cover-grid: none !important;
+  --shadow-cover-card: none !important;
+  --shadow-cover-hero: none !important;
+  --shadow-sheet: none !important;
+  --shadow-thumb: none !important;
+  color-scheme: light !important;
+}
+
+[data-e-ink] *,
+[data-e-ink] *::before,
+[data-e-ink] *::after,
+[data-e-ink] body {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
+}

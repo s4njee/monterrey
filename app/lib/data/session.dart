@@ -23,6 +23,8 @@ import 'device_name.dart';
 import 'dictionaries.dart';
 import 'download_policy.dart';
 import 'downloads.dart';
+import 'filters.dart';
+import 'keep_ready.dart';
 import 'local_library.dart';
 import 'models.dart';
 import 'personal.dart';
@@ -31,12 +33,24 @@ import 'reading_marks.dart';
 import 'reading_session.dart';
 import 'reading_settings.dart';
 import 'reading_sync.dart';
+import 'saved_server.dart';
 import 'series.dart';
 import 'server_fonts.dart';
 import 'saved_listings.dart';
 import 'sync_client.dart';
 import 'sync_journal.dart';
 import 'words.dart';
+
+/// The book to go on with. Tells its listeners each time it's set, also to
+/// null again: "nothing" is news to a widget that still shows a book.
+class ContinueReading extends ChangeNotifier {
+  Book? _book;
+  Book? get value => _book;
+  set value(Book? book) {
+    _book = book;
+    notifyListeners();
+  }
+}
 
 class Session extends ChangeNotifier {
   Session(
@@ -117,6 +131,7 @@ class Session extends ChangeNotifier {
   /// The reading settings in effect now: a schedule sets the page theme and
   /// warmth by time of day (B3.8). Listeners hear when the schedule switches.
   ReadingSettings get readingNow {
+    if (eInk) return reading.onEInk;
     _watchSchedule();
     return reading.inEffect(clock());
   }
@@ -149,9 +164,18 @@ class Session extends ChangeNotifier {
   Set<String> _downloaded = {};
   Map<String, Json> _states = {};
 
-  String get account => storageKey('$server|$_userId');
+  String get account => accountKey(server, _userId);
+
+  /// The other servers signed in to (B12.5), the last one used first.
+  List<SavedServer> get others => List.unmodifiable(_others);
+  List<SavedServer> _others = const [];
+  Future<void>? _sendingOthers;
   bool get authenticated => api != null;
   bool downloaded(Book book) => _downloaded.contains(book.id);
+
+  /// The book the home screen's widget offers (B12.7); null when signed out.
+  final continueReading = ContinueReading();
+
   Book withLocalState(Book book) => book.withState(
     _snapshot.mergedBook(book.id, {...book.state, ...?_states[book.id]}),
   );
@@ -161,6 +185,7 @@ class Session extends ChangeNotifier {
 
   Future<bool> syncNow({bool flushProgress = false}) async {
     unawaited(syncReading());
+    unawaited(_sendOthers());
     if (api case final client?) {
       unawaited(ServerFonts.instance.sync(client));
       unawaited(Dictionaries.instance.sync(client));
@@ -175,6 +200,7 @@ class Session extends ChangeNotifier {
     _sync?.close();
     api?.close();
     syncUpdates.dispose();
+    continueReading.dispose();
     syncsDone.dispose();
     readingMarksUpdates.dispose();
     downloads.dispose();
@@ -187,20 +213,11 @@ class Session extends ChangeNotifier {
       final raw = await _secure.read(key: _sessionKey);
       if (raw != null) {
         final saved = jsonDecode(raw) as Json;
-        server = serverAddress(saved['server'] as String);
-        final savedAway = saved['away'] as String?;
-        away = savedAway == null ? null : Uri.parse(savedAway);
-        active = server;
-        username = saved['username'] as String?;
-        _userId = saved['id'] as int?;
-        _token = saved['token'] as String?;
-        _deviceId = saved['deviceId'] as int?;
-        deviceName = saved['deviceName'] as String?;
-        mayDownload = saved['mayDownload'] != false;
-        if (_token != null && _userId != null) {
-          await loadAccount();
-          _setApi();
-        }
+        _others = [
+          for (final other in saved['others'] as List? ?? const [])
+            SavedServer.fromJson(other as Json),
+        ];
+        if (saved['server'] != null) await _use(SavedServer.fromJson(saved));
       }
       ready = true;
       _watchNetwork();
@@ -215,18 +232,131 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The server in use, as it's saved.
+  SavedServer? get current => switch (server) {
+    final server? => SavedServer(
+      server: server,
+      away: away,
+      id: _userId,
+      username: username,
+      token: _token,
+      deviceId: _deviceId,
+      deviceName: deviceName,
+      mayDownload: mayDownload,
+    ),
+    null => null,
+  };
+
+  /// Takes up [saved] as the server in use; without a token, it asks to sign in.
+  Future<void> _use(SavedServer saved) async {
+    server = saved.server;
+    away = saved.away;
+    active = server;
+    _probedAt = null;
+    username = saved.username;
+    _userId = saved.id;
+    _token = saved.token;
+    _deviceId = saved.deviceId;
+    deviceName = saved.deviceName;
+    mayDownload = saved.mayDownload;
+    if (_token != null && _userId != null) {
+      await loadAccount();
+      _setApi();
+    }
+  }
+
+  /// Uses another of the servers signed in to. The one in use stays signed in,
+  /// with its downloads and unsent changes.
+  Future<void> switchTo(SavedServer other) async {
+    if (!_others.contains(other)) return;
+    _leave();
+    _others = [..._others]..remove(other);
+    await _use(other);
+    await _persist();
+    _watchNetwork();
+    notifyListeners();
+    unawaited(chooseAddress(force: true));
+    unawaited(_sendOthers());
+  }
+
+  /// Asks for another server to sign in to, beside the one in use.
+  Future<void> addServer() async {
+    _leave();
+    await _persist();
+    notifyListeners();
+    unawaited(_sendOthers());
+  }
+
+  /// Puts the server in use with the others, unless the person signed out of it,
+  /// and leaves none in use.
+  void _leave() {
+    if (current case final current?
+        when current.token != null || signedOutReason != null) {
+      _others = [current, ..._others];
+    }
+    _sync?.close();
+    _sync = null;
+    api?.close();
+    api = null;
+    _watch?.cancel();
+    _watch = null;
+    _speedSamples.clear();
+    signedOutReason = null;
+    server = away = active = null;
+    _userId = _deviceId = null;
+    username = _token = deviceName = null;
+    continueReading.value = null;
+  }
+
+  /// What [other] still has to send.
+  Future<int> pendingFor(SavedServer other) async =>
+      (await journal.pending(other.account)).length;
+
+  /// Sends what the other servers' books still have to send. One that can't be
+  /// reached keeps it for the next time.
+  Future<void> _sendOthers() => _sendingOthers ??= () async {
+    for (final other in others) {
+      final token = other.token;
+      if (token == null || await pendingFor(other) == 0) continue;
+      final address = await firstAnswering([
+        other.server,
+        ?other.away,
+      ], healthy);
+      if (address == null) continue;
+      final client = MonterreyApi(
+        address,
+        token: token,
+        onUnauthorized: () => unawaited(_signedOutElsewhere(other)),
+      );
+      final sync = SyncClient(
+        account: other.account,
+        api: client,
+        journal: journal,
+        deviceId: other.deviceId,
+        onChanged: (_) async {},
+      );
+      await sync.run(flushProgress: true);
+      sync.close();
+      client.close();
+    }
+  }().catchError((Object _) {}).whenComplete(() => _sendingOthers = null);
+
+  Future<void> _signedOutElsewhere(SavedServer other) async {
+    final at = _others.indexOf(other);
+    if (at < 0) return;
+    _others = [..._others]..[at] = other.signedOut();
+    await _persist().catchError((Object _) {});
+    notifyListeners();
+  }
+
   Future<void> _persist() {
-    final data = server == null
+    final current = this.current;
+    final data = current == null && _others.isEmpty
         ? null
         : jsonEncode({
-            'server': server.toString(),
-            if (away != null) 'away': away.toString(),
-            if (_userId != null) 'id': _userId,
-            if (username != null) 'username': username,
-            if (_token != null) 'token': _token,
-            if (_deviceId != null) 'deviceId': _deviceId,
-            if (deviceName != null) 'deviceName': deviceName,
-            if (!mayDownload) 'mayDownload': false,
+            ...?current?.toJson(),
+            if (_others.isNotEmpty)
+              'others': [for (final other in _others) other.toJson()],
           });
     final write = _writes.then(
       (_) => data == null
@@ -370,11 +500,17 @@ class Session extends ChangeNotifier {
   }
 
   /// Signs in with a password, and a [code] when the server asked for one by
-  /// refusing with [MonterreyApi.codeNeeded] (B14.3).
-  Future<void> signIn(String name, String password, {String? code}) async {
+  /// refusing with [MonterreyApi.codeNeeded] (B14.3). [deviceName] is what this
+  /// device was called before, if it had a name.
+  Future<void> signIn(
+    String name,
+    String password, {
+    String? code,
+    String? deviceName,
+  }) async {
     final login = MonterreyApi(active ?? server!);
     try {
-      final model = await deviceModel();
+      final model = deviceName ?? await deviceModel();
       final Json result;
       try {
         result = await login.login(
@@ -468,9 +604,15 @@ class Session extends ChangeNotifier {
     _userId = user['id'] as int;
     username = user['username'] as String;
     mayDownload = user['canDownload'] != false;
+    signedOutReason = null;
     _token = result['token'] as String;
     _deviceId = (result['device'] as Json?)?['id'] as int?;
     deviceName = (result['device'] as Json?)?['name'] as String? ?? model;
+    // Signed in to again from Add a server: one entry is enough.
+    _others = [
+      for (final other in _others)
+        if (other.account != account) other,
+    ];
     await loadAccount();
     await _persist();
     _setApi();
@@ -495,6 +637,8 @@ class Session extends ChangeNotifier {
           password: password,
           deviceName: model,
         );
+        // One this device was signed out of keeps its unsent changes.
+        if (server != client.server) _leave();
         server = active = client.server;
         away = null;
         await _signedIn(result, model);
@@ -638,6 +782,34 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Everything signed in to the account (B12.6). Picks up this device's new name
+  /// when it was renamed somewhere else.
+  Future<List<Json>> devices() async {
+    final client = _account();
+    final devices = await client.devices();
+    final name =
+        devices.where((d) => d['current'] == true).firstOrNull?['name']
+            as String?;
+    if (name != null && name != deviceName && api == client) {
+      deviceName = name;
+      await _persist();
+      notifyListeners();
+    }
+    return devices;
+  }
+
+  /// Renames another of the account's devices; [renameDevice] is for this one.
+  Future<void> renameOtherDevice(int id, String input) {
+    final name = fitDeviceName(input);
+    if (name.isEmpty) throw const AppError('Enter a name for the device.');
+    return _account().renameDevice(id, name);
+  }
+
+  Future<void> signOutDevice(int id) => _account().signOutDevice(id);
+
+  MonterreyApi _account() =>
+      api ?? (throw const AppError('Your session expired. Sign in again.'));
+
   /// Changes the password, then signs this device straight back in: the server
   /// signs out every session and device, so only the others need to sign in again.
   Future<void> changePassword(String current, String next) async {
@@ -646,6 +818,7 @@ class Session extends ChangeNotifier {
     if (client == null || name == null) {
       throw const AppError('Your session expired. Sign in again.');
     }
+    final device = deviceName;
     final reply = await client.changePassword(current, next);
     // Our old token is revoked too. Stop syncing with it, and clear it so its late 401s
     // (see _setApi) don't sign out the session we are about to create.
@@ -654,9 +827,9 @@ class Session extends ChangeNotifier {
     _token = null;
     try {
       if (reply != null) {
-        await _signedIn(reply, deviceName ?? await deviceModel());
+        await _signedIn(reply, device ?? await deviceModel());
       } else {
-        await signIn(name, next);
+        await signIn(name, next, deviceName: device);
       }
     } catch (_) {
       await _expire();
@@ -677,6 +850,7 @@ class Session extends ChangeNotifier {
     _token = null;
     _deviceId = null;
     deviceName = null;
+    continueReading.value = null;
     notifyListeners();
     await _persist();
     await downloads.cancelAccount(key);
@@ -748,6 +922,10 @@ class Session extends ChangeNotifier {
     pageTurn =
         PageTurn.values.asNameMap()[await local.setting(key, 'pageTurn')] ??
         PageTurn.slide;
+    eInk = await local.setting(key, 'eInk') == 'true';
+    eInkRefresh =
+        int.tryParse(await local.setting(key, 'eInkRefresh') ?? '') ??
+        eInkRefreshes[2];
     followBoldText = await local.setting(key, 'followBoldText') != 'false';
     readerBrightness = {
       for (final theme in PageTheme.values)
@@ -768,6 +946,14 @@ class Session extends ChangeNotifier {
     keepWords = await local.setting(key, 'keepWords') == 'true';
     looksBack = await local.setting(key, 'looksBack') == 'true';
     downloadsNext = await local.setting(key, 'downloadsNext') != 'false';
+    _ready = {
+      for (final json in await _savedList(key, 'keepReady'))
+        ?ReadySource.fromJson(json as Json),
+    };
+    _notReady = {
+      for (final id in await _savedList(key, 'keepReady.not')) id as String,
+    };
+    _readyAt = null;
     final order = await local.setting(key, 'collectionOrder');
     collectionOrder = order == null
         ? const []
@@ -798,6 +984,7 @@ class Session extends ChangeNotifier {
               notifyListeners();
               // A new download may take the total over the storage limit.
               if (more) unawaited(keepUnderLimit().catchError((Object _) => 0));
+              unawaited(keepReady());
             }
           })
           .catchError((Object _) {}),
@@ -1078,6 +1265,7 @@ class Session extends ChangeNotifier {
     final key = account;
     final client = api;
     if (client == null) throw const AppError('Sign in to download this book.');
+    if (!wifiOnly && _notReady.remove(book.id)) await _saveNotReady(key);
     if (downloads.has(key, book)) return;
     _checkMayDownload();
     final record = await _prepareDownload(book, client);
@@ -1179,6 +1367,173 @@ class Session extends ChangeNotifier {
     await queueDownload(next, wifiOnly: true);
   }
 
+  Set<ReadySource> _ready = {};
+
+  /// Books taken off this device by hand: they aren't brought back by themselves.
+  Set<String> _notReady = {};
+  DateTime? _readyAt;
+  Future<void>? _readying;
+  bool _readyAgain = false;
+
+  /// What has its next few books kept ready on this device (B12.4).
+  List<ReadySource> get readySources => [..._ready];
+  bool keepsReady(ReadySource source) => _ready.contains(source);
+
+  Future<void> setKeepsReady(ReadySource source, bool keep) async {
+    final key = account;
+    if (keep) {
+      _ready.add(source);
+      // Asked for anew, so books removed before may come back.
+      _notReady.clear();
+      await _saveNotReady(key);
+    } else {
+      _ready.remove(source);
+    }
+    notifyListeners();
+    await _saveReady(key);
+    if (keep) await keepReady();
+  }
+
+  Future<List<dynamic>> _savedList(String key, String name) async {
+    try {
+      return jsonDecode(await local.setting(key, name) ?? '[]') as List;
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  Future<void> _saveReady(String key) => local.setSetting(
+    key,
+    'keepReady',
+    jsonEncode([for (final source in _ready) source.json]),
+  );
+
+  Future<void> _saveNotReady(String key) =>
+      local.setSetting(key, 'keepReady.not', jsonEncode([..._notReady]));
+
+  Future<void> _notReadyAgain(String bookId) async {
+    if (_ready.isNotEmpty && _notReady.add(bookId)) {
+      await _saveNotReady(account);
+    }
+  }
+
+  /// Queues the next few books of everything kept ready, to come down on Wi-Fi
+  /// (B12.4). What doesn't fit the storage limit waits until there's room.
+  Future<void> keepReady() {
+    if (_ready.isEmpty || api == null) return Future.value();
+    if (_readying case final running?) {
+      _readyAgain = true;
+      return running;
+    }
+    return _readying = () async {
+      do {
+        _readyAgain = false;
+        await _keepReady();
+      } while (_readyAgain);
+    }().whenComplete(() => _readying = null);
+  }
+
+  Future<void> _keepReady() async {
+    final client = api;
+    final key = account;
+    if (client == null) return;
+    bool current() => api == client && account == key;
+    try {
+      // Finished downloads make room by themselves, so only the rest count.
+      var used = 0;
+      final counted = <String>{};
+      void count(Book book) {
+        if (counted.add(book.id)) used += book.size;
+      }
+
+      for (final book in await offlineBooks()) {
+        if (book.status != 'finished') count(book);
+      }
+      for (final item in downloads.items(key)) {
+        final queued = await local.cachedBook(key, item.bookId);
+        if (queued != null) count(queued);
+      }
+      for (final source in [..._ready]) {
+        final List<Book> books;
+        try {
+          books = await _readyBooks(source, client);
+        } on AppError catch (error) {
+          if (error.status != 404) rethrow;
+          // The series or list has gone.
+          if (!current()) return;
+          _ready.remove(source);
+          await _saveReady(key);
+          notifyListeners();
+          continue;
+        }
+        for (final book in booksToKeepReady(books, source.kind)) {
+          if (!current()) return;
+          if (!_ready.contains(source)) break;
+          if (downloaded(book) ||
+              _notReady.contains(book.id) ||
+              downloads.item(key, book) != null) {
+            continue;
+          }
+          final detail = book.size > 0 ? book : await client.detail(book.id);
+          if (storageLimit > 0 && used + detail.size > storageLimit) break;
+          await queueDownload(detail, wifiOnly: true);
+          count(detail);
+        }
+      }
+      if (current()) _readyAt = clock();
+    } on AppError {
+      // Without the server, the next sync tries again.
+      if (current()) _readyAt = null;
+    }
+  }
+
+  /// [source]'s books in the order they're read, as they stand here.
+  Future<List<Book>> _readyBooks(
+    ReadySource source,
+    MonterreyApi client,
+  ) async {
+    final books = switch (source.kind) {
+      ReadyKind.series => (await client.seriesDetail(source.id)).items,
+      ReadyKind.list => [
+        for (final entry in (await client.list(source.id)).items) ?entry.book,
+      ],
+      ReadyKind.collection => [...?collections()[source.id]]..sort(bySeries),
+      ReadyKind.shelf => await _shelfBooks(source.id, client),
+    };
+    return [for (final book in books) withLocalState(book)];
+  }
+
+  /// A shelf's books, series by series unless it has an order of its own that
+  /// doesn't change as books are read.
+  Future<List<Book>> _shelfBooks(String query, MonterreyApi client) async {
+    final shelf = ShelfChoice.fromQuery(query);
+    final books = <Book>[];
+    String? cursor;
+    for (var page = 0; page < 5; page++) {
+      final response = await client.books(
+        filters: shelf.filters,
+        status: shelf.status.isEmpty ? null : shelf.status,
+        library: shelf.library,
+        query: shelf.search.isEmpty ? null : shelf.search,
+        decade: shelf.decade,
+        year: shelf.year,
+        sort: switch (shelf.sort) {
+          final sort? when {'title', 'author', 'published'}.contains(sort) =>
+            sort,
+          _ => 'grouped',
+        },
+        cursor: cursor,
+      );
+      books.addAll([
+        for (final json in (response['items'] as List? ?? []).cast<Json>())
+          Book(json),
+      ]);
+      cursor = response['nextCursor'] as String?;
+      if (cursor == null || cursor.isEmpty) break;
+    }
+    return books;
+  }
+
   /// A reading list, kept for reading offline.
   Future<ReadingList> readingList(String id) async {
     final key = account;
@@ -1260,8 +1615,10 @@ class Session extends ChangeNotifier {
     return downloads.resume(item.taskId, client);
   }
 
-  Future<void> cancelDownload(DownloadItem item) =>
-      downloads.cancel(item.taskId);
+  Future<void> cancelDownload(DownloadItem item) async {
+    await _notReadyAgain(item.bookId);
+    await downloads.cancel(item.taskId);
+  }
 
   /// "Download next 3 in series": queues the next books after [book] in its
   /// series that aren't finished or here already. Returns how many were queued.
@@ -1291,6 +1648,31 @@ class Session extends ChangeNotifier {
 
   /// How pages turn on a tap, on this device (TAB-4).
   PageTurn pageTurn = PageTurn.slide;
+
+  /// Whether this device has an e-ink screen (B12.7): nothing moves, and
+  /// everything is black on white.
+  bool eInk = false;
+
+  Future<void> setEInk(bool value) async {
+    if (value == eInk) return;
+    eInk = value;
+    notifyListeners();
+    await local.setSetting(account, 'eInk', '$value');
+  }
+
+  /// The choices for [eInkRefresh].
+  static const eInkRefreshes = [0, 1, 5, 10, 20];
+
+  /// How many page turns before the whole screen is redrawn, to clear what
+  /// earlier pages left behind; 0 for never.
+  int eInkRefresh = eInkRefreshes[2];
+
+  Future<void> setEInkRefresh(int value) async {
+    if (value == eInkRefresh) return;
+    eInkRefresh = value;
+    notifyListeners();
+    await local.setSetting(account, 'eInkRefresh', '$value');
+  }
 
   /// Whether books follow the system's Bold Text, on this device (B3.2).
   bool followBoldText = true;
@@ -1408,6 +1790,7 @@ class Session extends ChangeNotifier {
     await local.setSetting(account, 'storageLimit', '$bytes');
     notifyListeners();
     await keepUnderLimit();
+    unawaited(keepReady());
   }
 
   /// Deletes downloaded finished books, oldest finished first, until the
@@ -1430,6 +1813,9 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> removeDownload(Book book) async {
+    if (withLocalState(book).status != 'finished') {
+      await _notReadyAgain(book.id);
+    }
     await downloads.remove(account, book);
     _downloaded.remove(book.id);
     notifyListeners();
@@ -1442,7 +1828,14 @@ class Session extends ChangeNotifier {
     } else if (account == key) {
       lastSyncedAt = SyncClient.now();
     }
-    if (account == key) syncsDone.value++;
+    if (account != key) return;
+    syncsDone.value++;
+    // New volumes, and books finished on another device.
+    final last = _readyAt;
+    if (last == null ||
+        clock().difference(last).abs() >= const Duration(minutes: 15)) {
+      unawaited(keepReady());
+    }
   }
 
   Future<void> _refreshSync(String key) async {
@@ -1564,6 +1957,7 @@ class Session extends ChangeNotifier {
       'lastOpenedAt': opened,
       'status': 'reading',
     });
+    if (account == key) continueReading.value = book;
     await _queued(key);
   }
 
@@ -1592,6 +1986,7 @@ class Session extends ChangeNotifier {
       _updateLocalState(key, book.id, {'status': status});
     }
     await _queued(key);
+    unawaited(keepReady());
   }
 
   /// The reader's rating (0 for none) and private review of a book (B10.8).
@@ -2147,11 +2542,19 @@ class Session extends ChangeNotifier {
   /// Renames a collection; one called [to] already takes its books in.
   Future<void> renameCollection(String name, String to) async {
     await _online((client) => client.renameCollection(name, to));
+    final kept = ReadySource(ReadyKind.collection, name, name);
+    if (_ready.remove(kept)) {
+      _ready.add(ReadySource(ReadyKind.collection, to, to));
+      await _saveReady(account);
+    }
     await refreshCollectionOrder();
   }
 
   Future<void> deleteCollection(String name) async {
     await _online((client) => client.deleteCollection(name));
+    if (_ready.remove(ReadySource(ReadyKind.collection, name, name))) {
+      await _saveReady(account);
+    }
     await refreshCollectionOrder();
   }
 

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEInkPage } from './eInk'
 import { useMedia } from './reader/useMedia'
 import {
   appIsDark, checkedDraft, newPaletteId, PALETTE_LIMIT, PALETTES_KEY, paletteVariables, parsePalettes,
@@ -19,7 +20,8 @@ export function useAppAppearance() {
   const systemDark = useMedia('(prefers-color-scheme: dark)')
   const moreContrast = useMedia('(prefers-contrast: more)')
   const active = palettes.find(({ id }) => id === choice)
-  const dark = appIsDark(choice, palettes, systemDark)
+  const eInk = useEInkPage()
+  const dark = !eInk && appIsDark(choice, palettes, systemDark)
   useLayoutEffect(() => {
     const root = document.documentElement
     if (choice === 'system') delete root.dataset.theme

@@ -69,7 +69,7 @@ account on someone else's server.
 | Reading history as a CSV | — | ✅ | ✅ | |
 | Editing metadata | — | ✅ admins | ◐ local books, one at a time | |
 | Read aloud | — | — | — | B15.5 |
-| Offline reading | ✅ | — | ✅ | B12.1 |
+| Offline reading | ✅ | ✅ over https; not seen in Safari | ✅ | B12.1 |
 | Keyboard | ✅ | ✅ | ✅ | B5.1 |
 | OPDS catalogs from other servers | — | — | ✅ | B13.3 |
 
@@ -1127,7 +1127,7 @@ Today a series is a name and a number on each book.
 - [x] **A series page on every client:** Continue, volumes and issues in order with specials apart,
   Mark all as read, and Download.
   *22 December 2026:* seen in Chrome, through the desktop's own server in Chrome, and in the app on the
-  Android emulator at tablet and phone sizes. The browser has no Download, because it keeps no books
+  Android emulator at tablet and phone sizes. The browser has no Download; it keeps single books
   (B12.1).
 - [x] **The grid can show series instead of books,** per library.
   *22 December 2026:* on for comic and manga libraries and off for books. Comics in no series would have
@@ -1320,9 +1320,14 @@ The app needs a server before it can show a book. The desktop doesn't.
 
 **B12.1 — Install the web app and read offline (P1, L)** · was F8.1, SRV-20
 - [ ] Cafe installs from Chrome, Edge and Safari with its own icon.
-- [ ] **Keep for offline** stores a book in the browser. Your place and notes go to the server when
+  *23 December 2026:* Chromium reports nothing in the way of installing it. Left: installing it from
+  Chrome, Edge and Safari on a real computer, iPad and phone, over https.
+- [x] **Keep for offline** stores a book in the browser. Your place and notes go to the server when
   you're back, by the app's rules.
-- [ ] A list shows offline books and their sizes, with Remove.
+  *23 December 2026:* in Chromium with an EPUB, a PDF and a comic, the server gone and back
+  (`web/e2e/offline.mjs`). Needs https or localhost. Not seen in Safari or Firefox.
+- [x] A list shows offline books and their sizes, with Remove.
+  *23 December 2026:* **Offline** in the menu. Removing the last book, or signing out, leaves nothing.
 
 **B12.2 — KOReader (P1, M)** · was F5.2, OPDS-11, SRV-27, SA-5
 - [ ] E-readers running KOReader save their place to Cafe, and Cafe opens nearby. Books are matched
@@ -1336,19 +1341,36 @@ The app needs a server before it can show a book. The desktop doesn't.
 
 **B12.4 — Books that download themselves (P1, S)** · New
 The app can download the next three in a series when asked.
-- [ ] **Keep the next few ready** downloads unread volumes of a series, list or shelf on Wi-Fi as
+- [x] **Keep the next few ready** downloads unread volumes of a series, list or shelf on Wi-Fi as
   you finish others, within the storage limit.
+  *23 December 2026:* in the app, on a series, a reading list, a collection and an opened shelf, three
+  books each (`keep_ready_test.dart`). A book removed by hand stays off the device. Not tried on a phone
+  or tablet yet.
 
 **B12.5 — More than one server (P2, M)** · was F8.3
-- [ ] The app and desktop sign in to several servers. Each keeps its own downloads and unsent
+- [x] The app and desktop sign in to several servers. Each keeps its own downloads and unsent
   changes.
+  *23 December 2026:* **Other servers** on the desktop's Server page, and **Servers** in the app's
+  Settings and on its sign-in screen. One library shows at a time. Changes for the others are sent when
+  they can be reached, without switching. Tried in the desktop's window with two servers
+  (`several_servers` in `server_sync.rs`); in the app with two test servers
+  (`several_servers_test.dart`), not on a device.
 
 **B12.6 — Your devices, in the app (P2, S)** · was PAR-2, PR-3
-- [ ] The app lists signed-in devices and can sign one out. The web can rename them.
+- [x] The app lists signed-in devices and can sign one out. The web can rename them.
+  *23 December 2026:* **Your devices** in the app's Settings lists, renames and signs out
+  (`devices_page_test.dart`); the web and the desktop rename too. Tried in Chromium and through the
+  desktop's own server. A name now survives a password change. Not tried in the app on a device.
 
 **B12.7 — E-ink and home screens (P2, M)** · was F8.4
-- [ ] An e-ink mode has no animation, pure black on white, and a full refresh every few turns.
+- [x] An e-ink mode has no animation, pure black on white, and a full refresh every few turns.
+  *23 December 2026:* **E-ink screen** in the app's Settings, the web's Account and the desktop's
+  Appearance, kept on that device, with a choice of how often the whole screen is redrawn.
+  Tried in Chromium; the app only by its tests (`e_ink_test.dart`). Not tried on an e-ink device.
 - [ ] A Continue reading widget on iOS and Android.
+  *23 December 2026:* written for both (`ContinueWidget.kt`, `app/ios/ContinueWidget`), with the
+  app's side tested (`home_widget_test.dart`). Left: seeing it on a real phone and tablet, and
+  signing the iOS app with its new app group.
 
 **B12.8 — Reading trackers (P2, M)** · New
 - [ ] Finished volumes can be sent to AniList or another tracker, per reader, off by default. It
@@ -1360,9 +1382,15 @@ The app can download the next three in a series when asked.
 
 **B13.1 — Addresses that are secrets (P0, S)** · was OPDS-4
 Kavita puts each reader's key in the address, and the desktop saves addresses in a plain file.
-- [ ] The desktop keeps the address in the keychain, and only the host in its files, lists, logs
+- [x] The desktop keeps the address in the keychain, and only the host in its files, lists, logs
   and backups.
-- [ ] A new key keeps the catalog, its name and its downloads.
+- [x] A new key keeps the catalog, its name and its downloads.
+
+*Done 23 December 2026:* desktop. Links in saved pages keep their path, with a stand-in for the key.
+Addresses with nothing secret in them, such as Project Gutenberg's, stay in the profile. Checked in
+the Linux app with GNOME Keyring and a real Kavita, searching the profile, cache and WebKit's data
+for the key, and after a restart. Not checked: the keychains of macOS and Windows. Without a
+keychain, an address saved by an earlier version stays where it was.
 
 **B13.2 — Cafe's catalog in real reading apps (P1, M)** · was OPDS-10
 - [ ] Sign in, browse, search, download and stream from KOReader, Panels, Chunky, Moon+ Reader,
@@ -1380,13 +1408,22 @@ Kavita puts each reader's key in the address, and the desktop saves addresses in
   zoom. **Download to keep** carries your place over.
 
 **B13.5 — Checked with Kavita, Komga and Calibre (P1, M)** · was KAV-3, OPDS-1, OPDS-2 · after B13.1
-- [ ] Browse, search, download and read from each on the desktop. Their feeds become test files with
+- [x] Browse, search, download and read from each on the desktop. Their feeds become test files with
   the keys replaced. The README has a short table of what works.
-- [ ] Kavita's progress marks show as progress, not as signs in titles.
+- [x] Kavita's progress marks show as progress, not as signs in titles.
+
+*Done 23 December 2026:* desktop, with Kavita 0.9.2, Komga (its image of 23 November 2026) and
+Calibre 7.6 in temporary containers, on the generated sample library. The feeds are in
+[design/opds](design/opds/) and the table is in
+[desktop/README.md](desktop/README.md#catalogs-from-other-servers). Not checked: large libraries.
 
 **B13.6 — More ways to sign in to a catalog (P1, S)** · was OPDS-3
-- [ ] Digest (Calibre's default), bearer tokens and OPDS Authentication 1.0. A refused sign-in asks
+- [x] Digest (Calibre's default), bearer tokens and OPDS Authentication 1.0. A refused sign-in asks
   again without losing your place.
+
+*Done 23 December 2026:* desktop. Digest was checked with Calibre and the sign-in document with
+Komga. Tokens and OAuth passwords were checked only against test servers. Signing in on a
+catalog's web page (OAuth's implicit grant) isn't supported.
 
 **B13.7 — Kavita beside Cafe (P2, M)** · was KAV-1, KAV-2, KAV-4
 Lowered from P0: Cafe now aims to make Kavita unnecessary. It's still needed for B14.8's comparison
@@ -1614,12 +1651,28 @@ Sync asks the server every 30 seconds.
 **B16.11 — Big libraries (P0, M)** · was SRV-5, C1.6, desktop LIB-6
 - [ ] **50,000 files on a Raspberry Pi 4:** listed within 30 minutes and rescanned within a minute,
   with covers and search filled in behind.
+  *23 December 2026:* a scan that finds 100 new files or more lists them first, and fills in covers, page
+  sizes and search text after. 50,000 small made-up books on a 4-core cloud machine: listed in
+  79 seconds, read whole in 22 minutes, rescanned in 1.3 seconds (`TestPerformanceBig`). Still to
+  do: a real Raspberry Pi 4, with real books on its drive.
 - [ ] **20,000 books:** the library shows in under a second and scrolls smoothly on the web and app.
-- [ ] The desktop moves to SQLite if 5,000 books or page turns miss their limits.
+  *23 December 2026:* with 20,000 books the web shows its first covers in 0.5 seconds. More come by
+  themselves near the end of the shelf, and scrolling through 6,000 made no pause over 100 ms
+  (`web/e2e/library-5000.mjs`, Chromium). With 50,000 every list answers within 0.6 seconds.
+  Still to do: the app, on a device.
+- [x] The desktop moves to SQLite if 5,000 books or page turns miss their limits.
+  *23 December 2026:* not needed yet. With 5,000 books and 500 of them begun, a page turn is saved in
+  10 ms (limit 20 ms), and filters answer within their 200 ms. Saving was about three times slower
+  before. With all 5,000 begun it takes about 45 ms, so a library like that would need the move.
+  Measured by `measure_filters_on_five_thousand_books`.
 
 **B16.12 — A quick web app (P1, M)** · was SRV-22
-- [ ] The library loads under 250 KB of script, checked in CI. Readers load when a book opens.
-- [ ] The grid draws only the rows on screen.
+- [x] The library loads under 250 KB of script, checked in CI. Readers load when a book opens.
+  *23 December 2026:* 109 KB as the server now sends it, compressed (341 KB unpacked), down from 602 KB.
+  Every page but the library is a script of its own. `npm run size` fails over 150 KB.
+- [x] The grid draws only the rows on screen.
+  *23 December 2026:* the browser skips tiles that are off screen (`content-visibility`), so find in
+  page, keyboards and screen readers still reach them. Tried in Chromium only.
 - [ ] From a Pi over Wi-Fi, the first page shows in 2 seconds and a book opens in 1.
 
 ---

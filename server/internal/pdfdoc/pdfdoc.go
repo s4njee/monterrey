@@ -98,18 +98,23 @@ var ErrEncrypted = errors.New("the PDF is password-protected")
 
 // Inspect opens file and reads its metadata, outline and first page.
 func Inspect(ctx context.Context, file string) (*Info, error) {
-	return inspectFile(ctx, file, false)
+	return inspectFile(ctx, file, true, false)
+}
+
+// InspectQuickly is Inspect without drawing the cover.
+func InspectQuickly(ctx context.Context, file string) (*Info, error) {
+	return inspectFile(ctx, file, false, false)
 }
 
 // InspectWithText includes the selectable text layer without opening the PDF a
 // second time. Image-only pages do not produce text and are not OCRed.
 func InspectWithText(ctx context.Context, file string) (*Info, error) {
-	return inspectFile(ctx, file, true)
+	return inspectFile(ctx, file, true, true)
 }
 
-func inspectFile(ctx context.Context, file string, text bool) (*Info, error) {
+func inspectFile(ctx context.Context, file string, drawn, text bool) (*Info, error) {
 	return withPDFium(ctx, file, func(inst pdfium.Pdfium, abs string) (*Info, error) {
-		return inspect(inst, abs, text)
+		return inspect(inst, abs, drawn, text)
 	})
 }
 
@@ -211,7 +216,7 @@ func withPDFium[T any](ctx context.Context, file string, fn func(pdfium.Pdfium, 
 	return zero, fmt.Errorf("reading the PDF took too long: %w", ctx.Err())
 }
 
-func inspect(inst pdfium.Pdfium, file string, text bool) (*Info, error) {
+func inspect(inst pdfium.Pdfium, file string, drawn, text bool) (*Info, error) {
 	doc, err := inst.OpenDocument(&requests.OpenDocument{FilePath: &file})
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "password") {
@@ -257,7 +262,9 @@ func inspect(inst pdfium.Pdfium, file string, text bool) (*Info, error) {
 	if marks, err := inst.GetBookmarks(&requests.GetBookmarks{Document: doc.Document}); err == nil {
 		info.Outline = outline(marks.Bookmarks, info.Pages, 0)
 	}
-	info.Cover = cover(inst, doc.Document)
+	if drawn {
+		info.Cover = cover(inst, doc.Document)
+	}
 	if text {
 		// Don't spend the whole inspection deadline indexing one document.
 		until, remaining := time.Now().Add(30*time.Second), 8<<20

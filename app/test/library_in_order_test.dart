@@ -323,6 +323,44 @@ void main() {
       expect([for (final e in entries.cast<Json>()) e['bookId']], ['', 'i2']);
     });
 
+    testWidgets('a series, a list and an opened shelf can be kept ready', (
+      tester,
+    ) async {
+      final chip = find.text('Keep the next few ready');
+      await open(tester, SeriesPage(session: session, id: 's'));
+      expect(chip, findsOneWidget);
+      await open(tester, ListPage(session: session, id: 'l'));
+      expect(chip, findsOneWidget);
+      await open(tester, LibraryPage(session: session));
+      expect(chip, findsNothing);
+      await open(
+        tester,
+        LibraryPage(
+          key: const ValueKey('opened'),
+          session: session,
+          choice: ShelfChoice.fromQuery(
+            'pagesMax=100',
+            title: 'Short ones',
+            series: true,
+          ),
+        ),
+      );
+      expect(chip, findsNothing, reason: 'it shows series');
+      await open(
+        tester,
+        LibraryPage(
+          key: const ValueKey('books'),
+          session: session,
+          choice: ShelfChoice.fromQuery(
+            'pagesMax=100',
+            title: 'Short ones',
+            series: false,
+          ),
+        ),
+      );
+      expect(chip, findsOneWidget);
+    });
+
     testWidgets('statistics say what a month holds', (tester) async {
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('dev.monterrey/device'),
