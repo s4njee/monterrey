@@ -117,12 +117,17 @@ The public repository's run of 9 December failed in two jobs: the Go tests (`htt
 **B1.3 — An app install that lasts (P0, M)** · was A1.2, PR-1, S6.3.1, S6.3.2
 Today an iPad build from the free Apple team stops opening after 7 days. Android release builds
 are signed with the debug key.
-- [ ] **iPad and iPhone:** choose between a paid Apple Developer account (TestFlight) and a weekly
+- [x] **iPad and iPhone:** choose between a paid Apple Developer account (TestFlight) and a weekly
   rebuild. Write the choice and its steps in [deploy.md](deploy.md).
+  *24 December 2026:* a weekly rebuild, as decided on 16 December. The steps are under
+  [iPad](deploy.md#the-7-day-limit).
 - [ ] **Android:** CI builds an APK signed with a real key. Installing it over an older one keeps
   downloads and the sign-in.
-- [ ] Moving from a debug-signed build to the new key is documented, since Android requires
-  removing the old app first.
+  *24 December 2026:* the release build signs with a key as soon as its two secrets are set; until
+  then it makes a throwaway one and signs the same way, so every build tries those steps. Still to
+  do: make the key ([how](deploy.md#android)), then install one release over another on a device.
+- [x] Moving from a debug-signed build to the new key is documented, since Android requires
+  removing the old app first. *24 December 2026:* [deploy.md](deploy.md#android).
 
 **B1.4 — A signed Linux desktop release (P0, M)** · was desktop PKG-1, REL-1, S5, SD4.1
 The four packages pass offline on X11 and Wayland from a candidate build. The signing scripts are
@@ -137,7 +142,11 @@ A universal `.dmg` builds and renders all four formats, with an ad-hoc signature
 - [ ] Signed with a Developer ID, notarized, and opened by Gatekeeper on a clean Mac.
 - [ ] Checked on macOS 15, the stated minimum: install, file picker, drag and drop, Keychain,
   menus, and Finder opening a book while the app is closed and while it's running.
-- [ ] Find out why a warm EPUB launch didn't update its last-opened time.
+- [x] Find out why a warm EPUB launch didn't update its last-opened time.
+  *24 December 2026:* the check caused it. The reader records an opening when it's ready to turn
+  pages, a moment after text shows, and the Mac check opened the next file in that moment. Leaving
+  a book as soon as text showed did the same in Chromium, and staying recorded it. On Linux a warm
+  launch records it. The Mac check now waits for the time, but hasn't run on a Mac since.
 
 **B1.6 — The desktop on Windows (P1, L)** · was desktop WIN-1, WIN-2
 An unsigned `.msi` builds in CI, and the program itself read all four formats on Windows 11.
@@ -154,19 +163,35 @@ An unsigned `.msi` builds in CI, and the program itself read all four formats on
 
 **B1.8 — Safe server updates (P1, S)** · was SRV-3, S6.1.2
 The server already refuses a database from a newer version.
-- [ ] Before a migration, the server backs up the database and logs where. A failed migration
+- [x] Before a migration, the server backs up the database and logs where. A failed migration
   leaves the database as it was and says how to go back.
-- [ ] Admin shows when a newer release exists, with its notes. The daily check can be turned off.
-- [ ] Release notes put breaking changes first.
+- [x] Admin shows when a newer release exists, with its notes. The daily check can be turned off.
+- [x] Release notes put breaking changes first.
+
+*Done 24 December 2026* on the server and in the browser. A server from before Epic 12 was updated on
+a temporary library, refused by the older version, and taken back with the command its log gives
+(`database_test.go` also has an update that fails half way, and one with no room for the copy). Admin
+was seen in Chromium with a made-up newer release: the cloud thread couldn't reach GitHub's answer for
+`cafe`, so the real one has only been read in tests, and there's no release to find yet. The notes
+are in [docs/releases](docs/releases/README.md), and a version can't be tagged without them.
 
 **B1.9 — "Please update" instead of odd failures (P1, S)** · was V1.10, PAR-2, S6.1.2
-- [ ] The app and the desktop send their version. The server answers `426` when a client is too
+- [x] The app and the desktop send their version. The server answers `426` when a client is too
   old, and the client says to update.
+
+*Done 24 December 2026* on the server, the app and the desktop. What waits to be sent is kept until
+the update. Both also say which side to update when the API's version differs. The desktop was seen
+in its window on Linux against a server that wants a later version; the app by its tests only.
+Versions from before this don't say what they are, so the server can't refuse them.
 
 **B1.10 — Backups off the machine (P1, S)** · was V1.1
 Nightly backups stay on the same disk as the database.
-- [ ] `MONTERREY_BACKUP_COMMAND` runs after each backup, for example to copy it to a bucket or
+- [x] `MONTERREY_BACKUP_COMMAND` runs after each backup, for example to copy it to a bucket or
   another computer. A failure shows in Admin.
+
+*Done 24 December 2026.* It's tried again every hour until it works, and copies backups made from the
+command line too. Tried with rclone in a container on the image's base, copying to another folder,
+and in Chromium for a failure. Not tried with a real bucket. [How to set it up](deploy.md#backups).
 
 **B1.11 — Devices notice a restored server (P1, S)** · New
 After a restore, devices kept a sync position the server hadn't reached yet, and silently missed

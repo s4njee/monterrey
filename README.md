@@ -330,7 +330,7 @@ Every setting is an environment variable, described in [.env.example](.env.examp
 |---|---|
 | `/books` | Your books, read-only. Libraries are picked from the folders in it (`MONTERREY_LIBRARY_ROOT`) |
 | `/data/monterrey.db` | SQLite database: readers, books and reading state |
-| `/data/backups` | Nightly database backups, 14 kept (`MONTERREY_BACKUP_INTERVAL`, `MONTERREY_BACKUP_KEEP`) |
+| `/data/backups` | Nightly database backups, 14 kept (`MONTERREY_BACKUP_INTERVAL`, `MONTERREY_BACKUP_KEEP`), and a copy from before each update that changes the database |
 | `/data/covers`, `/data/cache` | Covers and resized comic pages, rebuilt on demand if deleted |
 
 - **Libraries in settings:** `MONTERREY_LIBRARIES=Books=/books/Books,Comics=/books/Comics` fixes
@@ -363,6 +363,9 @@ Every setting is an environment variable, described in [.env.example](.env.examp
   run, starts one now, and has the server's recent log. `/readyz` and an optional `/metrics` are for
   [monitoring](deploy.md#watching-the-server).
 - **Backups:** `monterrey backup` and `monterrey restore` run from the same binary.
+  `MONTERREY_BACKUP_COMMAND` [copies each backup off the machine](deploy.md#backups).
+- **Updates:** **Admin** shows when a newer release is out and what changed. The database is backed up
+  before a new version changes it, and put back if that fails. See [Updating](deploy.md#updating).
 - **Text from scans:** an admin can have a scanned PDF's text read, under **Page text** in the
   browser. The Docker image has [Tesseract](https://github.com/tesseract-ocr/tesseract) for this,
   with English; [deploy.md](deploy.md#text-from-scanned-pdfs) says how to add languages.

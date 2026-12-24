@@ -15,10 +15,12 @@ import (
 
 // The tasks. Each library's scan is a task of its own (Scan).
 const (
-	Backup = "backup"
-	Covers = "covers"
-	Search = "search"
-	Cache  = "cache"
+	Backup  = "backup"
+	Copy    = "copy" // the last backup, off the machine
+	Covers  = "covers"
+	Search  = "search"
+	Cache   = "cache"
+	Updates = "updates" // asking whether there's a newer release
 )
 
 // Scan names a library's scan.

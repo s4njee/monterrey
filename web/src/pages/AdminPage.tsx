@@ -8,6 +8,7 @@ import {
   type ScanError,
   type ServerStatus,
   type UndatedComic,
+  type UpdateStatus,
   type User,
 } from '../api'
 import { mayDo } from '../access'
@@ -23,6 +24,7 @@ import { EInkSettings } from '../components/EInkSettings'
 import { Link } from '../components/Link'
 import { LibrariesSection } from './LibrariesSection'
 import { LibraryCare } from './LibraryCare'
+import { releaseNotes } from './releaseNotes'
 import { every } from './taskText'
 import { ReadersSection } from './ReadersSection'
 import { PrivateSection } from '../components/PrivateShelves'
@@ -242,7 +244,8 @@ export function AdminPage({ me }: { me: User }) {
       )}
 
       {me.isAdmin && status && (
-        <ServerSection status={status} onBackup={() => act(() => api('POST', '/api/admin/backups'), 'Backup made.')} />
+        <ServerSection status={status} onBackup={() => act(() => api('POST', '/api/admin/backups'), 'Backup made.')}
+          onCheck={(check) => { void act(() => api('PUT', '/api/admin/updates', { check })) }} />
       )}
 
       {me.isAdmin && (
@@ -316,8 +319,26 @@ export function AdminPage({ me }: { me: User }) {
   )
 }
 
+/** A release newer than this server, with what changed: breaking changes come first (B1.8). */
+function NewerRelease({ newer, version }: { newer: NonNullable<UpdateStatus['newer']>; version: string }) {
+  return <div className={`${styles.notice} ${styles.release}`}>
+    <strong>Cafe {newer.version} is available.</strong> This server is {version}.{' '}
+    <a className={styles.linkButton} href={newer.page} target="_blank" rel="noreferrer">See the release</a>
+    {newer.notes && <details>
+      <summary>What changed</summary>
+      {releaseNotes(newer.notes).map((block, i) => block.kind === 'heading' ? <h3 key={i} className="t-label">{block.text}</h3>
+        : block.kind === 'list' ? <ul key={i}>{block.items.map((item, j) => <li key={j}>{item}</li>)}</ul>
+        : <p key={i}>{block.text}</p>)}
+    </details>}
+  </div>
+}
+
 /** Version, disk space, the comic page cache and backups, with anything that needs attention first. */
-function ServerSection({ status, onBackup }: { status: ServerStatus; onBackup: () => Promise<void> }) {
+function ServerSection({ status, onBackup, onCheck }: {
+  status: ServerStatus
+  onBackup: () => Promise<void>
+  onCheck: (check: boolean) => void
+}) {
   const [busy, setBusy] = useState(false)
   const b = status.backups
   const t = status.totals
@@ -347,6 +368,7 @@ function ServerSection({ status, onBackup }: { status: ServerStatus; onBackup: (
           {w}
         </p>
       ))}
+      {status.update?.newer && <NewerRelease newer={status.update.newer} version={status.version} />}
       <dl className={styles.facts}>
         <dt>Version</dt>
         <dd>
@@ -382,7 +404,17 @@ function ServerSection({ status, onBackup }: { status: ServerStatus; onBackup: (
               : `None yet · ${b.interval ? every(b.interval) : 'scheduled backups off'}`}
           {b && <span className={styles.mono}> {b.dir}</span>}
         </dd>
+        {status.copies && <>
+          <dt>Copied off this machine</dt>
+          <dd>{status.copies.error ? 'The last copy failed' : status.copies.last ? `Last ${when(status.copies.last)}` : 'Not yet'}</dd>
+        </>}
       </dl>
+      {status.update && (status.update.fixed
+        ? <p className={styles.hint}>This server doesn’t check for new releases (MONTERREY_UPDATE_CHECK=false).</p>
+        : <label className={styles.checkRow}>
+          <input type="checkbox" checked={status.update.check} onChange={(event) => onCheck(event.target.checked)} />
+          <span>Check for new releases once a day <span className="t-caption">GitHub sees this server’s address, and nothing about your library.</span></span>
+        </label>)}
     </section>
   )
 }

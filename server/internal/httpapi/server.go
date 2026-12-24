@@ -28,6 +28,7 @@ import (
 	"monterrey/server/internal/notices"
 	"monterrey/server/internal/pagecache"
 	"monterrey/server/internal/recognize"
+	"monterrey/server/internal/release"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/sources"
 	"monterrey/server/internal/store"
@@ -72,6 +73,8 @@ type Options struct {
 	Recognizer *recognize.Recognizer
 	// Backups backs up the database; nil means "Back up now" and backup status are off.
 	Backups *backup.Scheduler
+	// Updates asks whether there's a newer release; nil never does.
+	Updates *release.Checker
 	// Tasks remembers when the server's housekeeping ran; New makes one if nil.
 	Tasks *tasks.Runner
 	// Logs holds the last log lines, for Admin; nil means none are kept.
@@ -348,6 +351,7 @@ var routes = []route{
 	{"GET", "/api/admin/logs", admin, (*api).adminLogs},
 	{"GET", "/api/admin/status", admin, (*api).adminStatus},
 	{"POST", "/api/admin/backups", admin, (*api).adminBackup},
+	{"PUT", "/api/admin/updates", admin, (*api).adminSetUpdates},
 
 	{"GET", "/opds/auth", public, (*api).opdsAuthentication},
 	{"GET", "/opds", opdsReader, (*api).opdsFeed},
@@ -464,7 +468,7 @@ func New(opts Options) http.Handler {
 		// No method in the pattern: "GET /" would conflict with the "/api/" catch-all.
 		mux.Handle("/", spaHandler(opts.Web))
 	}
-	return securityHeaders(logRequests(opts.Logger, compress(mux)))
+	return securityHeaders(logRequests(opts.Logger, compress(refuseOldClients(mux))))
 }
 
 func (a *api) healthz(w http.ResponseWriter, _ *http.Request) {

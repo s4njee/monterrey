@@ -606,8 +606,9 @@ disk image you distribute.
 
 Verified on macOS 26.6.2 with a cold PDF launch, warm EPUB, CBZ, and CBR launches, a PDF
 byte-range check in WKWebView, and PDF page restore under Rosetta. The production disk image
-is 11.7 MB. The EPUB fixture rendered on a warm launch, but its last-opened timestamp did
-not update during the check.
+is 11.7 MB. The EPUB's last-opened time didn't change during that check, because the script opened
+the next file as soon as text showed. The reader records an opening when it's ready to turn pages,
+a moment later. The script now waits for that (not run on a Mac since).
 
 ### Performance budgets
 

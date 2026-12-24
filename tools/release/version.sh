@@ -9,7 +9,8 @@
 #   tools/release/version.sh check v1.2.3-rc.1
 #
 # check fails unless the tag is vX.Y.Z or vX.Y.Z-rc.N (N from 1 to 98) and X.Y.Z is the version
-# the files hold, then prints, for $GITHUB_OUTPUT:
+# the files hold, and docs/releases/X.Y.Z.md has its notes, breaking changes first. It then
+# prints, for $GITHUB_OUTPUT:
 #   version=1.2.3-rc.1   the full version, as file names and About boxes show it
 #   base=1.2.3           without the candidate suffix (iOS and Windows allow only digits)
 #   code=1020301         Android's version code: X·1000000 + Y·10000 + Z·100 + N, with 99
@@ -75,6 +76,15 @@ check)
     if [[ $files != "$base" ]]; then
         echo "The tag $tag is version $base, but the files hold $files." >&2
         echo "Run tools/release/version.sh set $base, commit, and tag that commit." >&2
+        exit 1
+    fi
+    notes=$root/docs/releases/$base.md
+    if [[ ! -f $notes ]]; then
+        echo "There are no release notes: write docs/releases/$base.md (see the README there)." >&2
+        exit 1
+    fi
+    if [[ $(grep -m1 '[^[:space:]]' "$notes") != "## Breaking changes" ]]; then
+        echo "docs/releases/$base.md must start with '## Breaking changes', even if there are none." >&2
         exit 1
     fi
     echo "version=${tag#v}"

@@ -8,6 +8,7 @@ import (
 	"monterrey/server/internal/backup"
 	"monterrey/server/internal/datadir"
 	"monterrey/server/internal/store"
+	"monterrey/server/internal/tasks"
 )
 
 // lowOnSpace reports whether writing need more bytes under path would leave less than
@@ -59,9 +60,17 @@ type serverStatus struct {
 		Size  int64 `json:"size"`
 		Limit int64 `json:"limit"`
 	} `json:"pageCache"`
-	Backups  *backup.Status `json:"backups"` // null when the server has no backup scheduler
-	Totals   store.Totals   `json:"totals"`
-	Warnings []string       `json:"warnings"`
+	Backups *backup.Status `json:"backups"` // null when the server has no backup scheduler
+	// Copies are how copying backups off the machine goes; null when it isn't set up.
+	Copies   *copyStatus   `json:"copies"`
+	Update   *updateStatus `json:"update"` // null when the server never checks
+	Totals   store.Totals  `json:"totals"`
+	Warnings []string      `json:"warnings"`
+}
+
+type copyStatus struct {
+	Last  int64  `json:"last,omitempty"` // Unix seconds, when the last one started
+	Error string `json:"error,omitempty"`
 }
 
 // adminStatus is the admin page's Server section: version, disk, cache and backups.
@@ -118,6 +127,22 @@ func (a *api) adminStatus(w http.ResponseWriter, r *http.Request) {
 			age := time.Since(time.Unix(st.Last.CreatedAt, 0))
 			out.Warnings = append(out.Warnings, fmt.Sprintf("The newest backup is %d days old.", int(age.Hours()/24)))
 		}
+	}
+	if a.Backups != nil && len(a.Backups.Command) > 0 {
+		runs, err := a.Tasks.Last(r.Context())
+		if err != nil {
+			a.internal(w, r, err)
+			return
+		}
+		last := runs[tasks.Copy]
+		out.Copies = &copyStatus{Last: last.StartedAt, Error: last.Error}
+		if last.Error != "" {
+			out.Warnings = append(out.Warnings, "The last backup wasn't copied off this machine: "+last.Error)
+		}
+	}
+	if out.Update, err = a.updateStatus(r.Context()); err != nil {
+		a.internal(w, r, err)
+		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, out)
