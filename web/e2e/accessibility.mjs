@@ -31,6 +31,8 @@ const books = Object.fromEntries(items.map((book) => [book.title, book.id]))
 await context.route((url) => url.origin !== new URL(base).origin && url.protocol.startsWith('http'), (route) => route.abort())
 const page = await context.newPage()
 page.setDefaultTimeout(15_000)
+// Manga asks other sites, and the server gives slow ones up to 30 seconds in all.
+const slowSites = { timeout: 60_000 }
 
 /** axe on what's shown. A book's own text is its publisher's, so the frames it's in are left out. */
 async function check(target, name) {
@@ -104,8 +106,7 @@ if (only !== 'readers') for (const scheme of ['light', 'dark']) {
   for (const [name, path] of Object.entries(pages)) {
     await page.goto(base + path)
     await page.locator('h1').first().waitFor()
-    // Manga asks other sites, and the server gives slow ones up to 30 seconds in all.
-    await page.waitForLoadState('networkidle', { timeout: 60_000 })
+    await page.waitForLoadState('networkidle', slowSites)
     await check(page, `${name}, ${scheme}`)
     if (scheme === 'light') await walk(name)
   }
@@ -143,7 +144,7 @@ if (only !== 'readers') {
   for (const [name, path] of Object.entries(pages)) {
     await page.goto(base + path)
     await page.locator('h1').first().waitFor()
-    await page.waitForLoadState('networkidle')
+    await page.waitForLoadState('networkidle', slowSites)
     await fits(page.locator('html'), `${name}, 320 pixels wide`)
   }
   await page.setViewportSize({ width: 1280, height: 860 })
