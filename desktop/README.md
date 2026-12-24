@@ -834,6 +834,9 @@ on the iPad, wait for sync, and open the book on Desktop. Choose **Jump** if pro
 the same sentence is visible. Advance to a different sentence on Desktop and repeat in reverse.
 This device check is separate from the automated second-device test.
 
+`core/tests/manifest_parity.rs` compares every EPUB of a server with what the desktop makes of the same
+file: contents, positions, languages, direction and word counts. `make parity-test` runs it.
+
 ### Checking parity with the app
 
 Before each release, check the **Where Cafe stands** table in [backlog.md](../backlog.md)

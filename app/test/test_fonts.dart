@@ -20,6 +20,10 @@ Future<void> loadAppFonts() async {
 
   await load('Literata', ['Literata.ttf', 'Literata-Italic.ttf']);
   await load('DM Sans', ['DMSans.ttf', 'DMSans-Italic.ttf']);
+  // Reading fonts, each shown in its own name in Reading settings.
+  await load('Newsreader', ['Newsreader.ttf']);
+  await load('Source Serif 4', ['SourceSerif4.ttf']);
+  await load('Atkinson Hyperlegible Next', ['AtkinsonHyperlegibleNext.ttf']);
 
   // Material icons ship with the Flutter SDK rather than the app.
   final flutterRoot = Platform.environment['FLUTTER_ROOT'];

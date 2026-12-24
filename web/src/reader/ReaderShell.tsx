@@ -2,7 +2,7 @@ import { mediaAt } from './bookMedia'
 import { contrast, contrastingInk, legibleColor, mixColor } from '../colors'
 import { readerThemes } from '../styles/tokens'
 import { pageColorDefaults } from './readingDefaults'
-import { useContext, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Chapter } from '../api'
 import { ContentsList } from '../components/ContentsList'
 import { isSettingsShortcut, openDesktopSettings } from '../desktopSettings'
@@ -86,6 +86,10 @@ type Props = {
   /** Remembers per book (this key) whether the settings sidebar was open. */
   rememberKey?: string
   bookSidebar?: BookSidebarContent
+  /** Filled with what a tap in the middle of the page does: show or hide the controls (B2.8). */
+  toggleControls?: RefObject<(() => void) | null>
+  /** Whether a click on a button at the page's side is news, and not a tap the page already took. */
+  sideClicked?: () => boolean
   /** Reads the book aloud (B15.5). */
   aloud?: ReaderAloud
 }
@@ -198,6 +202,15 @@ export function ReaderShell(props: Props) {
   const input = useInputSettings()
   const keepChrome = !desktop || !ready || Boolean(panel || notice || props.selectionActive || props.aloud?.bar || scrub !== undefined || (bookSidebar && bookSidebarOpen))
 
+  // On the web the controls stay until a finger hides them; a mouse brings them back.
+  const [bare, setBare] = useState(false)
+  useImperativeHandle(props.toggleControls, () => desktop ? () => {} : () => setBare((on) => !on), [])
+  const hidden = desktop ? chromeIdle && !keepChrome : bare && ready && !panel && !notice && !props.selectionActive
+
+  function turnFromSide(step: number) {
+    if (props.sideClicked?.() ?? true) props.turn(step)
+  }
+
   const [searchRequest, setSearchRequest] = useState(props.searchRequest)
   if (props.searchRequest !== searchRequest) {
     setSearchRequest(props.searchRequest)
@@ -233,8 +246,11 @@ export function ReaderShell(props: Props) {
 
   const [footer, setFooter] = useState(savedFooter)
   const holdChrome = useRef(0)
-  const revealChrome = useEffectEvent(() => {
-    if (!desktop) return
+  const revealChrome = useEffectEvent((event?: Event) => {
+    if (!desktop) {
+      if (!event || (event as PointerEvent).pointerType === 'mouse') setBare(false)
+      return
+    }
     window.clearTimeout(chromeTimer.current)
     setChromeIdle(false)
     if (!keepChrome) chromeTimer.current = window.setTimeout(() => {
@@ -246,7 +262,7 @@ export function ReaderShell(props: Props) {
   })
 
   useEffect(() => {
-    const reset = window.setTimeout(revealChrome, 0)
+    const reset = window.setTimeout(() => revealChrome(), 0)
     return () => {
       window.clearTimeout(reset)
       window.clearTimeout(chromeTimer.current)
@@ -443,7 +459,7 @@ export function ReaderShell(props: Props) {
     const element = surface.current
     if (!element) return
     const key = (event: KeyboardEvent) => handleKey(event)
-    const awake = () => revealChrome()
+    const awake = (event: Event) => revealChrome(event)
     const wheel = (event: WheelEvent) => handleWheel(event)
     const touchStart = (event: TouchEvent) => handleTouchStart(event)
     const touchEnd = (event: TouchEvent) => handleTouchEnd(event)
@@ -551,7 +567,7 @@ export function ReaderShell(props: Props) {
     </button>}
   </>
   return <main className={styles.shell} ref={root} data-sidebar={sidebar || undefined}
-    data-chrome={chromeIdle && !keepChrome ? 'idle' : undefined}
+    data-chrome={hidden ? 'idle' : undefined}
     data-theme={!desktop && palette ? (palette.isDark ? 'paper-night' : 'paper') : undefined}
     style={paletteStyle}>
     <header className={styles.readerHeader} data-reader-chrome="" style={chromeStyle}>
@@ -599,9 +615,9 @@ export function ReaderShell(props: Props) {
       {!desktop && props.warmth && <div className={styles.warmthWash} data-warmth="" style={{ background: props.warmth }} aria-hidden="true" />}
       {ready && <>
         <button type="button" className={`${styles.edge} ${styles.left}`}
-          aria-label={rtl ? 'Next page' : 'Previous page'} onClick={() => props.turn(rtl ? 1 : -1)}>‹</button>
+          aria-label={rtl ? 'Next page' : 'Previous page'} onClick={() => turnFromSide(rtl ? 1 : -1)}>‹</button>
         <button type="button" className={`${styles.edge} ${styles.right}`}
-          aria-label={rtl ? 'Previous page' : 'Next page'} onClick={() => props.turn(rtl ? -1 : 1)}>›</button>
+          aria-label={rtl ? 'Previous page' : 'Next page'} onClick={() => turnFromSide(rtl ? -1 : 1)}>›</button>
       </>}
       {ready && props.autoScroll}
       {ready && props.marks && <MarkCorner here={props.marks.here} open={() => openMarks()} />}

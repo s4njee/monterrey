@@ -15,7 +15,7 @@ import { markPlace, markShown } from './marks'
 import { useMarks } from './useMarks'
 import { pageLabels } from './printedPages'
 import { placeBook } from './readingPlace'
-import { tapSide } from './swipe'
+import { tapZone } from './tapZones'
 import { FinishNotice, ResumeNotice, finishPrompt, resumePrompt } from './ReaderOptions'
 import { zoomStep } from './fixedLayout'
 import { ReadingSettingsPanel } from './ReadingSettingsPanel'
@@ -209,6 +209,9 @@ export default function ComicReader(props: BookReaderView) {
   const seenIndex = useRef<number | undefined>(undefined)
   const finishOffered = useRef(false)
   const pointers = useRef(new Map<number, Point>())
+  /** Whether the last press was a mouse's: a click doesn't say in every browser. */
+  const mouse = useRef(true)
+  const toggleControls = useRef<(() => void) | null>(null)
   const zoomFactor = useRef(1)
   const zoomAnchor = useRef<{ x: number; y: number; scrollX: number; scrollY: number } | undefined>(undefined)
   const scrollingFrame = useRef<number | undefined>(undefined)
@@ -512,23 +515,25 @@ export default function ComicReader(props: BookReaderView) {
     moveTo(target, step < 0 ? partsOf(target).length - 1 : 0)
   }
 
-  // A tap or click on the left or right third of the page turns it (mirrored for
-  // right-to-left books), as in other comic readers. Not while zoomed in, where a
-  // drag pans, nor in the scrolled layout.
+  // A tap or click at the side of the page turns it (mirrored for right-to-left books), as in
+  // other comic readers. Not while zoomed in, where a drag pans, nor in the scrolled layout.
+  // Any other tap shows or hides the controls, as in the app.
   function tapTurn(event: MouseEvent<HTMLDivElement>) {
     if (loupeTouched.current) {
       loupeTouched.current = false
       return
     }
     if (pdf && event.button === 0 && highlights.tap(event)) return
-    if (canPan || event.button !== 0) return
-    if (pdf && ((event.target as Element).closest('[data-pdf-text]') || window.getSelection()?.isCollapsed === false)) return
-    const rect = event.currentTarget.getBoundingClientRect()
-    const side = tapSide((event.clientX - rect.left) / rect.width)
-    if (side) turn(rtl ? -side : side)
+    if (event.button !== 0) return
+    if (pdf && ((mouse.current && (event.target as Element).closest('[data-pdf-text]')) || window.getSelection()?.isCollapsed === false)) return
+    const page = (event.currentTarget.closest('[data-reader-surface]') ?? event.currentTarget).getBoundingClientRect()
+    const zone = canPan ? 'controls' : tapZone(event.clientX - page.left, page.width, rtl)
+    if (zone !== 'controls') turn(zone === 'forward' ? 1 : -1)
+    else if (!mouse.current) toggleControls.current?.()
   }
 
   function touchStart(event: PointerEvent<HTMLDivElement>) {
+    mouse.current = event.pointerType === 'mouse'
     if (magnifier && !pdf && event.pointerType !== 'mouse') {
       // With the magnifier on, a finger moves the loupe rather than the page.
       event.currentTarget.setPointerCapture(event.pointerId)
@@ -741,7 +746,7 @@ export default function ComicReader(props: BookReaderView) {
   } : undefined)
   const locatorAt = (page: number) => paged && pages[page - 1] ? paged.locator(pages[page - 1], page - 1, pageCount) : undefined
   const notesBook = { ...book, contents: book.contents ?? [], pageCount, pageLabels: labels, highlights: kept.live, marks: marks.records }
-  return <PdfMarks.Provider value={highlights.marks}><ReaderShell title={book.title} back={props.back} backLabel={book.stream?.name} rememberKey={book.id} aloud={aloud}
+  return <PdfMarks.Provider value={highlights.marks}><ReaderShell toggleControls={toggleControls} title={book.title} back={props.back} backLabel={book.stream?.name} rememberKey={book.id} aloud={aloud}
     bookSidebar={desktop && !book.stream ? {
       syncs: syncsWith(book),
       printed: (page) => labels[page - 1],
