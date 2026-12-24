@@ -1399,7 +1399,7 @@ class _LibraryPageState extends State<LibraryPage> {
     }
     final name = chosen?.name ?? 'Library';
     if (!showLibraryPicker(_libraries, _library)) {
-      return Text(name, style: style, overflow: TextOverflow.ellipsis);
+      return FittedHeading(name, style: style);
     }
     final c = context.colors;
     Widget item(String label, int count, bool selected, [String? cover]) => Row(
@@ -1446,9 +1446,7 @@ class _LibraryPageState extends State<LibraryPage> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Flexible(
-              child: Text(name, style: style, overflow: TextOverflow.ellipsis),
-            ),
+            Flexible(child: FittedHeading(name, style: style)),
             const SizedBox(width: 4),
             Icon(Icons.expand_more, color: c.textSecondary),
           ],

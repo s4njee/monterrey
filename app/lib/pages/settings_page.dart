@@ -18,6 +18,7 @@ import 'private_page.dart';
 import 'servers_page.dart';
 import 'words_page.dart';
 import '../build_info.dart';
+import '../ui/paper_widgets.dart';
 
 /// Storage limits offered for downloads, in bytes (0: no limit).
 const storageLimits = [
@@ -377,7 +378,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
             ),
-            ListTile(
+            SettingTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Appearance'),
               trailing: DropdownButton<ThemeMode>(
@@ -394,7 +395,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
               ),
             ),
-            ListTile(
+            SettingTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Accent colour'),
               trailing: DropdownButton<AppAccent>(
@@ -439,7 +440,7 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (on) => unawaited(session.setEInk(on)),
             ),
             if (session.eInk)
-              ListTile(
+              SettingTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Redraw the whole screen'),
                 subtitle: const Text(
@@ -576,7 +577,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 unawaited(session.setKeepsReady(source, false)),
                           ),
                         ),
-                      ListTile(
+                      SettingTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Storage limit'),
                         subtitle: const Text(

@@ -156,6 +156,27 @@ class _Zip {
     return data is Uint8List ? data : Uint8List.fromList(data);
   }
 
+  void copy(String name, RandomAccessFile out) {
+    final entry = entries[_find(name)];
+    if (entry == null) {
+      throw const AppError('This book’s recording is missing.');
+    }
+    if (entry.compressionMethod != ZipFile.zipCompressionStore) {
+      final data = read(name);
+      if (data == null) {
+        throw const AppError('This book’s recording is too large to play.');
+      }
+      out.writeFromSync(data);
+      return;
+    }
+    if (entry.generalPurposeBitFlag & 1 != 0) throw lockedBook;
+    _input.position = entry.localHeaderOffset!;
+    final raw = ZipFile(_input, entry).rawContent!;
+    while (!raw.isEOS) {
+      out.writeFromSync(raw.readBytes(min(1 << 20, raw.length)).toUint8List());
+    }
+  }
+
   String? text(String? name) {
     final data = read(name);
     if (data == null) return null;
@@ -400,6 +421,62 @@ BookFile _epub(_Zip zip, String fallback) {
     repacked: null,
   );
 }
+
+/// The recording that came with an EPUB (B15.6): the SMIL file of each chapter
+/// that has one, in reading order. Empty for a book without, or one that can't
+/// be read.
+Future<Map<String, String>> epubNarration(String path) => Isolate.run(() {
+  try {
+    return _zip(path, (zip) {
+      final root = zip
+          .xml('META-INF/container.xml')
+          ?.named('rootfile')
+          .firstOrNull
+          ?.attribute('full-path');
+      final text = zip.text(root) ?? '';
+      // Most books have none, and need no more reading.
+      if (!text.contains('media-overlay')) return const <String, String>{};
+      final package = zip.xml(root)?.rootElement;
+      if (package == null) return const <String, String>{};
+      final folder = root!.substring(0, root.lastIndexOf('/') + 1);
+      final items = {
+        for (final item in package.named('item')) ?item.attribute('id'): item,
+      };
+      String? pathOf(String? id) => switch (items[id]?.attribute('href')) {
+        final href? => _resolve(folder, href).$1,
+        null => null,
+      };
+      return {
+        for (final ref in package.named('itemref'))
+          if ((
+                pathOf(ref.attribute('idref')),
+                pathOf(
+                  items[ref.attribute('idref')]?.attribute('media-overlay'),
+                ),
+              )
+              case (final chapter?, final smil?))
+            chapter: smil,
+      };
+    });
+  } on Object {
+    return const {};
+  }
+});
+
+/// A file inside an EPUB, as text.
+Future<String?> epubText(String path, String name) =>
+    Isolate.run(() => _zip(path, (zip) => zip.text(name)));
+
+/// Writes a file inside an EPUB to [to]. Sound is usually stored as it is, and
+/// is copied a part at a time however long it is.
+void extractFromEpub(String path, String name, String to) => _zip(path, (zip) {
+  final out = File(to).openSync(mode: FileMode.write);
+  try {
+    zip.copy(name, out);
+  } finally {
+    out.closeSync();
+  }
+});
 
 /// [data] if it's a picture Flutter draws; an SVG isn't.
 Uint8List? _picture(Uint8List? data) =>

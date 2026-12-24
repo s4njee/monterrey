@@ -4,7 +4,7 @@
 export const coverPalette: readonly (readonly [string, string])[] = [
   ['#C9A27A', '#3B2414'],
   ['#2F4A52', '#E8DCC4'],
-  ['#7D8A5A', '#F3EAD6'],
+  ['#5F6B42', '#F3EAD6'],
   ['#8C2F2A', '#F5DCC8'],
   ['#E3CFA8', '#5A3520'],
   ['#4A3A5A', '#EFDCC8'],

@@ -149,6 +149,7 @@ class _BookSearchSheetState extends State<BookSearchSheet> {
           textInputAction: TextInputAction.search,
           decoration: const InputDecoration(
             hintText: 'Words or a phrase',
+            hintMaxLines: 2,
             prefixIcon: Icon(Icons.search),
           ),
           onChanged: _changed,

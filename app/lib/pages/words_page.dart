@@ -12,6 +12,7 @@ import '../data/sync_client.dart';
 import '../data/words.dart';
 import '../reader/lookup.dart';
 import '../theme/paper_theme.dart';
+import '../ui/paper_widgets.dart';
 import 'word_panel.dart';
 
 /// Words you looked up (backlog B4.7): a list, flash cards, and a CSV for
@@ -187,7 +188,7 @@ class _WordsPageState extends State<WordsPage> {
               onChanged: (on) => unawaited(session.setKeepWords(on)),
             ),
             if (!Platform.isIOS)
-              ListTile(
+              SettingTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Translate with'),
                 subtitle: const Text(

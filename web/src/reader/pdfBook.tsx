@@ -62,6 +62,7 @@ export async function openPdf(id: string, signal: AbortSignal, onReadError: (err
     outline: () => outline ??= readPdfOutline(doc, signal).catch(() => []),
     find: pdfFinder(doc),
     pageText: async (number) => pdfText(await (await doc.getPage(number)).getTextContent()).value,
+    pageRuns: async (number) => pdfText(await (await doc.getPage(number)).getTextContent()),
     findCrop: (stop) => findPdfCrop(doc, AbortSignal.any([signal, stop])),
     renderPage: (page, width, lazy, match) => <PdfPage doc={doc} page={page} width={width} lazy={lazy} match={match} />,
     preview: (page, width = 120) => <PdfPage doc={doc} page={page} width={width} lazy={false} density={1} />,

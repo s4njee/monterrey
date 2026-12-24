@@ -118,6 +118,13 @@ class PdfPages(
                 turn(call.argument<Boolean>("forward") == true, call.argument<Boolean>("animated") == true),
             )
             "text" -> result.success(runCatching { text?.page(call.argument<Int>("page")!!) }.getOrNull())
+            // Where a part of that text is, line by line (B15.5).
+            "lines" -> result.success(
+                runCatching {
+                    text?.lines(call.argument<Int>("page")!!, call.argument<Int>("start")!!, call.argument<Int>("end")!!)
+                        ?.map { listOf(it.left, it.top, it.right, it.bottom).map(Float::toDouble) }
+                }.getOrNull().orEmpty(),
+            )
             "draw" -> {
                 val path = call.argument<String>("path")!!
                 val pages = call.argument<List<Int>>("pages")!!

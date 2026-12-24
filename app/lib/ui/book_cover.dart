@@ -162,16 +162,14 @@ class BookCover extends StatelessWidget {
       titleHeight,
       authorSize,
       authorTracking,
-      authorOpacity,
     ) = switch (size) {
-      CoverSize.grid => (const EdgeInsets.all(10), 13.0, 1.15, 8.0, 0.10, 0.8),
+      CoverSize.grid => (const EdgeInsets.all(10), 13.0, 1.15, 8.0, 0.10),
       CoverSize.card => (
         const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
         16.0,
         1.1,
         9.0,
         0.12,
-        0.8,
       ),
       CoverSize.hero => (
         const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
@@ -179,62 +177,65 @@ class BookCover extends StatelessWidget {
         1.05,
         10.0,
         0.14,
-        0.85,
       ),
     };
-    return ColoredBox(
-      color: bg,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          // Scale type and padding with the rendered width (e.g. a smaller hero on phones),
-          // never below 70% so labels stay legible.
-          final k = (box.maxWidth / _designWidth[size]!).clamp(0.7, 1.6);
-          final tSize = titleSize * k;
-          final aSize = authorSize * k;
-          return Padding(
-            padding: pad * k,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Flexible(
-                  child: Text(
-                    softHyphenate(title),
-                    overflow: TextOverflow.fade,
-                    style: PaperText.coverTitle.copyWith(
-                      fontSize: tSize,
-                      height: titleHeight,
-                      color: fg,
-                      fontVariations: [
-                        const FontVariation('wght', 500),
-                        FontVariation('opsz', tSize.clamp(7, 72)),
-                      ],
+    // A drawing of a cover, so its words don't grow with the device's text:
+    // the title is beside it, or read out from its label.
+    return MediaQuery.withNoTextScaling(
+      child: ColoredBox(
+        color: bg,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Scale type and padding with the rendered width (e.g. a smaller hero on phones),
+            // never below 70% so labels stay legible.
+            final k = (box.maxWidth / _designWidth[size]!).clamp(0.7, 1.6);
+            final tSize = titleSize * k;
+            final aSize = authorSize * k;
+            return Padding(
+              padding: pad * k,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Flexible(
+                    child: Text(
+                      softHyphenate(title),
+                      overflow: TextOverflow.fade,
+                      style: PaperText.coverTitle.copyWith(
+                        fontSize: tSize,
+                        height: titleHeight,
+                        color: fg,
+                        fontVariations: [
+                          const FontVariation('wght', 500),
+                          FontVariation('opsz', tSize.clamp(7, 72)),
+                        ],
+                      ),
                     ),
                   ),
-                ),
-                const Spacer(),
-                if (author != null) ...[
-                  if (size == CoverSize.hero)
-                    Container(
-                      width: 28 * k,
-                      height: 1,
-                      margin: EdgeInsets.only(bottom: 10 * k),
-                      color: fg.withValues(alpha: 0.6),
+                  const Spacer(),
+                  if (author != null) ...[
+                    if (size == CoverSize.hero)
+                      Container(
+                        width: 28 * k,
+                        height: 1,
+                        margin: EdgeInsets.only(bottom: 10 * k),
+                        color: fg.withValues(alpha: 0.6),
+                      ),
+                    Text(
+                      author!.toUpperCase(),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: PaperText.coverAuthor.copyWith(
+                        fontSize: aSize,
+                        letterSpacing: aSize * authorTracking,
+                        color: fg,
+                      ),
                     ),
-                  Text(
-                    author!.toUpperCase(),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: PaperText.coverAuthor.copyWith(
-                      fontSize: aSize,
-                      letterSpacing: aSize * authorTracking,
-                      color: fg.withValues(alpha: authorOpacity),
-                    ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
-          );
-        },
+              ),
+            );
+          },
+        ),
       ),
     );
   }

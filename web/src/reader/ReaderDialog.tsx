@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import styles from './reader.module.css'
 
 /** A modal panel. `preview` docks it at the bottom over a clear backdrop, so
@@ -10,14 +10,19 @@ export function ReaderDialog({ title, children, close, preview, wide, dismissabl
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
+  const [opener] = useState(() => document.activeElement)
   useEffect(() => {
     const dialog = ref.current
     if (dialog && !dialog.open) {
       dialog.showModal()
       if (initialFocus) dialog.querySelector<HTMLElement>(initialFocus)?.focus()
     }
-    return () => { if (dialog?.open) dialog.close() }
-  }, [initialFocus])
+    return () => {
+      if (dialog?.open) dialog.close()
+      // React has already taken the dialog out, so the browser doesn't give the focus back itself.
+      if (document.activeElement === document.body && opener?.isConnected) (opener as HTMLElement).focus?.({ preventScroll: true })
+    }
+  }, [initialFocus, opener])
   return <dialog ref={ref} className={`${styles.dialog} ${preview ? styles.previewDialog : wide ? styles.wideDialog : ''}`} aria-labelledby={id}
     onClick={dismissable ? (event) => {
       if (event.target !== event.currentTarget) return // The dialog's own padding is inside its box.

@@ -56,7 +56,7 @@ parity-test: test-server ## The server and the desktop agree on every sample EPU
 	cd desktop && ../tools/with-test-server.sh $(TEST_SERVER) cargo test -p monterrey-core --test manifest_parity
 
 # --- web ------------------------------------------------------------------------
-.PHONY: web-dev web-test web-lint web-build
+.PHONY: web-dev web-test web-lint web-build web-accessibility
 web/node_modules: web/package-lock.json
 	cd web && npm ci
 	@touch $@
@@ -69,6 +69,9 @@ web-test: web/node_modules ## Vitest
 
 web-lint: web/node_modules ## Typecheck + oxlint
 	cd web && npm run typecheck && npm run lint
+
+web-accessibility: web-build ## WCAG 2.2 AA and keyboard checks in Chrome (CHROME names another browser)
+	web/e2e/accessibility.sh
 
 web-build: web/node_modules ## Production build into web/dist
 	cd web && npm run build

@@ -197,7 +197,7 @@ class PaperTabs extends StatelessWidget {
       child: Row(
         children: [
           for (var i = 0; i < labels.length; i++) ...[
-            if (i > 0) const SizedBox(width: PaperSpace.s24),
+            if (i > 0) const SizedBox(width: PaperSpace.s24 - 8),
             Semantics(
               selected: i == selected,
               button: true,
@@ -205,7 +205,8 @@ class PaperTabs extends StatelessWidget {
                 behavior: HitTestBehavior.opaque,
                 onTap: () => onSelected(i),
                 child: Container(
-                  padding: const EdgeInsets.only(bottom: 12),
+                  // Room to tap a short word, like All.
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
                   decoration: BoxDecoration(
                     border: Border(
                       bottom: BorderSide(
@@ -300,6 +301,74 @@ class _PaperListRowState extends State<PaperListRow> {
     // One node for screen readers: "<title>, <trailing>, button".
     return MergeSemantics(
       child: Semantics(button: widget.onTap != null, child: row),
+    );
+  }
+}
+
+/// A heading that has to stay on one line: it's drawn smaller when large text
+/// wouldn't fit, down to half its size, and only then cut short (B15.2).
+class FittedHeading extends StatelessWidget {
+  const FittedHeading(this.text, {super.key, this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: box.maxWidth * 2),
+        child: Text(
+          text,
+          style: style,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+    ),
+  );
+}
+
+/// A setting with its choice at the end of the row, or under the words when
+/// large text leaves no room for both. Read out as one: the name, what it
+/// does and the value (B15.1, B15.2).
+class SettingTile extends StatelessWidget {
+  const SettingTile({
+    super.key,
+    required this.title,
+    required this.trailing,
+    this.subtitle,
+    this.leading,
+    this.contentPadding,
+    this.enabled = true,
+  });
+
+  final Widget title;
+  final Widget trailing;
+  final Widget? subtitle;
+  final Widget? leading;
+  final EdgeInsetsGeometry? contentPadding;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final under = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    return MergeSemantics(
+      child: ListTile(
+        contentPadding: contentPadding,
+        leading: leading,
+        enabled: enabled,
+        title: title,
+        subtitle: under
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [?subtitle, trailing],
+              )
+            : subtitle,
+        trailing: under ? null : trailing,
+      ),
     );
   }
 }

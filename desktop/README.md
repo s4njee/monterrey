@@ -44,6 +44,8 @@ Desktop-only endpoints are under `/api/local/`.
 
 | Endpoint | Does |
 |---|---|
+| `GET /api/local/speech` | Linux: the voices of the computer's speech service (Speech Dispatcher), for read aloud. WebKitGTK gives pages none; elsewhere the page uses the system's voices itself |
+| `POST /api/local/speech` `{text, voice?, language?, speed}` / `DELETE /api/local/speech` | Says one sentence and answers `{done}` once it has been said or stopped; stops what is being said |
 | `POST /api/local/pick-files` | Native Open dialog, with results published to the desktop Opened panel |
 | `POST /api/local/pick-folder` | Native folder dialog, with the scan outcome published to the Opened panel |
 | `GET /api/local/open-events` | Retained open results and any pending navigation for this window |
@@ -226,7 +228,14 @@ The reader works with Tab, Shift+Tab, Enter and Escape. In **Select passage**, c
 paragraph or select words with Shift and the arrow keys, then Tab to Highlight, Note or Search.
 With Orca in browse mode, use the paragraph picker and the labelled controls. In **Reading settings**,
 comics and PDFs have Zoom in, Zoom out and Reset zoom. Tab to the page area and use the arrow keys
-to pan after zooming. [Installed Orca smoke test](tools/orca-smoke-linux.sh)
+to pan after zooming. [Installed Orca smoke test](tools/orca-smoke-linux.sh).
+More about screen readers: [docs/accessibility.md](../docs/accessibility.md).
+
+**Read aloud** (R) reads an EPUB or a PDF with text, marks each sentence and turns the pages. On Linux
+it uses the computer's speech service, Speech Dispatcher: install `speech-dispatcher` with a voice such
+as `espeak-ng` if the button says there is no voice. macOS and Windows use the system's voices. An EPUB
+with recorded narration plays that instead. WebKitGTK plays sound and film through GStreamer, so a format
+that stays silent needs its GStreamer plugin.
 
 Open **Settings** from the library header, **Edit → Settings** on Linux and Windows,
 or **Monterrey → Settings** on macOS. Use Ctrl+, (Cmd+, on macOS) from any screen.

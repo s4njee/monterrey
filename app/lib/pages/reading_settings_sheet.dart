@@ -15,6 +15,7 @@ import '../reader/tap_zones.dart';
 import '../reader/reader_brightness.dart';
 import '../reader/spreads.dart';
 import '../theme/paper_theme.dart';
+import '../ui/paper_widgets.dart';
 import 'page_colour_controls.dart';
 import 'pdf_crop_controls.dart';
 import 'reader_side_panel.dart';
@@ -542,11 +543,11 @@ class ReadingSettingsSheet extends StatelessWidget {
         border: Border(top: BorderSide(color: c.sheetBorder)),
         boxShadow: context.paper.shadows.sheet.outer,
       ),
-      // The rows' splashes show on this, over the sheet's own colour.
-      child: Material(
-        type: MaterialType.transparency,
-        child: SafeArea(
-          top: false,
+      child: SafeArea(
+        top: false,
+        // For what a touch draws, over the surface above.
+        child: Material(
+          type: MaterialType.transparency,
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(26, 12, 26, 26),
             child: content,
@@ -558,6 +559,35 @@ class ReadingSettingsSheet extends StatelessWidget {
 }
 
 /// Page palette swatches: "Aa" set on each palette, the chosen one ringed in accent.
+/// Choices side by side, or three to a row when text is large (B15.2).
+class _ChoiceRow extends StatelessWidget {
+  const _ChoiceRow({required this.gap, required this.children});
+
+  final double gap;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final across = MediaQuery.textScalerOf(context).scale(1) > 1.3
+        ? 3
+        : children.length;
+    return LayoutBuilder(
+      builder: (context, box) => Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final child in children)
+            SizedBox(
+              // A hair less, so that rounding never moves the last one down.
+              width: (box.maxWidth - gap * (across - 1)) / across - 0.01,
+              child: child,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Swatches extends StatelessWidget {
   const _Swatches({
     required this.selected,
@@ -576,48 +606,45 @@ class _Swatches extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Row(
+    return _ChoiceRow(
+      gap: PaperSpace.s10,
       children: [
-        for (final (i, theme) in PageTheme.values.indexed) ...[
-          if (i > 0) const SizedBox(width: PaperSpace.s10),
-          Expanded(
-            child: Semantics(
-              button: true,
-              selected: theme == selected,
-              label: theme == PageTheme.auto
-                  ? 'Auto page colour, follows the app theme'
-                  : '${theme.label} page',
-              enabled: onSelected != null,
-              child: GestureDetector(
-                onTap: onSelected == null ? null : () => onSelected!(theme),
-                child: Column(
-                  children: [
-                    _swatch(theme, c),
-                    const SizedBox(height: PaperSpace.s8),
-                    ExcludeSemantics(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          theme.label,
-                          maxLines: 1,
-                          style:
-                              (theme == selected
-                                      ? PaperText.status
-                                      : PaperText.small)
-                                  .copyWith(
-                                    color: theme == selected
-                                        ? c.accent
-                                        : c.textSecondary,
-                                  ),
-                        ),
+        for (final theme in PageTheme.values)
+          Semantics(
+            button: true,
+            selected: theme == selected,
+            label: theme == PageTheme.auto
+                ? 'Auto page colour, follows the app theme'
+                : '${theme.label} page',
+            enabled: onSelected != null,
+            child: GestureDetector(
+              onTap: onSelected == null ? null : () => onSelected!(theme),
+              child: Column(
+                children: [
+                  _swatch(theme, c),
+                  const SizedBox(height: PaperSpace.s8),
+                  ExcludeSemantics(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        theme.label,
+                        maxLines: 1,
+                        style:
+                            (theme == selected
+                                    ? PaperText.status
+                                    : PaperText.small)
+                                .copyWith(
+                                  color: theme == selected
+                                      ? c.accent
+                                      : c.textSecondary,
+                                ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
-        ],
       ],
     );
   }
@@ -847,6 +874,8 @@ class _SizeStepper extends StatelessWidget {
                 child: ExcludeSemantics(
                   child: Text(
                     label,
+                    // Drawn as a picture of small and large text.
+                    textScaler: TextScaler.noScaling,
                     style: PaperText.listItem.copyWith(
                       fontSize: fontSize,
                       color: c.ink,
@@ -1070,54 +1099,51 @@ class _Margins extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Row(
+    return _ChoiceRow(
+      gap: PaperSpace.s8,
       children: [
-        for (final (i, m) in MarginChoice.values.indexed) ...[
-          if (i > 0) const SizedBox(width: PaperSpace.s8),
-          Expanded(
-            child: Semantics(
-              inMutuallyExclusiveGroup: true,
-              checked: m == selected,
-              label: '${m.label} margins',
-              excludeSemantics: true,
-              child: Material(
-                color: m == selected ? c.accentSoft : c.fillSubtle,
+        for (final m in MarginChoice.values)
+          Semantics(
+            inMutuallyExclusiveGroup: true,
+            checked: m == selected,
+            label: '${m.label} margins',
+            excludeSemantics: true,
+            child: Material(
+              color: m == selected ? c.accentSoft : c.fillSubtle,
+              borderRadius: BorderRadius.circular(PaperRadius.control),
+              child: InkWell(
                 borderRadius: BorderRadius.circular(PaperRadius.control),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(PaperRadius.control),
-                  onTap: () => onSelected(m),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Column(
-                      children: [
-                        CustomPaint(
-                          size: const Size(28, 34),
-                          painter: _MarginIcon(
-                            inset: switch (m) {
-                              MarginChoice.minimal => 1,
-                              MarginChoice.slim => 2,
-                              MarginChoice.narrow => 3,
-                              MarginChoice.normal => 6,
-                              MarginChoice.wide => 9,
-                            },
-                            color: m == selected ? c.accent : c.textSecondary,
-                          ),
+                onTap: () => onSelected(m),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Column(
+                    children: [
+                      CustomPaint(
+                        size: const Size(28, 34),
+                        painter: _MarginIcon(
+                          inset: switch (m) {
+                            MarginChoice.minimal => 1,
+                            MarginChoice.slim => 2,
+                            MarginChoice.narrow => 3,
+                            MarginChoice.normal => 6,
+                            MarginChoice.wide => 9,
+                          },
+                          color: m == selected ? c.accent : c.textSecondary,
                         ),
-                        const SizedBox(height: 6),
-                        Text(
-                          m.label,
-                          style: PaperText.small.copyWith(
-                            color: m == selected ? c.accent : c.textSecondary,
-                          ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        m.label,
+                        style: PaperText.small.copyWith(
+                          color: m == selected ? c.accent : c.textSecondary,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
           ),
-        ],
       ],
     );
   }
@@ -1443,7 +1469,7 @@ class _Choice<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.colors;
     final changed = onChanged;
-    return ListTile(
+    return SettingTile(
       enabled: changed != null,
       contentPadding: EdgeInsets.zero,
       title: Text(label, style: PaperText.body.copyWith(color: c.ink)),

@@ -52,6 +52,9 @@ address and sign in, or choose **I have an invite link** and paste the link you 
   it there. Add it from the home screen, like any widget. On iOS it's an extension that shares the
   app group `group.dev.monterrey.monterrey` with the app. `tools/deploy.sh ios` changes both to your
   `IOS_BUNDLE`; signing it another way under another identifier, change them yourself as it does.
+- **Read aloud** in a book's reader reads an EPUB or a PDF with text in one of the device's own voices, marks
+  each sentence and turns the pages. It goes on with the screen locked, with controls there and on
+  headphones. An EPUB with recorded narration plays that instead.
 - **Send to AniList…** on a series' page has the server send the volumes you finish there. Connect AniList
   under Account on the web first.
 - **Send to Kindle** in a book's menu has the server email an EPUB or PDF to your Kindle. It's there

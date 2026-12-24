@@ -147,7 +147,7 @@ void main() {
         '192.168.1.20:8080',
       );
       await tester.enterText(
-        find.widgetWithText(TextField, 'Away address (optional)'),
+        find.widgetWithText(TextField, 'Away address'),
         'books.tail1234.ts.net',
       );
       await tester.tap(find.text('Connect'));

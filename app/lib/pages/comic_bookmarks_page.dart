@@ -52,7 +52,10 @@ class _ComicBookmarksPageState extends State<ComicBookmarksPage> {
   }
 
   void _reload() {
-    if (mounted) setState(() => _comics = _load());
+    if (!mounted) return;
+    setState(() {
+      _comics = _load();
+    });
   }
 
   Future<void> _open(Book book, Json locator) async {

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import type { ReadingLocator } from '../api'
 import type { ComicManifest, ComicPage } from './comicPages'
 import type { PdfOutlineEntry } from './pdfOutline'
-import type { PdfFind, PdfHit } from './pdfText'
+import type { PdfFind, PdfHit, pdfText } from './pdfText'
 import type { PdfCrop } from './pdfCrop'
 
 /**
@@ -25,6 +25,8 @@ export type PagedBook = {
   outline?: () => Promise<PdfOutlineEntry[]>
   find?: PdfFind
   pageText?: (page: number) => Promise<string>
+  /** The same with where its pieces are, for marking what's read aloud. */
+  pageRuns?: (page: number) => Promise<ReturnType<typeof pdfText>>
   /** Finds what to show of a PDF's pages with their margins cropped (B6.4). */
   findCrop?: (signal: AbortSignal) => Promise<PdfCrop>
   close: () => void

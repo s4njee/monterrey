@@ -122,7 +122,7 @@ class _ChangePasswordPageState extends State<ChangePasswordPage> {
                     const SizedBox(height: 12),
                     field(
                       _confirm,
-                      'Confirm new password',
+                      'Repeat password',
                       hints: const [AutofillHints.newPassword],
                       last: true,
                     ),

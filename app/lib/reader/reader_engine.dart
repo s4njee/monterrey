@@ -12,6 +12,14 @@ import '../theme/paper_theme.dart';
   return (chapter.start.clamp(1, pageCount), last.clamp(1, pageCount));
 }
 
+/// What a screen reader says after a turn, as the web reader does: the page, and
+/// how far into the chapter when the page number didn't change (B15.1).
+String turnedTo(int page, int total, {double? chapterProgress}) => [
+  'Page $page of $total',
+  if (chapterProgress != null)
+    '${(chapterProgress * 100).round()}% of the chapter',
+].join(', ');
+
 abstract interface class ReaderEngine {
   int get pageCount;
   Widget view();

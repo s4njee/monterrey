@@ -67,7 +67,7 @@ export function desktopPublication(manifestUrl: string) {
   function protectFrame(doc: Document) {
     restrictBookPage(doc, {
       base: book, style: `${book} ${origin}/fonts/reader-fonts.css ${origin}/fonts/reader-pages.css blob:`,
-      image: `${book} data:`, font: `${book} ${origin}/fonts/ data:`, media: book,
+      image: `${book} data:`, font: `${book} ${origin}/fonts/ data:`, media: `${book} blob:`,
     })
     return true
   }
