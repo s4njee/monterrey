@@ -58,6 +58,7 @@ Desktop-only endpoints are under `/api/local/`.
 | `GET /api/local/catalog/facets`, `GET` / `PUT /api/local/catalog/searches` | Lists available tags and series, and reads or updates saved searches |
 | `GET /api/local/start`, `PUT` `{start}` | What a start without files opens: `book`, `library`, `gutenberg`, or `null` for what was open last time |
 | `GET /api/local/storage`, `DELETE /api/local/storage/<id>` | Where each part of the data and cache folders is and how much room it takes; clears a cache (`pages`, `web-covers`, `gutenberg-catalog`) or deletes the search index (`text`), and nothing else |
+| `GET /api/local/copies`, `POST` `{books, preset, pattern}`, `POST …/preview`, `…/stop`, `…/folder` | Copies books to the folder picked last: `same`, `cbz`, `epub`, `small-epub`, `azw3` or `pdf`, named by a pattern of `{title}`, `{author}`, `{series}`, `{number}` and `{year}`. One job at a time |
 | `GET /api/local/text`, `POST` | Whether searching inside books is on, how many are read and which couldn't be; turns it on |
 | `GET /api/local/text/search?q=` | Books with the words inside, and up to three places in each. Takes the filters of `/api/books` |
 | `POST /api/local/library/backup`, `/restore`, `/reveal` | Opens the native save or open dialog, or shows the book in the file manager |
@@ -197,6 +198,12 @@ this computer**: turn that on under a search's results, or in Storage & Sync. Mo
 books in the background, once each, and keeps their words in a file on this computer. The file isn't in
 backups or sync, and deleting it in Storage & Sync turns the search off. Kindle books need Calibre, as
 for reading them.
+
+**Save copies…** appears when you choose books on a shelf, and **Save a copy…** in a book's details. Pick a
+folder, a drive or an e-reader that shows up as one, how the files are named, and what to save: the
+files as they are, comics as CBZ, or books converted by Calibre for another reader. Files already there
+are never replaced, and each copy is read back to check it. A copy cut short leaves nothing under the
+book's name.
 
 In **Appearance**, choose Follow system, Paper, Paper Night, or Slate. You can build
 a named palette from any built-in theme, preview it before applying, and import
@@ -667,7 +674,8 @@ XDG_DATA_HOME=/tmp/m/data XDG_CACHE_HOME=/tmp/m/cache MONTERREY_DEV_SCRIPT=turn.
 Started again without files, it prints the page it opened on, to check the startup choice in
 `windows.json` or a book that has moved. `two-windows-settings-smoke.js`, started without files,
 changes settings in two windows at once. `text-search-smoke.js` turns on the search inside books and opens
-a match; its header says which books to start it with.
+a match; its header says which books to start it with. So does `copies-smoke.js`, which saves
+copies of every book to a folder.
 
 To smoke-test Settings, use `desktop/tools/settings-smoke.js` as the absolute
 `MONTERREY_DEV_SCRIPT` path and open `desktop/core/tests/fixtures/epub3.epub`

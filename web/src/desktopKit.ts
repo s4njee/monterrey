@@ -4,6 +4,7 @@ export { DesktopActions, DesktopBookActions, DesktopChrome, DesktopWelcome, Serv
 export { DesktopSettings } from './components/DesktopSettings'
 export { DesktopProfile, DesktopStartupNotice } from './components/DesktopProfile'
 export { InsideBooks } from './components/InsideBooks'
+export { SaveCopies } from './components/SaveCopies'
 export { DesktopFolders } from './components/DesktopFolders'
 export { LibraryBackup, LocalBookActions } from './components/DesktopCatalog'
 export { OpenedPanel, OpenFailureAnnouncement } from './components/OpenedPanel'

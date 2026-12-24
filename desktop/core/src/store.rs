@@ -289,7 +289,7 @@ pub struct Store {
     folder_ops: Mutex<()>,
     state: Mutex<StateFile>,
     pub(crate) quotes: Quotes,
-    converter: Converter,
+    pub(crate) converter: Arc<Converter>,
 }
 
 /// The outcome of scanning a folder.
@@ -323,7 +323,7 @@ impl Store {
         if !profile.blocked() && !library.books.is_empty() {
             let _ = quotes.register(library.books.values());
         }
-        let converter = Converter::new(profile.dir().join("converted"));
+        let converter = Arc::new(Converter::new(profile.dir().join("converted")));
         let ids = library.books.keys().cloned().collect();
         let aliases = library.books.values().filter_map(|b| b.server_id.clone()).collect();
         let store = Self {

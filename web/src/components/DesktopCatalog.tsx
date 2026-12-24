@@ -1,7 +1,8 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, type BookDetail } from '../api'
 import { libraryChanged } from '../platform'
 import { ReaderDialog } from '../reader/ReaderDialog'
+import { SaveCopies } from './SaveCopies'
 import styles from '../pages/pages.module.css'
 
 function dataUrl(file: File) {
@@ -16,7 +17,8 @@ function dataUrl(file: File) {
 export function LocalBookActions({ book, onChange, onHidden }: {
   book: BookDetail; onChange: () => void; onHidden: () => void
 }) {
-  const [panel, setPanel] = useState<'metadata' | 'hide'>()
+  const [panel, setPanel] = useState<'metadata' | 'hide' | 'copy'>()
+  const one = useMemo(() => [book.id], [book.id])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [title, setTitle] = useState(book.title)
@@ -63,7 +65,9 @@ export function LocalBookActions({ book, onChange, onHidden }: {
     <button type="button" disabled={busy} onClick={() => {
       void run(() => api('POST', '/api/local/library/reveal', { id: book.id }))
     }}>Reveal in file manager</button>
+    <button type="button" disabled={busy} onClick={() => { setError(''); setPanel('copy') }}>Save a copy…</button>
     <button type="button" disabled={busy} onClick={() => { setError(''); setPanel('hide') }}>Hide from library…</button>
+    {panel === 'copy' && <SaveCopies books={one} close={() => setPanel(undefined)} />}
     {error && !panel && <p role="alert">{error}</p>}
     {panel === 'metadata' && <ReaderDialog title="Edit metadata" close={() => { if (!busy) setPanel(undefined) }} initialFocus="input">
       <p>Edits apply in Monterrey only. Your original book will not change.</p>

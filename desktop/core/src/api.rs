@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::book_text::BookText;
 use crate::comic::{Comic, ExtractionAction, PageState};
 use crate::comic_dates;
+use crate::copies::Copies;
 use crate::dictionary::Dictionaries;
 use crate::epub::Epub;
 use crate::free_comics::FreeComics;
@@ -90,6 +91,7 @@ pub struct Core {
     pub(crate) opds: Opds,
     koreader: Koreader,
     pub(crate) text: BookText,
+    pub(crate) copies: Copies,
     /// Catalog addresses with keys in them just moved to the keychain (B13.1), so the
     /// app forgets pages it saved with them.
     pub addresses_moved: bool,
@@ -143,6 +145,7 @@ impl Core {
             addresses_moved,
             dictionaries: Dictionaries::new(store.data_dir()),
             text: BookText::new(store.data_dir()),
+            copies: Copies::default(),
             store,
             server,
             gutenberg: Gutenberg::default(),
@@ -451,6 +454,10 @@ impl Core {
             ("GET", ["api", "local"]) => self.local_info(),
             ("GET", ["api", "local", "storage"]) => self.storage(),
             ("DELETE", ["api", "local", "storage", id]) => self.clear_storage(id),
+            ("GET", ["api", "local", "copies"]) => self.copies_state(),
+            ("POST", ["api", "local", "copies"]) => self.start_copies(&body()),
+            ("POST", ["api", "local", "copies", "preview"]) => self.preview_copies(&body()),
+            ("POST", ["api", "local", "copies", "stop"]) => self.stop_copies(),
             ("GET", ["api", "local", "text"]) => self.text_state(),
             ("POST", ["api", "local", "text"]) => self.start_text(),
             ("GET", ["api", "local", "text", "search"]) => self.search_text(req.query),

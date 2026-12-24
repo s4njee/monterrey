@@ -1771,15 +1771,27 @@ Built and checked on Linux, apart from what's below.
   search took under a second. Tried in the desktop's window on Linux with two EPUBs and a PDF.
 
 **B17.6 — Convert and repackage (P2, L)** · was desktop CNV-1, CNV-3
-- [ ] Save a CBR, CB7, CBT or image folder as CBZ.
-- [ ] Convert several DRM-free books with presets, progress and a check of each result.
+- [x] Save a CBR, CB7, CBT or image folder as CBZ.
+  *24 December 2026:* **Save copies…** for the books chosen on a shelf, and **Save a copy…** for one.
+  Pages are unchanged and in reading order, with the comic's own ComicInfo. One issue of an archive
+  with several becomes a CBZ of its own.
+- [x] Convert several DRM-free books with presets, progress and a check of each result.
+  *24 December 2026:* in the same panel: EPUB, EPUB for e-ink, AZW3, and A5 PDF, through the reader's own
+  Calibre. Each result is opened again: every page of a CBZ, the words of an EPUB. The first three were
+  tried with Calibre 7.6; for PDF only Calibre's own command was, as it won't lay out pages for the
+  test machine's root user.
 
 **B17.7 — Change the files themselves, if you ask (P2, L)** · was desktop EDT-1, EDT-2
 - [ ] Write edited details into an EPUB or CBZ, with a backup, keeping your place and notes.
 - [ ] Prototype an EPUB editor with preview, validation and undo before committing to one.
 
 **B17.8 — Copy to a device (P2, M)** · was desktop DEV-1, DEV-2
-- [ ] Copy books to a folder or drive with a naming pattern. Look at MTP afterwards.
+- [x] Copy books to a folder or drive with a naming pattern. Look at MTP afterwards.
+  *24 December 2026:* **Save copies…** too. Names suit FAT drives and Windows, nothing there is
+  replaced, and copies are read back. Tried in the desktop's window on Linux with a folder; not with a
+  real drive or e-reader. MTP looked at, and left out: Linux shows such a device as a folder, which can
+  be picked, but macOS and Windows don't, and a library for it would add to a program close to its size
+  limit. Most e-readers connect as a drive.
 
 **B17.9 — Scripts and extensions (P2, M)** · was desktop CLI-1, EXT-1
 - [ ] `--add`, `--list`, `--export-notes` and `--backup` work without a window. Extensions wait until

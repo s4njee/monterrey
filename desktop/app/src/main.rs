@@ -16,6 +16,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod assets;
+mod copy_actions;
 mod diagnostics;
 mod font_actions;
 mod keychain;
@@ -624,6 +625,7 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                     note_actions::export(app, label, request.body())
                 }
             }
+            ("POST", "/api/local/copies/folder") => copy_actions::pick(app, label, &core),
             ("GET", "/api/local/notes/folder") => notes_folder::status(&core),
             (_, "/api/local/notes/folder")
                 if request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") =>
