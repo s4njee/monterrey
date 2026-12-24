@@ -108,8 +108,12 @@ books, when the server has Calibre: see [Kindle and FB2 books](#kindle-and-fb2-b
    The first scan of a big comics library reads every page's size (for two-page
    spreads) and makes covers. On the home server, 1,538 of the Marvel comics (58 GB) took 3 minutes,
    with a 16 MB database and 242 MB of covers, so the whole set (about 23,000 comics) should
-   take under an hour, with about 250 MB of database and 4 GB of covers in `./data`. Comics
-   appear as they're read, and the admin page shows how far the scan has got.
+   take under an hour, with about 250 MB of database and 4 GB of covers in `./data`.
+
+   A scan that finds 100 new files or more lists them all first, without covers, page sizes or
+   text to search. You can browse and read them while the second pass fills those in, on half of
+   the processor. The admin page shows how far each pass has got. A server that's stopped on the
+   way carries on with its next scan. Kindle and FB2 books are listed in the second pass.
 
 2. Start it:
 

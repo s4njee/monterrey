@@ -6,11 +6,11 @@ import styles from './pages.module.css'
 
 const when = (unix?: number) => (unix ? new Date(unix * 1000).toLocaleString() : '—')
 
-/** "Scanning: 12,000 found", then "Scanning: read 300 of 23,000". */
+/** "Scanning: 12,000 found", then "Scanning: listed 300 of 23,000" and "Scanning: read 300 of 23,000". */
 function scanning(p: ScanProgress) {
   return p.phase === 'finding'
     ? `Scanning: ${p.found.toLocaleString()} found`
-    : `Scanning: read ${p.read.toLocaleString()} of ${p.total.toLocaleString()}`
+    : `Scanning: ${p.phase === 'listing' ? 'listed' : 'read'} ${p.read.toLocaleString()} of ${p.total.toLocaleString()}`
 }
 
 /**

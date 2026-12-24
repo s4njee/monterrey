@@ -15,6 +15,9 @@ export const gutenbergPage = '/gutenberg'
 export const mangaPage = '/manga'
 export const catalogsPage = '/catalogs'
 export const wordsPage = '/words'
+export const browsePage = '/browse'
+export const statsPage = '/stats'
+export const joinPage = '/join'
 
 export type LocalFolder = { id: string; name: string; path: string; books: number; available: boolean; unavailableReason?: string | null
   /** What it holds, which sets whether its shelf shows series (B10.1). */

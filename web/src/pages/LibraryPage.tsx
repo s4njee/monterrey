@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { api, detailHref, readerHref, type BookList, type BookSummary, type CollectionSummary, type Decades, type Home, type LibrarySummary, type SeriesList, type SeriesSummary, type ShelfStatus } from '../api'
 import { desktop, onCommand, type LocalFolder } from '../platform'
 import { coverMax, coverMin } from '../libraryAppearance'
@@ -113,9 +113,22 @@ function decadesPath(filters: Filters, folder: string) {
   return `/api/books/decades${query.size ? `?${query}` : ''}`
 }
 
+/** How many books a shelf starts with, how many more come at a time, and the most asked for at once. */
+const firstPage = 32
+const nextPage = 96
+const mostAtOnce = 500
+
+const withLimit = (path: string, limit: number) => path.replace(/([?&]limit=)\d+/, `$1${limit}`)
+
+/** A shelf read again, with what it had further on, so it keeps its place on the screen (B16.12). */
+function readAgain<T extends { id: string }>(fresh: T[], had: T[]) {
+  const seen = new Set(fresh.map(({ id }) => id))
+  return [...fresh, ...had.slice(mostAtOnce).filter(({ id }) => !seen.has(id))]
+}
+
 function shelfPath(filters: Filters, folder: string) {
   const sort = !filters.decade ? filters.sort : filters.decade === 'undated' ? 'title' : filters.order
-  const query = scopeParams(filters, folder, new URLSearchParams({ sort, limit: '32' }))
+  const query = scopeParams(filters, folder, new URLSearchParams({ sort, limit: String(firstPage) }))
   if (filters.decade) query.set('decade', filters.decade)
   if (filters.decade && filters.year) query.set('year', filters.year)
   searchParams(filters, query)
@@ -184,6 +197,8 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
   const [librariesFailed, setLibrariesFailed] = useState(false)
   const [revision, setRevision] = useState(0)
   const [shelf, setShelf] = useState<{ key: string; data: BookList & { series?: SeriesSummary[]; others?: number } }>()
+  const shelfNow = useRef(shelf)
+  useEffect(() => { shelfNow.current = shelf }, [shelf])
   const [failure, setFailure] = useState<{ key: string; message: string }>()
   const [moreKey, setMoreKey] = useState<string>()
   const [decades, setDecades] = useState<{ path: string; data: Decades }>()
@@ -201,7 +216,8 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
   const base = showSeries ? seriesShelfPath(filters, folder) : shelfPath(filters, folder)
   const scope = folder ? `?${new URLSearchParams({ folder })}` : ''
   const key = `${atHome ? 'home' : collectionIndex ? 'collections' : base}#${revision}`
-  const data = shelf?.key === key ? shelf.data : undefined
+  // The same shelf stays while it's read again, as when the window is come back to.
+  const data = shelf && (shelf.key === key || (!collectionIndex && shelf.key.startsWith(`${base}#`))) ? shelf.data : undefined
   const error = failure?.key === key ? failure.message : undefined
 
   function update(change: Partial<Filters>) {
@@ -280,6 +296,11 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
     if (undecided || atHome) return
     const controller = new AbortController()
     const options = { signal: controller.signal }
+    const had = shelfNow.current?.key.startsWith(`${base}#`) ? shelfNow.current.data : undefined
+    const count = (had?.series ?? had?.items ?? []).length
+    const again = count > firstPage ? withLimit(base, Math.min(count, mostAtOnce)) : base
+    // What was further on than one answer holds stays as it was.
+    const cursor = (next: string) => had && count > mostAtOnce ? had.nextCursor : next
     async function load() {
       try {
         if (collectionIndex) {
@@ -288,11 +309,11 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
           setCollections(result)
           setShelf({ key, data: { items: [], total: 0, nextCursor: '' } })
         } else if (showSeries) {
-          const { items, ...rest } = await api<SeriesList>('GET', base, undefined, options)
-          if (!controller.signal.aborted) setShelf({ key, data: { items: [], series: items, ...rest } })
+          const { items, ...rest } = await api<SeriesList>('GET', again, undefined, options)
+          if (!controller.signal.aborted) setShelf({ key, data: { items: [], ...rest, series: readAgain(items, had?.series ?? []), nextCursor: cursor(rest.nextCursor) } })
         } else {
-          const result = await api<BookList>('GET', base, undefined, options)
-          if (!controller.signal.aborted) setShelf({ key, data: result })
+          const result = await api<BookList>('GET', again, undefined, options)
+          if (!controller.signal.aborted) setShelf({ key, data: { ...result, items: readAgain(result.items, had?.items ?? []), nextCursor: cursor(result.nextCursor) } })
         }
       } catch (e) {
         if (!controller.signal.aborted) setFailure({ key, message: (e as Error).message })
@@ -311,7 +332,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
     setFailure(undefined)
     try {
       if (data.series) {
-        const next = await api<SeriesList>('GET', `${base}&cursor=${encodeURIComponent(data.nextCursor)}`)
+        const next = await api<SeriesList>('GET', `${withLimit(base, nextPage)}&cursor=${encodeURIComponent(data.nextCursor)}`)
         setShelf((previous) => {
           if (previous?.key !== key) return previous
           const had = previous.data.series ?? []
@@ -320,7 +341,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
         })
         return
       }
-      const next = await api<BookList>('GET', `${base}&cursor=${encodeURIComponent(data.nextCursor)}`)
+      const next = await api<BookList>('GET', `${withLimit(base, nextPage)}&cursor=${encodeURIComponent(data.nextCursor)}`)
       setShelf((previous) => {
         if (previous?.key !== key) return previous
         const seen = new Set(previous.data.items.map((book) => book.id))
@@ -332,6 +353,18 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
       setMoreKey((current) => current === key ? undefined : current)
     }
   }
+
+  // More books come before the end of the shelf is reached; the button is there for when they
+  // don't, and for keyboards.
+  const more = useRef<HTMLDivElement>(null)
+  const loadNext = useEffectEvent(() => { void loadMore() })
+  const nextCursor = data?.nextCursor
+  useEffect(() => {
+    if (!nextCursor || !more.current || error || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver((entries) => { if (entries.some((e) => e.isIntersecting)) loadNext() }, { rootMargin: '3000px' })
+    observer.observe(more.current)
+    return () => observer.disconnect()
+  }, [nextCursor, error, key])
 
   const decadeScope = decadesPath(filters, folder)
   useEffect(() => {
@@ -542,7 +575,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
         </ul> : data.series ? <SeriesItems series={data.series} layout={view.layout} coverWidth={coverWidth} />
           : <ShelfItems books={data.items} layout={view.layout} coverWidth={coverWidth} group={grouped} order={readingOrder(filters, folder)} selection={selection} />}
         {others}
-        {data.nextCursor && !error && <div className={styles.shelfStatus}>
+        {data.nextCursor && !error && <div ref={more} className={styles.shelfStatus}>
           <button type="button" className={styles.secondaryButton}
             disabled={moreKey === key} onClick={loadMore}>
             {moreKey === key ? 'Loading…' : data.series ? 'Load more series' : 'Load more books'}

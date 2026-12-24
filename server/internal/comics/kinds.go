@@ -107,7 +107,7 @@ func sevenZipEncrypted(file string) bool {
 	return bytes.Contains(header, []byte{0x06, 0xf1, 0x07, 0x01})
 }
 
-func openSevenZip(file string) (*Archive, error) {
+func openSevenZip(file string, size sizer) (*Archive, error) {
 	r, err := sevenzip.OpenReader(file)
 	if err != nil {
 		if sevenZipEncrypted(file) {
@@ -141,7 +141,7 @@ func openSevenZip(file string) (*Archive, error) {
 				r.Close()
 				return nil, explain(err)
 			}
-			p.Width, p.Height = pageSize(rc)
+			p.Width, p.Height = size(rc)
 			rc.Close()
 			src.files[name] = f
 			a.Pages = append(a.Pages, p)
@@ -269,7 +269,7 @@ func readTAR(file string, fn func(name string, r io.Reader) error) (*tarSource, 
 	return src, nil
 }
 
-func openTAR(file string) (*Archive, error) {
+func openTAR(file string, size sizer) (*Archive, error) {
 	a := &Archive{Kind: TAR}
 	infoDepth := -1
 	src, err := readTAR(file, func(name string, r io.Reader) error {
@@ -283,7 +283,7 @@ func openTAR(file string) (*Archive, error) {
 			}
 		case isPage(name):
 			p := Page{Name: name}
-			p.Width, p.Height = pageSize(r)
+			p.Width, p.Height = size(r)
 			a.Pages = append(a.Pages, p)
 		}
 		return nil
@@ -347,7 +347,7 @@ func newFolderSource(dir string) (*folderSource, []string, string, error) {
 	return src, pages, info, nil
 }
 
-func openFolder(dir string) (*Archive, error) {
+func openFolder(dir string, size sizer) (*Archive, error) {
 	src, pages, infoName, err := newFolderSource(dir)
 	if err != nil {
 		return nil, err
@@ -359,7 +359,7 @@ func openFolder(dir string) (*Archive, error) {
 			if st, err := f.Stat(); err == nil {
 				p.Size = st.Size()
 			}
-			p.Width, p.Height = pageSize(f)
+			p.Width, p.Height = size(f)
 			f.Close()
 		}
 		a.Pages = append(a.Pages, p)
