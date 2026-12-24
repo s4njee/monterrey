@@ -27,9 +27,11 @@ export function taskName(t: ServerTask) {
   switch (t.kind) {
     case 'scan': return { name: `Scan ${t.library}`, does: 'Finds new, changed and removed files.' }
     case 'backup': return { name: 'Back up the database', does: 'Copies accounts, reading history and settings. Books aren’t included.' }
+    case 'copy': return { name: 'Copy the backup off this machine', does: 'Runs the server’s MONTERREY_BACKUP_COMMAND for the newest backup.' }
     case 'covers': return { name: 'Rebuild covers', does: 'Makes every cover again from its file, except those you chose. Can take hours in a big library.' }
     case 'search': return { name: 'Rebuild the search index', does: 'Use it if searches miss books. Saving waits until it’s done.' }
     case 'cache': return { name: 'Clean up the page cache', does: 'Clears the comics read longest ago once the cache is over its limit.' }
+    case 'updates': return { name: 'Check for a newer release', does: 'Asks GitHub, which sees this server’s address and nothing about your library.' }
   }
 }
 
@@ -45,6 +47,7 @@ export function took(ms: number) {
 
 /** When a task runs next by itself. */
 export function nextRun(t: ServerTask, now: number) {
+  if (t.kind === 'copy') return 'After each backup'
   if (!t.next) return t.watch ? 'When files change' : 'When you start it'
   const when = t.next * 1000 <= now ? 'Soon' : new Date(t.next * 1000).toLocaleString()
   return t.watch ? `${when}, or when files change` : when

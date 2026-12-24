@@ -32,6 +32,7 @@ use crate::pdf::{self, Queue};
 use crate::profile::{BLOCKED, ProfileFile};
 use crate::server::{Change, MemorySecrets, Secrets, Server, remote_as_book};
 use crate::store::{BookState, ComicView, Progress, Store, SyncItem};
+use crate::updates::Updates;
 use crate::upscale::Upscale;
 use crate::util::{mime_for, now_ms, percent_decode, query_pairs, strip_markup};
 use crate::words::Word;
@@ -95,6 +96,7 @@ pub struct Core {
     pub(crate) text: BookText,
     pub(crate) copies: Copies,
     pub(crate) news: News,
+    pub(crate) updates: Updates,
     /// Catalog addresses with keys in them just moved to the keychain (B13.1), so the
     /// app forgets pages it saved with them.
     pub addresses_moved: bool,
@@ -150,6 +152,7 @@ impl Core {
             text: BookText::new(store.data_dir()),
             copies: Copies::default(),
             news: News::new(store.data_dir()),
+            updates: Updates::new(store.data_dir()),
             store,
             server,
             gutenberg: Gutenberg::default(),
@@ -471,6 +474,9 @@ impl Core {
             ("PUT", ["api", "local", "news", id]) => self.change_subscription(id, &body()),
             ("DELETE", ["api", "local", "news", id]) => self.unsubscribe(id),
             ("POST", ["api", "local", "news", id, "now"]) => self.news_now(id),
+            ("GET", ["api", "local", "updates"]) => self.updates(),
+            ("PUT", ["api", "local", "updates"]) => self.change_updates(&body()),
+            ("POST", ["api", "local", "updates", "now"]) => self.updates_now(),
             ("GET", ["api", "local", "copies"]) => self.copies_state(),
             ("POST", ["api", "local", "copies"]) => self.start_copies(&body()),
             ("POST", ["api", "local", "copies", "preview"]) => self.preview_copies(&body()),

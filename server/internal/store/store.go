@@ -33,9 +33,17 @@ type Store struct {
 	History string
 }
 
+// BeforeUpdate is called with the database before it's changed from one schema to a newer
+// one, and not for a new database. An error stops the update.
+type BeforeUpdate func(ctx context.Context, db *sql.DB, from, to int) error
+
 // Open opens (creating if needed) the database at file and applies migrations.
 // Use ":memory:" in tests.
-func Open(ctx context.Context, file string) (*Store, error) {
+func Open(ctx context.Context, file string) (*Store, error) { return OpenWith(ctx, file, nil) }
+
+// OpenWith is Open, with something to do before an update. After an error in the middle of
+// one, the database can be at a schema between the two.
+func OpenWith(ctx context.Context, file string, before BeforeUpdate) (*Store, error) {
 	// _txlock=immediate: write transactions take the lock up front and wait on
 	// busy_timeout. Deferred transactions that read then write fail at once with
 	// SQLITE_BUSY_SNAPSHOT under concurrent writers (e.g. parallel scan workers).
@@ -52,7 +60,7 @@ func Open(ctx context.Context, file string) (*Store, error) {
 		db.SetMaxOpenConns(1)
 	}
 	s := &Store{DB: db, now: time.Now}
-	if err := s.migrate(ctx); err != nil {
+	if err := s.migrate(ctx, before); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -96,7 +104,7 @@ func available() ([]migration, error) {
 // ErrDowngrade means the database was written by a newer server version.
 var ErrDowngrade = errors.New("database schema is newer than this server; refusing to downgrade")
 
-func (s *Store) migrate(ctx context.Context) error {
+func (s *Store) migrate(ctx context.Context, before BeforeUpdate) error {
 	if _, err := s.DB.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at INTEGER NOT NULL)`); err != nil {
 		return err
 	}
@@ -104,12 +112,17 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
 		return err
 	}
-	all, err := available()
+	all, err := available() // never none: they're embedded
 	if err != nil {
 		return err
 	}
-	if len(all) > 0 && current > all[len(all)-1].version {
+	if current > all[len(all)-1].version {
 		return fmt.Errorf("%w (database v%d, server knows v%d)", ErrDowngrade, current, all[len(all)-1].version)
+	}
+	if latest := all[len(all)-1].version; before != nil && current > 0 && current < latest {
+		if err := before(ctx, s.DB, current, latest); err != nil {
+			return err
+		}
 	}
 	for _, m := range all {
 		if m.version <= current {

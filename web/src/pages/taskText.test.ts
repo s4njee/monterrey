@@ -22,6 +22,7 @@ describe('task times', () => {
     expect(nextRun(task, 0)).toBe('When you start it')
     expect(nextRun({ ...task, watch: true }, 0)).toBe('When files change')
     expect(nextRun({ ...task, next: 5, watch: true }, 6000)).toBe('Soon, or when files change')
+    expect(nextRun({ id: 'copy', kind: 'copy', every: 0 }, 0)).toBe('After each backup')
   })
 })
 

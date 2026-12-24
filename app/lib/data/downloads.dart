@@ -494,10 +494,12 @@ class Downloads extends ChangeNotifier {
                   'space, then try again.',
       );
     }
-    return AppError(
-      status == 401 ? 'Your session expired. Sign in again.' : 'The download stopped. Check your connection or available storage and try again.',
-      status: status,
-    );
+    return AppError(switch (status) {
+      401 => 'Your session expired. Sign in again.',
+      updateNeeded =>
+        'This app is too old for this server. Please update the app.',
+      _ => 'The download stopped. Check your connection or available storage and try again.',
+    }, status: status);
   }
 
   void _finish(String id) {
