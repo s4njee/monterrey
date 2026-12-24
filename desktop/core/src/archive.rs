@@ -244,7 +244,7 @@ mod tests {
     fn parts_of_stored_and_compressed_entries() {
         use std::io::Write;
 
-        let sound: Vec<u8> = (0..3_000_000u32).map(|i| (i * 31 >> 3) as u8).collect();
+        let sound: Vec<u8> = (0..3_000_000u32).map(|i| ((i * 31) >> 3) as u8).collect();
         let folder = std::env::temp_dir().join(format!("cafe-parts-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("sound.zip");
