@@ -784,9 +784,11 @@ three weeks, so small changes sent there have a fair chance. Nothing has been se
   the keyboard up (`window_sizes_test.dart`). A comic keeps its page and pairs pages by the shared
   rule. It found long choices and **Go to page** running out of small windows, both fixed, with the
   app's other short dialogs. iPadOS 26 puts a window's close and resize buttons over the top left
-  corner, where Back is, so in a window the app now starts below them. That part hasn't been seen on
-  an iPad. Still open, in [the release checks](docs/release-checks.md#and-on-each-kind): beside Notes
-  on an iPad, in a window and in Split View.
+  corner, where Back is, so in a window the app now starts below them. Seen on an iPad Air simulator
+  with iPadOS 27.2, upright, with an EPUB: in a small window Back is clear of the buttons and works,
+  and full screen nothing moves. iPadOS 26 itself wasn't tried. Still open, in
+  [the release checks](docs/release-checks.md#and-on-each-kind): beside Notes on a real iPad, in a
+  window and in Split View.
 
 **B5.7 — Two books at once (P2, M)** · was TAB-12
 - [x] Spike first: can Flutter open a second window on iPadOS and Android? If so, each window keeps
