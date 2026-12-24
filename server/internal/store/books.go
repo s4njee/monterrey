@@ -593,7 +593,7 @@ func (s *Store) ListBooks(ctx context.Context, o ListOptions) (ListResult, error
 	where, args = o.dates(where, args)
 	query := ftsQuery(o.Query)
 	from := ` FROM books b LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ? WHERE ` + strings.Join(where, " AND ")
-	order := listOrder(o.Sort)
+	order, orderArgs := o.order()
 
 	var res ListResult
 	if err := s.DB.QueryRowContext(ctx, `SELECT COUNT(*)`+from, args...).Scan(&res.Total); err != nil {
@@ -601,8 +601,9 @@ func (s *Store) ListBooks(ctx context.Context, o ListOptions) (ListResult, error
 	}
 	if o.ListID != "" {
 		order = "(SELECT MIN(e.pos) FROM reading_list_entries e WHERE e.list_id = ? AND e.book_id = b.id)"
-		args = append(args, o.ListID)
+		orderArgs = []any{o.ListID}
 	}
+	args = append(args, orderArgs...)
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+bookColumns+`, COALESCE(ub.status, ''), COALESCE(ub.locator, ''),
 		COALESCE(ub.total_progression, 0), ub.last_opened_at, ub.progress_updated_at`+from+` ORDER BY `+order+`, b.id LIMIT ? OFFSET ?`,
 		append(args, o.Limit+1, offset)...)
@@ -648,6 +649,16 @@ func (o ListOptions) dates(where []string, args []any) ([]string, []any) {
 	return where, args
 }
 
+// order is how the listing is sorted, with its args. A search of the books' text puts the books
+// whose title, author or series matches first: a common word is in the text of hundreds.
+func (o ListOptions) order() (string, []any) {
+	order := listOrder(o.Sort)
+	if query := ftsQuery(o.Query); query != "" && o.SearchText {
+		return "b.id NOT IN (SELECT book_id FROM books_fts WHERE books_fts MATCH ?), " + order, []any{query}
+	}
+	return order, nil
+}
+
 func listOrder(sort string) string {
 	if order := listOrders[sort]; order != "" {
 		return order
@@ -673,8 +684,10 @@ var listOrders = map[string]string{
 func (s *Store) BookAfter(ctx context.Context, o ListOptions, id string) (*BookWithState, error) {
 	where, args := listWhere(ctx, o)
 	where, args = o.dates(where, args)
+	order, orderArgs := o.order()
+	args = append(orderArgs, args...) // the order comes before the filters here
 	var next sql.NullString
-	err := s.DB.QueryRowContext(ctx, `SELECT next FROM (SELECT b.id, LEAD(b.id) OVER (ORDER BY `+listOrder(o.Sort)+`, b.id) AS next
+	err := s.DB.QueryRowContext(ctx, `SELECT next FROM (SELECT b.id, LEAD(b.id) OVER (ORDER BY `+order+`, b.id) AS next
 		FROM books b LEFT JOIN user_books ub ON ub.book_id = b.id AND ub.user_id = ? WHERE `+strings.Join(where, " AND ")+`) WHERE id = ?`,
 		append(args, id)...).Scan(&next)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && !next.Valid {

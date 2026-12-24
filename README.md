@@ -117,7 +117,7 @@ as many libraries as you like in the browser, as **Books**, **Comics** or **Mang
 or more folders and shared with some readers or all of them, and browse one at a time or all
 together. Shelves for Reading, Want to read and Finished, your own
 collections, and a search that covers titles, authors, series and the full text of every EPUB and
-PDF, with the matching passages shown. An unplugged drive doesn't wipe anyone's progress: a missing
+PDF, with matching titles and names first and the matching passages shown. An unplugged drive doesn't wipe anyone's progress: a missing
 file is kept, with its reading state, for 30 days.
 
 ### Book details beside the shelf
