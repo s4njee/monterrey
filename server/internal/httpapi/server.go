@@ -105,6 +105,8 @@ type api struct {
 	opdsAuth  *opdsAuthState
 	signups   *auth.Limiter // new accounts per IP
 	codes     *auth.Limiter // second factors per user
+	pins      *auth.Limiter // private shelves' PINs per user
+	unlocked  unlockedShelves
 	passwords *passwordQueue
 	sso       *ssoState
 	ssoClient *http.Client
@@ -162,8 +164,15 @@ var routes = []route{
 	{"DELETE", "/api/me/identities/{id}", user, (*api).removeIdentity},
 	{"GET", "/api/me/devices", user, (*api).devices},
 	{"POST", "/api/me/opds-tokens", user, (*api).createOPDSToken},
+	{"POST", "/api/me/api-tokens", user, (*api).createAPIToken},
 	{"PATCH", "/api/me/devices/{id}", user, (*api).renameDevice},
 	{"DELETE", "/api/me/devices/{id}", user, (*api).revokeDevice},
+	{"GET", "/api/me/private", user, (*api).privateShelves},
+	{"PUT", "/api/me/private", user, (*api).setPrivatePIN},
+	{"PATCH", "/api/me/private", user, (*api).markPrivate},
+	{"POST", "/api/me/private/unlock", user, (*api).unlockPrivate},
+	{"POST", "/api/me/private/lock", user, (*api).lockPrivate},
+	{"POST", "/api/me/private/off", user, (*api).turnOffPrivate},
 	{"GET", "/api/me/settings", user, (*api).getSettings},
 	{"PUT", "/api/me/settings", user, (*api).putSettings},
 	{"POST", "/api/me/reading-speed", user, (*api).postReadingSpeed},
@@ -341,6 +350,7 @@ func New(opts Options) http.Handler {
 		opdsAuth:  newOPDSAuth(),
 		signups:   auth.NewLimiter(5, time.Hour),
 		codes:     auth.NewLimiter(10, 15*time.Minute),
+		pins:      auth.NewLimiter(10, 15*time.Minute),
 		passwords: newPasswordQueue(),
 		sso:       newSSOState(),
 		ssoClient: &http.Client{Timeout: 15 * time.Second},

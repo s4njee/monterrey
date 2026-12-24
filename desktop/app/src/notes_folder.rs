@@ -64,10 +64,13 @@ pub(crate) fn stop(core: &Core) -> Response {
 }
 
 pub(crate) fn update(core: &Core, body: &[u8]) -> Response {
-    let Ok(notes) = serde_json::from_slice::<Vec<Note>>(body) else {
+    let Ok(mut notes) = serde_json::from_slice::<Vec<Note>>(body) else {
         return Response::error(400, "The notes could not be read.");
     };
     let Some(folder) = folder(core) else { return status(core) };
+    // The page has a private book's notes while its shelf is unlocked (B14.10), but files stay.
+    let private = core.private_ids();
+    notes.retain(|note| !private.contains(&note.id));
     match keep(&folder, &notes) {
         Ok(written) => Response::json(&json!({ "folder": folder, "written": written })),
         Err(error) => Response::error(500, &format!("Notes could not be kept in {}: {error}", folder.display())),

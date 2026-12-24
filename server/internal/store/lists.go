@@ -156,8 +156,19 @@ func (s *Store) NextInList(ctx context.Context, userID int64, listID, bookID str
 	if at < 0 {
 		return nil, ErrNotFound
 	}
+	rest := make([]string, 0, len(l.Entries)-at)
+	for _, e := range l.Entries[at+1:] {
+		rest = append(rest, e.BookID)
+	}
+	hidden, err := s.LockedAway(ctx, rest)
+	if err != nil {
+		return nil, err
+	}
 	for _, e := range l.Entries[at+1:] {
 		if e.BookID == "" {
+			continue
+		}
+		if hidden[e.BookID] {
 			continue
 		}
 		if b, err := s.BookForUser(ctx, userID, e.BookID); !errors.Is(err, ErrNotFound) {

@@ -15,7 +15,7 @@
 //! State lives in `server.json` in the data folder: the account (no secret), the
 //! server's book list, the queue and the feed cursor.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
@@ -28,6 +28,8 @@ use serde_json::{Value, json};
 use crate::api::{Core, Response};
 use crate::discovery::Discovery;
 use crate::model::{Book, Kind};
+use crate::personal_api::PRIVATE;
+use crate::private::Shelves;
 use crate::profile::{BLOCKED, Profile, ProfileFile};
 use crate::remote::{Client, Error, address_label, device_name, invite_link, platform, server_address};
 use crate::store::{List, UserItem};
@@ -123,7 +125,7 @@ impl Change {
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ServerFile {
+pub(crate) struct ServerFile {
     #[serde(default)]
     account: Option<Account>,
     #[serde(default)]
@@ -160,6 +162,13 @@ struct ServerFile {
     /// The reading lists kept there, to show offline (B10.6).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     lists: Vec<List>,
+    /// What the reader keeps private (B14.10).
+    #[serde(default, skip_serializing_if = "Shelves::is_empty")]
+    pub(crate) private: Shelves,
+    /// The downloaded books that are private to accounts not in use, or signed out of: they
+    /// don't show up here.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    left_private: BTreeSet<String>,
     #[serde(default)]
     outbox: Vec<Change>,
     /// Books waiting to download, in order (PAR-3).
@@ -176,6 +185,12 @@ struct ServerFile {
 impl ServerFile {
     fn key(&self) -> Option<String> {
         self.account.as_ref().map(Account::key)
+    }
+
+    /// The downloaded books private to other accounts. One this account's server has too
+    /// goes by what's private here.
+    pub(crate) fn private_elsewhere(&self) -> BTreeSet<String> {
+        self.left_private.iter().filter(|id| !self.books.contains_key(*id)).cloned().collect()
     }
 
     /// Adds the changes that are news to the outbox. Returns whether any was.
@@ -236,8 +251,10 @@ fn response_message(r: &Response) -> String {
 
 /// Runtime state that isn't saved.
 #[derive(Default)]
-struct Live {
+pub(crate) struct Live {
     token: Option<String>,
+    /// When unlocked private shelves were last used here.
+    pub(crate) unlocked: Option<std::time::SystemTime>,
     /// The server refused the token: sign in again.
     expired: bool,
     online: Option<bool>,
@@ -274,12 +291,12 @@ pub struct Server {
     transfers: Mutex<HashMap<String, Arc<Mutex<Transfer>>>>,
     profile: Arc<Profile>,
     downloads: PathBuf,
-    file: Mutex<ServerFile>,
+    pub(crate) file: Mutex<ServerFile>,
     /// Locked after `file` when both are needed.
     others: Mutex<Others>,
     /// Tokens by account, for a keychain that doesn't keep them.
     tokens: Mutex<HashMap<String, String>>,
-    live: Mutex<Live>,
+    pub(crate) live: Mutex<Live>,
     wake: Condvar,
     downloads_wake: Condvar,
     secrets: Arc<dyn Secrets>,
@@ -322,12 +339,12 @@ fn first_healthy(addresses: &[String]) -> Option<String> {
     rx.iter().flatten().next()
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// An answer an older server doesn't have is as good as an empty one.
-fn optional(answer: Result<Value, Error>) -> Result<Value, Error> {
+pub(crate) fn optional(answer: Result<Value, Error>) -> Result<Value, Error> {
     match answer {
         Err(Error::Status(400 | 404 | 405, _)) => Ok(Value::Null),
         answer => answer,
@@ -375,7 +392,7 @@ impl Server {
         }
     }
 
-    fn update<R>(&self, f: impl FnOnce(&mut ServerFile) -> R) -> Result<R, String> {
+    pub(crate) fn update<R>(&self, f: impl FnOnce(&mut ServerFile) -> R) -> Result<R, String> {
         let mut file = lock(&self.file);
         let mut next = file.clone();
         let out = f(&mut next);
@@ -987,6 +1004,7 @@ impl Core {
         if changed {
             self.store.cache.keep_remote(self.server.remote_ids());
         }
+        let changed = self.server.refresh_private(c)? || changed;
         let linked = self.link_fingerprints().map_err(local_write)?;
         if linked {
             self.reconcile().map_err(local_write)?;
@@ -1123,6 +1141,10 @@ impl Core {
             let file = lock(&self.server.file);
             (file.cursor, file.history.clone(), file.marks, file.highlights)
         };
+        // The highlights kept here are queued before the server's arrive, so those aren't sent back.
+        if !highlights {
+            self.queue_highlights().map_err(local_write)?;
+        }
         let mut cursor = kept;
         let mut changed = false;
         let (mut again, mut restored) = (false, false);
@@ -1165,7 +1187,6 @@ impl Core {
                 }
                 if !highlights {
                     self.adopt_notes(&self.all_books()).map_err(local_write)?;
-                    self.queue_highlights().map_err(local_write)?;
                     self.server.update(|f| f.highlights = true).map_err(local_write)?;
                 }
                 if again || !history.is_empty() && history != known {
@@ -1560,6 +1581,7 @@ impl Core {
     /// with its books, queue and unsent changes. The caller holds the sync lock.
     fn use_account(&self, mut next: ServerFile, keep: bool) -> Result<(), String> {
         let last = lock(&self.server.file).clone();
+        next.left_private = self.private_downloads(&last);
         let key = next.key();
         let items = std::mem::take(&mut next.items);
         // The filters and shelves of one account aren't the other's. Those made before the
@@ -1581,6 +1603,14 @@ impl Core {
         }
         self.store.cache.keep_remote(self.server.remote_ids());
         Ok(())
+    }
+
+    /// The downloaded books that are private to the account in use, or to those before it.
+    fn private_downloads(&self, file: &ServerFile) -> BTreeSet<String> {
+        let mut ids: BTreeSet<String> =
+            file.left_private.iter().filter(|id| !file.books.contains_key(*id)).cloned().collect();
+        ids.extend(self.every_book().into_iter().filter(|b| !b.remote && file.private.holds(b)).map(|b| b.id));
+        ids
     }
 
     /// Starts syncing with the account just put in use.
@@ -1628,7 +1658,7 @@ impl Core {
     }
 
     /// A request to the account's own endpoints. A refused token marks the sign-in expired.
-    fn account_call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, Response> {
+    pub(crate) fn account_call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value, Response> {
         let Some(client) = self.server.client() else { return Err(Response::error(409, "Sign in to a server first.")) };
         client.json(method, path, body).map_err(|e| {
             if e.signed_out() {
@@ -2050,12 +2080,16 @@ impl Core {
     /// The queue and the space downloads take, for the Server page.
     pub(crate) fn downloads(&self) -> Response {
         let queue = lock(&self.server.file).queue.clone();
+        let hidden = self.server.locked_away();
         let items: Vec<Value> = queue
             .iter()
             .map(|q| {
                 let mut v = self.download_state(&q.id);
                 v["title"] =
                     self.server.remote_book(&q.id).map(|rb| rb.summary["title"].clone()).unwrap_or(Value::Null);
+                if self.server.remote_book(&q.id).is_some_and(|rb| hidden.holds(&remote_as_book(&q.id, &rb))) {
+                    v["title"] = json!(PRIVATE);
+                }
                 v
             })
             .collect();

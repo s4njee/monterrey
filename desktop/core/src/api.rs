@@ -176,8 +176,25 @@ impl Core {
         }
     }
 
-    /// Local books, then the server's books that aren't on this computer.
+    /// The books there are to list: every one but those kept private, while that's locked.
     pub fn all_books(&self) -> Vec<Book> {
+        let hidden = self.server.locked_away();
+        let mut books = self.every_book();
+        books.retain(|book| !hidden.holds(book));
+        books
+    }
+
+    /// The ids of the books kept private, while that's locked.
+    pub(crate) fn hidden_ids(&self) -> std::collections::HashSet<String> {
+        let hidden = self.server.locked_away();
+        if hidden.is_empty() {
+            return Default::default();
+        }
+        self.every_book().into_iter().filter(|book| hidden.holds(book)).map(|book| book.id).collect()
+    }
+
+    /// Local books, then the server's books that aren't on this computer.
+    pub(crate) fn every_book(&self) -> Vec<Book> {
         let mut books: Vec<Book> = self.store.display_books().into_iter().map(Book::presented).collect();
         let local: std::collections::HashSet<String> =
             self.store.books().into_iter().map(|b| b.presented().id).collect();
@@ -239,10 +256,19 @@ impl Core {
         let s: Vec<&str> = segments.iter().map(String::as_str).collect();
         let q = query_pairs(req.query);
         let body = || serde_json::from_slice::<Value>(req.body).unwrap_or(Value::Null);
+        if (req.method, req.path) != ("GET", "/api/me/private") {
+            self.server.keep_unlocked();
+        }
         match (req.method, s.as_slice()) {
             ("GET", ["api", "setup"]) => Response::json(&json!({"needsSetup": false})),
             ("GET", ["api", "info"]) => Response::json(&json!({"name": "Monterrey Desktop", "desktop": true})),
             ("GET", ["api", "me"]) => Response::json(&json!({"user": local_user()})),
+            ("GET", ["api", "me", "private"]) => self.private_state(),
+            ("PUT" | "PATCH", ["api", "me", "private"]) => self.change_private(req.method, "", &body()),
+            ("POST", ["api", "me", "private", "lock"]) => self.lock_private(),
+            ("POST", ["api", "me", "private", what @ ("unlock" | "off")]) => {
+                self.change_private("POST", &format!("/{what}"), &body())
+            }
             ("GET", ["api", "me", "settings"]) => self.get_settings(),
             ("PUT", ["api", "me", "settings"]) => self.put_settings(body()),
             ("POST", ["api", "me", "reading-speed"]) => self.reading_speed(body()),
@@ -686,12 +712,14 @@ impl Core {
         let ids = folder.map(|path| {
             self.books_in_view(Some(&path)).into_iter().map(|book| book.id).collect::<std::collections::HashSet<_>>()
         });
+        let hidden = self.hidden_ids();
         let list: Vec<Value> = self
             .store
             .collections()
             .iter()
             .filter_map(|(name, books)| {
-                let count = ids.as_ref().map_or(books.len(), |ids| books.keys().filter(|id| ids.contains(*id)).count());
+                let shown = |id: &&String| !hidden.contains(*id) && ids.as_ref().is_none_or(|ids| ids.contains(*id));
+                let count = books.keys().filter(shown).count();
                 (count > 0).then(|| json!({"name": name, "books": count}))
             })
             .collect();

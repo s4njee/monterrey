@@ -235,7 +235,7 @@ func (s *Store) Notes(ctx context.Context, userID int64) ([]SyncItem, error) {
 	return s.syncItems(ctx, `SELECT i.seq, i.book_id, i.kind, i.item_id, i.updated_at, i.payload
 		FROM sync_items i JOIN books b ON b.id = i.book_id
 		WHERE i.user_id = ? AND (i.kind = 'highlight' OR i.kind = 'mark' AND json_extract(i.payload, '$.kind') = 'pageNote')
-		AND json_extract(i.payload, '$.deleted') IS NOT 1 AND b.missing_since IS NULL AND `+visibleTo(userID)+`
+		AND json_extract(i.payload, '$.deleted') IS NOT 1 AND b.missing_since IS NULL AND `+listed(ctx, userID)+`
 		ORDER BY b.sort_title, b.id, i.seq`, userID)
 }
 
@@ -249,7 +249,7 @@ type Word struct {
 func (s *Store) Words(ctx context.Context, userID int64) ([]Word, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.seq, i.book_id, i.kind, i.item_id, i.updated_at, i.payload, b.title
 		FROM sync_items i JOIN books b ON b.id = i.book_id
-		WHERE i.user_id = ? AND i.kind = 'word' AND json_extract(i.payload, '$.deleted') IS NOT 1 AND `+visibleTo(userID)+`
+		WHERE i.user_id = ? AND i.kind = 'word' AND json_extract(i.payload, '$.deleted') IS NOT 1 AND `+listed(ctx, userID)+`
 		ORDER BY json_extract(i.payload, '$.createdAt') DESC, i.seq DESC`, userID)
 	if err != nil {
 		return nil, err

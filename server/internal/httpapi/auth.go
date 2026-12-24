@@ -61,8 +61,8 @@ func (a *api) requireUser(next http.Handler, access int) http.Handler {
 			a.internal(w, r, err)
 			return
 		}
-		if tok.Scope != "" {
-			writeError(w, http.StatusForbidden, "This token can only read the OPDS catalog")
+		if refusal := scopeRefusal(tok.Scope, r); refusal != "" {
+			writeError(w, http.StatusForbidden, refusal)
 			return
 		}
 		if viaCookie && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(csrfHeader) == "" {
@@ -81,6 +81,9 @@ func (a *api) requireUser(next http.Handler, access int) http.Handler {
 			return
 		}
 		ctx := context.WithValue(context.WithValue(r.Context(), userKey, u), tokenKey, tok)
+		if !a.showsPrivate(r, tok) {
+			ctx = store.Locked(ctx, u.ID)
+		}
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

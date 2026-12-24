@@ -60,4 +60,6 @@ such as one in an Obsidian vault, and updates it while the app is open as your n
 on another device. The notes are between `%% cafe:… %%` and `%% cafe:end %%`, which Obsidian hides.
 You can write before and after them, and rename the file. A file without those lines is never
 changed, and no file is ever deleted: when a book's last note goes, its file stays as it was.
+Books on a private shelf are left out, because a file can't be locked; a file written before the book
+became private stays.
 **Stop** leaves the files as they are.

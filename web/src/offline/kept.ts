@@ -4,6 +4,7 @@
 import { useSyncExternalStore } from 'react'
 import { api, ApiError, bookPath, setOffline, type BookDetail, type BookState, type User } from '../api'
 import { desktop } from '../platform'
+import type { PrivateState } from '../private'
 import { addChange, afterSending, answerTo, appCache, bookCache, fileKey, fontCache, keepHeader, keptPageWidth,
   publicationFiles, waits, withChanges, type Changes } from './rules'
 
@@ -14,6 +15,8 @@ export type KeptBook = {
   size: number; keptAt: number
   /** Keeping it was interrupted. */
   partial?: boolean
+  /** One the reader keeps private: listed only while that's unlocked (B14.10). */
+  private?: boolean
 }
 type Kept = { user: User; books: KeptBook[] }
 
@@ -102,11 +105,14 @@ export async function keepBook(id: string, user: User) {
     const fingerprint = book.fingerprint ?? ''
     const record: KeptBook = { id, title: book.title, authors: book.authors, format: book.format, fingerprint,
       size: 0, keptAt: Date.now() }
+    // An older server keeps nothing private.
+    const hidden = await api<PrivateState>('GET', `/api/me/private?of=${id}`)
+      .then((answer) => answer.private?.includes(id) || undefined, () => undefined)
     // The app itself, and the worker that opens it.
     await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
     void navigator.storage?.persist?.().catch(() => {})
     const before = keptBook(id)
-    if (!before) saveBook(user, { ...record, partial: true })
+    if (!before) saveBook(user, { ...record, partial: true, private: hidden })
     const name = `${bookCache}${id}.${fingerprint}`
     const cache = await caches.open(name)
 
@@ -156,7 +162,7 @@ export async function keepBook(id: string, user: User) {
     // Without the app's own files the book couldn't be opened.
     await appKept(signal)
     signal.throwIfAborted()
-    saveBook(user, { ...record, size })
+    saveBook(user, { ...record, size, private: hidden })
     for (const old of await cachesOf(id)) if (old !== name) await caches.delete(old)
   } catch (error) {
     controller.abort()
@@ -228,6 +234,17 @@ async function saved(path: string) {
   const name = id && keptBook(id) && `${bookCache}${id}.${keptBook(id)!.fingerprint}`
   const response = name && await caches.match(path, { cacheName: name })
   return response ? { name, value: await response.json() as unknown } : undefined
+}
+
+/** Learns from the server which of the kept books are private. */
+export async function markPrivate() {
+  const ids = kept()?.books.map((b) => b.id)
+  if (!ids?.length) return
+  const answer = await api<PrivateState>('GET', `/api/me/private?of=${ids.join()}`)
+  const now = kept()
+  if (!now) return
+  const books = now.books.map((b) => ids.includes(b.id) ? { ...b, private: answer.private?.includes(b.id) || undefined } : b)
+  if (books.some((b, i) => b.private !== now.books[i].private)) write(recordKey, { ...now, books } satisfies Kept)
 }
 
 /** Changes to the saved answers, one after another. */

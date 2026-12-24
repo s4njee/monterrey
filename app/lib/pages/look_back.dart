@@ -60,7 +60,8 @@ class _LookBackState extends State<LookBack> {
     setState(
       () => _notes = lookBack([
         for (final MapEntry(key: id, value: highlights) in all.entries)
-          if (books[id] case final book?) (book, highlights),
+          if (books[id] case final book? when !session.private.hides(book))
+            (book, highlights),
       ], DateTime.now()),
     );
   }

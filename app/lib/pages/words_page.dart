@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../data/dictionaries.dart';
+import '../data/models.dart';
 import '../data/session.dart';
 import '../data/sync_client.dart';
 import '../data/words.dart';
@@ -26,6 +27,16 @@ class WordsPage extends StatefulWidget {
 class _WordsPageState extends State<WordsPage> {
   Session get session => widget.session;
   final _titles = <String, String>{};
+
+  /// The books asked about: one in a private library may be known only then.
+  final _books = <String, Book>{};
+
+  List<KeptWord> _kept() => [
+    for (final word in session.words())
+      if (_books[word.bookId] case final book
+          when book == null || !session.private.hides(book))
+        word,
+  ];
   String _query = '';
   bool _exporting = false;
 
@@ -62,7 +73,10 @@ class _WordsPageState extends State<WordsPage> {
       if (book == null) {
         _titles.remove(id); // offline: asked again at the next change
       } else {
-        setState(() => _titles[id] = book.title);
+        setState(() {
+          _books[id] = book;
+          _titles[id] = book.title;
+        });
       }
     }
   }
@@ -125,7 +139,7 @@ class _WordsPageState extends State<WordsPage> {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    final words = session.words();
+    final words = _kept();
     final now = SyncClient.now();
     final due = words.where((w) => w.due <= now).toList()
       ..sort((a, b) => a.due.compareTo(b.due));

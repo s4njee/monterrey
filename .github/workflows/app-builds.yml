@@ -82,6 +82,8 @@ jobs:
           flutter-version: 3.50.0
           channel: stable
           cache: true
+      - name: Google's copy of Maven Central, which refuses GitHub's machines at busy times
+        run: install -D ../.github/maven-central-copy.init.gradle.kts ~/.gradle/init.d/maven-central-copy.init.gradle.kts
       - name: Android platform 37 (the app's compileSdk)
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" >/dev/null
       - name: Version and commit

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'data/device_library.dart';
+import 'data/device_lock.dart';
 import 'data/home_widget.dart';
 import 'data/incoming_files.dart';
 import 'data/local_library.dart';
@@ -14,6 +15,7 @@ import 'data/session.dart';
 import 'pages/common.dart';
 import 'pages/connect_page.dart';
 import 'pages/library_page.dart';
+import 'pages/lock_screen.dart';
 import 'pages/open_books.dart';
 import 'pages/reader_page.dart';
 import 'still_binding.dart';
@@ -152,6 +154,7 @@ class _MonterreyAppState extends State<_MonterreyApp>
   }
 
   Future<void> _start() async {
+    await _session.appLock.load();
     await _session.initialize();
     if (!mounted) return;
     await _files.listen((files) {
@@ -206,8 +209,23 @@ class _MonterreyAppState extends State<_MonterreyApp>
     return navigator.mounted ? navigator.context : null;
   }
 
+  /// When the app went out of sight. By the clock on the wall: a stopwatch
+  /// stands still while the device sleeps.
+  DateTime? _away;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _away = DateTime.now();
+    } else if (state == AppLifecycleState.resumed && _away != null) {
+      // A clock that was set back locks too.
+      final away = DateTime.now().difference(_away!);
+      _away = null;
+      if (away >= lockAfter || away.isNegative) {
+        _session.appLock.lock();
+        unawaited(_session.private.lock());
+      }
+    }
     if (state == AppLifecycleState.resumed ||
         state == AppLifecycleState.paused) {
       unawaited(_session.syncNow());
@@ -266,7 +284,7 @@ class _MonterreyAppState extends State<_MonterreyApp>
           data: MediaQuery.of(context).copyWith(
             disableAnimations: eInk || MediaQuery.disableAnimationsOf(context),
           ),
-          child: child!,
+          child: LockScreen(lock: _session.appLock, child: child!),
         ),
         routerConfig: _router,
       );
