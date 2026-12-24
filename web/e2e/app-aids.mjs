@@ -80,6 +80,14 @@ try {
     assert.equal(await ask({ tap: true }), 'none')
     await page.close()
 
+    // A field in the book's page has the keyboard, so the app's keys are letters (B5.1).
+    ;({ page, ask } = await open(`<input id="answer"><p contenteditable>Write here</p>${lines(3)}`))
+    for (const [place, typing] of [['p:last-child', 'no'], ['#answer', 'yes'], ['p:last-child', 'no'], ['[contenteditable]', 'yes']]) {
+      await page.click(place)
+      assert.equal(await ask({ typing: true }), typing, place)
+    }
+    await page.close()
+
     // Scrolling by itself, to the end, and no longer once nobody asks.
     ;({ page, ask, look } = await open(lines(14)))
     const top = () => page.evaluate(() => document.scrollingElement.scrollTop)

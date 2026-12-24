@@ -38,7 +38,16 @@ in [backlog.md](../backlog.md) and is named in the table.
 - Change the brightness in the reader and leave it: the device's own is back.
 - Swipe the app away with a book open, and open it again: the book is where it was.
 - On a tablet, turn it sideways: two pages, and a book's details beside the library.
-- On an iPad, use the reader beside another app.
+- On an iPad, use the reader beside another app, in Split View and in a small window. The window's own
+  buttons, top left, don't cover Back, and it goes between one and two pages as it's resized. On
+  Android, do the same in split screen (B5.6).
+- With a keyboard case, type a sentence with t, b, n, a, l and spaces in Search and in a note: nothing
+  else happens. Then turn pages with the arrows and with a Bluetooth remote. On an iPad, hold Command:
+  the shortcuts are listed (B5.1).
+- In a PDF, pinch, double-tap and drag the page, and read a page of two columns held upright (B6.2).
+- In a PDF, select a line with a finger, highlight it, add a note, and tap the highlight (B6.6).
+- On an iPad mini held upright, scroll a webtoon quickly: say if the picture leans enough to matter
+  (B8.2).
 
 **Browsers:** Safari on an iPhone and an iPad, Chrome on Android, and two on a computer
 

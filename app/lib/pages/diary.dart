@@ -148,6 +148,7 @@ class _ReviewDialogState extends State<_ReviewDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Your review'),
     content: SizedBox(
       width: 480,

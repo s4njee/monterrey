@@ -11,6 +11,7 @@ import 'package:monterrey/data/device_library.dart';
 import 'package:monterrey/data/local_library.dart';
 import 'package:monterrey/data/streamed_comics.dart';
 import 'package:monterrey/pages/reader_page.dart';
+import 'package:monterrey/reader/reader_keys.dart';
 import 'package:monterrey/theme/paper_theme.dart';
 import 'package:monterrey/ui/mark_corner.dart';
 
@@ -227,6 +228,88 @@ void main() {
     final kept = device.books.single;
     expect(find.text('Page 2 of ${kept.pageCount}'), findsOneWidget);
     expect(streams.withLocalState(book).locator?['href'], 'page-2');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 3)); // the comic's file closes
+    await settle(tester);
+  });
+
+  testWidgets('nothing fires while typing beside the page', (tester) async {
+    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (_) async => null,
+    );
+    final book = await tester.runAsync(() async {
+      await device.initialize();
+      final book = await device.add(
+        '../desktop/core/tests/fixtures/low-limit.cbz',
+        'Nine pages.cbz',
+      );
+      await device.savePageNote(device.account, book.id, {
+        'href': 'page-1',
+        'type': 'image/jpeg',
+        'locations': {'position': 1},
+      }, 'A note');
+      return book;
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildPaperTheme(PaperTheme.day),
+        home: ReaderPage(session: device, book: book!),
+      ),
+    );
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await settle(tester);
+    final field = find.widgetWithText(TextFormField, 'Search notes');
+    await tester.tap(field);
+    await settle(tester);
+
+    /// What the reader shows: its pages, and what's open.
+    List<String> shown() => [
+      for (final text in tester.widgetList<Text>(find.byType(Text)))
+        text.data ?? '',
+    ];
+    final before = shown();
+    for (final shortcut in readerShortcuts(
+      rtl: false,
+      text: true,
+      ruler: true,
+      rolls: true,
+    )) {
+      if (shortcut.command == ReaderCommand.close ||
+          shortcut.command == ReaderCommand.search && shortcut.primary) {
+        continue; // these are meant to
+      }
+      if (shortcut.shift) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      }
+      if (shortcut.primary) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      }
+      await tester.sendKeyEvent(shortcut.key);
+      if (shortcut.primary) {
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      }
+      if (shortcut.shift) {
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      }
+      await settle(tester);
+      expect(shown(), before, reason: '${shortcut.name}: ${shortcut.command}');
+    }
+
+    // Esc closes the panel, and the keys are the reader's again.
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(field, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(shown(), isNot(before));
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 3)); // the comic's file closes

@@ -106,6 +106,7 @@ class _GoToPageDialogState extends State<_GoToPageDialog> {
     final c = context.colors;
     final printed = widget.pages.printed;
     return AlertDialog(
+      scrollable: true,
       title: const Text('Go to page'),
       content: Column(
         mainAxisSize: MainAxisSize.min,

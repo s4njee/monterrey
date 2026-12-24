@@ -683,6 +683,7 @@ class _AwayDialogState extends State<_AwayDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Away address'),
     content: TextField(
       controller: _address,

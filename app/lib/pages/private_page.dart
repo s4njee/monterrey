@@ -101,6 +101,7 @@ class _PinDialogState extends State<PinDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: Text(widget.title),
     content: Column(
       mainAxisSize: MainAxisSize.min,
@@ -193,6 +194,7 @@ class _NewPinDialogState extends State<NewPinDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('Choose a PIN'),
     content: Column(
       mainAxisSize: MainAxisSize.min,

@@ -254,6 +254,7 @@ class _AskState extends State<_Ask> {
   Widget build(BuildContext context) {
     final one = widget.files.length == 1;
     return AlertDialog(
+      scrollable: true,
       title: Text(one ? 'Add this book?' : 'Add these books?'),
       content: Column(
         mainAxisSize: MainAxisSize.min,

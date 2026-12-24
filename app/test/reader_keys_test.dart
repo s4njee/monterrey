@@ -13,6 +13,7 @@ void main() {
     bool shift = false,
     bool primary = false,
     bool alt = false,
+    bool text = false,
   }) => readerCommand(
     key,
     rtl: rtl,
@@ -20,6 +21,7 @@ void main() {
     shift: shift,
     primary: primary,
     alt: alt,
+    text: text,
   );
 
   test('the arrows follow the book’s direction', () {
@@ -49,17 +51,19 @@ void main() {
     }
   });
 
-  test('nothing but Esc and Ctrl keys gets out of a text field', () {
-    for (final shortcut in readerShortcuts(rtl: false)) {
+  test('nothing but Esc and the search key gets out of a text field', () {
+    for (final shortcut in readerShortcuts(rtl: false, text: true)) {
       final command = press(
         shortcut.key,
         focus: KeyFocus.typing,
+        text: true,
         shift: shortcut.shift,
         primary: shortcut.primary,
       );
       expect(
         command,
-        shortcut.primary || shortcut.command == ReaderCommand.close
+        shortcut.primary && shortcut.command == ReaderCommand.search ||
+                shortcut.command == ReaderCommand.close
             ? shortcut.command
             : null,
         reason: shortcut.name,
