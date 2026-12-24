@@ -72,37 +72,46 @@ func List(dir string) ([]Info, error) {
 
 // Create writes a backup of db into dir, then deletes all but the newest keep backups.
 func Create(ctx context.Context, db *sql.DB, dir string, keep int, now time.Time) (Info, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return Info{}, err
-	}
 	t := now.UTC().Truncate(time.Second)
 	name := prefix + t.Format(stamp) + suffix
-	final := filepath.Join(dir, name)
-	if _, err := os.Stat(final); err == nil {
-		return Info{}, fmt.Errorf("backup %s already exists; try again in a second", name)
-	}
-	tmp := filepath.Join(dir, "."+name+".tmp") // not listed until it's complete
-	_ = os.Remove(tmp)                         // VACUUM INTO refuses to overwrite
-	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
-		_ = os.Remove(tmp)
-		return Info{}, fmt.Errorf("copying the database: %w", err)
-	}
-	if err := syncFile(tmp); err != nil {
-		_ = os.Remove(tmp)
-		return Info{}, err
-	}
-	if err := os.Rename(tmp, final); err != nil {
-		_ = os.Remove(tmp)
-		return Info{}, err
-	}
-	fi, err := os.Stat(final)
+	size, err := write(ctx, db, dir, name)
 	if err != nil {
 		return Info{}, err
 	}
 	if err := prune(dir, keep); err != nil {
 		return Info{}, fmt.Errorf("removing old backups: %w", err)
 	}
-	return Info{Name: name, Size: fi.Size(), CreatedAt: t.Unix()}, nil
+	return Info{Name: name, Size: size, CreatedAt: t.Unix()}, nil
+}
+
+// write copies db to a new file in dir, which appears once it's complete.
+func write(ctx context.Context, db *sql.DB, dir, name string) (size int64, err error) {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return 0, err
+	}
+	final := filepath.Join(dir, name)
+	if _, err := os.Stat(final); err == nil {
+		return 0, fmt.Errorf("backup %s already exists; try again in a second", name)
+	}
+	tmp := filepath.Join(dir, "."+name+".tmp") // not listed until it's complete
+	_ = os.Remove(tmp)                         // VACUUM INTO refuses to overwrite
+	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, tmp); err != nil {
+		_ = os.Remove(tmp)
+		return 0, fmt.Errorf("copying the database: %w", err)
+	}
+	if err := syncFile(tmp); err != nil {
+		_ = os.Remove(tmp)
+		return 0, err
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		_ = os.Remove(tmp)
+		return 0, err
+	}
+	fi, err := os.Stat(final)
+	if err != nil {
+		return 0, err
+	}
+	return fi.Size(), nil
 }
 
 func prune(dir string, keep int) error {

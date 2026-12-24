@@ -30,6 +30,7 @@ import (
 	"monterrey/server/internal/pagecache"
 	"monterrey/server/internal/pdfdoc"
 	"monterrey/server/internal/recognize"
+	"monterrey/server/internal/release"
 	"monterrey/server/internal/rwpm"
 	"monterrey/server/internal/store"
 	"monterrey/server/internal/tasks"
@@ -78,14 +79,14 @@ func run(cfg config.Config, log *slog.Logger, logs *logbuf.Buffer) error {
 	if err := os.MkdirAll(cfg.DataDir, 0o755); err != nil {
 		return fmt.Errorf("data dir: %w", err)
 	}
-	release, err := datadir.Lock(cfg.DataDir)
+	unlock, err := datadir.Lock(cfg.DataDir)
 	if errors.Is(err, datadir.ErrLocked) {
 		return fmt.Errorf("%s: %w (stop the other server first)", cfg.DataDir, err)
 	}
 	if err != nil {
 		return fmt.Errorf("data dir lock: %w", err)
 	}
-	defer release()
+	defer unlock()
 	if cfg.UploadsDir != "" {
 		if err := os.MkdirAll(cfg.UploadsDir, 0o755); err != nil {
 			return fmt.Errorf("MONTERREY_UPLOADS_DIR: %w", err)
@@ -93,7 +94,7 @@ func run(cfg config.Config, log *slog.Logger, logs *logbuf.Buffer) error {
 	}
 	// PDFium is compiled on the first PDF; keeping the result makes later starts quick.
 	pdfdoc.CacheDir = filepath.Join(cfg.DataDir, "cache", "pdfium")
-	st, err := store.Open(ctx, filepath.Join(cfg.DataDir, "monterrey.db"))
+	st, err := openDatabase(ctx, cfg.DataDir, log)
 	if err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
@@ -167,8 +168,11 @@ func run(cfg config.Config, log *slog.Logger, logs *logbuf.Buffer) error {
 
 	backups := &backup.Scheduler{
 		DB: st.DB, Dir: filepath.Join(cfg.DataDir, "backups"), Keep: cfg.BackupKeep, Interval: cfg.BackupInterval, Log: log, Tasks: runner,
+		Command: cfg.BackupCommand,
 	}
 	go backups.Run(ctx, 10*time.Minute)
+	updates := &release.Checker{Store: st, Tasks: runner, Log: log, Off: !cfg.UpdateCheck}
+	go updates.Run(ctx, 10*time.Minute)
 	pages := pagecache.New(filepath.Join(cfg.DataDir, "cache", "pages"), cfg.PageCache)
 	pages.Tasks = runner
 	go pages.Run(ctx, 10*time.Minute, log)
@@ -201,7 +205,7 @@ func run(cfg config.Config, log *slog.Logger, logs *logbuf.Buffer) error {
 		Handler: httpapi.New(httpapi.Options{
 			Logger: log, Store: st, Scanner: scanner, DataDir: cfg.DataDir, Web: web, Publications: spike,
 			SingleSignOn: sso, PublicURL: cfg.PublicURL, AllowRegistration: cfg.AllowRegistration, SessionTTL: cfg.SessionTTL, Background: ctx,
-			TrustedProxies: cfg.TrustedProxies, PageCache: pages, Backups: backups, Recognizer: recognizer, MinFree: cfg.MinFree,
+			TrustedProxies: cfg.TrustedProxies, PageCache: pages, Backups: backups, Updates: updates, Recognizer: recognizer, MinFree: cfg.MinFree,
 			Tasks: runner, Logs: logs, MetricsToken: cfg.MetricsToken,
 			LibraryRoot: cfg.LibraryRoot, UploadsDir: cfg.UploadsDir,
 		}),

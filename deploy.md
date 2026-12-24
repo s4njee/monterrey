@@ -139,7 +139,27 @@ books, when the server has Calibre: see [Kindle and FB2 books](#kindle-and-fb2-b
 ### Updating
 
 After pulling new code, run `tools/deploy.sh server` again. It rebuilds the image and
-recreates the container. The database is migrated on start, and reading state stays in `./data`.
+recreates the container. Reading state stays in `./data`. With the published image, run
+`docker compose pull && docker compose up -d` instead.
+
+**Admin → Server** shows when a newer release exists and what changed in it, breaking changes
+first. For that the server asks GitHub once a day, which sees the server's address and nothing about
+your library. Turn it off there, or with `MONTERREY_UPDATE_CHECK=false`.
+
+**The database.** A new version may have to change the database when it first starts. It copies it
+to `./data/backups/before-update-<date>-<time>-v<number>.db` first, and logs where. The last three
+such copies are kept, apart from the nightly ones.
+
+- **If the change fails,** the server puts the database back as it was and stops. The log says why,
+  and which version to start again. If there's no room for the copy, it stops before changing
+  anything.
+- **To go back to the older version later,** stop the server, [restore](#backups) that copy, and start
+  the older version. What was read since the update is lost. An older version won't open a newer
+  database, and its log names the copy to restore.
+
+**Apps.** The app and the desktop tell the server their version. If a new server no longer works with
+an old one, that one says to update it. Until then it keeps what it has to send, and downloaded books
+still open.
 
 ### Discovery on the network
 
@@ -459,10 +479,40 @@ kept. **Admin → Server** shows the last backup, warns when one failed or is ov
 docker compose exec monterrey /app/monterrey backup
 ```
 
-Backups sit on the same disk as the database, so copy `./data/backups` somewhere else as
-well (another disk, or off the machine) for when that disk dies. If you've added other servers under
-**Catalogs**, their addresses, keys and passwords are in the database and its backups too, so keep
-both private.
+**Copies off the machine.** Backups sit on the same disk as the database, so keep copies somewhere
+else for when that disk dies. `MONTERREY_BACKUP_COMMAND` runs after each backup, with `{file}` in it
+replaced by the backup's path, which is in `MONTERREY_BACKUP_FILE` too:
+
+- It runs inside the server's container, as its user, and without a shell: quotes and backslashes
+  work, but `&&`, `|` and `$VARIABLES` don't. For more than one step, write a script, which needs an
+  image or a machine with a shell.
+- It gets the container's environment, except the server's own `MONTERREY_` settings.
+- A backup made with `monterrey backup` is copied too, within ten minutes. If several were made
+  meanwhile, only the newest is copied.
+- If it fails, **Admin → Server** and **Admin → Tasks and log** say so with the end of what it printed,
+  and the server tries again an hour later. **Start** in Tasks runs it at once. It's stopped
+  after 6 hours.
+- Old copies aren't removed there. Most storage can do that by age.
+
+The image has no tools of its own to copy with. [rclone](https://rclone.org) is a single program that
+reaches most cloud storage and other computers. Download it for the server's processor, make its
+settings with `rclone config` (here a remote called `offsite`), and put both in place:
+
+```bash
+cp rclone data/rclone          # the program from rclone's download
+cp ~/.config/rclone/rclone.conf data/rclone.conf
+chmod 755 data/rclone && chmod 600 data/rclone.conf
+```
+
+```ini
+# .env
+MONTERREY_BACKUP_COMMAND=/data/rclone --config /data/rclone.conf copy {file} offsite:cafe-backups
+```
+
+To copy to another disk instead, mount it and use `/data/rclone copy {file} /mnt/other-disk`.
+
+If you've added other servers under **Catalogs**, their addresses, keys and passwords are in the
+database and its backups too, so keep every copy private, or encrypt it with rclone's `crypt`.
 
 **Restoring.** Stop the server first; `restore` refuses to run while it's up. It checks the
 backup before it touches anything, and keeps the database it replaces as
@@ -760,6 +810,9 @@ On the Mac (`192.168.1.20`):
 
 ### The 7-day limit
 
+There's no paid Apple Developer account behind Cafe for now (decided 16 December 2026), so the app is
+built again every week with a free one.
+
 Apps signed with a free Personal Team stop opening after **7 days**. Run
 `tools/deploy.sh ios` again to re-sign and reinstall. Downloads, positions and
 settings are kept, because the app updates in place. A paid Apple Developer account
@@ -788,6 +841,36 @@ Profiler** for battery.
 
 Use the same books each time: a long novel, a 500-page scan and a 300-page comic. The memory each
 format should stay within is in [docs/app-memory.md](docs/app-memory.md).
+
+## Android
+
+Every release has an APK for each kind of processor; `arm64` suits most devices. Android installs a
+newer one over an older one only if both have the same signature.
+
+**The release key.** Releases are signed with the project's own key once two secrets are set on the
+repository that builds them (`s4njee/cafe`). Until then, and in every other build, each APK has a
+throwaway key. Make the key once:
+
+```bash
+keytool -genkeypair -keystore cafe-release.p12 -storetype PKCS12 -alias cafe \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Cafe"
+gh secret set ANDROID_KEYSTORE_BASE64 --repo s4njee/cafe < <(base64 -w0 cafe-release.p12)
+gh secret set ANDROID_KEYSTORE_PASSWORD --repo s4njee/cafe
+```
+
+(On a Mac, `base64 -i cafe-release.p12` instead of `base64 -w0`.) Keep `cafe-release.p12` and its
+password somewhere off GitHub as well. GitHub never shows a secret again, and without the key nobody can
+update: everyone has to uninstall and start over.
+
+**Moving to it from another build.** An app you built yourself, or a release from before the key, has
+another signature, and Android refuses to update it ("App not installed" or
+`INSTALL_FAILED_UPDATE_INCOMPATIBLE`):
+
+1. Open the app while the server can be reached, and wait until **Settings** no longer says that changes are pending.
+2. Uninstall it. This removes its downloads and sign-in. Places, notes and lists are on the server.
+3. Install the new APK, sign in, and download the books you want offline again.
+
+Books opened from the device without a server keep their places only in the app, so those are lost.
 
 ## Troubleshooting
 

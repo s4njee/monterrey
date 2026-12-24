@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monterrey/build_info.dart';
 import 'package:monterrey/data/api.dart';
 import 'package:monterrey/data/local_library.dart';
 import 'package:monterrey/data/models.dart';
@@ -92,7 +93,7 @@ void main() {
           isA<AppError>().having(
             (error) => error.message,
             'version error',
-            contains('API version 1'),
+            contains('update the app'),
           ),
         ),
       );
@@ -132,6 +133,39 @@ void main() {
       );
     },
   );
+
+  test('a server this app is too old for says so', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    const update = 'This server needs version 9.0.0 of the app or later.';
+    final clients = <String?>{};
+    server.listen((request) async {
+      clients.add(request.headers.value('X-Monterrey-Client'));
+      request.response
+        ..statusCode = 426
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'error': update, 'oldest': '9.0.0'}));
+      await request.response.close();
+    });
+    var expired = false;
+    final api = MonterreyApi(
+      Uri.parse('http://127.0.0.1:${server.port}'),
+      token: 'fixture',
+      onUnauthorized: () => expired = true,
+    );
+    addTearDown(api.close);
+    await expectLater(
+      api.home(),
+      throwsA(
+        isA<AppError>()
+            .having((error) => error.message, 'message', update)
+            .having((error) => error.status, 'status', updateNeeded)
+            .having((error) => error.unreachable, 'unreachable', isFalse),
+      ),
+    );
+    expect(clients, {'app/$appVersion'});
+    expect(expired, isFalse);
+  });
 
   test('download records and durable reading state are separate and account scoped', () async {
     final dir = await Directory.systemTemp.createTemp('monterrey-local-test');

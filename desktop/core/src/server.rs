@@ -852,6 +852,12 @@ fn request_for(c: &Change, device_id: i64) -> (&'static str, String, Value) {
     }
 }
 
+/// Whether a status refuses one change (bad data, no access), not this computer's sign-in or
+/// version, or for now.
+fn refuses(status: u16) -> bool {
+    (400..500).contains(&status) && !matches!(status, 401 | 426 | 429)
+}
+
 fn retry_delay(attempts: u32) -> i64 {
     ((2i64 << attempts.min(8)) * 1000).min(300_000)
 }
@@ -1079,7 +1085,7 @@ impl Core {
                         .update(|f| f.outbox.retain(|q| !(q.same_key(&change) && q.updated_at == change.updated_at)))
                         .map_err(local_write)?;
                 }
-                Err(Error::Status(s, _)) if s != 401 && s < 500 && s != 429 => {
+                Err(Error::Status(s, _)) if refuses(s) => {
                     // Refused (bad data, no access): retry later, less and less often.
                     self.server
                         .update(|f| {
@@ -1124,7 +1130,7 @@ impl Core {
                         }
                         sent.push(change);
                     }
-                    Err(Error::Status(s, _)) if s != 401 && s < 500 && s != 429 => refused.push(change),
+                    Err(Error::Status(s, _)) if refuses(s) => refused.push(change),
                     Err(_) => break,
                 }
             }
@@ -1441,10 +1447,15 @@ impl Core {
         }
         // Home first; away when home can't be reached (signing in away from home).
         let mut used = address.clone();
-        let mut attempt = Client::new(&address, None).json("POST", "/api/auth/login", Some(&login));
+        let ask = |address: &str| {
+            let client = Client::new(address, None);
+            client.same_api()?;
+            client.json("POST", "/api/auth/login", Some(&login))
+        };
+        let mut attempt = ask(&address);
         if let (Err(Error::Network(_)), Some(away)) = (&attempt, &away) {
             used = away.clone();
-            attempt = Client::new(away, None).json("POST", "/api/auth/login", Some(&login));
+            attempt = ask(away);
         }
         let reply = match attempt {
             Ok(r) => r,

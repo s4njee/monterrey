@@ -450,6 +450,10 @@ export type ServerStatus = {
     lastError?: string
     stale: boolean
   } | null
+  /** Copying backups off the machine (B1.10); null or missing when it isn't set up. */
+  copies?: { last?: number; error?: string } | null
+  /** Newer releases of the server (B1.8). */
+  update?: UpdateStatus | null
   totals: {
     libraries: number
     books: number
@@ -464,10 +468,18 @@ export type ServerStatus = {
   warnings: string[]
 }
 
+export type UpdateStatus = {
+  /** Whether the server asks GitHub once a day. */
+  check: boolean
+  /** MONTERREY_UPDATE_CHECK=false decided that. */
+  fixed?: boolean
+  newer: { version: string; page: string; notes: string; publishedAt?: string } | null
+}
+
 /** GET /api/admin/tasks: the server's housekeeping (B14.1). */
 export type ServerTask = {
   id: string
-  kind: 'scan' | 'backup' | 'covers' | 'search' | 'cache'
+  kind: 'scan' | 'backup' | 'copy' | 'covers' | 'search' | 'cache' | 'updates'
   library?: string
   /** Seconds between runs; 0 runs only when it's started. */
   every: number

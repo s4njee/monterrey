@@ -241,8 +241,8 @@ Not checked: what the server says in each case below.
 
 **L3.4 — Upgrades that can't lose the library (Must, M)** · from B1.8
 The server already refuses a database from a newer version, and backs up nightly.
-- [ ] Before a migration, the server backs up the database and logs where. A failed migration
-  leaves the database as it was and says how to go back.
+- [x] Before a migration, the server backs up the database and logs where. A failed migration
+  leaves the database as it was and says how to go back. *24 December 2026: see B1.8.*
 - [ ] CI opens a database made by the previous release with the new server. Before `v1.0.0`, a
   copy of the owner's live database stands in for it.
 - [ ] `monterrey backup` then `monterrey restore` returns the same library, in a test. The
@@ -251,8 +251,8 @@ The server already refuses a database from a newer version, and backs up nightly
 **L3.5 — Old clients say "please update" (Must, S)** · from B1.9
 Today the server reports `apiVersion: 1`, and the app checks it when it connects. No such check
 was found in the desktop.
-- [ ] The desktop checks it too. Both say plainly to update the app or the server, whichever is
-  older.
+- [x] The desktop checks it too. Both say plainly to update the app or the server, whichever is
+  older. *24 December 2026: see B1.9.*
 - [ ] One written rule: every 1.x client works with every 1.x server.
 
 **L3.6 — Security review before strangers run it (Must, M)** · from B14.4, B13.1
@@ -337,7 +337,7 @@ from CI can't install over the last one. CI builds no APK.
   write down where. Losing it means everyone reinstalls.
 - [ ] The release has an ARM64 APK and a universal one.
 - [ ] Installing a newer APK over an older one keeps the sign-in, downloads and unsent changes.
-- [ ] Moving from a debug-signed build is documented: remove the old app first.
+- [x] Moving from a debug-signed build is documented: remove the old app first. *24 December 2026.*
 
 **L5.2 — Install it the way a stranger would (Must, S)** · from B2.1
 Today the app has never run on a physical Android device.
