@@ -362,12 +362,14 @@ On tablets, Readium turns a wide table into one cell per line, and long lines of
   823 px high, with its caption below it on the same 950 px page. Before, it was 979 px, and the
   caption fell to the next page. The app's Readium scales the root font instead, so it needs no
   zoom fix.
-- [ ] SVG figures open full screen like other images.
-  *21 December 2026:* still open. Only the app opens pictures full screen; the web has no picture
-  viewer. Flutter can't draw SVG, so a tapped `.svg` figure would fail to load. The app also
-  isn't told about taps on SVG drawn inline in the page: Android only listens for `img`, and on
-  iOS, Readium only reports images. This needs an SVG package for the app
-  (`flutter_svg` or `jovial_svg`), plus a tap script for inline SVG on Android and iOS.
+- [x] SVG figures open full screen like other images.
+  *24 December 2026:* web, desktop and app, for SVG files and for drawings written into the page.
+  Such a drawing keeps the look the page's styles give it. In the app the page itself draws the
+  picture, because Flutter can't: a script (`app/assets/reader/drawings.js`) holds the tap and makes
+  a PNG. Pictures with clear parts now show on white rather than black. Checked in Chromium with
+  the textbook fixture (`web/e2e/reading-tools.mjs`), and the app's script in a page of its own as
+  Android and iOS use it (`web/e2e/app-drawings.mjs`). Not checked: a phone or tablet, and the
+  desktop's window. A drawing's text falls back to a system font when the book brings its own.
 
 **B3.4 — Right-to-left and vertical books in the app (P1, L)** · was R3.4, F1.2
 The web and the desktop passed the Linux checks for Arabic and vertical Japanese.
@@ -410,6 +412,13 @@ The desktop separates this book from the defaults.
 **B3.7 — Change the text size without opening settings (P1, S)** · was R1.5, PR-18
 - [ ] A pinch on an EPUB page, or Ctrl and the plus or minus key on the web, changes the size one
   step and keeps your place. A small label shows the new size.
+  *24 December 2026:* built on every client; the app's pinch still has to be tried on a phone or
+  tablet. On the web Ctrl (or ⌘) with + or − changes the text instead of the browser's zoom in an
+  EPUB that reflows, and with 0 goes back to the usual size; so do + − and 0 alone, a pinch on a
+  trackpad or touch screen, and Ctrl with the wheel. On the desktop Ctrl + and − still zoom the
+  window, so there it's the keys alone. In the app a pinch or a keyboard's Ctrl (⌘) with + − 0. The
+  page goes back to the same words afterwards. Checked in Chromium, the touch pinch with simulated
+  fingers (`web/e2e/reading-tools.mjs`); the app has tests (`page_taps_test.dart`).
 
 **B3.8 — Page colours of your own, and by time of day (P2, M)** · was SRV-18, THM-3 · partly new
 The desktop has palettes you can edit and share.
@@ -477,7 +486,9 @@ The desktop has palettes you can edit and share.
   21, 23.5 and 26 px (before: 62, 62, 60.5, 54 and 50). Line breaks cost about 4 of the 66. Phones
   keep their margins. Readium's stylesheet also stopped every line near 80 characters, so Slim and
   Minimal couldn't fill one wide page; `paper.css` lifts that (Minimal 79 to 114, Slim 78 to 90).
-  The web still runs short upright at the same size: 60.5, 53 and 48 at 21, 23.5 and 26 px.
+  *24 December 2026:* the web's margins give way too. In Chromium at 744 × 1133, full lines
+  averaged 63, 63, 60 and 55 characters at 19, 21, 23.5 and 26 px (before: 63, 60, 55 and 48, with
+  the same book). Still open: measuring lines on an iPad.
 
 **B3.11 — Reading aids (P2, M)** · New
 - [ ] A reading ruler dims the page except for a band of one to five lines. It moves with a tap, a

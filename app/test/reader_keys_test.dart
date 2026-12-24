@@ -93,7 +93,7 @@ void main() {
   });
 
   test('no two shortcuts share a key, and every command has one', () {
-    final shortcuts = readerShortcuts(rtl: false);
+    final shortcuts = readerShortcuts(rtl: false, text: true);
     expect({
       for (final s in shortcuts) (s.key, s.shift, s.primary),
     }, hasLength(shortcuts.length));

@@ -94,6 +94,9 @@ or scrolling, and five page colours: Paper, Sepia, Dusk, Night, or Auto to follo
 **warmth** slider takes the blue out of the page in the evening. Changes show live beside the page,
 and your choices follow you to your other devices.
 
+Pinch the page to change the text size, or press Ctrl with + or − (just + or − on the desktop). The
+page stays at the same words.
+
 Cafe also respects your device: it follows the system text size until you choose your own, turns
 off animation when you've asked for reduced motion, and keeps the screen awake for ten minutes
 after the last page turn.
@@ -152,7 +155,7 @@ picture with its title and author, and have the library show a few past highligh
 
 Footnotes open over the page, and a **Back** button returns you after a link, a chapter or a search
 result. Page numbers match the printed book when the file has them. Contents shows each chapter's page
-and how long it takes to read. Tap a picture to see it full screen, and tap the corner of the footer to
+and how long it takes to read. Tap a picture or a drawing to see it full screen, and tap the corner of the footer to
 choose what it says: pages left, time left in the chapter or the book, the percentage, or nothing.
 
 ### Pick up where you left off

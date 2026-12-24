@@ -15,6 +15,9 @@ enum ReaderCommand {
   bookmark('Add or remove a bookmark'),
   settings('Reading settings'),
   theme('Next page colour'),
+  larger('Larger text'),
+  smaller('Smaller text'),
+  usualSize('Usual text size'),
   controls('Show or hide the controls'),
   close('Close the panel'),
   shortcuts('Keyboard shortcuts');
@@ -63,8 +66,12 @@ class ReaderShortcut {
 
 /// Every key the reader takes, the right way round for the book: in a
 /// right-to-left one, the left arrow turns forward. Page-turner remotes send
-/// arrows or Page Up and Page Down.
-List<ReaderShortcut> readerShortcuts({required bool rtl}) => [
+/// arrows or Page Up and Page Down. [text] is for books whose text can change
+/// size.
+List<ReaderShortcut> readerShortcuts({
+  required bool rtl,
+  bool text = false,
+}) => [
   ReaderShortcut(
     LogicalKeyboardKey.arrowRight,
     'Right',
@@ -140,6 +147,35 @@ List<ReaderShortcut> readerShortcuts({required bool rtl}) => [
   const ReaderShortcut(LogicalKeyboardKey.keyN, 'N', ReaderCommand.notes),
   const ReaderShortcut(LogicalKeyboardKey.keyA, 'A', ReaderCommand.settings),
   const ReaderShortcut(LogicalKeyboardKey.keyL, 'L', ReaderCommand.theme),
+  if (text) ...const [
+    ReaderShortcut(
+      LogicalKeyboardKey.equal,
+      '=',
+      ReaderCommand.larger,
+      primary: true,
+    ),
+    // Where + needs Shift.
+    ReaderShortcut(
+      LogicalKeyboardKey.equal,
+      '=',
+      ReaderCommand.larger,
+      shift: true,
+      primary: true,
+      listed: false,
+    ),
+    ReaderShortcut(
+      LogicalKeyboardKey.minus,
+      '-',
+      ReaderCommand.smaller,
+      primary: true,
+    ),
+    ReaderShortcut(
+      LogicalKeyboardKey.digit0,
+      '0',
+      ReaderCommand.usualSize,
+      primary: true,
+    ),
+  ],
   const ReaderShortcut(
     LogicalKeyboardKey.enter,
     'Enter',
@@ -177,6 +213,7 @@ ReaderCommand? readerCommand(
   bool shift = false,
   bool primary = false,
   bool alt = false,
+  bool text = false,
 }) {
   if (alt) return null;
   // Some layouts say what Shift made of the key.
@@ -188,7 +225,14 @@ ReaderCommand? readerCommand(
       key == LogicalKeyboardKey.select) {
     key = LogicalKeyboardKey.enter; // the middle button of a remote
   }
-  final command = readerShortcuts(rtl: rtl)
+  key = switch (key) {
+    LogicalKeyboardKey.add ||
+    LogicalKeyboardKey.numpadAdd => LogicalKeyboardKey.equal,
+    LogicalKeyboardKey.numpadSubtract => LogicalKeyboardKey.minus,
+    LogicalKeyboardKey.numpad0 => LogicalKeyboardKey.digit0,
+    _ => key,
+  };
+  final command = readerShortcuts(rtl: rtl, text: text)
       .where((s) => s.key == key && s.shift == shift && s.primary == primary)
       .firstOrNull
       ?.command;
