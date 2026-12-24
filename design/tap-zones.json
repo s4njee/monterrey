@@ -1,0 +1,19 @@
+{
+  "about": "Where a tap on a page goes, in the app and in the web reader on a touch screen (TAB-1, B2.8). x and width are in logical pixels.",
+  "cases": [
+    {"x": 0, "width": 1000, "rtl": false, "zone": "back"},
+    {"x": 299, "width": 1000, "rtl": false, "zone": "back"},
+    {"x": 300, "width": 1000, "rtl": false, "zone": "controls"},
+    {"x": 699, "width": 1000, "rtl": false, "zone": "controls"},
+    {"x": 700, "width": 1000, "rtl": false, "zone": "forward"},
+    {"x": 999, "width": 1000, "rtl": false, "zone": "forward"},
+    {"x": 10, "width": 1000, "rtl": true, "zone": "forward"},
+    {"x": 500, "width": 1000, "rtl": true, "zone": "controls"},
+    {"x": 990, "width": 1000, "rtl": true, "zone": "back"},
+    {"x": 79, "width": 200, "rtl": false, "zone": "back"},
+    {"x": 100, "width": 200, "rtl": false, "zone": "controls"},
+    {"x": 121, "width": 200, "rtl": false, "zone": "forward"},
+    {"x": 49, "width": 100, "rtl": false, "zone": "back"},
+    {"x": 50, "width": 100, "rtl": false, "zone": "forward"}
+  ]
+}

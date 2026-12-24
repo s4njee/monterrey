@@ -379,15 +379,15 @@ pub fn count_words(html: &str) -> usize {
     n
 }
 
+/// The Han, Hiragana, Katakana and Hangul scripts, as the server's Unicode tables have them. Marks
+/// that belong to no one script, such as the long vowel mark and the middle dot, don't count.
 fn is_cjk(c: char) -> bool {
     matches!(c as u32,
-        0x3040..=0x30FF   // Hiragana, Katakana
-        | 0x3400..=0x4DBF // CJK Extension A
-        | 0x4E00..=0x9FFF // CJK Unified
-        | 0xF900..=0xFAFF // Compatibility
-        | 0xAC00..=0xD7AF // Hangul syllables
-        | 0x1100..=0x11FF // Hangul Jamo
-        | 0x20000..=0x2FA1F)
+        0x1100..=0x11FF | 0x3131..=0x318E | 0xA960..=0xA97C | 0xAC00..=0xD7FB // Hangul
+        | 0x3005 | 0x3007 | 0x3021..=0x3029 | 0x3038..=0x303B // Han marks and numerals
+        | 0x3041..=0x3096 | 0x309D..=0x309F // Hiragana
+        | 0x30A1..=0x30FA | 0x30FD..=0x30FF | 0x31F0..=0x31FF | 0xFF66..=0xFF6F | 0xFF71..=0xFF9D // Katakana
+        | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x323AF) // Han
 }
 
 /// Text with tags, `<head>`, `<script>` and `<style>` removed and entities decoded.
@@ -458,6 +458,8 @@ mod tests {
             2 + 1
         );
         assert_eq!(count_words("<p>日本語</p>"), 3);
+        // The long vowel mark and the middle dot belong to no script; 々 is Han.
+        assert_eq!(count_words("<p>ニャーニャー・人々</p>"), 6);
         assert_eq!(plain_text("<p>A &amp; B</p><p>C</p>"), "A & B\n\nC");
         assert_eq!(unescape_html("a & ‣‣‣‣ b &#x2014;"), "a & ‣‣‣‣ b —");
         assert_eq!(sort_title("The Age of Innocence"), "Age of Innocence");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pinchStep, swipeStep, tapSide } from './swipe'
+import { pinchStep, swipeStep } from './swipe'
 
 describe('swipeStep', () => {
   it('turns forward on a left swipe and back on a right swipe', () => {
@@ -16,14 +16,6 @@ describe('swipeStep', () => {
     expect(swipeStep(-20, 0, 100, false)).toBe(0)
     expect(swipeStep(-80, 90, 200, false)).toBe(0)
     expect(swipeStep(-200, 0, 1500, false)).toBe(0)
-  })
-})
-
-describe('tapSide', () => {
-  it('splits the page into thirds', () => {
-    expect(tapSide(0.1)).toBe(-1)
-    expect(tapSide(0.5)).toBe(0)
-    expect(tapSide(0.9)).toBe(1)
   })
 })
 

@@ -20,6 +20,18 @@ Writes into DEST/Books and DEST/Comics:
                           full screen on a tap and closing keeps the page; the SVG figure and its
                           caption render; the 14-column table and the long code line (today they
                           break up on a tablet); inline and display MathML; a bordered sidebar
+  poetry.epub             long lines that wrap, set-in lines, gaps inside a line
+  footnotes-epub2.epub    EPUB 2 notes: plain links, no markup that says "note"
+  vertical-japanese.epub  vertical text, right to left, with ruby
+  greek-and-cyrillic.epub polytonic and modern Greek, Russian, Serbian and Bulgarian
+  undeclared-rtl.epub     Hebrew, with nothing that says its pages go right to left
+  two-column.pdf          a paper in two columns
+  scanned.pdf             pages that are only pictures, a little crooked
+  Comics/webtoon.cbz           one long strip cut into tall pictures
+  Comics/manga-spreads.cbz     right to left, with double pages as one picture and as two
+  Comics/stored.cb7            a 7-Zip comic
+
+README.md beside this file says what to look for in each.
 
 Books/Fixtures/Broken and Comics/Broken hold files no reader can open (backlog-v1.md L7.2).
 A scan must list each with a reason and carry on; every client must show a message:
@@ -669,6 +681,238 @@ def scripted(path):
 
 
 # ---------------------------------------------------------------------------
+# Difficult books (backlog B2.5). README.md says what to look for in each.
+
+
+def _text_book(dest, filename, *, title, author, lang, chapters, css="", rtl_pages=False, uid, also=()):
+    """An EPUB 3 of chapters: (href, title, lang, body). also: other languages it names."""
+
+    def page(name, body, language=lang):
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml" '
+            f'xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="{language}" lang="{language}"><head><title>{name}</title>'
+            f'<link rel="stylesheet" href="style.css" type="text/css"/></head><body>{body}</body></html>'
+        )
+
+    items = "".join(f'<item id="c{i}" href="{c[0]}" media-type="application/xhtml+xml"/>' for i, c in enumerate(chapters))
+    direction = ' page-progression-direction="rtl"' if rtl_pages else ""
+    opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="id">urn:uuid:5d7c2f0e-9a51-4b1e-8f6a-0c0ffee7{uid:04d}</dc:identifier>
+<dc:title>{title}</dc:title><dc:creator>{author}</dc:creator>{"".join(f"<dc:language>{code}</dc:language>" for code in (lang, *also))}
+<meta property="dcterms:modified">2026-12-24T00:00:00Z</meta></metadata>
+<manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="css" href="style.css" media-type="text/css"/>{items}</manifest>
+<spine{direction}>{"".join(f'<itemref idref="c{i}"/>' for i in range(len(chapters)))}</spine></package>"""
+    nav = '<nav epub:type="toc"><ol>' + "".join(f'<li><a href="{c[0]}">{c[1]}</a></li>' for c in chapters) + "</ol></nav>"
+    _write_epub(os.path.join(dest, filename), [
+        ("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf), ("OEBPS/nav.xhtml", page("Contents", nav)),
+        ("OEBPS/style.css", css or "p{margin:0 0 .6em}"),
+    ] + [(f"OEBPS/{href}", page(name, f"<h1>{name}</h1>{body}", language)) for href, name, language, body in chapters])
+
+
+def poetry(dest):
+    def poem(stanzas):
+        return '<div class="poem">' + "".join(
+            '<div class="stanza">' + "".join(
+                f'<p class="line{" in" if line.startswith("  ") else ""}">{line.strip()}</p>' for line in stanza
+            ) + "</div>" for stanza in stanzas) + "</div>"
+
+    whitman = [
+        ["I celebrate myself, and sing myself,", "And what I assume you shall assume,",
+         "For every atom belonging to me as good belongs to you."],
+        ["I loafe and invite my soul,", "I lean and loafe at my ease observing a spear of summer grass."],
+        ["My tongue, every atom of my blood, form’d from this soil, this air,",
+         "Born here of parents born here from parents the same, and their parents the same,",
+         "I, now thirty-seven years old in perfect health begin,", "Hoping to cease not till death."],
+    ]
+    blake = [
+        ["Tyger Tyger, burning bright,", "  In the forests of the night;", "What immortal hand or eye,",
+         "  Could frame thy fearful symmetry?"],
+        ["In what distant deeps or skies,", "  Burnt the fire of thine eyes?", "On what wings dare he aspire?",
+         "  What the hand, dare seize the fire?"],
+    ]
+    gaps = "".join(f'<p class="line gap">{line}</p>' for line in [
+        "The lamp   the stair   the unlit sea", "nobody      nobody", "            and then the bell"])
+    _text_book(dest, "poetry.epub", title="Lines and Stanzas", author="Ada Fixture", lang="en", uid=14, chapters=[
+        ("whitman.xhtml", "Song of Myself", "en", poem(whitman * 4)),
+        ("blake.xhtml", "The Tyger", "en", poem(blake * 3)),
+        ("gaps.xhtml", "The Unlit Sea", "en", f'<div class="stanza">{gaps}</div>' * 6),
+    ], css=".stanza{margin:0 0 1.2em;break-inside:avoid} .line{margin:0;padding-left:2em;text-indent:-2em;text-align:left}"
+           " .in{padding-left:4em} .gap{white-space:pre-wrap;padding-left:0;text-indent:0}")
+
+
+def footnotes_epub2(dest):
+    """The older kind of note: a numbered link to a paragraph, and nothing that calls it a note."""
+    words = "The keeper's log says nothing of the storm, only that the oil ran low and the glass was cleaned. "
+
+    def page(title, body):
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" '
+            '"http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">\n<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en">'
+            f"<head><title>{title}</title></head><body><h1>{title}</h1>{body}</body></html>"
+        )
+
+    fill = f"<p>{words * 6}</p>"
+    chapters = [
+        ("one.xhtml", "1 The Log",
+         f'<p>A note at the end of the chapter.<a id="ref1" href="#note1">[1]</a> {words}</p>'
+         f'<p>A note at the end of the book.<sup><a id="ref2" href="notes.xhtml#note2">2</a></sup> {words}</p>{fill * 10}<hr/>'
+         '<p id="note1"><a href="#ref1">[1]</a> The first log was lost in 1851.</p>'),
+        ("two.xhtml", "2 The Glass", f'<p>Marked with a sign.<a id="ref3" href="notes.xhtml#note3">*</a> {words}</p>' + fill * 10),
+        ("notes.xhtml", "Notes",
+         '<p><a id="note2" href="one.xhtml#ref2">2</a>. Oil from Bergen, by the barrel.</p>'
+         '<p><a id="note3" href="two.xhtml#ref3">*</a> Ground in Birmingham.</p>' + fill * 2),
+    ]
+    items = "".join(f'<item id="c{i}" href="{c[0]}" media-type="application/xhtml+xml"/>' for i, c in enumerate(chapters))
+    uid = "urn:uuid:5d7c2f0e-9a51-4b1e-8f6a-0c0ffee70015"
+    opf = f"""<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
+<dc:identifier id="id">{uid}</dc:identifier><dc:title>Notes the Old Way</dc:title>
+<dc:creator opf:role="aut">Ada Fixture</dc:creator><dc:language>en</dc:language></metadata>
+<manifest><item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>{items}</manifest>
+<spine toc="ncx">{"".join(f'<itemref idref="c{i}"/>' for i in range(len(chapters)))}</spine></package>"""
+    points = "".join(
+        f'<navPoint id="n{i}" playOrder="{i}"><navLabel><text>{c[1]}</text></navLabel><content src="{c[0]}"/></navPoint>'
+        for i, c in enumerate(chapters, 1))
+    ncx = f"""<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><head><meta name="dtb:uid" content="{uid}"/></head>
+<docTitle><text>Notes the Old Way</text></docTitle><navMap>{points}</navMap></ncx>"""
+    _write_epub(os.path.join(dest, "footnotes-epub2.epub"), [
+        ("META-INF/container.xml", CONTAINER), ("OEBPS/content.opf", opf), ("OEBPS/toc.ncx", ncx),
+    ] + [(f"OEBPS/{href}", page(title, body)) for href, title, body in chapters])
+
+
+def vertical_japanese(dest):
+    opening = (
+        '<p><ruby>吾輩<rt>わがはい</rt></ruby>は猫である。名前はまだ無い。</p>'
+        '<p>どこで生れたかとんと見当がつかぬ。何でも薄暗いじめじめした所でニャーニャー泣いていた事だけは記憶している。'
+        '吾輩はここで始めて人間というものを見た。</p>'
+    )
+    marks = (
+        '<p>「本当に？」と彼は言った――そして<em class="dots">黙った</em>……。</p>'
+        '<p>明治<span class="tcy">38</span>年<span class="tcy">1</span>月、『ホトトギス』に発表。English words lie on their side.</p>'
+    )
+    chapters = [(f"ch{n}.xhtml", name, "ja", opening * 6 + marks + opening * 4) for n, name in [(1, "第一章"), (2, "第二章")]]
+    _text_book(dest, "vertical-japanese.epub", title="縦書きの見本", author="見本 花子", lang="ja", uid=16, rtl_pages=True, chapters=chapters,
+               css="html{writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;-epub-writing-mode:vertical-rl}"
+                   " p{margin:0;text-indent:1em} .dots{font-style:normal;text-emphasis:filled sesame;-webkit-text-emphasis:filled sesame}"
+                   " .tcy{text-combine-upright:all;-webkit-text-combine:horizontal}")
+
+
+def greek_and_cyrillic(dest):
+    def lines(*text):
+        return "<p>" + "<br/>".join(text) + "</p>"
+
+    homer = lines("Ἄνδρα μοι ἔννεπε, Μοῦσα, πολύτροπον, ὃς μάλα πολλὰ", "πλάγχθη, ἐπεὶ Τροίης ἱερὸν πτολίεθρον ἔπερσεν·")
+    cavafy = lines("Σα βγεις στον πηγαιμό για την Ιθάκη,", "να εύχεσαι νάναι μακρύς ο δρόμος,", "γεμάτος περιπέτειες, γεμάτος γνώσεις.")
+    tolstoy = ("<p>Все счастливые семьи похожи друг на друга, каждая несчастливая семья несчастлива по-своему.</p>"
+               "<p>Всё смешалось в доме Облонских. <em>Съешь же ещё этих мягких французских булок, да выпей чаю.</em></p>")
+    local = "бгдпт"
+    _text_book(dest, "greek-and-cyrillic.epub", title="Ἑλληνικά и кириллица", author="Ада Фикстура", lang="el", also=("ru",), uid=17, chapters=[
+        ("homer.xhtml", "Ὀδύσσεια", "grc", homer * 12),
+        ("cavafy.xhtml", "Ιθάκη", "el", cavafy * 10),
+        ("tolstoy.xhtml", "Анна Каренина", "ru", tolstoy * 8),
+        ("local.xhtml", "Српски и български", "ru",
+         "".join(f'<p lang="{lang}" xml:lang="{lang}">{name}: {local} <em>{local}</em> <b>{local}</b></p>'
+                 for lang, name in [("ru", "русский"), ("sr", "српски"), ("bg", "български")])),
+    ])
+
+
+def undeclared_rtl(dest):
+    """Hebrew without page-progression-direction, as many real books are: the language decides."""
+    text = '<p dir="rtl">בראשית ברא אלהים את השמים ואת הארץ. והארץ היתה תהו ובהו וחשך על פני תהום.</p>'
+    _text_book(dest, "undeclared-rtl.epub", title="ספר לדוגמה", author="עדה דוגמה", lang="he", uid=18, chapters=[
+        (f"ch{n}.xhtml", f"פרק {n}", "he", text * 14) for n in (1, 2)], css="body{direction:rtl}")
+
+
+def _art(size, draw):
+    img = Image.new("RGB", size, "#F5EEE1")
+    draw(ImageDraw.Draw(img))
+    out = io.BytesIO()
+    img.save(out, "JPEG")
+    return out.getvalue()
+
+
+def cbz_webtoon(dest):
+    """One strip, 800 pixels wide, cut every 4,000 pixels without regard for the panels."""
+    width, cut, cuts = 800, 4000, 5
+    strip = Image.new("RGB", (width, cut * cuts), "#F5EEE1")
+    d = ImageDraw.Draw(strip)
+    for i, top in enumerate(range(300, cut * cuts - 1000, 1300)):  # some panels cross a cut
+        d.rectangle([60, top, width - 60, top + 1000], fill=PAGE_COLORS[(i + 1) % len(PAGE_COLORS)], outline="#3B2A1E", width=8)
+        d.text((width // 2, top + 500), f"Panel {i + 1}", fill="#FFFFFF", font=ImageFont.load_default(size=90), anchor="mm")
+    with zipfile.ZipFile(os.path.join(dest, "webtoon.cbz"), "w", zipfile.ZIP_STORED) as z:
+        for i in range(cuts):
+            out = io.BytesIO()
+            strip.crop((0, i * cut, width, (i + 1) * cut)).save(out, "JPEG")
+            z.writestr(f"{i + 1:03d}.jpg", out.getvalue())
+        z.writestr("ComicInfo.xml", COMICINFO.format(title="The Long Way Down", series="Webtoon Fixture", number=1, manga="No", pages=cuts))
+
+
+def cbz_manga_spreads(dest):
+    """Right to left: a cover, a pair, a double page in one picture, and a double page in two."""
+
+    def half(right):
+        def draw(d):
+            d.rectangle([0 if right else 40, 40, 1160 if right else 1200, 1760], outline="#3B2A1E", width=8)
+            # One circle across the gutter: it closes only with the right-hand page on the right.
+            d.ellipse([-500, 400, 500, 1400] if right else [700, 400, 1700, 1400], outline="#8C2F2A", width=30)
+            d.text((800 if right else 400, 200), "5 (right)" if right else "6 (left)", fill="#3B2A1E",
+                   font=ImageFont.load_default(size=120), anchor="mm")
+        return draw
+
+    with zipfile.ZipFile(os.path.join(dest, "manga-spreads.cbz"), "w", zipfile.ZIP_STORED) as z:
+        pages = [page_image("Cover", color=PAGE_COLORS[2]), page_image("2 (right)"), page_image("3 (left)"),
+                 page_image("4, both pages", (2400, 1800), PAGE_COLORS[1]),
+                 _art((1200, 1800), half(True)), _art((1200, 1800), half(False)),
+                 page_image("7 (right)"), page_image("8 (left)")]
+        for i, data in enumerate(pages, 1):
+            z.writestr(f"{i:03d}.jpg", data)
+        z.writestr("ComicInfo.xml", COMICINFO.format(title="Across the Gutter", series="Manga Spreads", number=1,
+                                                     manga="YesAndRightToLeft", pages=len(pages)))
+
+
+def _write_7z(path, files):
+    """A 7-Zip archive that stores its files, written by hand so that no 7z program is needed."""
+
+    def number(n):  # 7-Zip's own variable-length number
+        first, mask, rest = 0, 0x80, b""
+        for size in range(8):
+            if n < 1 << (7 * (size + 1)):
+                return bytes([first | (n >> (8 * size))]) + rest
+            rest += bytes([(n >> (8 * size)) & 0xFF])
+            first |= mask
+            mask >>= 1
+        return b"\xff" + n.to_bytes(8, "little")
+
+    data = b"".join(content for _, content in files)
+    names = b"\x00" + b"".join(name.encode("utf-16-le") + b"\x00\x00" for name, _ in files)
+    header = (
+        b"\x01\x04"  # header, streams
+        + b"\x06" + number(0) + number(1) + b"\x09" + number(len(data)) + b"\x00"  # one packed stream
+        + b"\x07\x0b" + number(1) + b"\x00" + number(1) + b"\x01\x00"  # one folder, one coder: copy
+        + b"\x0c" + number(len(data)) + b"\x00"
+        + b"\x08\x0d" + number(len(files)) + b"\x09" + b"".join(number(len(c)) for _, c in files[:-1])
+        + b"\x0a\x01" + b"".join(zlib.crc32(c).to_bytes(4, "little") for _, c in files) + b"\x00"
+        + b"\x00"
+        + b"\x05" + number(len(files)) + b"\x11" + number(len(names)) + names + b"\x00"
+        + b"\x00"
+    )
+    start = len(data).to_bytes(8, "little") + len(header).to_bytes(8, "little") + zlib.crc32(header).to_bytes(4, "little")
+    with open(path, "wb") as f:
+        f.write(b"7z\xbc\xaf\x27\x1c\x00\x04" + zlib.crc32(start).to_bytes(4, "little") + start + data + header)
+
+
+def cb7_stored(dest):
+    pages = [(f"{i}.jpg", page_image("Cover" if i == 1 else str(i), color=PAGE_COLORS[i % len(PAGE_COLORS)])) for i in (1, 2, 10, 11)]
+    info = COMICINFO.format(title="Packed by 7-Zip", series="Formats Fixture", number=1, manga="No", pages=len(pages))
+    _write_7z(os.path.join(dest, "stored.cb7"), [*pages, ("ComicInfo.xml", info.encode())])
+
+
+# ---------------------------------------------------------------------------
 # PDF (written by hand: no library needed)
 
 
@@ -794,6 +1038,50 @@ def pdf_untitled(dest):
     _write_pdf(os.path.join(dest, "untitled.pdf"), pages, info={"Title": "Microsoft Word - draft3.docx"})
 
 
+def pdf_two_column(dest):
+    """A paper: a title across the page, two columns, and a table across both on page 2."""
+    words = ("the tide enters the estuary twice a day and leaves behind it silt shells and the small "
+             "bones of birds which the survey counted by hand over eleven winters").split()
+
+    def column(x, top, lines, start, first):
+        body = " Tj T* ".join(
+            _pdf_text(first if i == 0 else " ".join(words[(start + i * 5 + j) % len(words)] for j in range(7))) for i in range(lines))
+        return f"BT /F1 9.5 Tf 12 TL {x} {top} Td {body} Tj ET\n"
+
+    pages = []
+    for n in range(1, 5):
+        content = f"BT /F1 8 Tf 54 760 Td (Estuary Survey, {n}) Tj ET\n"
+        top = 730
+        if n == 1:
+            content += "BT /F1 20 Tf 110 710 Td (Eleven Winters on the Estuary) Tj ET\nBT /F1 11 Tf 270 688 Td (Ada Fixture) Tj ET\n"
+            top = 650
+        if n == 2:
+            content += "".join(f"BT /F1 9 Tf {54 + 72 * c} {720 - 14 * r} Td ({'Winter' if r == 0 and c == 0 else (r + 1914 if c == 0 else r * c * 7)}) Tj ET\n"
+                               for r in range(6) for c in range(7)) + "0.5 w 54 640 m 558 640 l S\n"
+            top = 610
+        lines = (top - 80) // 12
+        content += column(54, top, lines, n * 3, f"Page {n} left column starts here.")
+        content += column(318, top, lines, n * 11, f"Page {n} right column starts here.")
+        pages.append((612, 792, content))
+    _write_pdf(os.path.join(dest, "two-column.pdf"), pages, info={"Title": "Eleven Winters on the Estuary", "Author": "Ada Fixture"})
+
+
+def pdf_scanned(dest):
+    """Pages that are only pictures: grey paper, turned a degree or so, with no text to select."""
+    pages = []
+    for n, angle in enumerate([0.8, -1.2, 0.4], 1):
+        img = Image.new("L", (1275, 1650), 232)
+        d = ImageDraw.Draw(img)
+        d.text((150, 140), f"Chapter {n}", fill=40, font=ImageFont.load_default(size=56))
+        for i in range(32):
+            d.text((150, 260 + i * 40), "The harbour master kept the scanned ledger in a tin box, line " + str(i + 1),
+                   fill=50, font=ImageFont.load_default(size=28))
+        pages.append(img.rotate(angle, resample=Image.Resampling.BICUBIC, fillcolor=205))
+    made = datetime(2026, 1, 1, tzinfo=timezone.utc).timetuple()
+    pages[0].save(os.path.join(dest, "scanned.pdf"), "PDF", save_all=True, append_images=pages[1:], resolution=150,
+                  title="The Harbour Ledger", author="Ada Fixture", creationDate=made, modDate=made)
+
+
 def main():
     if len(sys.argv) == 3 and sys.argv[1] == "--scripted":
         return scripted(sys.argv[2])
@@ -835,10 +1123,20 @@ def main():
     printed_pages(books)
     notes_and_links(books)
     pdf_page_labels(books)
+    poetry(books)
+    footnotes_epub2(books)
+    vertical_japanese(books)
+    greek_and_cyrillic(books)
+    undeclared_rtl(books)
+    pdf_two_column(books)
+    pdf_scanned(books)
 
     cbz_with_comicinfo(comics)
     cbz_nested_natural_sort(comics)
     cbz_manga(comics)
+    cbz_webtoon(comics)
+    cbz_manga_spreads(comics)
+    cb7_stored(comics)
     broken(books, comics)
     print(f"fixtures written to {books} and {comics}")
 

@@ -1,6 +1,6 @@
 import { contrast, contrastingInk } from '../colors'
 import { pageColorDefaults } from './readingDefaults'
-import { useContext, useEffect, useEffectEvent, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useContext, useEffect, useEffectEvent, useId, useImperativeHandle, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { Chapter } from '../api'
 import { ContentsList } from '../components/ContentsList'
 import { isSettingsShortcut, openDesktopSettings } from '../desktopSettings'
@@ -77,6 +77,8 @@ type Props = {
   /** Remembers per book (this key) whether the settings sidebar was open. */
   rememberKey?: string
   bookSidebar?: BookSidebarContent
+  /** Filled with what a tap in the middle of the page does: show or hide the controls (B2.8). */
+  toggleControls?: RefObject<(() => void) | null>
 }
 
 function sidebarKey(key: string) {
@@ -187,6 +189,11 @@ export function ReaderShell(props: Props) {
   const input = useInputSettings()
   const keepChrome = !desktop || !ready || Boolean(panel || notice || props.selectionActive || scrub !== undefined || (bookSidebar && bookSidebarOpen))
 
+  // On the web the controls stay until a finger hides them; a mouse brings them back.
+  const [bare, setBare] = useState(false)
+  useImperativeHandle(props.toggleControls, () => desktop ? () => {} : () => setBare((on) => !on), [])
+  const hidden = desktop ? chromeIdle && !keepChrome : bare && ready && !panel && !notice && !props.selectionActive
+
   const [searchRequest, setSearchRequest] = useState(props.searchRequest)
   if (props.searchRequest !== searchRequest) {
     setSearchRequest(props.searchRequest)
@@ -222,8 +229,11 @@ export function ReaderShell(props: Props) {
 
   const [footer, setFooter] = useState(savedFooter)
   const holdChrome = useRef(0)
-  const revealChrome = useEffectEvent(() => {
-    if (!desktop) return
+  const revealChrome = useEffectEvent((event?: Event) => {
+    if (!desktop) {
+      if (!event || (event as PointerEvent).pointerType === 'mouse') setBare(false)
+      return
+    }
     window.clearTimeout(chromeTimer.current)
     setChromeIdle(false)
     if (!keepChrome) chromeTimer.current = window.setTimeout(() => {
@@ -235,7 +245,7 @@ export function ReaderShell(props: Props) {
   })
 
   useEffect(() => {
-    const reset = window.setTimeout(revealChrome, 0)
+    const reset = window.setTimeout(() => revealChrome(), 0)
     return () => {
       window.clearTimeout(reset)
       window.clearTimeout(chromeTimer.current)
@@ -418,7 +428,7 @@ export function ReaderShell(props: Props) {
     const element = surface.current
     if (!element) return
     const key = (event: KeyboardEvent) => handleKey(event)
-    const awake = () => revealChrome()
+    const awake = (event: Event) => revealChrome(event)
     const wheel = (event: WheelEvent) => handleWheel(event)
     const touchStart = (event: TouchEvent) => handleTouchStart(event)
     const touchEnd = (event: TouchEvent) => handleTouchEnd(event)
@@ -511,7 +521,7 @@ export function ReaderShell(props: Props) {
     </button>}
   </>
   return <main className={styles.shell} ref={root} data-sidebar={sidebar || undefined}
-    data-chrome={chromeIdle && !keepChrome ? 'idle' : undefined}
+    data-chrome={hidden ? 'idle' : undefined}
     data-theme={!desktop && palette ? (palette.isDark ? 'paper-night' : 'paper') : undefined}
     style={paletteStyle}>
     <header className={styles.readerHeader} data-reader-chrome="">

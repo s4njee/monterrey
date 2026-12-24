@@ -7,6 +7,13 @@
   background: var(--color-bg);
   color: var(--color-ink);
 }
+/* A held finger picks up no buttons, page numbers or pictures; the book's text can still be selected. */
+.shell > [data-reader-chrome], .edge, .comicViewport {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.shell { -webkit-tap-highlight-color: transparent; }
 .shell > [data-reader-chrome] { transition: opacity 160ms ease; }
 /* Keep the reading geometry (and tab order) stable as the controls fade. */
 /* The heading is focused on open so the book title is announced, but is not a control. */

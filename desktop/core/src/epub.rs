@@ -113,7 +113,13 @@ impl Epub {
         let Package { items, resources, order, listed, page_spread, direction, ncx_id, unique_id, version, prefixes } =
             package;
         let mut meta = read_metadata(&metadata, &items, unique_id.as_deref());
-        meta.rtl = direction == "rtl";
+        let languages: Vec<String> = metadata
+            .iter()
+            .filter(|e| e.name == "language")
+            .map(|e| collapse(&e.text))
+            .filter(|l| !l.is_empty())
+            .collect();
+        meta.rtl = right_to_left(&direction, &languages);
         let global_meta = |namespace, name| {
             metadata.iter().find_map(|e| {
                 let (prefix, term) = e.attrs.get("property")?.split_once(':')?;
@@ -259,8 +265,7 @@ impl Epub {
                 "conformsTo": "https://readium.org/webpub-manifest/profiles/epub",
                 "title": meta.title,
                 "author": meta.authors,
-                "language": meta.language,
-                "readingProgression": if meta.rtl { "rtl" } else { "ltr" },
+                "language": if languages.len() > 1 { json!(languages) } else { json!(meta.language) },
             },
             "links": [{"href": "~readium/positions.json", "type": "application/vnd.readium.position-list+json"}],
             "readingOrder": reading_order,
@@ -269,6 +274,10 @@ impl Epub {
         });
         if !page_list.is_empty() {
             manifest["pageList"] = toc_json(&page_list);
+        }
+        // Left out when the book doesn't say, as on the server: the reader then goes by the language.
+        if matches!(direction.as_str(), "rtl" | "ltr") {
+            manifest["metadata"]["readingProgression"] = json!(direction);
         }
         if let Some(layout) = layout {
             manifest["metadata"]["layout"] = json!(layout);
@@ -288,14 +297,6 @@ impl Epub {
             }
             if meta.language.is_empty() {
                 m.remove("language");
-            }
-            match direction.as_str() {
-                "rtl" | "ltr" => {
-                    m.insert("readingProgression".into(), json!(direction));
-                }
-                _ => {
-                    m.remove("readingProgression");
-                }
             }
             m.insert("numberOfPages".into(), json!(total));
             if !version.is_empty() {
@@ -399,6 +400,21 @@ impl Package {
             }
             _ => {}
         }
+    }
+}
+
+/// Which way the pages go. A book that doesn't say goes by its language, if it has only one:
+/// the rule of go-toolkit's EffectiveReadingProgression, which the server uses.
+fn right_to_left(direction: &str, languages: &[String]) -> bool {
+    match (direction, languages) {
+        ("rtl", _) => true,
+        ("ltr", _) => false,
+        (_, [language]) => {
+            let language = language.to_ascii_lowercase();
+            matches!(language.as_str(), "zh-hant" | "zh-tw")
+                || matches!(language.split('-').next(), Some("ar" | "fa" | "he"))
+        }
+        _ => false,
     }
 }
 
@@ -1028,6 +1044,16 @@ fn ncx_list(xml: &str, dir: &str, entry: &str) -> Result<Vec<TocEntry>, String> 
 mod tests {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
+
+    #[test]
+    fn a_book_that_names_no_direction_goes_by_its_only_language() {
+        let rtl = |direction: &str, languages: &[&str]| {
+            right_to_left(direction, &languages.iter().map(|l| l.to_string()).collect::<Vec<_>>())
+        };
+        assert!(rtl("rtl", &["en"]) && !rtl("ltr", &["ar"]));
+        assert!(rtl("", &["he"]) && rtl("default", &["ar-EG"]) && rtl("", &["zh-Hant"]));
+        assert!(!rtl("", &["ja"]) && !rtl("", &["zh"]) && !rtl("", &["ar", "en"]) && !rtl("", &[]));
+    }
 
     #[test]
     fn ids_in_file() {
