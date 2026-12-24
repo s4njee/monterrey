@@ -254,6 +254,11 @@ export type BookDetail = BookSummary & {
   file: { name: string; size: number; library: string; path?: string; source?: string }
   /** Monterrey Desktop only: where the book is (this computer, the server, or both). */
   desktop?: { local: boolean; server: boolean; downloaded: boolean; serverName: string }
+  /** A comic read from another server's catalog, not a book of the library (B13.4). `back`
+   * is the catalog's page it was opened from. */
+  stream?: { name: string; back: string; canKeep: boolean; kavita?: boolean }
+  /** The Kavita catalog it was downloaded from, by name (B13.8). */
+  kavita?: string
 }
 
 export type BookList = { items: BookSummary[]; total: number; nextCursor: string }

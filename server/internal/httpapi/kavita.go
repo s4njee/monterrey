@@ -115,8 +115,10 @@ func (a *api) adminKavita(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	const most = 500
+	differ := data.Differences(m.matches)
 	writeJSON(w, http.StatusOK, map[string]any{"readers": readers, "files": m.files, "matched": m.files - len(m.missing),
-		"missing": m.missing[:min(len(m.missing), most)], "written": req.Write})
+		"missing": m.missing[:min(len(m.missing), most)], "written": req.Write,
+		"differ": len(differ), "differences": differ[:min(len(differ), most)]})
 }
 
 type move struct {
@@ -141,7 +143,8 @@ func (a *api) newMove(ctx context.Context, data *kavita.Data) (*move, error) {
 		if !ok {
 			continue
 		}
-		books = append(books, kavita.Book{ID: f.ID, Path: path.Join(filepath.ToSlash(root.Path), f.RelPath), Library: f.LibraryID, Bytes: f.Size, Pages: f.Pages, Format: f.Format})
+		books = append(books, kavita.Book{ID: f.ID, Path: path.Join(filepath.ToSlash(root.Path), f.RelPath), Library: f.LibraryID, Bytes: f.Size, Pages: f.Pages, Format: f.Format,
+			SeriesID: f.SeriesID, Series: f.Series})
 	}
 	m := &move{api: a, data: data, parts: map[int][]kavita.Part{}, libraries: map[int][]int64{}}
 	m.matches, m.missing = data.Match(books)

@@ -21,6 +21,7 @@ import 'all_notes_page.dart';
 import 'book_page.dart';
 import 'book_actions.dart';
 import 'browse_page.dart';
+import 'catalogs_page.dart';
 import 'choose_books.dart';
 import 'common.dart';
 import 'device_shelf.dart';
@@ -1547,6 +1548,10 @@ class _LibraryPageState extends State<LibraryPage> {
         ('Browse authors, genres and tags', () => BrowsePage(session: session)),
         ('Reading lists', () => ListsPage(session: session)),
         ('Your reading', () => StatsPage(session: session)),
+        (
+          'Catalogs from other servers',
+          () => CatalogsPage(session: session, device: widget.device),
+        ),
         if (!tablet)
           ('Notes from every book', () => AllNotesPage(session: session)),
         if (widget.device case final device?)

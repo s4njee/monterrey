@@ -1,0 +1,25 @@
+{
+  "metadata": { "title": { "fr": "Rayons", "en": "Shelves and filters" }, "numberOfItems": 40 },
+  "links": [
+    { "rel": "self", "href": "/opds2/shelves", "type": "application/opds+json" },
+    { "rel": ["search"], "href": "/opds2/search{?query}", "type": "application/opds+json", "templated": true }
+  ],
+  "facets": [
+    { "metadata": { "title": "Language" }, "links": [
+      { "rel": "self", "href": "/opds2/shelves", "type": "application/opds+json", "title": "All" },
+      { "href": "/opds2/shelves?lang=fr", "type": "application/opds+json", "title": "French", "properties": { "numberOfItems": 12 } }
+    ] }
+  ],
+  "groups": [
+    { "metadata": { "title": "New this week" },
+      "links": [{ "rel": "self", "href": "/opds2/new", "type": "application/opds+json" }],
+      "publications": [
+        { "metadata": { "title": "On the first shelf", "identifier": "urn:example:1", "author": { "name": "Ada Fixture" } },
+          "links": [{ "rel": "http://opds-spec.org/acquisition/open-access", "href": "/files/1.epub", "type": "application/epub+zip" }],
+          "images": [{ "href": "/covers/1-small.jpg", "width": 60 }, { "href": "/covers/1.jpg", "width": 300 }, { "href": "/covers/1-large.jpg", "width": 1400 }] }
+      ] },
+    { "metadata": { "title": "Subjects" },
+      "navigation": [{ "href": "/opds2/subject/1", "title": "History", "type": "application/opds+json", "properties": { "numberOfItems": 7 } }] },
+    { "metadata": { "title": "Empty" }, "publications": [] }
+  ]
+}

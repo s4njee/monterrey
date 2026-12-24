@@ -21,7 +21,7 @@ use crate::gutenberg_cover;
 use crate::images::{PAGE_WIDTH_STEP, resize_jpeg};
 use crate::manga::Manga;
 use crate::model::{Book, Kind, TocEntry};
-use crate::opds::Opds;
+use crate::opds::{Opds, is_stream};
 use crate::open::folder_id;
 use crate::pdf::{self, Queue};
 use crate::profile::{BLOCKED, ProfileFile};
@@ -260,6 +260,17 @@ impl Core {
             self.server.keep_unlocked();
         }
         match (req.method, s.as_slice()) {
+            // A catalog's comic read without downloading it isn't a book of the library (B13.4).
+            (_, ["api", "books", id, rest @ ..]) if is_stream(id) => {
+                let width = q.get("w").and_then(|w| w.parse().ok()).unwrap_or_default();
+                self.opds.read_stream(&self.store, req, id, rest, width)
+            }
+            ("GET", ["api", "local", "comics", id, "geometry"]) if is_stream(id) => {
+                self.opds.read_stream(&self.store, req, id, &["geometry"], 0)
+            }
+            ("GET", ["api", "local", "comics", id, "view"]) if is_stream(id) => self.comic_view(id, None),
+            ("PUT", ["api", "local", "comics", id, "view"]) if is_stream(id) => self.comic_view(id, Some(req.body)),
+            ("POST", ["api", "local", "streams", id, "keep"]) => self.opds.keep_stream(&self.store, id),
             ("GET", ["api", "setup"]) => Response::json(&json!({"needsSetup": false})),
             ("GET", ["api", "info"]) => Response::json(&json!({"name": "Monterrey Desktop", "desktop": true})),
             ("GET", ["api", "me"]) => Response::json(&json!({"user": local_user()})),
@@ -299,6 +310,15 @@ impl Core {
             ("GET", ["api", "books"]) => self.list_books(req.query),
             ("GET", ["api", "books", "decades"]) => self.decades(req.query),
             ("GET", ["api", "books", id]) => self.with_book(id, |b| self.detail(b)),
+            ("GET", ["api", "local", "kavita-place", id]) => {
+                self.with_book(id, |b| self.opds.kavita_place(&self.store, b))
+            }
+            ("POST", ["api", "local", "kavita-place", id]) if is_stream(id) => {
+                self.opds.send_kavita_place(&self.store, id, None)
+            }
+            ("POST", ["api", "local", "kavita-place", id]) => {
+                self.with_book(id, |b| self.opds.send_kavita_place(&self.store, &b.id, Some(b)))
+            }
             ("GET", ["api", "books", id, "next"]) => self.next_book(id, req.query),
             ("GET", ["api", "books", id, "diary"]) => self.with_book(id, |b| self.diary(b)),
             ("PUT", ["api", "books", id, "review"]) => self.with_book(id, |b| self.put_review(b, &body())),
@@ -402,9 +422,11 @@ impl Core {
                 _ => Response::error(404, "Cover not found.").no_store(),
             },
             ("POST", ["api", "local", "gutenberg", "read"]) => self.gutenberg.read(&self.store, body()),
-            ("GET", ["api", "local", "catalogs"]) => self.opds.listing(&self.store),
+            ("GET", ["api", "local", "catalogs"]) => self.opds.listing(&self.store, self.server.account().as_ref()),
             ("POST", ["api", "local", "catalogs"]) => self.opds.add(&self.store, body()),
-            ("DELETE", ["api", "local", "catalogs", id]) => self.opds.remove(&self.store, id),
+            ("DELETE", ["api", "local", "catalogs", id]) => {
+                self.opds.remove(&self.store, id, self.server.account().as_ref())
+            }
             ("POST", ["api", "local", "catalogs", id, "sign-in"]) => self.opds.sign_in(&self.store, id, body()),
             ("POST", ["api", "local", "catalogs", id, "address"]) => self.opds.move_to(&self.store, id, body()),
             ("GET", ["api", "local", "catalogs", id, "page"]) => {
@@ -420,6 +442,7 @@ impl Core {
                 self.opds.cover(&self.store, id, q.get("url").map(String::as_str).unwrap_or_default())
             }
             ("POST", ["api", "local", "catalogs", id, "read"]) => self.opds.read(&self.store, id, body()),
+            ("POST", ["api", "local", "catalogs", id, "stream"]) => self.opds.stream(&self.store, id, body()),
             ("GET", ["api", "local", "manga"]) => self.manga.listing(&self.store),
             ("GET", ["api", "local", "manga", "cover", id]) => match id.parse::<u32>() {
                 Ok(id) if id != 0 => self.manga.cover(&self.store.cache, id),
@@ -445,9 +468,9 @@ impl Core {
             ("POST", ["api", "local", "comics", id, "siblings"]) => {
                 self.with_book(id, |b| self.comic_siblings(b, Some(body())))
             }
-            ("GET", ["api", "local", "comics", id, "view"]) => self.with_book(id, |b| self.comic_view(b, None)),
+            ("GET", ["api", "local", "comics", id, "view"]) => self.with_book(id, |b| self.book_view(b, None)),
             ("PUT", ["api", "local", "comics", id, "view"]) => {
-                self.with_book(id, |b| self.comic_view(b, Some(req.body)))
+                self.with_book(id, |b| self.book_view(b, Some(req.body)))
             }
             ("POST", ["api", "local", "folders"]) => self.add_folder(body()),
             ("PUT", ["api", "local", "folders", "kind"]) => self.set_folder_kind(&body()),
@@ -811,6 +834,7 @@ impl Core {
                 _ => json!({"pages": format!("/api/books/{}/pages", b.id)}),
             },
             "desktop": {"local": true, "server": on_server, "downloaded": downloaded, "serverName": server},
+            "kavita": self.opds.kavita_of(&self.store, &b.id),
         });
         if let (Some(d), Some(extra)) = (d.as_object_mut(), extra.as_object()) {
             for (k, v) in extra {
@@ -1260,10 +1284,14 @@ impl Core {
         Response::json(&json!({"previous": name(previous), "next": name(next)})).no_store()
     }
 
-    fn comic_view(&self, book: &Book, body: Option<&[u8]>) -> Response {
+    fn book_view(&self, book: &Book, body: Option<&[u8]>) -> Response {
         if !book.kind.is_comic() {
             return Response::error(404, "No comic view settings for this title.").no_store();
         }
+        self.comic_view(&book.id, body)
+    }
+
+    fn comic_view(&self, id: &str, body: Option<&[u8]>) -> Response {
         if let Some(body) = body {
             let Some(view) = (body.len() <= 2048)
                 .then(|| serde_json::from_slice::<ComicView>(body).ok())
@@ -1272,12 +1300,12 @@ impl Core {
             else {
                 return Response::error(400, "Choose valid comic view settings.").no_store();
             };
-            return match self.store.save_comic_view(&book.id, view) {
+            return match self.store.save_comic_view(id, view) {
                 Ok(()) => Response::no_content(),
                 Err(error) => Response::error(507, &error).no_store(),
             };
         }
-        Response::json(&json!(self.store.state(&book.id).comic_view)).no_store()
+        Response::json(&json!(self.store.state(id).comic_view)).no_store()
     }
 
     fn cbr_status(&self, book: &Book, n: &str, command: Option<Value>) -> Response {
@@ -1621,7 +1649,7 @@ fn local_user() -> Value {
     json!({"id": USER_ID, "username": "You", "isAdmin": false, "disabled": false, "createdAt": 0, "libraryIds": []})
 }
 
-fn progress_json(p: Option<&Progress>) -> Value {
+pub(crate) fn progress_json(p: Option<&Progress>) -> Value {
     match p {
         Some(p) if !p.locator.is_null() => json!({
             "locator": p.locator, "totalProgression": p.total_progression, "progressUpdatedAt": p.progress_updated_at,
@@ -1656,7 +1684,7 @@ fn head(s: &str, n: usize) -> &str {
 
 // --- contents, as server/internal/httpapi/books.go ------------------------------------
 
-fn strip_fragment(href: &str) -> String {
+pub(crate) fn strip_fragment(href: &str) -> String {
     percent_decode(href.split('#').next().unwrap_or("").trim_start_matches('/'))
 }
 

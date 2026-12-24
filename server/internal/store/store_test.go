@@ -96,6 +96,7 @@ func TestBooksRebuildKeepsReadingState(t *testing.T) {
 		DROP TABLE reading_list_entries;
 		DROP TABLE reading_lists;
 		DROP TABLE series_seen;
+		DROP TABLE catalogs;
 		DROP TABLE invites;
 		DROP TABLE private_books;
 		DROP TABLE private_libraries;

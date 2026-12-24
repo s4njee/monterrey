@@ -189,8 +189,11 @@ Cafe serves an [OPDS](https://specs.opds.io/opds-1.2.html) catalog at `/opds`, i
 comics. Apps such as KOReader can browse, search and download from your library, signed in with
 your password or a catalog token you can revoke.
 
-The desktop app also reads other servers' catalogs. It was checked with
-[Kavita, Komga and Calibre](desktop/README.md#catalogs-from-other-servers).
+Cafe also reads other servers' catalogs, checked with
+[Kavita, Komga and Calibre](desktop/README.md#catalogs-from-other-servers). An admin adds one on the
+**Catalogs** page, and the web and the app browse it through your server, so its address, key and
+password never reach a reader. Each reader's [permissions](deploy.md#readers-and-invites) count there
+too. The desktop app adds its own, with no server.
 
 ### The desktop app
 
@@ -341,6 +344,12 @@ Add your server's address followed by `/opds` in a reader's catalog settings: `/
 clients and comic page streaming, `/opds/v2/` for OPDS 2.0. Sign in with your Cafe username and
 password, or create a catalog token under **Account → Catalog access (OPDS)** and paste it as the
 password. Tokens only work on the read-only catalog, and can be revoked under **Your devices**.
+
+The catalog has your own shelves (Reading now, Want to read, Finished) and reading lists beside the
+libraries, series and collections. In 1.2, a comic's page stream says the last page you read, for
+apps that open there. For apps that don't, add `?marks=1` (`/opds/v1/?marks=1`) to see how far
+you've read before each title: ◔ ◑ ◕, and ⬤ for finished. `tools/opds-check.py` checks both
+versions against the published schemas.
 
 For your own scripts, **Account → Tokens for scripts** makes a token for the [HTTP
 API](server/api/openapi.yaml), read-only or read and write:

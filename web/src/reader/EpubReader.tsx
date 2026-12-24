@@ -44,6 +44,7 @@ import { insideBook, watchEpubTaps, type Picture } from './epubTaps'
 import { elementNamed, footnoteIn, parseMarkup, splitHref } from './footnotes'
 import { ImageViewer } from './ImageViewer'
 import { NotePanel } from './NotePanel'
+import { patientGo } from './patientGo'
 import { useJumpBack } from './jumpBack'
 import { PrintPageList, type PageListEntry } from './printedPages'
 import { placeMarkers, screenReport, screenSpan } from './screenReport'
@@ -774,8 +775,9 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       jumpingToText.current = true
       resizing.current = true
     }
-    return new Promise<boolean>((resolve) => navigator.go(destination, false, (ok) => {
-      if (nav.current !== navigator || revision !== navigationRevision.current) {
+    const wanted = () => nav.current === navigator && revision === navigationRevision.current
+    return new Promise<boolean>((resolve) => patientGo(navigator, destination, wanted, (ok) => {
+      if (!wanted()) {
         resolve(false)
         return
       }

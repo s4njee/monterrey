@@ -549,7 +549,9 @@ fn serve(app: &AppHandle, label: &str, request: &http::Request<Vec<u8>>) -> http
                 Response::error(403, "Open a title from the Project Gutenberg gallery.")
             }
             ("POST" | "DELETE", p)
-                if p.starts_with("/api/local/catalogs")
+                if ["/api/local/catalogs", "/api/local/streams", "/api/local/kavita-place"]
+                    .iter()
+                    .any(|own| p.starts_with(own))
                     && request.headers().get("X-Monterrey-CSRF").is_none_or(|value| value != "1") =>
             {
                 Response::error(403, "Manage catalogs from the Catalogs page.")

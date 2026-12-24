@@ -71,7 +71,7 @@ account on someone else's server.
 | Read aloud | — | — | — | B15.5 |
 | Offline reading | ✅ | ✅ over https; not seen in Safari | ✅ | B12.1 |
 | Keyboard | ✅ | ✅ | ✅ | B5.1 |
-| OPDS catalogs from other servers | — | — | ✅ | B13.3 |
+| OPDS catalogs from other servers | ◐ through a server; real devices not checked | ✅ | ✅ | |
 
 **The server** has accounts, per-library access, sync, full-text search, OPDS, nightly backups,
 disk limits, uploads that resume, invites for readers moving from Kavita, libraries set up in the
@@ -1304,7 +1304,7 @@ The app needs a server before it can show a book. The desktop doesn't.
 - [x] Import readers, progress, Want to Read, collections, lists, ratings and notes, matched by
   file path, from Kavita's API or a copy of its database.
   *22 December 2026:* from a copy of its database, in Admin (`TestMoveFromKavita`). The test's database
-  is made up from Kavita's schema; no real Kavita's was tried.
+  is made up from Kavita's schema. *23 December 2026:* a small real Kavita's was read too.
 - [x] A dry run shows what matches before anything is written. Running it twice changes nothing
   more. Readers get invite links, because passwords can't move.
   *22 December 2026:* in Chromium, from the dry run to a reader joining by link. A used link is refused.
@@ -1395,17 +1395,31 @@ keychain, an address saved by an earlier version stays where it was.
 **B13.2 — Cafe's catalog in real reading apps (P1, M)** · was OPDS-10
 - [ ] Sign in, browse, search, download and stream from KOReader, Panels, Chunky, Moon+ Reader,
   Librera and Thorium. Results go in the README.
-- [ ] Both feed versions pass an OPDS validator.
-- [ ] The desktop suggests the catalog of the server it's signed in to.
+- [x] Both feed versions pass an OPDS validator. *23 December 2026:* every page of a small test
+  library, against the published 1.2 and 2.0 schemas (`tools/opds-check.py`). Thorium's own parser
+  (`r2-opds-js`) reads both too. The apps themselves haven't been tried.
+- [x] The desktop suggests the catalog of the server it's signed in to. *23 December 2026:* tried in
+  the Linux window, up to reading a comic from it.
 
 **B13.3 — Catalogs in the app (P1, L)** · was OPDS-5
-- [ ] Decide first whether the app reads feeds itself or the server does it (B13.9).
-- [ ] Add, browse, search and download from a catalog as on the desktop, with passwords in the
-  system's secure storage.
+- [x] Decide first whether the app reads feeds itself or the server does it (B13.9). The server.
+- [x] Add, browse, search and download from a catalog as on the desktop. Passwords stay on the
+  server, so the device has none to store.
+
+*Done 23 December 2026:* under **More → Catalogs from other servers**. A book is added to the
+library, or kept on the device only. The app's own code was run against a temporary server with real
+Kavita, Komga and Calibre catalogs. Not checked: the page on a phone or tablet. It has no "shelves
+you open most".
 
 **B13.4 — Read a catalog's comic without downloading it (P1, L)** · was OPDS-6, SA-1
-- [ ] A streamed comic opens at once on the desktop, then in the app, with spreads, direction and
+- [x] A streamed comic opens at once on the desktop, then in the app, with spreads, direction and
   zoom. **Download to keep** carries your place over.
+
+*Done 23 December 2026:* for catalogs with OPDS page streaming: Kavita, and Komga's OPDS 1.2 feed. It
+opens at the page you'd reached there. Your place stays on the device until you keep the comic, and
+Kavita is asked not to move its own (B13.8). Tried in the Linux app with both, comics and a PDF; the
+app's code was run against a temporary server with Kavita. Not checked: a phone or tablet, or a slow
+connection. The web still downloads first, and Komga's OPDS 2.0 pages aren't used.
 
 **B13.5 — Checked with Kavita, Komga and Calibre (P1, M)** · was KAV-3, OPDS-1, OPDS-2 · after B13.1
 - [x] Browse, search, download and read from each on the desktop. Their feeds become test files with
@@ -1428,22 +1442,40 @@ catalog's web page (OAuth's implicit grant) isn't supported.
 **B13.7 — Kavita beside Cafe (P2, M)** · was KAV-1, KAV-2, KAV-4
 Lowered from P0: Cafe now aims to make Kavita unnecessary. It's still needed for B14.8's comparison
 and for B13.5.
-- [ ] An optional Compose profile runs a pinned Kavita on the same folders, read-only, with its
+- [x] An optional Compose profile runs a pinned Kavita on the same folders, read-only, with its
   settings backed up. The deploy guide covers https, updates and keys.
-- [ ] A report lists files the two servers would group differently. It renames nothing.
+- [x] A report lists files the two servers would group differently. It renames nothing.
+
+*Done 23 December 2026:* Kavita 0.9.2, `COMPOSE_PROFILES=kavita`. Its start as an ordinary user, and
+restoring its own daily backup, were tried here. The report is in **Admin → Move from Kavita**, from a
+copy of Kavita's database. Not checked: a Raspberry Pi, a proxy with https, and a real library.
 
 **B13.8 — Your place in Kavita (P2, L)** · was OPDS-8 · after B13.5
-- [ ] Send or take your place by hand first. Automatic sync waits until a month of real use shows it
-  right.
+- [x] Send or take your place by hand first.
+- [ ] Automatic sync waits until a month of real use shows it right.
+
+*23 December 2026:* by hand, on the desktop, from a book's page, and from the reader for a comic read
+without downloading it. Tried in the Linux app with a real Kavita: a comic sent, an EPUB taken. It
+isn't on the web or in the app: their catalogs use the admin's key, so everyone's places would land
+in one Kavita account.
 
 **B13.9 — Outside catalogs through the server (P2, M)** · was OPDS-9
-- [ ] An admin adds a catalog once. Readers browse it on the web and in the app and never see its
+- [x] An admin adds a catalog once. Readers browse it on the web and in the app and never see its
   key.
 
+*Done 23 December 2026:* links reach readers sealed, and stop working when the address changes.
+The parser is a second copy of the desktop's, in Go, and both run the cases in
+[design/opds](design/opds/). Checked in Chromium with real Kavita, Komga and Calibre, looking for the
+keys in everything the browser received and in the server's log. Not checked: Safari and Firefox,
+and tokens or OAuth with a real catalog.
+
 **B13.10 — Richer feeds (P2, M)** · was OPDS-7, OPDS-12, OPDS-11
-- [ ] **Reading other catalogs:** filters, grouped shelves and pinned shelves.
-- [ ] **Cafe's own feed:** Want to read, Finished and reading lists, small covers in lists, optional
-  progress marks, and a proper sign-in document.
+- [x] **Reading other catalogs:** filters, grouped shelves and pinned shelves. *Done 23 December 2026:*
+  the shelves you open most come first, on the web and the desktop. Checked with Komga's groups.
+  Filters were checked only with feeds written by hand.
+- [x] **Cafe's own feed:** Want to read, Finished and reading lists, small covers in lists, optional
+  progress marks, and a proper sign-in document. *Done 23 December 2026:* small covers show on
+  series and reading lists, in 1.2 (2.0 has no place for them). Marks are `?marks=1`.
 
 ---
 

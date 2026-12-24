@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:thr="http://purl.org/syndication/thread/1.0">
+  <id>urn:example:shelves</id>
+  <title>Shelves and filters</title>
+  <updated>2026-12-23T00:00:00Z</updated>
+  <link rel="self" href="/opds/shelves" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+  <link rel="http://opds-spec.org/facet" href="/opds/shelves?sort=title" title="Title" opds:facetGroup="Sort" opds:activeFacet="true" type="application/atom+xml;profile=opds-catalog"/>
+  <link rel="http://opds-spec.org/facet" href="/opds/shelves?sort=new" title="Newest" opds:facetGroup="Sort" type="application/atom+xml;profile=opds-catalog"/>
+  <link rel="http://opds-spec.org/facet" href="/opds/shelves?lang=fr" title="French" opds:facetGroup="Language" thr:count="12" type="application/atom+xml;profile=opds-catalog"/>
+  <link rel="http://opds-spec.org/facet" href="/opds/shelves?free=1" title="Free" type="application/atom+xml;profile=opds-catalog"/>
+  <entry>
+    <id>urn:example:1</id>
+    <title>On the first shelf</title>
+    <author><name>Ada Fixture</name></author>
+    <link rel="collection" href="/opds/new" title="New  this week" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+    <link rel="http://opds-spec.org/acquisition" href="/files/1.epub" type="application/epub+zip"/>
+  </entry>
+  <entry>
+    <id>urn:example:2</id>
+    <title>On the second shelf</title>
+    <link rel="http://opds-spec.org/group" href="/opds/loved" title="Most loved" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+    <link rel="http://opds-spec.org/acquisition" href="/files/2.pdf" type="application/pdf"/>
+  </entry>
+  <entry>
+    <id>urn:example:3</id>
+    <title>Also on the first shelf</title>
+    <link rel="collection" href="/opds/new" title="New this week" type="application/atom+xml;profile=opds-catalog;kind=acquisition"/>
+    <link rel="http://opds-spec.org/acquisition" href="/files/3.cbz" type="application/vnd.comicbook+zip"/>
+  </entry>
+  <entry>
+    <id>urn:example:4</id>
+    <title>On no shelf</title>
+    <link rel="http://opds-spec.org/acquisition" href="/files/4.epub" type="application/epub+zip"/>
+  </entry>
+</feed>

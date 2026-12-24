@@ -1226,6 +1226,7 @@ a.primaryButton {
   gap: 8px;
   align-items: center;
 }
+.kavitaPlace { margin-top: 12px; display: grid; gap: 8px; justify-items: start; }
 .invite { margin-top: 6px; }
 .invite input { flex: 1 1 18rem; min-width: 0; }
 .moveTo input { width: 10rem; }

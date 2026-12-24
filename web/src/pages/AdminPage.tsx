@@ -111,6 +111,7 @@ function CatalogAccess({ download, onCreate }: { download: boolean; onCreate: ()
   return <section>
     <h2 className="t-section-title">Catalog access (OPDS)</h2>
     <p>Add <code>{location.origin}/opds</code> in your reader. Use your Monterrey username and password, or create a catalog token to use as the password instead. With two-factor or single sign-on, only a token works.</p>
+    <p>To see how far you’ve read before each title, add <code>{location.origin}/opds/v1/?marks=1</code> instead.</p>
     <p>Catalog tokens can {download ? 'download' : 'list'} books but cannot change your account or reading history. Revoke them under Your devices.</p>
     <TokenForm path="/api/me/opds-tokens" label="Create catalog token" placeholder="For example, my e-reader" onCreate={onCreate} />
   </section>

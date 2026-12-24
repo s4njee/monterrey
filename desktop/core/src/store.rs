@@ -60,7 +60,7 @@ struct LibraryFile {
     saved_searches: BTreeMap<String, Versioned<Option<String>>>,
 }
 
-#[derive(Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
     pub locator: Value,
@@ -229,6 +229,12 @@ struct StateFile {
     /// a key in them, are in the keychain.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     catalogs: Vec<crate::opds::SavedCatalog>,
+    /// Comics read from a catalog without downloading them, last opened last (B13.4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    streams: Vec<crate::opds::Stream>,
+    /// The catalog each book downloaded from one came from (B13.8).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    origins: BTreeMap<String, crate::opds::Origin>,
     /// Saved filters, shelves, the order of collections and goals, by "kind/id" (B10.3, B10.5).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     items: BTreeMap<String, UserItem>,
@@ -1541,6 +1547,32 @@ impl Store {
 
     pub(crate) fn update_catalogs(&self, f: impl FnOnce(&mut Vec<crate::opds::SavedCatalog>)) -> Result<(), String> {
         self.update_state(|s| f(&mut s.catalogs))
+    }
+
+    pub(crate) fn origin(&self, book: &str) -> Option<crate::opds::Origin> {
+        self.state.lock().ok()?.origins.get(book).cloned()
+    }
+
+    pub(crate) fn set_origin(&self, book: &str, origin: crate::opds::Origin) -> Result<(), String> {
+        if self.origin(book).as_ref() == Some(&origin) {
+            return Ok(());
+        }
+        self.update_state(|s| {
+            s.origins.insert(book.into(), origin);
+        })
+    }
+
+    /// Forgets where books came from when their catalog is removed.
+    pub(crate) fn forget_origins(&self, catalog: &str) -> Result<(), String> {
+        self.update_state(|s| s.origins.retain(|_, o| o.catalog != catalog))
+    }
+
+    pub(crate) fn streams(&self) -> Vec<crate::opds::Stream> {
+        self.state.lock().map(|s| s.streams.clone()).unwrap_or_default()
+    }
+
+    pub(crate) fn update_streams(&self, f: impl FnOnce(&mut Vec<crate::opds::Stream>)) -> Result<(), String> {
+        self.update_state(|s| f(&mut s.streams))
     }
 
     /// Changes the catalogs and leaves no earlier copy of the file, which had their keys.

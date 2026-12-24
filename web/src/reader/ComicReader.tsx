@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react'
 import { desktop, onCommand } from '../platform'
-import { api, bookPath, errorMessage } from '../api'
+import { api, bookPath, errorMessage, readerHref } from '../api'
 import { comicGroups, comicImageURL, comicLocator, comicTurnTarget, comicWidth, pageAspect, lookFilter, pageFailure, pagePart, plainLook, restoreComic, rotatedStyle, sharpenKernel, type ComicFit, type ComicLayout, type ComicManifest, type ComicPage, type ComicView } from './comicPages'
 import type { PagedBook } from './pagedBook'
 import { retryLocalPdf } from '../desktopPdfIndex'
@@ -57,7 +57,9 @@ const sameIndex = (a: number, b: number) => a === b
 type Point = { x: number; y: number }
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 
-function ComicImage({ page, width, lazy, enhanced }: { page: ComicPage; width: number; lazy: boolean; enhanced?: string }) {
+function ComicImage({ page, width, lazy, enhanced, onLoad }: {
+  page: ComicPage; width: number; lazy: boolean; enhanced?: string; onLoad?: () => void
+}) {
   const source = comicImageURL(page, width)
   const [failure, setFailure] = useState('')
   const [reason, setReason] = useState<{ url: string; message: string }>()
@@ -85,7 +87,7 @@ function ComicImage({ page, width, lazy, enhanced }: { page: ComicPage; width: n
       <button className={styles.control} type="button" onClick={() => setRetry((n) => n + 1)}>Retry page {page.index + 1}</button>
     </div> : <div className={styles.comicPicture} style={rotatedStyle(page, width)}>
       <ComicPageImage url={url} href={page.href} alt={`Comic page ${page.index + 1}`} lazy={lazy} onError={() => setFailure(url)}
-        crop={page.crop} />
+        onLoad={onLoad} crop={page.crop} />
       <UpscaledComicImage url={enhanced} crop={page.crop} />
     </div>}
   </div>
@@ -94,19 +96,22 @@ function ComicImage({ page, width, lazy, enhanced }: { page: ComicPage; width: n
 async function openComic(id: string, signal: AbortSignal): Promise<PagedBook> {
   const manifest = await api<ComicManifest>('GET', `${bookPath(id)}/pages`, undefined, { signal })
   const cbr = desktop && manifest.localCbr
+  // Its size is known once a page has arrived.
+  const arrived = manifest.streamed ? () => { dispatchEvent(new Event('monterrey:comic-extraction')) } : undefined
   const preview = (page: ComicPage) => <ComicPageImage url={comicImageURL(page, 160, 1)}
     href={page.href} alt="" lazy={false} onError={() => undefined} />
   return {
     manifest,
     renderPage: (page, width, lazy, _match, enhanced) => cbr
       ? <LocalCbrPage id={id} page={page} width={width} lazy={lazy} format={manifest.comicSource} enhanced={enhanced} />
-      : <ComicImage page={page} width={width} lazy={lazy} enhanced={enhanced} />,
+      : <ComicImage page={page} width={width} lazy={lazy} enhanced={enhanced} onLoad={arrived} />,
     preview,
     prefetch: (page, width) => {
       // The server sends a resized AVIF page as JPEG, so it is fetched ahead like
       // any other (B8.4). The desktop decodes AVIF itself: not ahead of the reader.
       if (cbr || (desktop && /\.avif$/i.test(page.href ?? ''))) return
       const image = new Image()
+      if (arrived) image.onload = arrived
       image.src = comicImageURL(page, width)
     },
     locator: comicLocator,
@@ -132,8 +137,8 @@ export default function ComicReader(props: BookReaderView) {
   const wordLookup = useWordLookup(undefined, book.id)
   const kept = useHighlights(pdf ? book.id : undefined)
   const quotes = useQuotes(kept)
-  const marks = useMarks(book.id)
-  const bookNotes = useBookNotes(book.id, marks, kept)
+  const marks = useMarks(book.stream ? undefined : book.id)
+  const bookNotes = useBookNotes(book.stream ? undefined : book.id, marks, kept)
   const back = useJumpBack<number>(sameIndex)
   const [focusedQuote, setFocusedQuote] = useState<string>()
   const viewport = useRef<HTMLDivElement>(null)
@@ -180,6 +185,8 @@ export default function ComicReader(props: BookReaderView) {
   const [geometry, setGeometry] = useState<([number, number] | null)[]>([])
   const [siblings, setSiblings] = useState<{ previous?: string; next?: string }>()
   const [changingComic, setChangingComic] = useState(false)
+  const [keeping, setKeeping] = useState(false)
+  const [placing, setPlacing] = useState<'sending' | 'sent'>()
   const [thumbnails, setThumbnails] = useState(false)
   const thumbnailsButton = useRef<HTMLButtonElement>(null)
   const settingsWriter = useMemo(() => comicViewWriter(book.id, setComicError), [book.id])
@@ -210,7 +217,7 @@ export default function ComicReader(props: BookReaderView) {
   const rtl = direction === 'book' ? manifest?.readingDirection === 'rtl' : direction === 'rtl'
   const landscape = useMedia(SPREAD_QUERY)
   const pairs = comicPairs(layout, landscape, size.width)
-  const needGeometry = !!manifest?.localCbr
+  const needGeometry = Boolean(manifest?.localCbr || manifest?.streamed)
   const groups = useMemo(() => comicGroups(pages, pairs, needGeometry, shifts), [pages, pairs, needGeometry, shifts])
   const groupIndex = groups.findIndex((group) => group.includes(index))
   const visible = groups[groupIndex] ?? []
@@ -601,6 +608,39 @@ export default function ComicReader(props: BookReaderView) {
     }
   }
 
+  /** Downloads a streamed comic, then reads on in the copy on this computer. */
+  async function keep() {
+    if (keeping) return
+    setKeeping(true)
+    setComicError('')
+    try {
+      await settingsWriter.flush()
+      await progress.sent()
+      const { id } = await api<{ id: string }>('POST', `/api/local/streams/${encodeURIComponent(book.id)}/keep`)
+      history.replaceState(null, '', readerHref(id))
+      dispatchEvent(new PopStateEvent('popstate'))
+    } catch (error) {
+      setComicError((error as Error).message)
+      setKeeping(false)
+    }
+  }
+
+  /** Kavita isn't told where you are unless you ask (B13.8). */
+  async function sendPlace() {
+    if (placing === 'sending') return
+    setPlacing('sending')
+    setComicError('')
+    try {
+      await progress.sent()
+      await api('POST', `/api/local/kavita-place/${encodeURIComponent(book.id)}`)
+      setPlacing('sent')
+      setTimeout(() => setPlacing(undefined), 3000)
+    } catch (error) {
+      setComicError((error as Error).message)
+      setPlacing(undefined)
+    }
+  }
+
   async function markFinished() {
     try {
       await api('PUT', `${bookPath(book.id)}/state`, { status: 'finished' })
@@ -657,8 +697,8 @@ export default function ComicReader(props: BookReaderView) {
   const labels = pageLabels(book.pageLabels ?? paged?.pageLabels, pageCount)
   const locatorAt = (page: number) => paged && pages[page - 1] ? paged.locator(pages[page - 1], page - 1, pageCount) : undefined
   const notesBook = { ...book, contents: book.contents ?? [], pageCount, pageLabels: labels, highlights: kept.live, marks: marks.records }
-  return <PdfMarks.Provider value={highlights.marks}><ReaderShell title={book.title} back={props.back} rememberKey={book.id}
-    bookSidebar={desktop ? {
+  return <PdfMarks.Provider value={highlights.marks}><ReaderShell title={book.title} back={props.back} backLabel={book.stream?.name} rememberKey={book.id}
+    bookSidebar={desktop && !book.stream ? {
       syncs: syncsWith(book),
       printed: (page) => labels[page - 1],
       thumbnail: ready && paged && !needGeometry ? (number) => {
@@ -707,12 +747,16 @@ export default function ComicReader(props: BookReaderView) {
     extraControls={!pdf && ready && <>
       <button className={styles.control} type="button" ref={thumbnailsButton} aria-expanded={thumbnails}
         onClick={() => setThumbnails(true)}>Thumbnails</button>
+      {book.stream?.canKeep && <button className={styles.control} type="button" aria-disabled={keeping}
+        onClick={() => { void keep() }}>{keeping ? 'Downloading…' : 'Download to keep'}</button>}
+      {book.stream?.kavita && <button className={styles.control} type="button" aria-disabled={placing === 'sending'}
+        onClick={() => { void sendPlace() }}>{placing === 'sending' ? 'Sending…' : placing === 'sent' ? 'Place sent' : 'Send place to Kavita'}</button>}
       {(['previous', 'next'] as const).map((side) => siblings?.[side] && <button key={side} type="button"
         className={styles.control} disabled={changingComic} title={siblings[side]}
         onClick={() => { void openSibling(side) }}>{side === 'previous' ? 'Previous comic' : 'Next comic'}</button>)}
     </>}
     pageZoom={(step) => { if (step === 0) resetZoom(); else stepZoom(step) }}
-    marks={{
+    marks={book.stream ? undefined : {
       state: marks, here: marks.marks?.filter((mark) => markShown({ positions: visible.map((i) => i + 1) }, mark.locator)) ?? [],
       place: (locator) => markPlace(locator, book.contents ?? [], labels),
       current: paged && ready ? () => paged.locator(pages[index], index, pageCount) : undefined,

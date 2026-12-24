@@ -52,16 +52,20 @@ func (a *api) uploadsOn(w http.ResponseWriter, r *http.Request) bool {
 // seesUploads checks that a reader who may add books would see them: that the uploads
 // library is among theirs.
 func (a *api) seesUploads(w http.ResponseWriter, r *http.Request) bool {
+	if a.uploadsVisible(r) {
+		return true
+	}
+	writeError(w, http.StatusForbidden, "your account can't see the library uploads go to; ask an admin")
+	return false
+}
+
+func (a *api) uploadsVisible(r *http.Request) bool {
 	if a.Scanner == nil {
 		return true
 	}
 	root, ok := a.Scanner.UploadRoot()
 	libraries := currentUser(r).LibraryIDs
-	if !ok || len(libraries) == 0 || slices.Contains(libraries, root.ID) {
-		return true
-	}
-	writeError(w, http.StatusForbidden, "your account can't see the library uploads go to; ask an admin")
-	return false
+	return !ok || len(libraries) == 0 || slices.Contains(libraries, root.ID)
 }
 
 // roomFor checks there is disk space for this many more bytes of uploads.

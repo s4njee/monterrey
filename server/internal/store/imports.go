@@ -191,11 +191,12 @@ type FileRef struct {
 	LibraryID           int64
 	Size                int64
 	Pages               int
+	SeriesID, Series    string // "" for a book on its own
 }
 
 // FileRefs lists every book on disk, an archive's issues in their order.
 func (s *Store) FileRefs(ctx context.Context) ([]FileRef, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id, library_id, rel_path, format, size, COALESCE(page_count, 0) FROM books
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, library_id, rel_path, format, size, COALESCE(page_count, 0), COALESCE(series_id, ''), COALESCE(series, '') FROM books
 		WHERE missing_since IS NULL AND library_id IN (SELECT id FROM libraries WHERE removed_at IS NULL) ORDER BY library_id, rel_path, series_index, part`)
 	if err != nil {
 		return nil, err
@@ -204,7 +205,7 @@ func (s *Store) FileRefs(ctx context.Context) ([]FileRef, error) {
 	var out []FileRef
 	for rows.Next() {
 		var f FileRef
-		if err := rows.Scan(&f.ID, &f.LibraryID, &f.RelPath, &f.Format, &f.Size, &f.Pages); err != nil {
+		if err := rows.Scan(&f.ID, &f.LibraryID, &f.RelPath, &f.Format, &f.Size, &f.Pages, &f.SeriesID, &f.Series); err != nil {
 			return nil, err
 		}
 		out = append(out, f)

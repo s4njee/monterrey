@@ -32,6 +32,7 @@ const BrowsePage = lazy(() => import('./pages/BrowsePage').then((m) => ({ defaul
 const CatalogsPage = lazy(() => import('./pages/CatalogsPage').then((m) => ({ default: m.CatalogsPage })))
 const GutenbergPage = lazy(() => import('./pages/GutenbergPage').then((m) => ({ default: m.GutenbergPage })))
 const JoinPage = lazy(() => import('./pages/JoinPage').then((m) => ({ default: m.JoinPage })))
+const KavitaPlace = lazy(() => import('./components/KavitaPlace').then((m) => ({ default: m.KavitaPlace })))
 const ListPage = lazy(() => import('./pages/ListsPage').then((m) => ({ default: m.ListPage })))
 const ListsPage = lazy(() => import('./pages/ListsPage').then((m) => ({ default: m.ListsPage })))
 const MangaPage = lazy(() => import('./pages/MangaPage').then((m) => ({ default: m.MangaPage })))
@@ -146,7 +147,7 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
   </main>
 
   // Old bookmarks and direct reader URLs should still give useful book details.
-  return read && !book.readingUnavailable
+  return (read || book.stream) && !book.readingUnavailable
     ? <Suspense fallback={<p className={styles.shelfStatus} role="status">Opening book…</p>}>
         <BookReader book={book} user={user} appDark={appDark} />
       </Suspense>
@@ -157,6 +158,7 @@ function BookRoute({ id, read, user, appDark, reportPresentation }: {
             : !desktop && mayDo(user).edit ? <AdminBookActions book={book} gone={() => navigate(back)}
               changed={(message) => { setNotice(message); setRevision((n) => n + 1) }} /> : undefined}
           notice={notice}
+          kavita={book.kavita && <Suspense><KavitaPlace book={book} name={book.kavita} onTaken={() => setRevision((n) => n + 1)} /></Suspense>}
           actions={desktop
           ? <parts.DesktopBookActions book={book} onChange={() => setRevision((n) => n + 1)} />
           : <KeepForOffline book={book} user={user} />} />
@@ -392,6 +394,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     {link(notesPage, 'Notes')}
     {link(wordsPage, 'Words')}
     {link(mangaPage, 'Manga')}
+    {link(catalogsPage, 'Catalogs')}
     {keptBooks.length > 0 && link(offlinePage, 'Offline')}
     {link('/admin', user.isAdmin ? 'Admin' : 'Account', onAdmin)}
     <PrivateLock />
@@ -414,7 +417,8 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
       </header>
       <div className={styles.rule} />
       {onTasks ? <TasksPage /> : <AdminPage me={user} />}
-    </> : path === notesPage ? <NotesPage key={shelves.version} actions={actions} /> : path === wordsPage ? <WordsPage key={shelves.version} actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={`${user.id} ${shelves.version}`} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
+    </> : path === notesPage ? <NotesPage key={shelves.version} actions={actions} /> : path === wordsPage ? <WordsPage key={shelves.version} actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} />
+      : path === catalogsPage ? <CatalogsPage query={query ?? ''} onNavigate={navigate} onRead={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={`${user.id} ${shelves.version}`} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
       emptyLibrary={<div className={styles.welcome}>
         <p className="t-card-title">No books yet</p>
         {user.isAdmin ? <>

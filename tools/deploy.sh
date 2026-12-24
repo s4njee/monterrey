@@ -51,6 +51,7 @@ cmd_server() {
   done < <(sed -nE 's/^ *- *(\/[^:]+):\/.*/\1/p' compose.override.yaml 2>/dev/null)
   local data; data=$(env_value .env DATA_DIR); data=${data:-./data}
   mkdir -p "$data" # created here so it is owned by you, not root
+  [[ ,$(env_value .env COMPOSE_PROFILES), == *,kavita,* ]] && mkdir -p "$data/kavita"
 
   say "Building and starting the server"
   docker compose up -d --build

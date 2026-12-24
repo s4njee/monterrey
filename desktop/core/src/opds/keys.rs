@@ -127,7 +127,16 @@ impl Keys {
         optional(&mut feed.previous);
         optional(&mut feed.search);
         feed.navigation.iter_mut().for_each(place);
-        for entry in &mut feed.entries {
+        for facet in &mut feed.facets {
+            self.scrub(&mut facet.title);
+            facet.links.iter_mut().for_each(place);
+        }
+        for group in &mut feed.groups {
+            self.scrub(&mut group.title);
+            optional(&mut group.href);
+            group.navigation.iter_mut().for_each(place);
+        }
+        for entry in feed.entries.iter_mut().chain(feed.groups.iter_mut().flat_map(|g| &mut g.entries)) {
             for text in [&mut entry.id, &mut entry.title, &mut entry.summary] {
                 self.scrub(text);
             }
