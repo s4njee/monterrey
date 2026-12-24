@@ -91,6 +91,7 @@ flutter:
     - assets/reader/screen-span.js
     - assets/reader/media.js
     - assets/reader/drawings.js
+    - assets/reader/aids.js
     - assets/reader/tap-zones.js
     - assets/reader/pencil.js
     - vendor/unrar/third_party/unrar/license.txt

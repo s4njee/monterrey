@@ -13,6 +13,7 @@ import '../reader/epub_engine.dart';
 import '../reader/pdf_engine.dart';
 import '../reader/tap_zones.dart';
 import '../reader/reader_brightness.dart';
+import '../reader/reading_aids.dart';
 import '../reader/spreads.dart';
 import '../theme/paper_theme.dart';
 import '../ui/paper_widgets.dart';
@@ -55,9 +56,9 @@ class ReadingSettingsSheet extends StatelessWidget {
   bool get _sidebar => onClose != null;
 
   /// Whether the page-turn style applies to the open book (TAB-4): comics,
-  /// and PDFs on Android, when their pages turn. EPUBs turn without the slide
-  /// (Readium's taps in the text do), and so do iOS PDFs whatever Readium is
-  /// asked (checked on the iPad Air simulator).
+  /// and PDFs on Android, when their pages turn. iOS PDFs turn without the slide
+  /// whatever Readium is asked (checked on the iPad Air simulator). EPUBs have
+  /// theirs with their layout (B3.12).
   bool get _turnsOnTap => switch ((comic, pdf)) {
     (final ComicEngine c, _) => c.tapTurns,
     (_, final PdfEngine p) => p.tapTurns && Platform.isAndroid,
@@ -70,7 +71,7 @@ class ReadingSettingsSheet extends StatelessWidget {
       (pdf?.tapTurns ?? false) ||
       (epub?.tapTurns ?? false);
 
-  void _set(ReadingSettings s) => unawaited(session.setReading(s));
+  void _set(ReadingSettings s) => unawaited(session.setReadingHere(s));
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -160,17 +161,27 @@ class ReadingSettingsSheet extends StatelessWidget {
     ];
   }
 
+  /// How pages turn (TAB-4, B3.12). Reduce Motion never slides, and an e-ink
+  /// screen shows nothing between two pages.
   List<Widget> _pageTurn(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
+    final chosen = epub == null ? session.pageTurn : session.epubTurn;
     return [
       _Choice<PageTurn>(
         label: 'Page turn',
-        value: still ? PageTurn.none : session.pageTurn,
-        values: PageTurn.values,
+        value: session.eInk || (still && chosen == PageTurn.slide)
+            ? PageTurn.none
+            : chosen,
+        values: [
+          for (final turn in PageTurn.values)
+            if (!still || turn != PageTurn.slide) turn,
+        ],
         name: (t) => t.label,
-        onChanged: still ? null : (t) => unawaited(session.setPageTurn(t)),
+        onChanged: session.eInk
+            ? null
+            : (t) => unawaited(session.setPageTurn(t)),
       ),
-      if (still)
+      if (still && !session.eInk)
         Text(
           Platform.isIOS
               ? 'Pages turn without the slide while Reduce Motion is on.'
@@ -182,9 +193,50 @@ class ReadingSettingsSheet extends StatelessWidget {
     ];
   }
 
+  /// The reading ruler, for text that reflows (B3.11).
+  List<Widget> _ruler(BuildContext context) => [
+    _Choice<int>(
+      label: 'Reading ruler',
+      value: session.rulerLines,
+      values: [for (var n = 0; n <= ReadingAids.rulerMost; n++) n],
+      name: (n) => switch (n) {
+        0 => 'Off',
+        1 => '1 line',
+        _ => '$n lines',
+      },
+      onChanged: (n) => unawaited(session.setRulerLines(n)),
+    ),
+    if (session.rulerLines > 0)
+      Text(
+        'The rest of the page is dimmed. Tap a line to move the ruler there, '
+        'or use a keyboard’s up and down keys.',
+        style: PaperText.caption.copyWith(color: context.colors.textSecondary),
+      ),
+  ];
+
+  /// Scrolling by itself, where pages scroll (B3.11).
+  Widget _autoScroll(BuildContext context) => SwitchListTile(
+    key: const ValueKey('auto-scroll'),
+    contentPadding: EdgeInsets.zero,
+    dense: true,
+    title: Text(
+      'Automatic scrolling',
+      style: PaperText.body.copyWith(color: context.colors.ink),
+    ),
+    subtitle: Text(
+      'Start, pause and change the speed at the bottom of the page.',
+      style: PaperText.caption.copyWith(color: context.colors.textSecondary),
+    ),
+    value: session.autoScroll,
+    onChanged: (v) => unawaited(session.setAutoScroll(v)),
+  );
+
   Widget _panel(BuildContext context) {
     final c = context.colors;
-    final s = session.reading;
+    final s = session.readingHere;
+    final own = session.ownReading;
+    // A schedule sets the page colour and warmth (B3.8), except a book's own.
+    final scheduled = s.themeSchedule != null && own == null;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     // Fixed-layout pages are drawn as made: no type settings.
     final fixed = epub?.book.fixed ?? false;
@@ -220,7 +272,31 @@ class ReadingSettingsSheet extends StatelessWidget {
             PanelDone(onClose: onClose),
           ],
         ),
-        const SizedBox(height: PaperSpace.s16),
+        const SizedBox(height: PaperSpace.s8),
+        SwitchListTile(
+          key: const ValueKey('book-only'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(
+            'Use for this book only',
+            style: PaperText.body.copyWith(color: c.ink),
+          ),
+          subtitle: own == null
+              ? null
+              : Text(
+                  'Changes stay with this book, on all your devices. Other '
+                  'books keep your settings.',
+                  style: PaperText.caption.copyWith(color: c.textSecondary),
+                ),
+          value: own != null,
+          onChanged: (on) async {
+            if (on ||
+                await confirmReset(context, own!.chosenCount, book: true)) {
+              await session.keepOwnReading(on ? const ReadingSettings() : null);
+            }
+          },
+        ),
+        const SizedBox(height: PaperSpace.s8),
         if (comic == null && pdf == null && !fixed) ...[
           _SizeStepper(
             size: s.textSize(textScale),
@@ -248,20 +324,15 @@ class ReadingSettingsSheet extends StatelessWidget {
           selected: s.pageTheme,
           night: appNight,
           colors: s.pageColors,
-          // A schedule sets the page colour and warmth (B3.8).
-          onSelected: s.themeSchedule != null
-              ? null
-              : (t) => _set(s.copyWith(pageTheme: t)),
+          onSelected: scheduled ? null : (t) => _set(s.copyWith(pageTheme: t)),
         ),
         const SizedBox(height: PaperSpace.s22),
         _Warmth(
           value: s.warmth,
           kelvin: s.kelvin,
-          onChanged: s.themeSchedule != null
-              ? null
-              : (v) => _set(s.copyWith(warmth: v)),
+          onChanged: scheduled ? null : (v) => _set(s.copyWith(warmth: v)),
         ),
-        if (s.themeSchedule != null)
+        if (scheduled)
           Text(
             'Your schedule sets the page colour and warmth by time of day.',
             style: PaperText.caption.copyWith(color: c.textSecondary),
@@ -384,6 +455,7 @@ class ReadingSettingsSheet extends StatelessWidget {
             ),
           ..._picture(context, engine),
           if (_turnsOnTap) ..._pageTurn(context),
+          if (engine.rolls) _autoScroll(context),
         ] else if (pdf case final PdfEngine engine) ...[
           _Choice<PdfPageLayout>(
             label: 'Layout',
@@ -432,6 +504,7 @@ class ReadingSettingsSheet extends StatelessWidget {
                 : 'Pinch or double-tap to zoom.',
             style: PaperText.caption.copyWith(color: c.textSecondary),
           ),
+          ..._pageTurn(context),
           const SizedBox(height: PaperSpace.s8),
         ] else ...[
           _Segmented(
@@ -455,8 +528,12 @@ class ReadingSettingsSheet extends StatelessWidget {
                 'Two pages side by side in landscape, on wide enough screens.',
                 style: PaperText.caption.copyWith(color: c.textSecondary),
               ),
+            ..._pageTurn(context),
             const SizedBox(height: PaperSpace.s8),
           ],
+          if (epub != null && s.layout == ReadingLayout.scroll)
+            _autoScroll(context),
+          if (epub != null) ..._ruler(context),
           ReadingCustomize(settings: s, onChanged: _set),
           ReadingPresetList(settings: s, onChanged: _set),
           BoldTextSwitch(
@@ -512,15 +589,24 @@ class ReadingSettingsSheet extends StatelessWidget {
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: TextButton(
-            onPressed: s.isDefault
+            onPressed: (own ?? s).isDefault
                 ? null
                 : () async {
-                    if (await confirmReset(context, s.chosenCount)) {
-                      _set(const ReadingSettings());
+                    if (!await confirmReset(
+                      context,
+                      (own ?? s).chosenCount,
+                      book: own != null,
+                    )) {
+                      return;
                     }
+                    own == null
+                        ? _set(const ReadingSettings())
+                        : await session.keepOwnReading(const ReadingSettings());
                   },
             style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            child: const Text('Reset to defaults'),
+            child: Text(
+              own == null ? 'Reset to defaults' : 'Reset to your settings',
+            ),
           ),
         ),
       ],
@@ -1231,17 +1317,25 @@ class _Segmented extends StatelessWidget {
 /// Advanced typography (S5.1.2): line height, margins, justification,
 /// hyphenation and the publisher's own styles.
 /// Asks before a reset that would change more than three choices (B3.2).
-Future<bool> confirmReset(BuildContext context, int chosen) async {
+Future<bool> confirmReset(
+  BuildContext context,
+  int chosen, {
+  bool book = false,
+}) async {
   if (chosen <= ReadingSettings.resetAsksAbove) return true;
   final reset = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Reset to defaults?'),
-      content: Text('This resets $chosen reading settings to their defaults.'),
+      title: Text(book ? 'Reset to your settings?' : 'Reset to defaults?'),
+      content: Text(
+        book
+            ? 'This resets this book’s $chosen settings to yours.'
+            : 'This resets $chosen reading settings to their defaults.',
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('Keep my settings'),
+          child: Text(book ? 'Keep this book’s' : 'Keep my settings'),
         ),
         TextButton(
           key: const ValueKey('confirm-reset'),

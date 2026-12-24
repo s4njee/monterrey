@@ -128,7 +128,7 @@ def main(output):
     paths = ["/api/me", "/api/me/kindle", "/api/me/settings", "/api/me/devices", "/api/me/tracker", "/api/me/private",
              "/api/fonts", "/api/dictionaries", "/api/libraries", "/api/home", "/api/home/shelves", "/api/lists",
              f"/api/lists/{reading_list['id']}", f"/api/series/{series['id']}", "/api/me/items?kind=goal",
-             "/api/me/items?kind=colors", "/api/me/stats?year=2026&zone=UTC",
+             "/api/me/items?kind=colors", "/api/me/items?kind=reading&deleted=1", "/api/me/stats?year=2026&zone=UTC",
              "/api/sync?since=0&marks=1&words=1&diary=1", "/api/books?sort=recent&limit=36", "/api/books/decades",
              "/api/browse/author?limit=500", *(f"/api/books/{id}" for id in books.values())]
     for title in ["Textbook Features", "Notes and Links"]:

@@ -32,7 +32,7 @@ func (a *api) homeShelves(w http.ResponseWriter, r *http.Request) {
 		{ID: "updated", Name: "Recently updated series", Query: "sort=added&view=series"},
 		{ID: "want", Name: "Want to read", Query: "status=want"},
 	}
-	filters, err := a.Store.UserItems(ctx, user, "filter")
+	filters, err := a.Store.UserItems(ctx, user, "filter", "", false)
 	if err != nil {
 		a.internal(w, r, err)
 		return
@@ -49,7 +49,7 @@ func (a *api) homeShelves(w http.ResponseWriter, r *http.Request) {
 			shelves = append(shelves, homeShelf{ID: "filter:" + item.ID, Name: f.Name, Query: q})
 		}
 	}
-	saved, err := a.Store.UserItems(ctx, user, "shelves")
+	saved, err := a.Store.UserItems(ctx, user, "shelves", "", false)
 	if err != nil {
 		a.internal(w, r, err)
 		return

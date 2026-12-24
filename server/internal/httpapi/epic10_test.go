@@ -290,6 +290,22 @@ func TestBrowseAndFilters(t *testing.T) {
 	for _, names := range []map[string]string{{"pink": "x"}, {"rose": ""}, {"rose": strings.Repeat("é", 41)}} {
 		put("colors", "names", map[string]any{"names": names}, 400)
 	}
+	// Reading settings of one book (B3.6), asked for by its id.
+	put("reading", ids["Bleach Vol. 1"], map[string]any{"warmth": 0.4, "pageTheme": "sepia"}, 200)
+	put("reading", ids["Naruto Vol. 1"], map[string]any{}, 200)
+	put("reading", ids["Naruto Vol. 1"], map[string]any{"textSize": 99}, 400)
+	put("reading", ids["Naruto Vol. 1"], map[string]any{"size": 1}, 400)
+	look := map[string]any{"pageTheme": "paper", "warmth": 0}
+	put("reading", ids["Naruto Vol. 1"], map[string]any{"themeSchedule": map[string]any{"mode": "times", "day": look, "night": look, "dayAt": "07:00", "nightAt": "20:00"}}, 400)
+	var own []store.UserItem
+	admin.json("GET", "/api/me/items?kind=reading&id="+ids["Bleach Vol. 1"], nil, 200, &own)
+	if len(own) != 1 || string(own[0].Value) != `{"pageTheme":"sepia","warmth":0.4}` {
+		t.Fatalf("a book's settings = %+v", own)
+	}
+	admin.json("PUT", "/api/me/items/reading/"+ids["Bleach Vol. 1"], map[string]any{"deleted": true, "updatedAt": nowMs() + 1}, 200, nil)
+	if admin.json("GET", "/api/me/items?kind=reading", nil, 200, &own); len(own) != 1 || string(own[0].Value) != "{}" {
+		t.Fatalf("settings of books = %+v", own)
+	}
 	put("shelves", "home", map[string]any{"order": []string{"filter:f1", "want"}, "hidden": []string{"updated"}}, 200)
 	var home struct{ Shelves []homeShelf }
 	admin.json("GET", "/api/home/shelves", nil, 200, &home)

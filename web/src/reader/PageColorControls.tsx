@@ -130,15 +130,17 @@ function Coordinates({ place, change }: { place?: ThemeSchedule['place']; change
  * page behind shows each change. Editing the colours picks Custom, unless a
  * schedule is choosing the colours.
  */
-export function PageColorsWindow({ settings: s, update, close }: {
+export function PageColorsWindow({ settings: s, scheduled, update, close }: {
   settings: ReadingSettings
+  /** Whether a schedule is choosing the colours. */
+  scheduled: boolean
   update: (change: Partial<ReadingSettings>) => void
   close: () => void
 }) {
   return <ReaderDialog title="Page colours" close={close} preview initialFocus="[data-setting=custom-bg]">
     <div className={styles.pageColorsWindow}>
       <CustomColors colors={s.pageColors}
-        change={(pageColors) => update(s.themeSchedule ? { pageColors } : { pageColors, pageTheme: 'custom' })} />
+        change={(pageColors) => update(scheduled ? { pageColors } : { pageColors, pageTheme: 'custom' })} />
       <ScheduleControls schedule={s.themeSchedule} change={(themeSchedule) => update({ themeSchedule })} />
     </div>
   </ReaderDialog>

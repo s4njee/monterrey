@@ -38,6 +38,9 @@ import 'package:monterrey/pages/settings_page.dart';
 import 'package:monterrey/pages/stats_page.dart';
 import 'package:monterrey/pages/word_panel.dart';
 import 'package:monterrey/pages/words_page.dart';
+import 'package:monterrey/reader/epub_engine.dart';
+import 'package:monterrey/reader/reading_aids.dart';
+import 'package:monterrey/reader/spreads.dart';
 import 'package:monterrey/theme/paper_theme.dart';
 
 import 'test_fonts.dart';
@@ -160,6 +163,39 @@ void main() {
     ),
     'reading settings': () async =>
         _Sheet(ReadingSettingsSheet(session: session, appNight: false)),
+    'reading settings with the ruler and scrolling': () async {
+      await session.setRulerLines(3);
+      return _Sheet(
+        ReadingSettingsSheet(
+          session: session,
+          appNight: false,
+          epub: EpubEngine(
+            book: await book('Notes and Links'),
+            controls: ValueNotifier(false),
+            changed: (_) {},
+            failed: (_) {},
+            selected: (_, _, _) {},
+            highlightTapped: (_) {},
+            pages: PageChoice.auto,
+            pagesChanged: (_) {},
+          ),
+        ),
+      );
+    },
+    'automatic scrolling': () async => Scaffold(
+      body: Center(
+        child: Builder(
+          builder: (context) => AutoScrollBar(
+            speed: 4,
+            setSpeed: (_) {},
+            roll: (_) async => Rolling.on,
+            onward: () async {},
+            held: () => false,
+            colors: context.colors,
+          ),
+        ),
+      ),
+    ),
     'reading marks': () async => _Sheet(
       ReadingMarksSheet(
         session: session,

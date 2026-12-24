@@ -366,7 +366,14 @@ class SideTaps extends StatelessWidget {
     required this.turn,
     required this.toggleControls,
     required this.child,
+    this.all = _never,
   });
+
+  static bool _never() => false;
+
+  /// Whether to take them with the usual zones too: the app's turns slide or
+  /// fade, and the view's own don't (B3.12).
+  final ValueGetter<bool> all;
 
   final bool rtl;
   final ValueGetter<TapZones> zones;
@@ -384,11 +391,17 @@ class SideTaps extends StatelessWidget {
         ) {
           tap
             ..takes = ((x) =>
-                zones() != TapZones.sides &&
+                (zones() != TapZones.sides || all()) &&
                 tapZone(x, constraints.maxWidth, rtl: rtl) != TapZone.controls)
-            ..onTap = () => switch (zones()) {
-              TapZones.off => toggleControls(),
-              _ => turn(true),
+            ..onTapUp = (details) => switch (tapZone(
+              details.localPosition.dx,
+              constraints.maxWidth,
+              rtl: rtl,
+              zones: zones(),
+            )) {
+              TapZone.controls => toggleControls(),
+              TapZone.forward => turn(true),
+              TapZone.back => turn(false),
             };
         }),
       },

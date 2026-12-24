@@ -3504,6 +3504,7 @@
     }
    }
   ],
+  "/api/me/items?kind=reading&deleted=1": [],
   "/api/me/kindle": {
    "address": "",
    "from": ""

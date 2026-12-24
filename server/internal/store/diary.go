@@ -145,7 +145,8 @@ func (s *Store) RenameCollection(ctx context.Context, userID int64, from, to str
 	return found, err
 }
 
-// UserItem is something a reader keeps that isn't about one book.
+// UserItem is something a reader keeps, such as a saved filter. With kind "reading" it's the
+// reading settings of the book it's named after.
 type UserItem struct {
 	Kind      string          `json:"kind"`
 	ID        string          `json:"id"`
@@ -154,11 +155,12 @@ type UserItem struct {
 }
 
 // UserItems lists what a user keeps, of one kind or of all, and with deleted what they
-// deleted too, for a client that keeps its own copy.
-func (s *Store) UserItems(ctx context.Context, userID int64, kind string, deleted ...bool) ([]UserItem, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT kind, item_id, updated_at, payload FROM user_items WHERE user_id = ? AND (? = '' OR kind = ?)
+// deleted too, for a client that keeps its own copy. A client asks for one book's by id.
+func (s *Store) UserItems(ctx context.Context, userID int64, kind, id string, deleted bool) ([]UserItem, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT kind, item_id, updated_at, payload FROM user_items
+		WHERE user_id = ? AND (? = '' OR kind = ?) AND (? = '' OR item_id = ?)
 		AND (? OR json_extract(payload, '$.deleted') IS NOT 1) ORDER BY kind, json_extract(payload, '$.name') COLLATE NOCASE, item_id`,
-		userID, kind, kind, len(deleted) > 0 && deleted[0])
+		userID, kind, kind, id, id, deleted)
 	if err != nil {
 		return nil, err
 	}

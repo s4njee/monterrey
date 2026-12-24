@@ -441,8 +441,10 @@ Future<void> showPageColours(
   builder: (context) => ListenableBuilder(
     listenable: session,
     builder: (context, _) {
-      final s = session.reading;
-      void set(ReadingSettings value) => session.setReading(value);
+      final s = session.readingHere;
+      // A book's own colours come before the schedule's (B3.6).
+      final scheduled = s.themeSchedule != null && session.ownReading == null;
+      void set(ReadingSettings value) => session.setReadingHere(value);
       return Theme(
         data: session.readingNow.theme(
           night: appNight,
@@ -487,7 +489,7 @@ Future<void> showPageColours(
                       CustomColours(
                         colors: s.pageColors,
                         onChanged: (colors) => set(
-                          s.themeSchedule != null
+                          scheduled
                               ? s.copyWith(pageColors: colors)
                               : s.copyWith(
                                   pageColors: colors,

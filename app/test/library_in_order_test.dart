@@ -444,7 +444,7 @@ class _FakeApi extends MonterreyApi {
   ];
 
   @override
-  Future<List<Json>> items(String kind) async => [];
+  Future<List<Json>> items(String kind, {bool deleted = false}) async => [];
 
   @override
   Future<({List<(String, int)> names, int total})> browse(
@@ -454,7 +454,7 @@ class _FakeApi extends MonterreyApi {
   }) async => (names: const <(String, int)>[], total: 0);
 
   @override
-  Future<void> putItem(String kind, String id, Json? value) async {
+  Future<void> putItem(String kind, String id, Json? value, {int? at}) async {
     put[kind == 'filter' ? kind : '$kind/$id'] = value;
   }
 

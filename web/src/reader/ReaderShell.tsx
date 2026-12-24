@@ -60,6 +60,10 @@ type Props = {
   pageZoom?: (step: -1 | 0 | 1) => void
   /** Text that reflows: one text size up or down, or back to the default (B3.7). */
   textSize?: (step: -1 | 0 | 1) => void
+  /** Moves the reading ruler; the page turns past its last line, or its first (B3.11). */
+  ruler?: (forward: boolean) => boolean
+  /** Scrolls by itself: Space starts and pauses it (B3.11). */
+  autoScroll?: ReactNode
   marks?: ReaderMarks
   /** The way back after a jump (B4.1). */
   jumpBack?: { label: string; go: () => void }
@@ -359,6 +363,16 @@ export function ReaderShell(props: Props) {
       return
     }
     if (event.shiftKey && key !== ' ') return
+    if (ready && props.ruler && (key === 'arrowdown' || key === 'arrowup')) {
+      if (!props.ruler(key === 'arrowdown')) props.turn(key === 'arrowdown' ? 1 : -1)
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+    if (ready && key === ' ' && props.autoScroll) {
+      window.dispatchEvent(new CustomEvent('monterrey:reader-space', { detail: event }))
+      if (event.defaultPrevented) return
+    }
     // Text that scrolls keeps the browser's up and down.
     const arrow = arrowStep(key, props.wheelTurns ? input.arrows : 'sides', Boolean(rtl))
     if (key === 'backspace' && props.jumpBack && !event.repeat) props.jumpBack.go()
@@ -605,6 +619,7 @@ export function ReaderShell(props: Props) {
         <button type="button" className={`${styles.edge} ${styles.right}`}
           aria-label={rtl ? 'Previous page' : 'Next page'} onClick={() => turnFromSide(rtl ? -1 : 1)}>›</button>
       </>}
+      {ready && props.autoScroll}
       {ready && props.marks && <MarkCorner here={props.marks.here} open={() => openMarks()} />}
       {notice && <div className={styles.readerNotice}>{notice}</div>}
     </div>

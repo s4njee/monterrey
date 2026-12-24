@@ -9,6 +9,8 @@ export '../data/reading_settings.dart' show PageTurn;
 
 /// The default for engines made without a setting (tests, previews).
 PageTurn slidingTurns() => PageTurn.slide;
+PageTurn instantTurns() => PageTurn.none;
+int noRuler() => 0;
 
 /// Whether a turn slides: the reader's choice, unless Reduce Motion (iOS) or
 /// Remove animations (Android) is on, which always turns without it.
@@ -26,7 +28,8 @@ bool turnSlides(BuildContext? context, PageTurn choice) =>
 /// without it, or if its native view can't be found, the turn slides.
 ///
 /// Readium's own taps inside an EPUB's text (and on iOS PDFs) never slide: its
-/// `DirectionalNavigationAdapter` defaults to an instant turn.
+/// `DirectionalNavigationAdapter` defaults to an instant turn. For an EPUB that
+/// slides or fades, aids.js holds those taps for the app (B3.12).
 Future<void> turnReadium(
   FlutterReadium readium,
   BuildContext? view, {
