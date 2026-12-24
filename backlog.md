@@ -1787,7 +1787,9 @@ Built and checked on Linux, apart from what's below.
   number and tags are written, not the cover. The new file is checked before it replaces the old one,
   and **Put the original back** undoes it. Signed EPUBs, archives of several issues and copies of a
   server's books are left alone.
-- [ ] Prototype an EPUB editor with preview, validation and undo before committing to one.
+- [x] Prototype an EPUB editor with preview, validation and undo before committing to one.
+  *24 December 2026:* in [spikes/epub-editor](spikes/epub-editor/README.md), which works and advises
+  against a full editor for now: Calibre and Sigil have one, and changing text can lose highlights.
 
 **B17.8 — Copy to a device (P2, M)** · was desktop DEV-1, DEV-2
 - [x] Copy books to a folder or drive with a naming pattern. Look at MTP afterwards.

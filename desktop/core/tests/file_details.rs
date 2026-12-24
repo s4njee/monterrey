@@ -207,7 +207,7 @@ fn a_comic_takes_its_details() {
     let file = format!("/api/local/books/{id}/file");
     edit(&core, &id, "The start", json!(["Bo", "Dee"]), "New", json!(1.5), json!(["two"]));
     let (status, answer) = call(&core, "POST", &file, Value::Null);
-    assert_eq!(status, 200, "{answer}");
+    assert_eq!((status, &answer["changes"]), (200, &json!([])), "{answer}");
     let xml = entry(&path, "p/ComicInfo.xml");
     let now = ComicInfo::parse(&xml);
     assert_eq!((now.title.as_str(), now.series.as_str(), now.number.as_str()), ("The start", "New", "1.5"));

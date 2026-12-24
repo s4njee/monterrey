@@ -9,6 +9,7 @@ type Status = { changes: string[]; why: string | null; original: boolean }
 export function FileDetails({ book, close, changed }: { book: BookDetail; close: () => void; changed: () => void }) {
   const path = `/api/local/books/${encodeURIComponent(book.id)}/file`
   const [status, setStatus] = useState<Status>()
+  const [written, setWritten] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -26,11 +27,18 @@ export function FileDetails({ book, close, changed }: { book: BookDetail; close:
     try {
       setStatus(await api<Status>(method, path))
       setMessage(done)
-      changed()
+      setWritten(true)
     } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
 
-  return <ReaderDialog title="Details in the file" close={() => { if (!busy) close() }}>
+  function leave() {
+    if (busy) return
+    close()
+    // The page behind loads the book again, which would close this panel sooner.
+    if (written) changed()
+  }
+
+  return <ReaderDialog title="Details in the file" close={leave}>
     <p>Edits you make in Monterrey stay in Monterrey. You can also write them into the file, so other apps and devices see them.</p>
     <p><strong>{book.file.path ?? book.file.name}</strong></p>
     {status?.why ? <p>{status.why}</p>

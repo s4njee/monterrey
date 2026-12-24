@@ -24,6 +24,7 @@
       headers: { 'Content-Type': 'application/json', 'X-Monterrey-CSRF': '1' },
       body: JSON.stringify({ metadata: { title: 'Written title', authors: ['New Author'], series: 'Smoke', seriesIndex: 2, tags: ['tried'] } }),
     })
+    ;(await check(() => [...document.querySelectorAll('summary, button')].find(b => b.textContent === '•••'), 'No actions')).click()
     ;(await check(() => button('Details in the file…'), 'Not offered')).click()
     const dialog = await check(() => [...document.querySelectorAll('dialog[open]')].find(d => button('Write into', d)), 'No panel')
     await log(`FILE_PLAN ${dialog.textContent.match(/The file doesn’t have[^.]*/)?.[0]}`)

@@ -129,7 +129,9 @@ impl<'a> Changes<'a> {
             had.any(|t| t.to_lowercase() == tag.to_lowercase())
         };
         Self {
-            title: (edit.title != book.title).then_some(&edit.title),
+            // A comic in a series is called by its number, whatever title its file has.
+            title: (edit.title != book.title && !(book.kind.is_comic() && edit.title == book.tagged.title))
+                .then_some(&edit.title),
             authors: (edit.authors != book.authors).then_some(&edit.authors),
             series: (edit.series != book.series || edit.series_index != book.series_index)
                 .then_some((&edit.series, edit.series_index)),
