@@ -17,6 +17,7 @@ The tested Linux release candidate was 12.9 MB before packaging, with installers
 | Folder | What it is |
 |---|---|
 | `core/` | `monterrey-core`: the library (EPUB, PDF, CBZ, CBR), local state, the local API, and the server client and sync (`server.rs`, `remote.rs`, `discovery.rs`) |
+| `pictures/` | `monterrey-pictures`: decoding and scaling comic pages and covers, compiled for speed while the core is compiled for size |
 | `app/` | `monterrey-desktop`: the Tauri shell (`monterrey://` protocol, dialogs, drag and drop, the keychain, the menu bar, windows and their state, single instance) |
 | `tools/size-check.sh` | Fails if the binary or a bundle is over budget |
 | `tools/perf-check.sh` | Benchmarks EPUB resume, PDF and comic first pages, memory and cleanup across repeated opens |

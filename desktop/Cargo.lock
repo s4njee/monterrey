@@ -2435,6 +2435,7 @@ dependencies = [
  "lzma-rust2",
  "md-5",
  "mdns-sd",
+ "monterrey-pictures",
  "quick-xml 0.38.4",
  "regex",
  "rusqlite",
@@ -2476,6 +2477,15 @@ dependencies = [
  "webview2-com",
  "windows-native-keyring-store",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "monterrey-pictures"
+version = "1.0.0"
+dependencies = [
+ "image",
+ "imagesize",
+ "zip",
 ]
 
 [[package]]
