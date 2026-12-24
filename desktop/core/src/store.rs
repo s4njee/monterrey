@@ -483,6 +483,12 @@ impl Store {
         })
     }
 
+    pub(crate) fn forget_overlay(&self, id: &str) -> Result<(), String> {
+        self.update_library(|library| {
+            library.overlays.remove(id);
+        })
+    }
+
     pub(crate) fn save_overlay_cover(&self, data: &[u8]) -> Result<String, String> {
         let key = format!("edit-{}", &format!("{:x}", Sha256::digest(data))[..32]);
         if (!self.cover_path(&key, "md").is_file() || !self.cover_path(&key, "sm").is_file())

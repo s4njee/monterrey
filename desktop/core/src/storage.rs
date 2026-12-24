@@ -37,7 +37,7 @@ const DATA: [(&str, &[&str]); 9] = [
     ("notes", &["quotes.sqlite3", "quotes.sqlite3-wal", "quotes.sqlite3-shm", "quotes.sqlite3-journal"]),
     ("text", &book_text::FILES),
     ("covers", &["covers"]),
-    ("books", &["gutenberg", "catalogs", "free-comics"]),
+    ("books", &["gutenberg", "catalogs", "free-comics", "news", "news.json"]),
     ("downloads", &["downloads"]),
     (ORIGINALS, &[ORIGINALS]),
     ("converted", &["converted"]),

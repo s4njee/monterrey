@@ -858,7 +858,7 @@ static DECLARED: LazyLock<Regex> = LazyLock::new(|| {
 /// that whatever it says it is, and otherwise the XML declaration decides, its label read as
 /// browsers do (ISO-8859-1 means Windows-1252). The rules are the server's
 /// (server/internal/rwpm/encoding.go), and design/epub-encodings.json holds both to them.
-fn decode_markup(bytes: Vec<u8>) -> String {
+pub(crate) fn decode_markup(bytes: Vec<u8>) -> String {
     match bytes.as_slice() {
         [0xFF, 0xFE, rest @ ..] => return UTF_16LE.decode_without_bom_handling(rest).0.into_owned(),
         [0xFE, 0xFF, rest @ ..] => return UTF_16BE.decode_without_bom_handling(rest).0.into_owned(),

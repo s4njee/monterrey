@@ -51,6 +51,7 @@ Desktop-only endpoints are under `/api/local/`.
 | `GET /api/books`, `GET /api/home`, `GET /api/collections` with `?folder=<id>` | Limits the desktop view to a library folder and its nested books, or to a saved filter with `filter:<id>`. Book results also support format, tag, series and status filters. |
 | `POST /api/local/files` `{paths}` | Adds files by path |
 | `POST /api/local/folders` `{path}` | Adds a folder and scans it |
+| `GET /api/local/news`, `POST` `{url, every, keep}`, `PUT` and `DELETE …/<id>`, `POST …/<id>/now` | Feeds that become books: `every` is `day` or `week`, `keep` 1 to 30 issues |
 | `POST /api/local/library/csv` with `{query}` | Asks where to save, then writes the books of a listing's query as CSV |
 | `DELETE /api/local/folders?folder=<id>` | Removes a folder from the library without deleting files or reading state |
 | `POST /api/local/rescan?folder=<id>` | Rescans one registered folder, or all folders if the id is omitted |
@@ -305,6 +306,16 @@ When you're signed in to a Cafe server, the page suggests that server's own cata
 address and your user name filled in.
 
 The feeds these servers sent, with keys replaced, are test cases in [design/opds](../design/opds/).
+
+### News feeds
+
+**News feeds…** on the Catalogs page subscribes to an RSS or Atom feed, by its address or its
+website's. Every day or every week, while the app is open, what is new becomes an EPUB in the library,
+with a chapter for each article and a series for the feed. It keeps 3 to 30 issues and deletes older
+ones, but never one that's being read or has highlights or notes. Only the feed is asked for: pictures
+are left out, and many feeds hold only the start of each article, with a link to the rest. Unsubscribing
+keeps the issues there are. Subscriptions are in `news.json` and issues in `news/` in the data folder;
+library backups have neither.
 
 ### Manga and comics
 

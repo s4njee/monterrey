@@ -339,7 +339,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
         <MangaPage onNavigate={navigate} actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><parts.DesktopActions />{settingsButton}</>} />
       </main> : path === catalogsPage ? <main className={styles.page}>
         <CatalogsPage query={query ?? ''} onNavigate={navigate} onRead={navigate}
-          actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><parts.DesktopActions />{settingsButton}</>} />
+          actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><parts.NewsFeeds /><parts.DesktopActions />{settingsButton}</>} />
       </main> : path === wordsPage ? <main className={styles.page}>
         <WordsPage key={shelves.version} actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>} />
       </main> : path === notesPage ? <main className={styles.page}>

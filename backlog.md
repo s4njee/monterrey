@@ -1812,7 +1812,11 @@ Built and checked on Linux, apart from what's below.
   *24 December 2026:* in [desktop/README.md](desktop/README.md#sharing-this-computers-books).
 
 **B17.11 — News as a book (P2, L)** · was desktop NEWS-1
-- [ ] A feed you subscribe to becomes an EPUB on a schedule, keeping a few past issues.
+- [x] A feed you subscribe to becomes an EPUB on a schedule, keeping a few past issues.
+  *24 December 2026:* **News feeds…** on the desktop's Catalogs page, with RSS and Atom, every day or
+  every week while the app is open. Pictures are left out, so no other site learns what is read.
+  Issues with highlights or notes stay. Tried with a feed on the same computer. Recipes with code of
+  their own are left out.
 
 ---
 

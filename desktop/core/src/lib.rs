@@ -30,6 +30,7 @@ mod koreader;
 pub mod manga;
 pub mod model;
 mod mounts;
+mod news;
 mod note_export;
 mod notes;
 mod opds;

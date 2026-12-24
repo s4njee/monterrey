@@ -31,22 +31,22 @@ const ODD: &str = "This book’s details are written in an unusual way, so Monte
 static BUSY: Mutex<()> = Mutex::new(());
 
 /// An element right inside another: where all of it is in the text, and what's in it.
-struct Element {
-    name: String,
-    all: Range<usize>,
-    inner: Range<usize>,
-    attrs: std::collections::HashMap<String, String>,
-    text: String,
+pub(crate) struct Element {
+    pub(crate) name: String,
+    pub(crate) all: Range<usize>,
+    pub(crate) inner: Range<usize>,
+    pub(crate) attrs: std::collections::HashMap<String, String>,
+    pub(crate) text: String,
 }
 
 /// The elements inside the first one called `parent`, its own prefix, and where its end tag is.
-struct Inside {
-    items: Vec<Element>,
-    prefix: String,
-    end: usize,
+pub(crate) struct Inside {
+    pub(crate) items: Vec<Element>,
+    pub(crate) prefix: String,
+    pub(crate) end: usize,
 }
 
-fn inside(xml: &str, parent: &str) -> Option<Inside> {
+pub(crate) fn inside(xml: &str, parent: &str) -> Option<Inside> {
     let mut reader = Reader::from_str(xml);
     let (mut depth, mut at, mut prefix) = (None, 0usize, String::new());
     let mut items: Vec<Element> = Vec::new();

@@ -25,6 +25,7 @@ use crate::images::{PAGE_WIDTH_STEP, resize_jpeg};
 use crate::koreader::Koreader;
 use crate::manga::Manga;
 use crate::model::{Book, Kind, TocEntry};
+use crate::news::News;
 use crate::opds::{Opds, is_stream};
 use crate::open::folder_id;
 use crate::pdf::{self, Queue};
@@ -93,6 +94,7 @@ pub struct Core {
     koreader: Koreader,
     pub(crate) text: BookText,
     pub(crate) copies: Copies,
+    pub(crate) news: News,
     /// Catalog addresses with keys in them just moved to the keychain (B13.1), so the
     /// app forgets pages it saved with them.
     pub addresses_moved: bool,
@@ -147,6 +149,7 @@ impl Core {
             dictionaries: Dictionaries::new(store.data_dir()),
             text: BookText::new(store.data_dir()),
             copies: Copies::default(),
+            news: News::new(store.data_dir()),
             store,
             server,
             gutenberg: Gutenberg::default(),
@@ -455,6 +458,11 @@ impl Core {
             ("GET", ["api", "local"]) => self.local_info(),
             ("GET", ["api", "local", "storage"]) => self.storage(),
             ("DELETE", ["api", "local", "storage", id]) => self.clear_storage(id),
+            ("GET", ["api", "local", "news"]) => self.news(),
+            ("POST", ["api", "local", "news"]) => self.subscribe(&body()),
+            ("PUT", ["api", "local", "news", id]) => self.change_subscription(id, &body()),
+            ("DELETE", ["api", "local", "news", id]) => self.unsubscribe(id),
+            ("POST", ["api", "local", "news", id, "now"]) => self.news_now(id),
             ("GET", ["api", "local", "copies"]) => self.copies_state(),
             ("POST", ["api", "local", "copies"]) => self.start_copies(&body()),
             ("POST", ["api", "local", "copies", "preview"]) => self.preview_copies(&body()),

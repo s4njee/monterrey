@@ -20,7 +20,7 @@ const parts: Record<string, Part> = {
     clear: 'The words go, and library searches look at titles, authors and series only. Your books, places and notes stay. If you turn it on again, Monterrey reads the books again.' },
   covers: { name: 'Covers of your books', backup: true, what: 'Small copies, with any cover you chose yourself.' },
   books: { name: 'Books you downloaded', backup: false,
-    what: 'From Project Gutenberg, catalogs and free comics. Copy this folder yourself to keep them safe.' },
+    what: 'From Project Gutenberg, catalogs, free comics and news feeds. Copy this folder yourself to keep them safe.' },
   downloads: { name: 'Books from your server', backup: false, what: 'Kept for reading offline. The server has the originals.' },
   originals: { name: 'Originals of files you changed', backup: false,
     what: 'Kept when you write edited details into a book’s file, so you can put them back.',
