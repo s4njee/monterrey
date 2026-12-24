@@ -40,9 +40,10 @@ async function run(name, flow) {
   await context.addInitScript(() => {
     const from = window === top ? 'page' : 'book'
     const list = (top.__touched ??= [])
-    for (const type of ['touchstart', 'touchend', 'touchcancel', 'pointerdown', 'pointerup', 'pointercancel', 'click'])
+    for (const type of ['touchstart', 'touchend', 'touchcancel', 'pointerdown', 'pointerup', 'pointercancel', 'mousedown', 'mouseup', 'click'])
       window.addEventListener(type, (e) => {
-        list.push(`${Math.round(performance.timeOrigin + performance.now()) % 1e6} ${from} ${type} ${e.target?.nodeName}`)
+        list.push(`${Math.round(performance.timeOrigin + performance.now()) % 1e6} ${from} ${type} ${e.target?.nodeName} ` +
+          `${[e.clientX ?? e.changedTouches?.[0]?.clientX, e.clientY ?? e.changedTouches?.[0]?.clientY].map(Math.round)}, scrolled ${Math.round(window.scrollY)}`)
         if (list.length > 40) list.shift()
       }, { capture: true, passive: true })
   })
@@ -96,7 +97,7 @@ async function run(name, flow) {
       await settle()
       await fits()
     }
-    if (flow === 'text') {
+    if (flow === 'cover') {
       const printed = items.find((book) => book.title === 'Printed Pages')
       doing('opening a book from its cover')
       await page.goto(`${base}/?shelf=all`)
@@ -105,11 +106,18 @@ async function run(name, flow) {
       await page.waitForLoadState('networkidle') // the shelf moves as its last parts arrive
       await cover.scrollIntoViewIfNeeded()
       await settle()
+      const box = await cover.boundingBox()
       await cover.tap()
-      await page.waitForURL((url) => url.pathname.includes(printed.id))
+      await page.waitForURL((url) => url.pathname.includes(printed.id)).catch(async (error) => {
+        console.log(`  the cover was at ${JSON.stringify(box)}, now ${JSON.stringify(await cover.boundingBox())}`)
+        throw error
+      })
       await page.getByRole('heading', { name: 'Printed Pages' }).first().waitFor()
       await fits()
       await shot('book')
+      assert.deepEqual(errors, [])
+      console.log(`ok   ${label}`)
+      return true
     }
 
     const header = page.locator('header[data-reader-chrome]')
@@ -237,11 +245,16 @@ async function run(name, flow) {
     await shown(true, 'after two quick taps')
 
     doing('looking for buttons whose words a held finger would select')
-    const selectable = await page.evaluate(() => [...document.querySelectorAll('[data-reader-chrome] button, [data-reader-chrome] h1')]
-      .filter((element) => {
-        const style = getComputedStyle(element)
-        return (style.userSelect || style.webkitUserSelect) !== 'none'
-      }).map((element) => element.textContent))
+    // Safari doesn't say "none" for what's inside, so this asks what a selection of the words would hold.
+    const selectable = await page.evaluate(() => {
+      const selection = getSelection()
+      const held = [...document.querySelectorAll('[data-reader-chrome] button, [data-reader-chrome] h1')].map((element) => {
+        selection.selectAllChildren(element)
+        return selection.toString().trim()
+      }).filter(Boolean)
+      selection.removeAllRanges()
+      return held
+    })
     assert.deepEqual(selectable, [])
 
     doing('jumping from the contents')
@@ -312,6 +325,6 @@ async function run(name, flow) {
 }
 
 const results = []
-for (const name of names) results.push(...await Promise.all(['text', ...Object.keys(pages)].map((flow) => run(name, flow))))
+for (const name of names) results.push(...await Promise.all(['cover', 'text', ...Object.keys(pages)].map((flow) => run(name, flow))))
 await browser.close()
 process.exit(results.every(Boolean) ? 0 : 1)
