@@ -201,6 +201,7 @@ iPhone or a physical Android device. Whatever breaks becomes a story here.
 - [ ] It includes the app and the desktop signed in to one server, as in
   [desktop/README.md](desktop/README.md#checking-parity-with-the-app), and the
   [typography checks](desktop/TYPOGRAPHY-QA.md) on macOS and Windows.
+- [ ] The server is [measured beside Kavita](docs/kavita-comparison.md#repeating-it) again (B14.8).
 
 **B2.3 — The place never moves (P0, S)** · was TAB-21, R3.3
 - [ ] An automated test opens an EPUB mid-chapter, then rotates, resizes and opens the sidebar
@@ -1564,9 +1565,14 @@ against the vulnerability database, which cloud threads can't reach. npm's audit
 - [ ] Follow [ADR 0006](docs/adr/0006-s3-storage.md). Parked unless the VPS becomes the main server.
 
 **B14.8 — Measured beside Kavita (P1, S)** · was SRV-29, SRV-30 · after B13.7
-- [ ] Scan times, memory, library load, book open and page turns on the same folders, in
+- [x] Scan times, memory, library load, book open and page turns on the same folders, in
   `docs/kavita-comparison.md` and repeated each release.
-- [ ] The README says who should pick which.
+- [x] The README says who should pick which.
+
+*Done 24 December 2026:* `tools/kavita-comparison` measures both on 2,000 made-up books, in containers
+held to 2 GB and 2 cores. Cafe is ahead in memory and in the browser; Kavita scans EPUBs in half the
+time and uses half the disk. It showed that the web reader waited 0.6 s for nothing each time a book
+opened, which is fixed. Not measured: a real library, a Raspberry Pi or NAS, Safari and Firefox.
 
 **B14.9 — Languages (P2, M)** · was F8.5, SRV-23
 - [ ] Text moves into translation files for the web, app and desktop menus, with plurals and dates.

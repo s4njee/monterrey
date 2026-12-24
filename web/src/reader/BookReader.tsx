@@ -1,8 +1,9 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { detailHref, openedIn, type BookDetail, type ReadingLocator, type User } from '../api'
 import { BrowserProgress, type Resume } from './progress'
 import { ReadingSession } from './session'
 import { desktop } from '../platform'
+import { onDemand } from '../onDemand'
 import { ReadingPreferencesProvider } from './ReadingPreferences'
 import { useReadingPreferences } from './readingPreferencesContext'
 import { eInkLook, useEInk } from '../eInk'
@@ -14,8 +15,9 @@ import { useLocalFonts } from './localFonts'
 import type { ReaderStart } from './types'
 import styles from './reader.module.css'
 
-const EpubReader = lazy(() => import('./EpubReader'))
-const ComicReader = lazy(() => import('./ComicReader')) // comics and PDFs
+const opening = <p className={styles.readerOpening} role="status">Opening book…</p>
+const EpubReader = onDemand(() => import('./EpubReader').then((m) => m.default), opening)
+const ComicReader = onDemand(() => import('./ComicReader').then((m) => m.default), opening) // comics and PDFs
 
 function searchLocator(format: string): ReadingLocator | undefined {
   const value = new URLSearchParams(location.hash.slice(1)).get('loc')
@@ -92,6 +94,9 @@ function ActiveReader({ book, user, appDark }: Props) {
       if (Object.keys(rest).length > 0) update(rest)
     }
   }
+
+  // Beside the place, not after it.
+  useEffect(() => { void (book.format === 'epub' ? EpubReader : ComicReader).load().catch(() => {}) }, [book.format])
 
   useEffect(() => {
     const hidden = () => { if (document.hidden) flushReadingSpeed() }
@@ -175,7 +180,5 @@ function ActiveReader({ book, user, appDark }: Props) {
     } : undefined,
     initial: book.format === 'pdf' ? start.locator ?? state.resume.initial : state.resume.initial, offer: state.resume.offer, resolve,
   }
-  return <Suspense fallback={<p className={styles.readerOpening} role="status">Opening book…</p>}>
-    {book.format === 'epub' ? <EpubReader reader={reader} /> : <ComicReader {...reader} />}
-  </Suspense>
+  return book.format === 'epub' ? <EpubReader reader={reader} /> : <ComicReader {...reader} />
 }
