@@ -36,6 +36,16 @@ const pages = {
 async function run(name, flow) {
   const { defaultBrowserType: _, ...device } = devices[name] ?? assert.fail(`Playwright has no ${name}`)
   const context = await browser.newContext({ ...device, reducedMotion: 'reduce' })
+  // What reached the page, for a tap that seems lost.
+  await context.addInitScript(() => {
+    const from = window === top ? 'page' : 'book'
+    const list = (top.__touched ??= [])
+    for (const type of ['touchstart', 'touchend', 'touchcancel', 'pointerdown', 'pointerup', 'pointercancel', 'click'])
+      window.addEventListener(type, (e) => {
+        list.push(`${Math.round(performance.timeOrigin + performance.now()) % 1e6} ${from} ${type} ${e.target?.nodeName}`)
+        if (list.length > 40) list.shift()
+      }, { capture: true, passive: true })
+  })
   const page = await context.newPage()
   page.setDefaultTimeout(20_000)
   const errors = []
@@ -109,6 +119,15 @@ async function run(name, flow) {
       await page.touchscreen.tap(box.x + box.width * across, box.y + box.height * 0.45)
       await settle()
     }
+    /** The place once it's no longer `before`, or after a while if it stays. */
+    const moved = async (before) => {
+      let now = await place()
+      for (let i = 0; i < 25 && now === before; i++) {
+        await page.waitForTimeout(200)
+        now = await place()
+      }
+      return now
+    }
     const at = () => page.locator('input[aria-label="Go to page"]').inputValue().then(Number)
     /** The words or the page on the screen, which change with every turn. */
     const place = () => page.evaluate(() => {
@@ -139,15 +158,15 @@ async function run(name, flow) {
       const near = rtl ? 0.27 : 0.73 // just inside the zone
       const first = await place()
       await tap(ahead)
-      const second = await place()
+      const second = await moved(first)
       assert.notEqual(second, first, 'a tap at the far side did not turn the page')
       await tap(near)
-      const third = await place()
+      const third = await moved(second)
       assert.notEqual(third, second, 'a tap 27% from the side did not turn the page')
       await tap(1 - near)
-      assert.equal(await place(), second, 'a tap 27% from the other side did not turn back')
+      assert.equal(await moved(third), second, 'a tap 27% from the other side did not turn back')
       await tap(behind)
-      assert.equal(await place(), first, 'a tap at the other side did not turn back')
+      assert.equal(await moved(second), first, 'a tap at the other side did not turn back')
       for (const across of [0.36, 0.64]) {
         await tap(across)
         await shown(false, `after a tap ${across * 100}% across`)
@@ -268,6 +287,7 @@ async function run(name, flow) {
     return true
   } catch (error) {
     console.log(`FAIL ${label}, ${step}\n${error.stack}\n${errors.join('\n')}`)
+    console.log(`  at ${Date.now() % 1e6}, ${page.url().replace(base, '')}; last touches:\n  ${(await page.evaluate(() => window.__touched ?? []).catch(() => [])).join('\n  ')}`)
     await shot('FAIL').catch(() => {})
     return false
   } finally {
@@ -275,6 +295,7 @@ async function run(name, flow) {
   }
 }
 
-const results = await Promise.all(names.flatMap((name) => ['text', ...Object.keys(pages)].map((flow) => run(name, flow))))
+const results = []
+for (const name of names) results.push(...await Promise.all(['text', ...Object.keys(pages)].map((flow) => run(name, flow))))
 await browser.close()
 process.exit(results.every(Boolean) ? 0 : 1)

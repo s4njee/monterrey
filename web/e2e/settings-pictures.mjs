@@ -4,8 +4,8 @@
 //   tools/with-test-server.sh <server binary> node web/e2e/settings-pictures.mjs [folder for what differs]
 // APPROVE=1 saves what it sees as the approved pictures, in web/e2e/pictures. Look at them before a commit.
 //
-// The approved pictures are Playwright's own Chromium's, which CI installs; another browser draws
-// text differently. Each is a sheet of six columns, light then dark with the margins side by side,
+// The approved pictures are from Playwright's own headless Chromium, which CI installs; another
+// browser, even a whole Chrome, draws text differently. Each is a sheet of six columns, light then dark with the margins side by side,
 // and a row for each text size, at half the size. Only books whose every letter is in the bundled
 // fonts take part: the others borrow the computer's own. "System" and "Book's own" are left out too.
 import assert from 'node:assert/strict'
@@ -37,7 +37,10 @@ const workers = 4
 /** How much a pixel may differ, of 255, and how many in a thousand may differ more. */
 const tolerance = 48, allowed = 2
 
-const browser = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {})
+// CHROME has to be a chrome-headless-shell here. Hinting would follow each machine's font settings.
+const browser = await chromium.launch({
+  args: ['--font-render-hinting=none'], ...process.env.CHROME && { executablePath: process.env.CHROME },
+})
 const headers = { 'X-Monterrey-CSRF': '1' }
 const admin = await browser.newContext()
 const signIn = async (context, name) => {
