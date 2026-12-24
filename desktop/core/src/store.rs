@@ -991,7 +991,9 @@ impl Store {
                     book.pdf_error = Some(message.chars().take(600).collect());
                 }
                 ImportResult::Locked => book.pdf_locked = true,
-                ImportResult::Cover { .. } => return Err("Expected a PDF inspection result.".into()),
+                ImportResult::Cover { .. } | ImportResult::Text { .. } => {
+                    return Err("Expected a PDF inspection result.".into());
+                }
             }
             book.updated_at = now_ms();
             Ok(true)

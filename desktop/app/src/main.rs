@@ -220,6 +220,16 @@ fn main() {
                 });
             }
 
+            {
+                let core = Arc::downgrade(&core);
+                std::thread::spawn(move || {
+                    while let Some(core) = core.upgrade() {
+                        let busy = core.index_book_text();
+                        core.rest_book_text(busy);
+                    }
+                });
+            }
+
             #[cfg(unix)]
             if !probe_active {
                 let handle = app.handle().clone();

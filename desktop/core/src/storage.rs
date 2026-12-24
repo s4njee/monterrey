@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::api::{Core, Response};
+use crate::book_text;
 
 /// Derived files that can be cleared, with their folders and files in the cache folder.
 const CACHES: [(&str, &[&str]); 3] = [
@@ -16,7 +17,7 @@ const CACHES: [(&str, &[&str]); 3] = [
 ];
 
 /// The parts of the data folder with a line of their own; the rest is counted together.
-const DATA: [(&str, &[&str]); 7] = [
+const DATA: [(&str, &[&str]); 8] = [
     (
         "library",
         &[
@@ -33,6 +34,7 @@ const DATA: [(&str, &[&str]); 7] = [
         ],
     ),
     ("notes", &["quotes.sqlite3", "quotes.sqlite3-wal", "quotes.sqlite3-shm", "quotes.sqlite3-journal"]),
+    ("text", &book_text::FILES),
     ("covers", &["covers"]),
     ("books", &["gutenberg", "catalogs", "free-comics"]),
     ("downloads", &["downloads"]),
@@ -91,8 +93,15 @@ impl Core {
         .no_store()
     }
 
-    /// Clears one cache. Books, notes and downloads aren't caches, so they can't be named here.
+    /// Clears one cache, or deletes the index for searching inside books, which turns that
+    /// off. Books, notes and downloads can't be named here.
     pub(crate) fn clear_storage(&self, id: &str) -> Response {
+        if id == "text" {
+            return match self.text.delete() {
+                Ok(()) => self.storage(),
+                Err(why) => Response::error(507, &format!("The search index couldn’t be deleted: {why}")),
+            };
+        }
         let Some((_, names)) = CACHES.into_iter().find(|(cache, _)| *cache == id) else {
             return Response::error(404, "Only a cache can be cleared.");
         };

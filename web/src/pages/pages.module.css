@@ -886,6 +886,9 @@ button.avatar {
   border-top: 1px solid var(--color-line);
   padding: var(--space-s16) 0;
 }
+.insideBooks { margin-top: var(--space-s24); }
+.textSearchResults a { color: inherit; }
+.textSearchResults > li > a { text-decoration: none; }
 .textSearchResults p { margin: var(--space-s6) 0; }
 .textSearchResults li li a {
   display: block;

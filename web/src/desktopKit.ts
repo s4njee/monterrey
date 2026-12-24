@@ -3,6 +3,7 @@
 export { DesktopActions, DesktopBookActions, DesktopChrome, DesktopWelcome, ServerLink } from './components/DesktopActions'
 export { DesktopSettings } from './components/DesktopSettings'
 export { DesktopProfile, DesktopStartupNotice } from './components/DesktopProfile'
+export { InsideBooks } from './components/InsideBooks'
 export { DesktopFolders } from './components/DesktopFolders'
 export { LibraryBackup, LocalBookActions } from './components/DesktopCatalog'
 export { OpenedPanel, OpenFailureAnnouncement } from './components/OpenedPanel'

@@ -88,6 +88,11 @@ impl Filters {
         self.q.get(key).map(String::as_str).unwrap_or("")
     }
 
+    /// The words searched for, taken out so the listing is by the other filters alone.
+    pub fn take_query(&mut self) -> String {
+        self.q.remove("q").unwrap_or_default()
+    }
+
     fn number(&self, key: &str) -> Option<i64> {
         self.get(key).parse().ok()
     }

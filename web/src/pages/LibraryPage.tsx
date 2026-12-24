@@ -1,11 +1,10 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import { LookBack } from '../components/LookBack'
 import { useLooksBack } from '../reader/lookBack'
-import { api, detailHref, readerHref, type BookList, type BookSummary, type CollectionSummary, type Decades, type Home, type LibrarySummary, type SeriesList, type SeriesSummary, type ShelfStatus } from '../api'
+import { api, readerHref, type BookList, type BookSummary, type CollectionSummary, type Decades, type Home, type LibrarySummary, type SeriesList, type SeriesSummary, type ShelfStatus } from '../api'
 import { desktop, onCommand, type LocalFolder } from '../platform'
 import { coverMax, coverMin, defaultSort, sortOf, sorts, type Sort } from '../libraryAppearance'
 import { BookArt } from '../components/BookArt'
-import { coverDate } from '../bookDates'
 import { SeriesItems, ShelfItems, type Selection } from '../components/ShelfItems'
 import { Collections } from '../components/Collections'
 import { FilterPanel } from '../components/FilterPanel'
@@ -13,6 +12,8 @@ import { HomeShelves } from '../components/HomeShelves'
 import { SelectionBar } from '../components/SelectionBar'
 import { filterChips, noFilters, readBookFilters, shelfHref, writeBookFilters, type BookFilters } from '../filters'
 import { layouts, useShelfView, type ShelfLayout } from '../shelfView'
+import { TextMatches } from '../components/TextMatches'
+import { parts } from '../desktopParts'
 import { DecadeRow } from '../components/DecadeRow'
 import { isDecade, yearsOf, type DecadeOrder } from '../decades'
 import styles from './pages.module.css'
@@ -412,7 +413,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
     <button type="button" className={styles.linkButton} onClick={() => update({ series: 'none', view: 'books' })}>
       {data.others === 1 ? 'One book isn’t in a series' : `${data.others.toLocaleString()} books aren’t in a series`}</button>
   </p> : null
-  const emptyText = isSearching ? 'No books match your search.' : chips.length ? 'No books match these filters.' :
+  const emptyText = isSearching ? desktop ? 'No title, author or series matches.' : 'No books match your search.' : chips.length ? 'No books match these filters.' :
     showSeries && filters.tab !== 'all' && filters.tab !== 'reading' ? 'No whole series is here yet. Choose Books to see single ones.' :
     filters.tab === 'unread' ? 'You’ve started every book here.' : filters.tab === 'stopped' ? 'Books you stop reading appear here.' :
     filters.tab === 'reading' ? 'Books you start reading appear here.' :
@@ -559,21 +560,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
       changed={(list, message) => { setCollections(list); setNotice(message) }} /> : <p className={styles.shelfStatus}>Add a book to a collection from Book Detail.</p>)}
     {data && !collectionIndex && ((data.series ?? data.items).length > 0 ? (
       <>
-        {!desktop && isSearching ? <ul className={styles.textSearchResults}>
-          {data.items.map((book) => <li key={book.id}>
-            <a className="t-card-title" href={detailHref(book.id)}>{book.title}</a>
-            {(book.authors.length > 0 || book.month) && <p className="t-caption">
-              {[book.authors.join(', '), book.month ? coverDate(book) : ''].filter(Boolean).join(' · ')}</p>}
-            {book.textMatches?.length ? <ul>
-              {book.textMatches.map(({ snippet, locator }, i) => <li key={i}>
-                <a href={readerHref(book.id, { locator })}>
-                  {book.format === 'pdf' && <span className="t-caption">Page {locator.locations?.position} · </span>}
-                  {snippet.before}<mark>{snippet.highlight}</mark>{snippet.after}
-                </a>
-              </li>)}
-            </ul> : null}
-          </li>)}
-        </ul> : data.series ? <SeriesItems series={data.series} layout={view.layout} coverWidth={coverWidth} />
+        {!desktop && isSearching ? <TextMatches books={data.items} /> : data.series ? <SeriesItems series={data.series} layout={view.layout} coverWidth={coverWidth} />
           : <ShelfItems books={data.items} layout={view.layout} coverWidth={coverWidth} group={grouped} order={readingOrder(filters, folder)} selection={selection} />}
         {others}
         {data.nextCursor && !error && <div ref={more} className={styles.shelfStatus}>
@@ -584,6 +571,7 @@ export function LibraryPage({ headerActions, emptyLibrary, sources, folder = '',
         </div>}
       </>
     ) : !folder && emptyLibrary && home?.total === 0 && !isSearching ? emptyLibrary : others ?? <p className={styles.shelfStatus}>{emptyText}</p>)}
+    {desktop && isSearching && !collectionIndex && !chosen && <parts.InsideBooks query={shelfPath(filters, folder).split('?')[1]} />}
     {chosen && !collectionIndex && data && <SelectionBar books={[...chosen.values()]} shown={data.items} collection={filters.collection}
       choose={(books) => setChosen(new Map(books.map((b) => [b.id, b])))} changed={changed} close={() => setChosen(undefined)} />}
     </>}

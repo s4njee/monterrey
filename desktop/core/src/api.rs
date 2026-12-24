@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine;
 use serde_json::{Value, json};
 
+use crate::book_text::BookText;
 use crate::comic::{Comic, ExtractionAction, PageState};
 use crate::comic_dates;
 use crate::dictionary::Dictionaries;
@@ -88,6 +89,7 @@ pub struct Core {
     free_comics: FreeComics,
     pub(crate) opds: Opds,
     koreader: Koreader,
+    pub(crate) text: BookText,
     /// Catalog addresses with keys in them just moved to the keychain (B13.1), so the
     /// app forgets pages it saved with them.
     pub addresses_moved: bool,
@@ -140,6 +142,7 @@ impl Core {
         Self {
             addresses_moved,
             dictionaries: Dictionaries::new(store.data_dir()),
+            text: BookText::new(store.data_dir()),
             store,
             server,
             gutenberg: Gutenberg::default(),
@@ -448,6 +451,9 @@ impl Core {
             ("GET", ["api", "local"]) => self.local_info(),
             ("GET", ["api", "local", "storage"]) => self.storage(),
             ("DELETE", ["api", "local", "storage", id]) => self.clear_storage(id),
+            ("GET", ["api", "local", "text"]) => self.text_state(),
+            ("POST", ["api", "local", "text"]) => self.start_text(),
+            ("GET", ["api", "local", "text", "search"]) => self.search_text(req.query),
             ("GET", ["api", "local", "gutenberg"]) => self.gutenberg.listing(
                 &self.store,
                 q.get("q").map_or("", String::as_str),
@@ -1711,12 +1717,12 @@ fn radix36(mut n: i64) -> String {
     String::from_utf8(out).unwrap_or_default()
 }
 
-fn tail(s: &str, n: usize) -> &str {
+pub(crate) fn tail(s: &str, n: usize) -> &str {
     let count = s.chars().count();
     if count <= n { s } else { &s[s.char_indices().nth(count - n).map_or(0, |(i, _)| i)..] }
 }
 
-fn head(s: &str, n: usize) -> &str {
+pub(crate) fn head(s: &str, n: usize) -> &str {
     s.char_indices().nth(n).map_or(s, |(i, _)| &s[..i])
 }
 

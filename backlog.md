@@ -1763,7 +1763,12 @@ Built and checked on Linux, apart from what's below.
 - [ ] On macOS, Windows and Flatpak, check Settings, themes, look-up and saving notes.
 
 **B17.5 — Search inside every local book (P2, L)** · was desktop FTS-1
-- [ ] An index built in the background, kept on this computer, and easy to delete.
+- [x] An index built in the background, kept on this computer, and easy to delete.
+  *24 December 2026:* off until the reader turns it on, from a library search or **Storage & Sync**.
+  EPUBs (converted books too) and PDFs with text; scans and comics have no words to find. It's a file
+  of its own (`book-text.sqlite3`), and deleting it turns the search off. Pieces of text and places are
+  the server's, with shared cases in `design/book-text.json`. In a made-up library of 300 long books, a
+  search took under a second. Tried in the desktop's window on Linux with two EPUBs and a PDF.
 
 **B17.6 — Convert and repackage (P2, L)** · was desktop CNV-1, CNV-3
 - [ ] Save a CBR, CB7, CBT or image folder as CBZ.

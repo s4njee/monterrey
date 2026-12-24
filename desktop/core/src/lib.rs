@@ -3,6 +3,7 @@
 
 pub mod api;
 mod archive;
+mod book_text;
 mod browse;
 mod browser_sign_in;
 mod cache;

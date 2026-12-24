@@ -57,7 +57,9 @@ Desktop-only endpoints are under `/api/local/`.
 | `POST /api/local/books/<id>/hide` | Hides a local book without deleting the file or its reading state |
 | `GET /api/local/catalog/facets`, `GET` / `PUT /api/local/catalog/searches` | Lists available tags and series, and reads or updates saved searches |
 | `GET /api/local/start`, `PUT` `{start}` | What a start without files opens: `book`, `library`, `gutenberg`, or `null` for what was open last time |
-| `GET /api/local/storage`, `DELETE /api/local/storage/<id>` | Where each part of the data and cache folders is and how much room it takes; clears a cache (`pages`, `web-covers`, `gutenberg-catalog`) and nothing else |
+| `GET /api/local/storage`, `DELETE /api/local/storage/<id>` | Where each part of the data and cache folders is and how much room it takes; clears a cache (`pages`, `web-covers`, `gutenberg-catalog`) or deletes the search index (`text`), and nothing else |
+| `GET /api/local/text`, `POST` | Whether searching inside books is on, how many are read and which couldn't be; turns it on |
+| `GET /api/local/text/search?q=` | Books with the words inside, and up to three places in each. Takes the filters of `/api/books` |
 | `POST /api/local/library/backup`, `/restore`, `/reveal` | Opens the native save or open dialog, or shows the book in the file manager |
 | `GET /api/local/server` | Server account, connection state, last sync, changes waiting |
 | `GET /api/local/server/discover` | Servers found on the network (mDNS) |
@@ -189,6 +191,12 @@ turn. **Accessibility → Motion** stops page slides and fades even when the sys
 and whether backups and sync include it. Comic pages, covers from the web and Project Gutenberg's
 catalog are caches, made again when they're needed. **Clear…** says what goes before it does. If a
 setting can't be saved, a notice says so, and the change lasts until you close the window.
+
+A library search looks at titles, authors and series. It can also look **inside the EPUBs and PDFs on
+this computer**: turn that on under a search's results, or in Storage & Sync. Monterrey then reads your
+books in the background, once each, and keeps their words in a file on this computer. The file isn't in
+backups or sync, and deleting it in Storage & Sync turns the search off. Kindle books need Calibre, as
+for reading them.
 
 In **Appearance**, choose Follow system, Paper, Paper Night, or Slate. You can build
 a named palette from any built-in theme, preview it before applying, and import
@@ -658,7 +666,8 @@ XDG_DATA_HOME=/tmp/m/data XDG_CACHE_HOME=/tmp/m/cache MONTERREY_DEV_SCRIPT=turn.
 `desktop/tools/input-start-smoke.js` tries the wheel and arrow keys in the comic it's started with.
 Started again without files, it prints the page it opened on, to check the startup choice in
 `windows.json` or a book that has moved. `two-windows-settings-smoke.js`, started without files,
-changes settings in two windows at once.
+changes settings in two windows at once. `text-search-smoke.js` turns on the search inside books and opens
+a match; its header says which books to start it with.
 
 To smoke-test Settings, use `desktop/tools/settings-smoke.js` as the absolute
 `MONTERREY_DEV_SCRIPT` path and open `desktop/core/tests/fixtures/epub3.epub`
