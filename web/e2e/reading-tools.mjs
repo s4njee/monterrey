@@ -60,6 +60,12 @@ async function check(name, title, run) {
   }
 }
 const gone = (locator) => locator.waitFor({ state: 'detached' })
+/** The screen a reader is on: a printed or numbered page can take several. */
+const where = (page) => page.evaluate(() => [
+  document.querySelector('footer button[title="Go to page (G)"]')?.innerText,
+  ...[...document.querySelectorAll('[data-reader-surface] iframe')].filter((frame) => frame.style.visibility !== 'hidden')
+    .map((frame) => [frame.src, Math.round(frame.contentWindow.scrollX)].join()),
+].join(' '))
 const settle = (page) => page.waitForTimeout(700)
 
 const results = await Promise.all([
@@ -359,6 +365,112 @@ const results = await Promise.all([
       await t.button('Reset to defaults').waitFor()
     } finally { await forget() }
   }),
+
+  check('the ruler moves by line and turns the page at its end', 'Sections in One File', async (page, t) => {
+    await t.button('Reading settings').click()
+    await page.locator('select[data-setting="ruler"]').selectOption('3')
+    await page.keyboard.press('Escape')
+    await settle(page)
+    const band = () => t.text().locator('[data-reading-ruler]').evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      return [box.left, box.top].map(Math.round).join()
+    })
+    const first = await band()
+    await page.keyboard.press('ArrowDown')
+    const second = await band()
+    assert.notEqual(second, first)
+    await t.shot('ruler')
+    await page.keyboard.press('ArrowUp')
+    assert.equal(await band(), first)
+    const screen = await where(page)
+    for (let i = 0; i < 60 && await where(page) === screen; i++) {
+      await page.keyboard.press('ArrowDown')
+      await page.waitForTimeout(100)
+    }
+    assert.notEqual(await where(page), screen)
+    // Back past the first line: the page before, at its last lines.
+    await settle(page)
+    const start = await band()
+    await page.keyboard.press('ArrowUp')
+    await settle(page)
+    assert.notEqual(await band(), start)
+    assert.equal(await where(page), screen)
+  }),
+
+  ...[['a scrolled book', 'Textbook Features'], ['a comic', 'Sample Series #2']].map(([what, title]) =>
+    check(`${what} scrolls by itself`, title, async (page, t) => {
+      await page.evaluate(() => localStorage.setItem('monterrey.reading-aids', '{"scroll":true,"speed":9}'))
+      await page.reload()
+      await t.button('Reading settings').click()
+      const scroll = page.getByRole('radio', { name: 'Scroll', exact: true })
+      const book = await scroll.count() > 0
+      // For this book only: the other checks read the same reader's settings.
+      if (book) await page.getByRole('switch', { name: 'Use for this book only' }).check()
+      if (book) await scroll.click()
+      else await page.locator('select:has(option[value="scroll"])').selectOption('scroll')
+      await page.keyboard.press('Escape')
+      const bar = page.getByRole('group', { name: 'Automatic scrolling' })
+      await bar.waitFor()
+      await settle(page)
+      const top = () => page.evaluate(() => {
+        const tops = [...document.querySelectorAll('[data-reader-surface], [data-reader-surface] *')].map((e) => e.scrollTop)
+        for (const frame of document.querySelectorAll('[data-reader-surface] iframe')) {
+          if (frame.style.visibility !== 'hidden') tops.push(frame.contentDocument?.scrollingElement?.scrollTop ?? 0)
+        }
+        return Math.max(...tops)
+      })
+      const before = await top()
+      await page.evaluate(() => document.activeElement?.blur()) // the settings button
+      await page.keyboard.press(' ')
+      await bar.getByRole('button', { name: 'Pause' }).waitFor()
+      await page.waitForTimeout(1000)
+      const after = await top()
+      assert.ok(after - before > 40 && after - before < 260, `${before} to ${after}`)
+      await t.shot(`auto-scroll-${title.replace(/\W+/g, '-')}`)
+      await bar.getByRole('button', { name: 'Pause' }).click()
+      await page.waitForTimeout(100)
+      const paused = await top()
+      await page.waitForTimeout(300)
+      assert.equal(await top(), paused)
+      await bar.getByRole('button', { name: 'Faster' }).click()
+      assert.equal(await bar.getByRole('button', { name: 'Faster' }).isDisabled(), true)
+      if (!book) return
+      await t.button('Reading settings').click()
+      const given = page.waitForResponse((r) => r.url().includes('/api/me/items/reading/') && r.request().postData()?.includes('"deleted":true'))
+      await page.getByRole('switch', { name: 'Use for this book only' }).uncheck()
+      await given
+    })),
+
+  ...['Sections in One File', 'Sample Series #2', 'A Small Field Guide'].map((title) =>
+    check(`${title} turns with a slide or a soft fade`, title, async (page, t) => {
+      const turned = async () => {
+        await page.evaluate(() => {
+          window.steps = []
+          const animate = Element.prototype.animate
+          Element.prototype.animate = function (steps, ...rest) {
+            window.steps.push(steps.some((step) => step.transform?.startsWith('translate')) ? 'slide' : 'fade')
+            return animate.call(this, steps, ...rest)
+          }
+        })
+        const screen = await where(page)
+        await page.keyboard.press('ArrowRight')
+        for (let i = 0; i < 40 && await where(page) === screen; i++) await page.waitForTimeout(50)
+        assert.notEqual(await where(page), screen)
+        await page.waitForTimeout(400)
+        return page.evaluate(() => window.steps)
+      }
+      for (const [motion, turn, seen] of [
+        ['no-preference', 'none', []], ['no-preference', 'slide', ['slide', 'slide']],
+        ['reduce', 'slide', []], ['reduce', 'fade', ['fade', 'fade']],
+      ]) {
+        await page.emulateMedia({ reducedMotion: motion })
+        await page.evaluate((turn) => localStorage.setItem('monterrey.reading-aids', JSON.stringify({ turn })), turn)
+        await page.goto(`${base}/read/${books[title]}?restart=1`)
+        await t.footer.waitFor()
+        await settle(page)
+        assert.deepEqual(await turned(), seen, `${turn}, ${motion}`)
+      }
+    })),
 ])
 await browser.close()
 if (results.includes(false)) process.exit(1)

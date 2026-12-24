@@ -40,6 +40,7 @@ import '../reader/reader_engine.dart';
 import '../reader/reader_keys.dart';
 import '../reader/reading_place.dart';
 import '../reader/rotation_lock.dart';
+import '../reader/reading_aids.dart';
 import '../reader/screen_awake.dart';
 import '../reader/spreads.dart';
 import '../reader/page_mouse.dart';
@@ -203,10 +204,20 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
 
   /// What the reader shows from the device settings, to rebuild when one
   /// changes (TAB-7, TAB-8).
-  (bool, double?, FooterChoice?)? _deviceLooks;
+  Record? _deviceLooks;
 
-  (bool, double?, FooterChoice?) get _looksNow =>
-      (session.readerClock, _brightnessValue, session.readerFooter);
+  Record get _looksNow =>
+      (session.readerClock, _brightnessValue, session.readerFooter, _aidsNow);
+
+  /// The ruler, scrolling and page turns this device has (B3.11, B3.12).
+  Record get _aidsNow => (
+    session.rulerLines,
+    session.autoScroll,
+    session.scrollSpeed,
+    session.pageTurn,
+    session.epubTurn,
+    session.eInk,
+  );
   bool _bookmarkBusy = false;
   List<ReadingMark> _marks = const [];
   int _marksRequest = 0;
@@ -250,6 +261,7 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
     if (session.readingNow == _appliedReading && _boldText == _appliedBold) {
       if (_looksNow != _deviceLooks) {
         setState(() {});
+        if (_engine case final EpubEngine engine) engine.tellAids();
       }
       return;
     }
@@ -602,6 +614,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           drawingTapped: _drawingTapped,
           textStepped: (larger) => _stepText(larger ? 1 : -1),
           tapZones: () => session.tapZones,
+          pageTurn: () => session.eInk ? PageTurn.none : session.epubTurn,
+          rulerLines: () => session.rulerLines,
           pages: PageChoice.values.asNameMap()[pages] ?? PageChoice.auto,
           pagesChanged: (pages) async {
             try {
@@ -1544,6 +1558,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
           for (final shortcut in readerShortcuts(
             rtl: engine.rtl,
             text: _textSteps,
+            ruler: _ruled,
+            rolls: _rolls,
           ))
             if (readerCommand(
                   shortcut.key,
@@ -1552,6 +1568,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                   shift: shortcut.shift,
                   primary: shortcut.primary,
                   text: _textSteps,
+                  ruler: _ruled,
+                  rolls: _rolls,
                 ) !=
                 null)
               shortcut,
@@ -1583,6 +1601,8 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
             primary: keyboard.isControlPressed || keyboard.isMetaPressed,
             alt: keyboard.isAltPressed,
             text: _textSteps,
+            ruler: _ruled,
+            rolls: _rolls,
           );
     if (command == null) {
       // Moving to the controls with Tab: they have to be there.
@@ -1633,6 +1653,10 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
               .turn(command == ReaderCommand.forward)
               .catchError((Object _) {}),
         );
+      case ReaderCommand.rulerDown || ReaderCommand.rulerUp:
+        unawaited(_moveRuler(command == ReaderCommand.rulerDown));
+      case ReaderCommand.roll:
+        _roller.currentState?.toggle();
       case ReaderCommand.chapterStart || ReaderCommand.chapterEnd:
         final end = command == ReaderCommand.chapterEnd;
         unawaited(_jumpFrom(() => engine.toChapterEdge(_position, end: end)));
@@ -1724,7 +1748,12 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   Future<void> _showShortcuts(ReaderEngine engine) => showDialog<void>(
     context: _ctx,
     builder: (context) => ShortcutList(
-      shortcuts: readerShortcuts(rtl: engine.rtl, text: _textSteps),
+      shortcuts: readerShortcuts(
+        rtl: engine.rtl,
+        text: _textSteps,
+        ruler: _ruled,
+        rolls: _rolls,
+      ),
       primary: Platform.isIOS ? '⌘' : 'Ctrl',
     ),
   );
@@ -1975,6 +2004,25 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
   /// The new text size, in a small label for a moment (B3.7).
   String? _sizeSaid;
   Timer? _sizeTimer;
+
+  /// Whether the reading ruler is on the page (B3.11).
+  bool get _ruled =>
+      session.rulerLines > 0 && _engine is EpubEngine && !_book.fixed;
+
+  /// Whether the page offers to scroll by itself.
+  bool get _rolls => session.autoScroll && (_engine?.rolls ?? false);
+  final _roller = GlobalKey<AutoScrollBarState>();
+
+  /// Moves the ruler, or turns the page past its last line or before its first.
+  Future<void> _moveRuler(bool forward) async {
+    final engine = _engine;
+    if (engine is! EpubEngine) return;
+    try {
+      if (!await engine.moveRuler(forward)) await engine.turn(forward);
+    } catch (_) {
+      // The page has gone.
+    }
+  }
 
   /// Whether the open book's text can change size.
   bool get _textSteps => _engine is EpubEngine && !_book.fixed;
@@ -2255,7 +2303,13 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                     turn: (forward) => _command(
                       forward ? ReaderCommand.forward : ReaderCommand.back,
                     ),
-                    child: _view(engine),
+                    child: PageFade(
+                      on: !session.eInk,
+                      color: () => engine is ComicEngine
+                          ? engine.backgroundColor(engine.current) ?? c.bg
+                          : c.bg,
+                      child: _view(engine),
+                    ),
                   ),
                 ),
               )
@@ -2330,6 +2384,29 @@ class _ReaderPageState extends State<ReaderPage> with WidgetsBindingObserver {
                 left: 0,
                 right: 0,
                 child: IgnorePointer(child: Center(child: SizeLabel(said))),
+              ),
+            if (_rolls && failure == null)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: inset.bottom + 84,
+                child: Center(
+                  child: AutoScrollBar(
+                    key: _roller,
+                    speed: session.scrollSpeed,
+                    setSpeed: (speed) =>
+                        unawaited(session.setScrollSpeed(speed)),
+                    roll: (pace) {
+                      if (pace > 0) _awake.activity();
+                      return engine!.roll(pace);
+                    },
+                    onward: () => engine is EpubEngine
+                        ? engine.turn(true)
+                        : Future.value(),
+                    held: () => _touching > 0 || _covered,
+                    colors: c,
+                  ),
+                ),
               ),
             if (session.eInk)
               Positioned.fill(

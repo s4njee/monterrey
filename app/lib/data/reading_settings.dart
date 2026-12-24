@@ -66,9 +66,11 @@ const noBookFont = 'This book doesn’t name a font, so it reads in Literata.';
 enum ReadingLayout { paged, scroll }
 
 /// How a page turns on a tap (backlog-tablet TAB-4). Kept on each device, not
-/// synced: a slow tablet may want *None* while a phone keeps the slide.
+/// synced: a slow tablet may want *None* while a phone keeps the slide. The fade
+/// (B3.12) moves nothing.
 enum PageTurn {
   slide('Slide'),
+  fade('Soft fade'),
   none('None');
 
   const PageTurn(this.label);

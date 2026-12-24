@@ -13,6 +13,7 @@ import '../reader/epub_engine.dart';
 import '../reader/pdf_engine.dart';
 import '../reader/tap_zones.dart';
 import '../reader/reader_brightness.dart';
+import '../reader/reading_aids.dart';
 import '../reader/spreads.dart';
 import '../theme/paper_theme.dart';
 import 'page_colour_controls.dart';
@@ -54,9 +55,9 @@ class ReadingSettingsSheet extends StatelessWidget {
   bool get _sidebar => onClose != null;
 
   /// Whether the page-turn style applies to the open book (TAB-4): comics,
-  /// and PDFs on Android, when their pages turn. EPUBs turn without the slide
-  /// (Readium's taps in the text do), and so do iOS PDFs whatever Readium is
-  /// asked (checked on the iPad Air simulator).
+  /// and PDFs on Android, when their pages turn. iOS PDFs turn without the slide
+  /// whatever Readium is asked (checked on the iPad Air simulator). EPUBs have
+  /// theirs with their layout (B3.12).
   bool get _turnsOnTap => switch ((comic, pdf)) {
     (final ComicEngine c, _) => c.tapTurns,
     (_, final PdfEngine p) => p.tapTurns && Platform.isAndroid,
@@ -159,17 +160,27 @@ class ReadingSettingsSheet extends StatelessWidget {
     ];
   }
 
+  /// How pages turn (TAB-4, B3.12). Reduce Motion never slides, and an e-ink
+  /// screen shows nothing between two pages.
   List<Widget> _pageTurn(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
+    final chosen = epub == null ? session.pageTurn : session.epubTurn;
     return [
       _Choice<PageTurn>(
         label: 'Page turn',
-        value: still ? PageTurn.none : session.pageTurn,
-        values: PageTurn.values,
+        value: session.eInk || (still && chosen == PageTurn.slide)
+            ? PageTurn.none
+            : chosen,
+        values: [
+          for (final turn in PageTurn.values)
+            if (!still || turn != PageTurn.slide) turn,
+        ],
         name: (t) => t.label,
-        onChanged: still ? null : (t) => unawaited(session.setPageTurn(t)),
+        onChanged: session.eInk
+            ? null
+            : (t) => unawaited(session.setPageTurn(t)),
       ),
-      if (still)
+      if (still && !session.eInk)
         Text(
           Platform.isIOS
               ? 'Pages turn without the slide while Reduce Motion is on.'
@@ -180,6 +191,44 @@ class ReadingSettingsSheet extends StatelessWidget {
         ),
     ];
   }
+
+  /// The reading ruler, for text that reflows (B3.11).
+  List<Widget> _ruler(BuildContext context) => [
+    _Choice<int>(
+      label: 'Reading ruler',
+      value: session.rulerLines,
+      values: [for (var n = 0; n <= ReadingAids.rulerMost; n++) n],
+      name: (n) => switch (n) {
+        0 => 'Off',
+        1 => '1 line',
+        _ => '$n lines',
+      },
+      onChanged: (n) => unawaited(session.setRulerLines(n)),
+    ),
+    if (session.rulerLines > 0)
+      Text(
+        'The rest of the page is dimmed. Tap a line to move the ruler there, '
+        'or use a keyboard’s up and down keys.',
+        style: PaperText.caption.copyWith(color: context.colors.textSecondary),
+      ),
+  ];
+
+  /// Scrolling by itself, where pages scroll (B3.11).
+  Widget _autoScroll(BuildContext context) => SwitchListTile(
+    key: const ValueKey('auto-scroll'),
+    contentPadding: EdgeInsets.zero,
+    dense: true,
+    title: Text(
+      'Automatic scrolling',
+      style: PaperText.body.copyWith(color: context.colors.ink),
+    ),
+    subtitle: Text(
+      'Start, pause and change the speed at the bottom of the page.',
+      style: PaperText.caption.copyWith(color: context.colors.textSecondary),
+    ),
+    value: session.autoScroll,
+    onChanged: (v) => unawaited(session.setAutoScroll(v)),
+  );
 
   Widget _panel(BuildContext context) {
     final c = context.colors;
@@ -405,6 +454,7 @@ class ReadingSettingsSheet extends StatelessWidget {
             ),
           ..._picture(context, engine),
           if (_turnsOnTap) ..._pageTurn(context),
+          if (engine.rolls) _autoScroll(context),
         ] else if (pdf case final PdfEngine engine) ...[
           _Choice<PdfPageLayout>(
             label: 'Layout',
@@ -453,6 +503,7 @@ class ReadingSettingsSheet extends StatelessWidget {
                 : 'Pinch or double-tap to zoom.',
             style: PaperText.caption.copyWith(color: c.textSecondary),
           ),
+          ..._pageTurn(context),
           const SizedBox(height: PaperSpace.s8),
         ] else ...[
           _Segmented(
@@ -476,8 +527,12 @@ class ReadingSettingsSheet extends StatelessWidget {
                 'Two pages side by side in landscape, on wide enough screens.',
                 style: PaperText.caption.copyWith(color: c.textSecondary),
               ),
+            ..._pageTurn(context),
             const SizedBox(height: PaperSpace.s8),
           ],
+          if (epub != null && s.layout == ReadingLayout.scroll)
+            _autoScroll(context),
+          if (epub != null) ..._ruler(context),
           ReadingCustomize(settings: s, onChanged: _set),
           ReadingPresetList(settings: s, onChanged: _set),
           BoldTextSwitch(

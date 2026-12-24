@@ -98,6 +98,7 @@ import WebKit
           if call.method == "drawing" {
             return drawing(call.arguments as? [String: Any] ?? [:], result)
           }
+          if call.method == "aid" { return aid(call.arguments as? [String: Any] ?? [:], result) }
           guard call.method == "tapZones", let arguments = call.arguments as? [String: Any],
             let mode = arguments["mode"] as? String, mode.allSatisfy({ $0.isLetter })
           else { return result(FlutterMethodNotImplemented) }
@@ -724,6 +725,24 @@ private func drawing(_ arguments: [String: Any], _ result: @escaping FlutterResu
   page.evaluateJavaScript("window.__cafeDrawing ? __cafeDrawing() : 'none'") { answer, _ in
     result(answer as? String ?? "")
   }
+}
+
+/// The ruler, scrolling and held taps (B3.11, B3.12, aids.js), in the page on
+/// the screen or in every one.
+private func aid(_ arguments: [String: Any], _ result: @escaping FlutterResult) {
+  let script = "window.__cafeAid ? __cafeAid(\(arguments["ask"] as? String ?? "{}")) : ''"
+  if arguments["all"] as? Bool ?? false {
+    for page in webViews() { page.evaluateJavaScript(script) }
+    return result("")
+  }
+  // The neighbours are beside the screen: the one shown covers most of it.
+  func seen(_ page: WKWebView) -> CGFloat {
+    guard let window = page.window else { return 0 }
+    let shown = page.convert(page.bounds, to: nil).intersection(window.bounds)
+    return shown.isNull ? 0 : shown.width * shown.height
+  }
+  guard let page = webViews().max(by: { seen($0) < seen($1) }), seen(page) > 0 else { return result("") }
+  page.evaluateJavaScript(script) { answer, _ in result(answer as? String ?? "") }
 }
 
 /// The open book's pages, which are web views: the one shown and its neighbours.

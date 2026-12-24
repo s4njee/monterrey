@@ -29,6 +29,10 @@ abstract final class PageFiles {
   /// A tap on a drawing (SVG), held for the app to show it full screen (B3.3).
   static const drawings = '$_folder/drawings.js';
 
+  /// The ruler, scrolling by itself, and taps held for a slide or a fade
+  /// (B3.11, B3.12). Before [tapZones], whose taps it may take.
+  static const aids = '$_folder/aids.js';
+
   /// The words a pencil is dragged over (B7.5).
   static const pencil = '$_folder/pencil.js';
 
@@ -49,6 +53,7 @@ abstract final class PageFiles {
     required bool printed,
   }) => [
     if (!fixed) drawings, // first: it keeps its taps from the others
+    if (!fixed) aids,
     if (!fixed) tapZones, // next: it may move the tap the next one sees
     androidVerticalTaps,
     if (!fixed) androidPageWidth,
@@ -84,6 +89,7 @@ $tools
   else styles();
   if (fixed) return;
 ${read(drawings)}
+${read(aids)}
 ${read(tapZones)}
 ${read(printedPage)}
 ${read(screenSpan)}

@@ -42,6 +42,7 @@ import 'saved_listings.dart';
 import 'sync_client.dart';
 import 'sync_journal.dart';
 import 'words.dart';
+import '../reader/reading_aids.dart' show ReadingAids;
 
 /// A book's own reading settings (B3.6), null once given up, when they were
 /// changed and whether the server has yet to hear.
@@ -1058,9 +1059,15 @@ class Session extends ChangeNotifier {
         double.tryParse(await local.setting(key, 'wpm') ?? '') ?? 250;
     storageLimit =
         int.tryParse(await local.setting(key, 'storageLimit') ?? '') ?? 0;
-    pageTurn =
-        PageTurn.values.asNameMap()[await local.setting(key, 'pageTurn')] ??
-        PageTurn.slide;
+    _pageTurn = PageTurn.values
+        .asNameMap()[await local.setting(key, 'pageTurn')];
+    rulerLines = (int.tryParse(await local.setting(key, 'ruler') ?? '') ?? 0)
+        .clamp(0, ReadingAids.rulerMost);
+    autoScroll = await local.setting(key, 'autoScroll') == 'true';
+    scrollSpeed =
+        (int.tryParse(await local.setting(key, 'scrollSpeed') ?? '') ??
+                ReadingAids.usualSpeed)
+            .clamp(1, ReadingAids.speeds);
     eInk = await local.setting(key, 'eInk') == 'true';
     eInkRefresh =
         int.tryParse(await local.setting(key, 'eInkRefresh') ?? '') ??
@@ -1846,7 +1853,41 @@ class Session extends ChangeNotifier {
   int storageLimit = 0;
 
   /// How pages turn on a tap, on this device (TAB-4).
-  PageTurn pageTurn = PageTurn.slide;
+  PageTurn get pageTurn => _pageTurn ?? PageTurn.slide;
+  PageTurn? _pageTurn;
+
+  /// How an EPUB's do (B3.12). They turned at once before there was a choice,
+  /// and still do until it's made: the slide holds a tap for a moment.
+  PageTurn get epubTurn => _pageTurn ?? PageTurn.none;
+
+  /// Lines the reading ruler shows, on this device; 0 for none (B3.11).
+  int rulerLines = 0;
+
+  Future<void> setRulerLines(int value) async {
+    if (value == rulerLines) return;
+    rulerLines = value;
+    notifyListeners();
+    await local.setSetting(account, 'ruler', '$value');
+  }
+
+  /// Whether scrolled pages offer to scroll by themselves, on this device, and
+  /// how fast.
+  bool autoScroll = false;
+  int scrollSpeed = ReadingAids.usualSpeed;
+
+  Future<void> setAutoScroll(bool value) async {
+    if (value == autoScroll) return;
+    autoScroll = value;
+    notifyListeners();
+    await local.setSetting(account, 'autoScroll', '$value');
+  }
+
+  Future<void> setScrollSpeed(int value) async {
+    if (value == scrollSpeed) return;
+    scrollSpeed = value;
+    notifyListeners();
+    await local.setSetting(account, 'scrollSpeed', '$value');
+  }
 
   /// Whether this device has an e-ink screen (B12.7): nothing moves, and
   /// everything is black on white.
@@ -1884,8 +1925,8 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> setPageTurn(PageTurn value) async {
-    if (value == pageTurn) return;
-    pageTurn = value;
+    if (value == _pageTurn) return;
+    _pageTurn = value;
     notifyListeners();
     await local.setSetting(account, 'pageTurn', value.name);
   }

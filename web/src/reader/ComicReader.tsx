@@ -7,6 +7,9 @@ import { retryLocalPdf } from '../desktopPdfIndex'
 import { comicPairs, displayOrder, isWebtoon, shiftAt, SPREAD_QUERY, stripWidth, wideParts, type StripWidth, type WidePages, type WidePart } from './spreads'
 import { useMedia } from './useMedia'
 import { ReaderShell } from './ReaderShell'
+import { ReadingAidControls } from './ReadingAidControls'
+import { AutoScroll } from './AutoScroll'
+import { turnPage, useReadingAids } from './readingAids'
 import { useJumpBack } from './jumpBack'
 import { markPlace, markShown } from './marks'
 import { useMarks } from './useMarks'
@@ -141,6 +144,7 @@ export default function ComicReader(props: BookReaderView) {
   const bookNotes = useBookNotes(book.stream ? undefined : book.id, marks, kept)
   const back = useJumpBack<number>(sameIndex)
   const [focusedQuote, setFocusedQuote] = useState<string>()
+  const aids = useReadingAids()
   const viewport = useRef<HTMLDivElement>(null)
   const scrollPages = useRef<HTMLDivElement>(null)
   const [paged, setPaged] = useState<PagedBook>()
@@ -482,7 +486,16 @@ export default function ComicReader(props: BookReaderView) {
     setIndex(target)
   }
 
+  /** Turns the page as the reader chose (B3.12). */
   function turn(step: number) {
+    if (layout === 'scroll') flip(step)
+    else turnPage(viewport.current, step > 0 !== rtl ? 1 : -1, () => latestFlip.current(step))
+  }
+  // Another turn may come before this one is made.
+  const latestFlip = useRef(flip)
+  useEffect(() => { latestFlip.current = flip })
+
+  function flip(step: number) {
     // The halves of a split page come before the next page (B8.8).
     const within = part + step
     if (within >= 0 && within < parts.length) {
@@ -927,7 +940,9 @@ export default function ComicReader(props: BookReaderView) {
           <button type="button" className={styles.control} disabled={zoom === 1} onClick={resetZoom}>Reset zoom</button>
         </span>
       </div>
+      <ReadingAidControls ruler={false} scrolls={layout === 'scroll'} />
     </ReadingSettingsPanel>}
+    autoScroll={layout === 'scroll' && aids.scroll ? <AutoScroll target={() => viewport.current} /> : undefined}
     notice={ready && offer ? <ResumeNotice offer={offer} jump={() => {
       moveTo(paged?.restore(pages, offer.locator) ?? 0)
       resolve(true)

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/models.dart';
 import '../data/reading_settings.dart';
 import '../theme/paper_theme.dart';
+import 'reading_aids.dart';
 
 /// The first and last page of the chapter [position] is in, or of the book.
 (int, int) chapterPages(Book book, int position, int pageCount) {
@@ -37,6 +38,13 @@ abstract interface class ReaderEngine {
   /// Whether a scroll wheel turns pages now (B5.4): not where it scrolls the
   /// book, or moves about a page larger than the screen.
   bool get wheelTurns;
+
+  /// Whether the pages scroll on, so they can by themselves (B3.11).
+  bool get rolls;
+
+  /// Keeps the pages scrolling at [pace] pixels a second, asked again every
+  /// half second; 0 stops them.
+  Future<Rolling> roll(double pace);
 
   /// Whether a page is on its way in or out now, as far as Flutter can tell:
   /// Readium turns its own pages. Work that can wait does (B16.5).
