@@ -303,6 +303,7 @@ class _AllNotesPageState extends State<AllNotesPage> {
                           controller: _search,
                           decoration: const InputDecoration(
                             hintText: 'Search quotes and notes',
+                            hintMaxLines: 2,
                             prefixIcon: Icon(Icons.search),
                           ),
                           onChanged: (value) => setState(() => _query = value),
@@ -381,10 +382,16 @@ class _AllNotesPageState extends State<AllNotesPage> {
                   )
                 else if (notes.isEmpty)
                   SliverFillRemaining(
-                    child: Center(
-                      child: Text(
-                        'Highlights and notes from every book show here.',
-                        style: PaperText.meta.copyWith(color: c.textSecondary),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Center(
+                        child: Text(
+                          'Highlights and notes from every book show here.',
+                          textAlign: TextAlign.center,
+                          style: PaperText.meta.copyWith(
+                            color: c.textSecondary,
+                          ),
+                        ),
                       ),
                     ),
                   )

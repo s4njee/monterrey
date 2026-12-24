@@ -120,7 +120,7 @@ class KeepReadyChip extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: session,
     builder: (context, _) => FilterChip(
-      label: const Text('Keep the next few ready'),
+      label: const Text('Keep the next few ready', softWrap: true, maxLines: 3),
       tooltip:
           'Downloads the next $readyCount unread books on Wi-Fi as you finish '
           'others.',

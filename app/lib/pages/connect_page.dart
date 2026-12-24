@@ -221,7 +221,7 @@ class _ConnectPageState extends State<ConnectPage> {
                         labelText: 'Code',
                         helperText:
                             'From your authenticator app, or a recovery code.',
-                        helperMaxLines: 2,
+                        helperMaxLines: 6,
                       ),
                       autofillHints: const [AutofillHints.oneTimeCode],
                       autocorrect: false,
@@ -275,10 +275,10 @@ class _ConnectPageState extends State<ConnectPage> {
                       controller: _away,
                       enabled: !_busy,
                       decoration: const InputDecoration(
-                        labelText: 'Away address (optional)',
+                        labelText: 'Away address',
                         hintText: 'books.tail1234.ts.net',
-                        helperText: 'Tailscale or a tunnel, used when the first address doesn’t answer.',
-                        helperMaxLines: 2,
+                        helperText: 'Optional: Tailscale or a tunnel, used when the first address doesn’t answer.',
+                        helperMaxLines: 6,
                       ),
                       keyboardType: TextInputType.url,
                       textInputAction: TextInputAction.go,
