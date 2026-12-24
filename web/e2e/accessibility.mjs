@@ -104,7 +104,8 @@ if (only !== 'readers') for (const scheme of ['light', 'dark']) {
   for (const [name, path] of Object.entries(pages)) {
     await page.goto(base + path)
     await page.locator('h1').first().waitFor()
-    await page.waitForLoadState('networkidle')
+    // Manga asks other sites, and the server gives slow ones up to 30 seconds in all.
+    await page.waitForLoadState('networkidle', { timeout: 60_000 })
     await check(page, `${name}, ${scheme}`)
     if (scheme === 'light') await walk(name)
   }
