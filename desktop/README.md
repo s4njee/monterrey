@@ -733,7 +733,8 @@ Started again without files, it prints the page it opened on, to check the start
 `windows.json` or a book that has moved. `two-windows-settings-smoke.js`, started without files,
 changes settings in two windows at once. `text-search-smoke.js` turns on the search inside books and opens
 a match; its header says which books to start it with. So does `copies-smoke.js`, which saves
-copies of every book to a folder.
+copies of every book to a folder. `saved-filter-smoke.js`, `file-details-smoke.js` and
+`news-smoke.js` try a saved filter as a library, writing details into a file, and a news feed.
 
 To smoke-test Settings, use `desktop/tools/settings-smoke.js` as the absolute
 `MONTERREY_DEV_SCRIPT` path and open `desktop/core/tests/fixtures/epub3.epub`

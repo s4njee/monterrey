@@ -41,7 +41,7 @@
   flex-wrap: wrap;
   gap: var(--space-s10);
 }
-.headerActions > * { white-space: nowrap; }
+.headerActions > :not(dialog) { white-space: nowrap; }
 
 .circleButton {
   width: 40px;

@@ -84,7 +84,7 @@ function NewsPanel({ close }: { close: () => void }) {
       <h3>{feed.title}</h3>
       <p className="t-caption" style={{ overflowWrap: 'anywhere' }}>{feed.url}</p>
       {feed.error && <p className="t-caption">The last try failed: {feed.error} Monterrey tries again in an hour.</p>}
-      {feed.issues.length > 0 && <p><a href={readerHref(feed.issues[0].book)}>Read {feed.issues[0].title}</a>
+      {feed.issues.length > 0 && <p><a className={styles.linkButton} href={readerHref(feed.issues[0].book)}>Read {feed.issues[0].title}</a>
         {feed.issues.length > 1 && ` and ${feed.issues.length - 1} earlier in your library`}</p>}
       <div className={styles.catalogForm}>
         <Schedule every={feed.every} keep={feed.keep} set={(every, keep) => {
