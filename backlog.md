@@ -712,6 +712,13 @@ from inside the app (a text and an Arabic EPUB, a PDF and a comic), so key press
 unproven there. **Not checked:** a real keyboard case or remote, and the list an iPad shows while
 Command is held.
 
+*24 December 2026:* in a text field only Esc and the search key (Ctrl or Command and F) are still the
+reader's, as on the web; the bookmark and text size keys used to fire there too. On an iPad the Ctrl
+keys are left to the text. A field in the book's own page, as in a quiz, counts as typing. Every
+shortcut was pressed in a field beside a comic (`reader_page_test.dart`), and the page script was
+tried in Chromium (`web/e2e/app-aids.mjs`). Still open: a real keyboard case and remote, in
+[the release checks](docs/release-checks.md#and-on-each-kind).
+
 **B5.2 — Volume buttons turn pages on Android (P1, S)** · was PR-16, TAB-3, R4.1
 - [x] Off by default, and only while a book is open.
 
@@ -772,9 +779,20 @@ three weeks, so small changes sent there have a fair chance. Nothing has been se
   resized from inside the app, and an EPUB, a PDF and a comic kept their place. Still open: beside
   Notes on an iPad, in real Split View and Stage Manager.
 
+  *24 December 2026:* every screen of the app, and a comic with each of its panels, is now resized
+  through eleven windows from 280 to 1366 points wide, at the usual text size, at a large one and with
+  the keyboard up (`window_sizes_test.dart`). A comic keeps its page and pairs pages by the shared
+  rule. It found long choices and **Go to page** running out of small windows, both fixed, with the
+  app's other short dialogs. iPadOS 26 puts a window's close and resize buttons over the top left
+  corner, where Back is, so in a window the app now starts below them. Seen on an iPad Air simulator
+  with iPadOS 27.2, upright, with an EPUB: in a small window Back is clear of the buttons and works,
+  and full screen nothing moves. iPadOS 26 itself wasn't tried. Still open, in
+  [the release checks](docs/release-checks.md#and-on-each-kind): beside Notes on a real iPad, in a
+  window and in Split View.
+
 **B5.7 — Two books at once (P2, M)** · was TAB-12
-- [ ] Spike first: can Flutter open a second window on iPadOS and Android? If so, each window keeps
-  its own book and place.
+- [x] Spike first: can Flutter open a second window on iPadOS and Android? If so, each window keeps
+  its own book and place. *(No, so there's nothing to build for now.)*
 
   *21 December 2026:* spike stopped partway, at the owner's word. Android can open a second window
   of the app, with its own library and book. But flutter_readium keeps one open book for the whole
@@ -782,6 +800,12 @@ three weeks, so small changes sent there have a fair chance. Nothing has been se
   code also holds a single book. Comics are drawn by the app itself and don't share that limit, but
   two comics side by side weren't tried. iPadOS wasn't tried: Flutter's template turns multiple
   windows off (`UIApplicationSupportsMultipleScenes`), as this app does.
+
+  *24 December 2026:* spike finished, from the documentation and the plugin's code; nothing new was
+  run. On iPadOS Flutter itself doesn't fully support several windows yet. On both systems
+  flutter_readium 0.10.1 keeps one open book for the whole app, so a second window could hold only a
+  comic. Until both change, the second book can be open in a browser beside the app. The details, and
+  what to look for before trying again, are in [docs/spikes/two-windows.md](docs/spikes/two-windows.md).
 
 ---
 
@@ -804,7 +828,9 @@ three weeks, so small changes sent there have a fair chance. Nothing has been se
 
   *21 December 2026:* **Page fit** in Reading settings, kept per book. On the Android emulator,
   double-tap zooms in steps and dragging moves the page, and a two-column A4 page is readable in
-  portrait, more so with its margins cropped. Still open: pinching, and all of it on a real tablet.
+  portrait, more so with its margins cropped. Still open: pinching, and all of it on a real tablet,
+  in [the release checks](docs/release-checks.md#and-on-each-kind). Nothing is left to build
+  (24 December 2026).
 
 **B6.3 — Dark PDF pages (P1, M)** · was PR-11 · after B5.5
 - [x] With a dark theme, PDF pages can go dark while figures keep recognisable colours, in the app,
@@ -852,7 +878,9 @@ the server.
   both layouts and while zoomed. Selections take whole words, and the handles adjust by letter. A
   tap on a highlight opens it. A release build works too. On the iPad simulator the menu, a quote, a
   note and a tap on a highlight work, but the menu was opened from code. Still open: selecting with a
-  finger on an iPad, and any real tablet.
+  finger on an iPad, and any real tablet, in
+  [the release checks](docs/release-checks.md#and-on-each-kind). Nothing is left to build: Epic 7
+  added underlines, and highlighting with a pencil (24 December 2026).
 
 **B6.7 — A text view of a PDF (P2, M)** · New
 The desktop has a Page text panel.
@@ -997,6 +1025,7 @@ The app fits the screen, with pinch and double-tap.
   60% once chosen and after a reload, and all the width in portrait. The app's
   `comic_spreads_test.dart` checks the same on a phone and a tablet held sideways.
 - [ ] On an iPad mini in portrait, check whether the screen's scroll tilt should change the default.
+  It's in [the release checks](docs/release-checks.md#and-on-each-kind).
 
 **B8.3 — Every page at a glance in the app (P1, M)** · was TAB-14, SRV-16
 - [x] A thumbnail grid for comics and PDFs marks the current page and bookmarks, and loads as it
@@ -1978,6 +2007,7 @@ Built and checked on Linux, apart from what's below.
 | Do comic and manga libraries show series by default? | B10.1 | Yes for comics and manga, no for books. |
 | Should a book's own font and styles be the default? | B3.1 | Test it in B2.7 before changing it. The current default is what readers know. |
 | Fork flutter_readium? | B5.5 and what waits on it | The spike (21 December 2026) says no: send small changes to the plugin and to Readium. |
+| Is a second book in the app worth asking the plugin's maintainers for? | B5.7 | Not now. A browser beside the app does it, and Flutter has to support several windows on an iPad first. |
 | Which machine is the main server: the Pi, the home server or the VPS? | B9.1, B14.7, B1.10 | Wherever the books already are. |
 | Which metadata sources may the server call? | B10.10 | Only those an admin turns on. |
 | Does the app read OPDS feeds itself, or through the server? | B13.3, B13.9 | Through the server, so keys stay off phones. |

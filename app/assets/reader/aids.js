@@ -366,6 +366,13 @@
     }
   }, true);
 
+  // Whether a field of the book's own has the keyboard, as in a quiz: the
+  // reader's keys are letters there (B5.1).
+  function typing() {
+    var at = document.activeElement;
+    return !!(at && at.matches && at.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
+  }
+
   // --- the app --------------------------------------------------------------------
 
   window.__cafeAid = function (ask) {
@@ -390,6 +397,7 @@
     if ('step' in ask) return step(ask.step);
     if ('scroll' in ask) return scroll(ask.scroll);
     if (ask.tap) return tapped();
+    if (ask.typing) return typing() ? 'yes' : 'no';
     return '';
   };
 })();

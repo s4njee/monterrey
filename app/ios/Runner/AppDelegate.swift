@@ -1116,6 +1116,25 @@ class MonterreyViewController: FlutterViewController {
     IncomingFiles.shared.watch(view)
   }
 
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    makeRoomForWindowControls()
+  }
+
+  /// In a window, iPadOS 26 puts its close and resize buttons over the top left
+  /// corner, where Back is (B5.6). Everything moves down below them: Flutter
+  /// takes the safe area as its padding. It's measured on the window, which this
+  /// controller's own additions don't change.
+  private func makeRoomForWindowControls() {
+    guard #available(iOS 26.0, *), let window = view.window, let scene = window.windowScene
+    else { return }
+    let screen = scene.screen.bounds.size
+    let windowed = window.bounds.width < screen.width - 1 || window.bounds.height < screen.height - 1
+    let below = window.edgeInsets(for: .safeArea(cornerAdaptation: .vertical)).top
+    let room = windowed ? max(0, below - window.safeAreaInsets.top) : 0
+    if abs(additionalSafeAreaInsets.top - room) > 0.5 { additionalSafeAreaInsets.top = room }
+  }
+
   override var prefersInterfaceOrientationLocked: Bool { orientationHeld }
 
   override var keyCommands: [UIKeyCommand]? {
