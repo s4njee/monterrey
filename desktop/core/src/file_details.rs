@@ -421,6 +421,24 @@ fn beside(path: &Path) -> PathBuf {
     path.with_file_name(format!(".{short}.{}.monterrey", std::process::id()))
 }
 
+/// Moves `new` over `old`. On Windows a virus scanner or an indexer may have a file open for a
+/// moment after it was written, so it's tried again for two seconds.
+fn replace(new: &Path, old: &Path) -> std::io::Result<()> {
+    let mut left = if cfg!(windows) { 20 } else { 0 };
+    loop {
+        match fs::rename(new, old) {
+            // 32: another program is using the file.
+            Err(e)
+                if left > 0 && (e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(32)) =>
+            {
+                left -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            done => return done,
+        }
+    }
+}
+
 impl Core {
     /// `GET /api/local/books/{id}/file`: what writing the details into the file would change.
     pub(crate) fn file_details(&self, id: &str) -> Response {
@@ -475,6 +493,8 @@ impl Core {
             let old = name.as_deref().map(|name| read(&mut zip, name)).transpose()?;
             (name.unwrap_or_else(|| "ComicInfo.xml".into()), comic_info(old.as_deref(), &changes)?)
         };
+        // Windows won't replace a file that is open.
+        drop(zip);
         let temp = beside(&book.path);
         let done = write(&book.path, &temp, &name, new.as_bytes())
             .and_then(|()| compare(&book.path, &temp, &name))
@@ -525,8 +545,9 @@ impl Core {
         self.store.keep_id(book, &print)?;
         let old = fs::metadata(&book.path).map_err(|e| e.to_string())?;
         fs::set_permissions(new, old.permissions()).map_err(|e| e.to_string())?;
-        fs::rename(new, &book.path).map_err(|e| format!("The file couldn’t be replaced: {e}"))?;
+        replace(new, &book.path).map_err(|e| format!("The file couldn’t be replaced: {e}"))?;
         self.store.add_file(&book.path, book.folder.as_deref())?;
+        self.close_book(book);
         Ok(())
     }
 }

@@ -87,6 +87,10 @@ fn an_epub_takes_its_details_and_stays_the_same_book() {
     <meta property="belongs-to-collection" id="series">Wrong</meta><meta refines="#series" property="group-position">9</meta>"##,
     );
     let before = fs::read(&path).unwrap();
+    let title = |core: &Core, id: &str| {
+        let (_, manifest) = call(core, "GET", &format!("/api/books/{id}/pub/manifest.json"), Value::Null);
+        manifest["metadata"]["title"].to_string()
+    };
     let core = Core::new(Store::open(dir.path().join("data"), dir.path().join("cache")));
     core.store.add_folder(&folder).unwrap();
     let id = core.store.books()[0].id.clone();
@@ -107,12 +111,14 @@ fn an_epub_takes_its_details_and_stays_the_same_book() {
         json!(2.5),
         json!(["sea", "storms"]),
     );
+    assert!(title(&core, &id).contains("tired"));
     let (_, plan) = call(&core, "GET", &file, Value::Null);
     assert_eq!(plan["changes"], json!(["title", "authors", "series", "tags"]));
     assert_eq!(fs::read(&path).unwrap(), before, "only when asked");
     let (status, answer) = call(&core, "POST", &file, Value::Null);
     assert_eq!((status, &answer), (200, &json!({"changes": [], "why": null, "original": true})));
 
+    assert!(title(&core, &id).contains("Tides"), "a book that was open is read again");
     let meta = Epub::open(&path).unwrap().meta;
     assert_eq!((meta.title.as_str(), meta.subtitle.as_str()), ("Tides <& more>", "A subtitle"));
     assert_eq!(meta.authors, ["Bo Field", "Ann Keeper"]);
@@ -129,6 +135,7 @@ fn an_epub_takes_its_details_and_stays_the_same_book() {
     let first = zip.by_index(0).unwrap();
     assert_eq!((first.name().unwrap().as_ref(), first.compression()), ("mimetype", CompressionMethod::Stored));
     drop(first);
+    drop(zip);
 
     // The same book, also after a scan, a move and a restart.
     let same = |core: &Core| {
@@ -151,10 +158,12 @@ fn an_epub_takes_its_details_and_stays_the_same_book() {
 
     // A second change keeps the first original, and undoing brings it back byte for byte.
     edit(&core, &id, "Tides", json!(["Bo Field", "Ann Keeper"]), "", Value::Null, json!([]));
-    assert_eq!(call(&core, "POST", &file, Value::Null).0, 200);
+    let (status, answer) = call(&core, "POST", &file, Value::Null);
+    assert_eq!(status, 200, "{answer}");
     let meta = Epub::open(&moved).unwrap().meta;
     assert_eq!((meta.title.as_str(), meta.series.as_str()), ("Tides", ""));
-    assert_eq!(call(&core, "DELETE", &file, Value::Null).1["original"], false);
+    let (_, answer) = call(&core, "DELETE", &file, Value::Null);
+    assert_eq!(answer["original"], false, "{answer}");
     assert_eq!(fs::read(&moved).unwrap(), before);
     same(&core);
     assert_eq!(call(&core, "DELETE", &file, Value::Null).0, 422);

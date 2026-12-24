@@ -233,6 +233,14 @@ impl Core {
         Ok(epub)
     }
 
+    /// Forgets what was read of a book, whose file changed while it stays the same book.
+    pub(crate) fn close_book(&self, book: &Book) {
+        for id in [Some(&book.id), book.server_id.as_ref()].into_iter().flatten() {
+            self.epubs.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+            self.comics.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        }
+    }
+
     fn comic(&self, book: &Book) -> Result<Arc<Comic>, String> {
         let mut open = self.comics.lock().map_err(|e| e.to_string())?;
         // Link changes the public ID but must never give the cache a second
