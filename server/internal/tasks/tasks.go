@@ -51,7 +51,7 @@ func New(st *store.Store, log *slog.Logger) *Runner {
 }
 
 // Do runs fn as a task and records how it went, or returns ErrRunning. A run the server's
-// shutdown cut short isn't recorded.
+// shutdown cut short isn't recorded; one that finished is, even if the server is stopping.
 func (r *Runner) Do(ctx context.Context, task string, fn func(report func(done, total int)) error) error {
 	if r == nil {
 		return fn(func(int, int) {})
@@ -74,7 +74,7 @@ func (r *Runner) Do(ctx context.Context, task string, fn func(report func(done, 
 		r.running[task] = Progress{StartedAt: start.Unix(), Done: done, Total: total}
 		r.mu.Unlock()
 	})
-	if ctx.Err() != nil {
+	if err != nil && ctx.Err() != nil {
 		return err
 	}
 	run := store.TaskRun{StartedAt: start.Unix(), TookMS: time.Since(start).Milliseconds()}
@@ -86,7 +86,7 @@ func (r *Runner) Do(ctx context.Context, task string, fn func(report func(done, 
 	r.mu.Unlock()
 	// The cache is cleaned every few minutes, and at each start: not worth waking a disk for.
 	if task != Cache {
-		if serr := r.store.SaveTaskRun(ctx, task, run); serr != nil {
+		if serr := r.store.SaveTaskRun(context.WithoutCancel(ctx), task, run); serr != nil {
 			r.log.Warn("a task's run wasn't recorded", "task", task, "err", serr)
 		}
 	}

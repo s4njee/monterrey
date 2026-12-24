@@ -48,6 +48,14 @@ func TestDoRecordsEachRun(t *testing.T) {
 	if last, _ := r.Last(context.Background()); last[Covers].StartedAt != 0 {
 		t.Errorf("a cancelled run was recorded: %+v", last[Covers])
 	}
+	// One that finished as the server stopped does, or it would run again at the next start.
+	ctx, stop = context.WithCancel(context.Background())
+	if err := r.Do(ctx, Copy, func(func(int, int)) error { stop(); return nil }); err != nil {
+		t.Error(err)
+	}
+	if last, err := New(st, log).Last(context.Background()); err != nil || last[Copy].StartedAt == 0 || last[Copy].Error != "" {
+		t.Errorf("a finished run was lost: %+v, %v", last[Copy], err)
+	}
 	if err := (*Runner)(nil).Do(ctx, Cache, func(report func(int, int)) error { report(1, 1); return nil }); err != nil {
 		t.Error(err)
 	}
