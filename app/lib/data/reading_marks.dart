@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'models.dart';
+import 'notes_export.dart';
 import 'reading_sync.dart';
 import 'sync_journal.dart';
 
@@ -16,12 +17,16 @@ class ReadingMark {
     required this.createdAt,
     required this.updatedAt,
     this.note = '',
+    this.tags = const [],
   });
 
   final String id;
   final ReadingMarkKind kind;
   final Json locator;
   final String note;
+
+  /// A page note's (B7.3).
+  final List<String> tags;
   final int createdAt;
   final int updatedAt;
 }
@@ -39,6 +44,7 @@ ReadingMark? readingMarkFromSync(SyncRecord record) {
     kind: kind,
     locator: locator,
     note: value['note'] as String? ?? '',
+    tags: noteTags(value),
     createdAt: value['createdAt'] as int? ?? record.updatedAt,
     updatedAt: record.updatedAt,
   );
@@ -48,11 +54,13 @@ Json readingMarkValue(
   ReadingMarkKind kind,
   Json locator,
   String note,
-  int createdAt,
-) => {
+  int createdAt, {
+  List<String>? tags,
+}) => {
   'kind': kind.name,
   'locator': locator,
   'note': note,
+  'tags': ?tags,
   'createdAt': createdAt,
   'deleted': false,
 };

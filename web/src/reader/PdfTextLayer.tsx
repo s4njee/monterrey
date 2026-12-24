@@ -1,7 +1,9 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { TextLayer, type PDFDocumentProxy } from 'pdfjs-dist'
 import type { PdfHit } from './pdfText'
-import { PdfQuotes, pdfQuoteRange } from './pdfQuotes'
+import { pdfHighlightAt } from './pdfHighlights'
+import { PdfMarks, pdfTextRange } from './pdfQuotes'
+import { textOffsets } from './quotes'
 import styles from './reader.module.css'
 
 export function PdfTextLayer({ doc, page, width, match }: {
@@ -10,8 +12,7 @@ export function PdfTextLayer({ doc, page, width, match }: {
   const host = useRef<HTMLDivElement>(null)
   const markers = useRef<HTMLDivElement>(null)
   const scrolled = useRef<PdfHit | undefined>(undefined)
-  const scrolledQuote = useRef<string | undefined>(undefined)
-  const quotes = useContext(PdfQuotes)
+  const marks = useContext(PdfMarks)
   const [layer, setLayer] = useState<TextLayer>()
   const [scan, setScan] = useState(false)
   useEffect(() => {
@@ -56,37 +57,37 @@ export function PdfTextLayer({ doc, page, width, match }: {
     root.replaceChildren()
     if (!layer) return
     const bounds = root.getBoundingClientRect()
-    function paint(range: Range | undefined, attribute: 'data-pdf-match' | 'data-pdf-quote') {
-      let first: HTMLElement | undefined
-      for (const rect of range?.getClientRects() ?? []) {
-        if (!rect.width || !rect.height) continue
-        const mark = document.createElement('span')
-        mark.setAttribute(attribute, '')
-        mark.style.left = `${rect.left - bounds.left}px`
-        mark.style.top = `${rect.top - bounds.top}px`
-        mark.style.width = `${rect.width}px`
-        mark.style.height = `${rect.height}px`
-        root?.append(mark)
-        first ??= mark
-      }
-      return first
-    }
-    for (const quote of quotes?.pages.get(page) ?? []) {
-      if (quote.anchor.format !== 'pdf') continue
-      const mark = paint(pdfQuoteRange(layer.textDivs, quote.anchor), 'data-pdf-quote')
-      if (mark && quotes?.focused === quote.id && scrolledQuote.current !== quote.id) {
-        mark.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-        scrolledQuote.current = quote.id
-      }
-    }
     if (match?.first && match.last) {
-      const mark = paint(pdfQuoteRange(layer.textDivs, { format: 'pdf', page, first: match.first, last: match.last }), 'data-pdf-match')
+      let mark: HTMLElement | undefined
+      for (const rect of pdfTextRange(layer.textDivs, { first: match.first, last: match.last })?.getClientRects() ?? []) {
+        if (!rect.width || !rect.height) continue
+        const box = document.createElement('span')
+        box.setAttribute('data-pdf-match', '')
+        box.style.left = `${rect.left - bounds.left}px`
+        box.style.top = `${rect.top - bounds.top}px`
+        box.style.width = `${rect.width}px`
+        box.style.height = `${rect.height}px`
+        root.append(box)
+        mark ??= box
+      }
       if (mark && scrolled.current !== match) {
         mark.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         scrolled.current = match
       }
     }
-  }, [layer, match, page, quotes])
+  }, [layer, match, page])
+
+  // Quotes from before highlights had boxes get them once their page is drawn, for every client.
+  const unplaced = marks?.unplaced.get(page), place = marks?.place, total = marks?.total
+  useEffect(() => {
+    if (!layer || !unplaced || !place || !total || !host.current) return
+    for (const record of unplaced) {
+      const offsets = textOffsets(record.value.locator)
+      const range = offsets && pdfTextRange(layer.textDivs, offsets)
+      const locator = range && pdfHighlightAt(host.current, range, total)
+      if (locator) place(record, locator)
+    }
+  }, [layer, unplaced, place, total])
 
   return <>
     <div ref={host} className={styles.pdfTextHost} data-pdf-text="" data-quote-page={page} />

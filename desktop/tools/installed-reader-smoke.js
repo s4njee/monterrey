@@ -17,8 +17,7 @@
   const chapterTwo = () => chapter('Chapter 2')
   const passage = 'This is a generated fixture paragraph'
   const note = 'A note from the installed reader'
-  const notesPath = () => '/api/local/books/' + readerRoute() + '/notes'
-  const quotesPath = () => '/api/local/books/' + readerRoute() + '/quotes'
+  const highlightsPath = () => '/api/books/' + readerRoute() + '/highlights'
   const sidebar = () => document.querySelector('[data-book-sidebar]')
   const editNote = () => sidebar()?.querySelector('form[aria-label="New note"]')
   let book
@@ -111,7 +110,7 @@
     selectPassage()
     const highlight = await until(() => byText('Quote'), 'the EPUB selection could not be highlighted')
     highlight.click()
-    await until(async () => (await json(quotesPath())).some(item => item.text === passage), 'the highlight was not stored')
+    await until(async () => (await json(highlightsPath())).some(item => item.value.locator?.text.highlight === passage), 'the highlight was not stored')
     await until(() => decorator(chapterTwo()), 'the saved highlight was not rendered')
 
     selectPassage()
@@ -119,7 +118,7 @@
     const edit = await until(editNote, 'the note editor did not open')
     setValue(edit.querySelector('textarea'), note)
     byText('Save note', edit).click()
-    await until(async () => (await json(notesPath())).some(item => item.body === note), 'the new note was not saved')
+    await until(async () => (await json(highlightsPath())).some(item => item.value.note === note), 'the new note was not saved')
     byLabel('Hide book sidebar')?.click()
     await readyForKeys('notes-already-closed')
 

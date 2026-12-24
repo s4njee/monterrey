@@ -16,8 +16,10 @@ import { keyboardPassage, type KeyboardPassage } from './keyboardPassage'
 import { BookSearch } from './BookSearch'
 import { NotesPanel } from './NotesPanel'
 import { HighlightDialog } from './HighlightDialog'
-import { tints } from './highlightTints'
-import { mergeHighlights, newHighlightId } from './useHighlights'
+import { lineTints, tints } from './highlightTints'
+import { draftOf, newDraft, useHighlights, type HighlightDraft } from './useHighlights'
+import type { NoteRecord } from './notes'
+import { placeOf, syncsWith } from './quotes'
 import { PassageDialog, type PassageAction } from './PassageDialog'
 import { FinishNotice, ResumeNotice, finishPrompt, resumePrompt } from './ReaderOptions'
 import { ReadingSettingsPanel } from './ReadingSettingsPanel'
@@ -52,15 +54,14 @@ import type { BookReaderView } from './types'
 import styles from './reader.module.css'
 
 type Entry = { id: string; path: string; title?: string; error?: string }
-type Highlight = { id: string; updatedAt: number; value: { locator?: unknown; color?: string; note?: string; deleted?: boolean } }
-type Draft = { id: string; updatedAt: number; locator: Locator; note: string; color: string }
 type PublicationPosition = { positions: unknown[] }
 /** Somewhere to go back to, and its printed page if the book has them. */
 type Place = { locator: Locator; printed?: string }
 type FrameNote = { text: string; target?: Locator }
 
+// Decorations have no `expand`: with it, Readium draws boxes of its own over the text, which WebKit on
+// Linux puts in the wrong place and above the words. Without it, the browser paints the words' background.
 const highlightGroup = 'monterrey-highlights'
-const quoteGroup = 'monterrey-quotes'
 const noteJumpGroup = 'monterrey-note-jump'
 const searchGroup = 'monterrey-search'
 const noop = () => {}
@@ -134,9 +135,6 @@ function preferencesFor(
   })
 }
 
-function newNote(locator: Locator): Draft {
-  return { id: newHighlightId(), updatedAt: 0, locator, color: 'paper', note: '' }
-}
 
 function normalizeHref(href: string) {
   try { return decodeURI(href).replace(/^\/+/, '') } catch { return href }
@@ -199,7 +197,6 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const [fixedScrolls, setFixedScrolls] = useState(false)
   const [error, setError] = useState('')
   const [annotationError, setAnnotationError] = useState('')
-  const [highlights, setHighlights] = useState<Highlight[]>([])
   const [selection, setSelection] = useState<Locator>()
   const [passages, setPassages] = useState<KeyboardPassage[]>()
   // Search from the selection menu: the words, and a count that opens the panel.
@@ -216,9 +213,10 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const jumping = useRef(0)
   const [note, setNote] = useState<FrameNote>()
   const [picture, setPicture] = useState<Picture>()
-  const quotes = useQuotes(bookId)
+  const highlights = useHighlights(bookId)
+  const quotes = useQuotes(highlights)
   const marks = useMarks(bookId)
-  const bookNotes = useBookNotes(bookId, marks)
+  const bookNotes = useBookNotes(bookId, marks, highlights)
   const wordLookup = useWordLookup(language, bookId)
   const onWordMenu = useEffectEvent((event: MouseEvent, root: Element) => wordLookup.context(event, root, (range) => {
     const frame = root.ownerDocument.defaultView?.frameElement as HTMLIFrameElement | null
@@ -232,6 +230,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     return { quote: () => { void saveQuote(target) }, note: () => beginTextNote(target) }
   }))
   const onWordDouble = useEffectEvent((event: MouseEvent, root: Element) => wordLookup.double(event, root))
+  const onHighlight = useEffectEvent((item: NoteRecord) => openNote(item))
   const dismissWordMenu = wordLookup.dismiss
   const arrived = useEffectEvent((l: Locator) => { if (!jumping.current) back.arrived({ locator: l }) })
   /** A link in the text: a note opens over the page, anything else in the book is a jump. */
@@ -258,10 +257,9 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     if (text) setNote({ text, target })
     else if (target) void jumpTo(target)
   })
-  const [draft, setDraft] = useState<Draft>()
-  const [saving, setSaving] = useState(false)
+  const [draft, setDraft] = useState<HighlightDraft>()
   const [finish, setFinish] = useState(false)
-  const selections = useRef<Highlight[]>([])
+  const selections = useRef<NoteRecord[]>([])
   const container = useRef<HTMLDivElement>(null)
   const nav = useRef<EpubNavigator | null>(null)
   const allPositions = useRef<Locator[]>([])
@@ -377,12 +375,6 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   const sampleWords = useRef(wordsPerPosition)
   useEffect(() => { sampleWords.current = wordsPerPosition }, [wordsPerPosition])
 
-  const loadHighlights = useCallback(async (signal?: AbortSignal) => {
-    if (!apiPath) return
-    const remote = await api<Highlight[]>('GET', `${apiPath}/highlights`, undefined, { signal })
-    if (!signal?.aborted) setHighlights((previous) => mergeHighlights(previous, remote))
-  }, [apiPath])
-
   function clearSelection() {
     for (const frame of container.current?.querySelectorAll('iframe') ?? []) {
       frame.contentDocument?.getSelection()?.removeAllRanges()
@@ -390,13 +382,9 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     setSelection(undefined)
   }
 
-  function openNote(item: Highlight) {
-    const location = Locator.deserialize(item.value.locator)
-    if (location) {
-      setAnnotationError('')
-      setDraft({ id: item.id, updatedAt: item.updatedAt, locator: location,
-        color: item.value.color ?? 'paper', note: item.value.note ?? '' })
-    }
+  function openNote(item: NoteRecord) {
+    highlights.setError('')
+    setDraft(draftOf(item))
   }
 
   function selectPassage() {
@@ -421,7 +409,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     }
     else if (action === 'note') {
       if (desktop) beginTextNote(target)
-      else { setAnnotationError(''); setDraft(newNote(target)) }
+      else { highlights.setError(''); setDraft(newNote(target)) }
     }
     else if (action === 'search') {
       setSearchFor((current) => ({ text: quote.replace(/\s+/g, ' ').trim().slice(0, 100), request: current.request + 1 }))
@@ -429,36 +417,30 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
     else wordLookup.lookup(quote, sentenceAround(target.text?.before ?? '', quote, target.text?.after ?? ''))
   }
 
+  /** A selection's place, with the page being shown, which the navigator leaves out. */
+  function placed(target: Locator) {
+    const value = target.serialize() as ReadingLocator, here = stableLocator.current ?? locator
+    if (value.locations?.position !== undefined || !here || normalizeHref(here.href) !== normalizeHref(target.href)) return value
+    const { position, progression, totalProgression } = here.locations
+    return { ...value, locations: { position, progression, totalProgression, ...value.locations } }
+  }
+  const newNote = (target: Locator) => newDraft(placed(target), target.text?.highlight ?? '')
+
   async function saveQuote(target: Locator) {
-    const text = target.text?.highlight
-    if (text && await quotes.add({ text, anchor: { format: 'epub', locator: target.serialize() as ReadingLocator } })) clearSelection()
+    if (await quotes.add(placed(target))) clearSelection()
   }
 
   function beginTextNote(target: Locator) {
     const text = target.text?.highlight?.trim() ? target.text.highlight : undefined
     if (!text) return
-    bookNotes.begin({ kind: 'text', text, anchor: { format: 'epub', locator: target.serialize() as ReadingLocator } }, true)
+    bookNotes.begin({ kind: 'text', text, locator: placed(target) }, true)
     clearSelection()
   }
 
-  async function saveHighlight(note: Draft, deleted = false) {
-    if (!apiPath || saving) return
-    setSaving(true)
-    setAnnotationError('')
-    try {
-      const change = deleted ? { deleted: true } :
-        { locator: note.locator.serialize(), note: note.note.trim(), color: note.color }
-      const result = await api<Highlight>('PUT', `${apiPath}/highlights/${encodeURIComponent(note.id)}`, {
-        ...change, updatedAt: Math.max(Date.now(), note.updatedAt + 1),
-      })
-      setHighlights((previous) => mergeHighlights(previous, [result]))
-      clearSelection()
-      setDraft(undefined)
-    } catch (e) {
-      setAnnotationError((e as Error).message)
-    } finally {
-      setSaving(false)
-    }
+  async function saveHighlight(note: HighlightDraft, deleted = false) {
+    if (!await highlights.save(note, deleted)) return
+    clearSelection()
+    setDraft(undefined)
   }
 
   useEffect(() => {
@@ -508,13 +490,6 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         if (active) progress?.observe(anchor.serialize() as ReadingLocator)
       })
     }
-    const refresh = () => { void loadHighlights(signal).catch(() => {}) }
-    const visibility = () => { if (!document.hidden) refresh() }
-    if (apiPath) {
-      refresh()
-      document.addEventListener('visibilitychange', visibility)
-    }
-    const poll = apiPath ? window.setInterval(refresh, 30_000) : undefined
 
     ;(async () => {
       const path = apiPath ? `${apiPath}/pub/manifest.json` : `/spike/pubs/${encodeURIComponent(id)}/manifest.json`
@@ -657,7 +632,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         navigator.registerDecorationObserver(highlightGroup, {
           onDecorationActivated: (event) => {
             const item = selections.current.find((record) => record.id === event.decoration.id)
-            if (item) openNote(item)
+            if (item) onHighlight(item)
             return !!item
           },
         })
@@ -687,14 +662,12 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
       window.clearTimeout(release.current)
       jumpingToText.current = false
       resizing.current = false
-      if (poll !== undefined) window.clearInterval(poll)
-      document.removeEventListener('visibilitychange', visibility)
       if (nav.current === navigator) nav.current = null
       webAssets?.fetcher.close()
       void navigator?.destroy().catch(() => {})
       host.remove()
     }
-  }, [id, apiPath, loadHighlights, progress, saved, startChapter, startPage, startLocator, revision, rtl, showView, fixed, userNavigation, dismissWordMenu, fileIn])
+  }, [id, apiPath, progress, saved, startChapter, startPage, startLocator, revision, rtl, showView, fixed, userNavigation, dismissWordMenu, fileIn])
 
   // Width changes (the settings sidebar, rotation, window resizes) reflow the
   // book; once the size settles, go back to where the reader was.
@@ -756,32 +729,21 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   }, [ready, palette, settings, fontSize, typography, localFont, columns, bookId, preferencesKey, returnToPlace, fixed, showView])
 
   useEffect(() => {
-    selections.current = highlights
+    selections.current = highlights.live
     if (!apiPath || !ready) return
-    nav.current?.applyDecorations(highlights.flatMap((record) => {
+    nav.current?.applyDecorations(highlights.live.flatMap((record) => {
       const location = Locator.deserialize(record.value.locator)
-      if (!location || record.value.deleted) return []
-      if (desktop && quotes.items && !String(record.value.note ?? '').trim()) return []
+      if (!location) return []
+      const underline = record.value.style === 'underline', colors = underline ? lineTints : tints
       return [{
         id: record.id, locator: location,
         style: {
-          type: DecorationStyleType.Highlight, enforceContrast: false,
-          tint: (tints[record.value.color ?? 'paper'] ?? tints.paper)[palette.isDark ? 1 : 0], expand: 2,
+          type: underline ? DecorationStyleType.Underline : DecorationStyleType.Highlight, enforceContrast: false,
+          tint: (colors[record.value.color ?? 'paper'] ?? colors.paper)[palette.isDark ? 1 : 0],
         },
       }]
     }), highlightGroup)
-  }, [apiPath, highlights, palette.isDark, ready, quotes.items])
-
-  useEffect(() => {
-    if (!desktop || !ready) return
-    nav.current?.applyDecorations((quotes.items ?? []).flatMap((quote) => {
-      const location = quote.anchor.format === 'epub' ? Locator.deserialize(quote.anchor.locator) : undefined
-      return location ? [{
-        id: quote.id, locator: location,
-        style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: palette.isDark ? '#80582c' : '#f1ca61', expand: 2 },
-      }] : []
-    }), quoteGroup)
-  }, [quotes.items, palette.isDark, ready])
+  }, [apiPath, highlights.live, palette.isDark, ready])
 
   useEffect(() => {
     if (bookId) return
@@ -927,26 +889,27 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
   if (reader) {
     const chapters = reader.book.contents ?? []
     const offer = reader.offer
+    const notesBook = { ...reader.book, contents: chapters, highlights: highlights.live, marks: marks.records }
     const marksHere = marks.marks?.filter((mark) => markShown(shown.page, mark.locator)) ?? []
     /** A place in words: its printed page when it's the one being shown. */
     const placeName = (at: ReadingLocator) => markPlace(at, chapters, [])
-    const notes = highlights.filter((item) => !item.value.deleted && (!desktop || String(item.value.note ?? '').trim()))
     return <ReaderShell title={reader.book.title || title} back={reader.back} page={page} total={total}
       rememberKey={reader.book.id}
       ready={ready} rtl={rtl} wheelTurns={fixed ? !fixedScrolls : settings.layout !== 'scroll'} turn={turn}
       selectPassage={ready && apiPath ? selectPassage : undefined}
       selectionActive={Boolean(selection || draft)}
       bookSidebar={desktop ? {
+        syncs: syncsWith(reader.book),
         reflow: !fixed,
         pageLabel: (next) => chapters.findLast((chapter) => chapter.startPosition > 0 && chapter.startPosition <= next)?.title,
         quotesAvailable: true, quotes: quotes.items, quoteError: quotes.error, quoteSaved: quotes.saved, removing: quotes.removing,
         removeQuote: (quote) => void quotes.remove(quote),
         openQuote: (quote) => {
-          const target = quote.anchor.format === 'epub' ? Locator.deserialize(quote.anchor.locator) : undefined
+          const target = Locator.deserialize(placeOf(quote))
           if (target) void jumpTo(target).then((ok) => { if (!ok) setAnnotationError('Could not find this quote in the current edition.') })
         },
         notes: {
-          state: bookNotes, title: reader.book.title || title,
+          state: bookNotes, book: notesBook,
           pageTarget: (at) => ({
             kind: 'page', page: at,
             locator: (at === page ? stableLocator.current ?? locator : allPositions.current[at - 1])?.serialize() as ReadingLocator | undefined,
@@ -954,14 +917,14 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           go: ({ target }) => {
             const destination = target.kind === 'page'
               ? Locator.deserialize(target.locator) ?? allPositions.current[target.page - 1]
-              : target.anchor.format === 'epub' ? Locator.deserialize(target.anchor.locator) : undefined
+              : Locator.deserialize(target.locator)
             if (!destination) return
             void jumpTo(destination).then((ok) => {
               if (!ok) { setAnnotationError('Could not find the note’s location in this edition.'); return }
               setAnnotationError('')
               nav.current?.applyDecorations(target.kind === 'text' ? [{
                 id: 'note-location', locator: destination,
-                style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(100, 165, 213, 0.40)', expand: 2 },
+                style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(100, 165, 213, 0.40)' },
               }] : [], noteJumpGroup)
             })
           },
@@ -1004,23 +967,27 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
           // Mark the match until the next search (decorations re-anchor on the text context).
           if (ok) nav.current?.applyDecorations([{
             id: 'search-hit', locator: target,
-            style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(224, 160, 74, 0.55)', expand: 2 },
+            style: { type: DecorationStyleType.Highlight, enforceContrast: false, tint: 'rgba(224, 160, 74, 0.55)' },
           }], searchGroup)
         })
       }} /> : undefined}
-      notes={!desktop || notes.length || reader.start.notes ? (close) => <NotesPanel records={notes} chapters={chapters} pageCount={reader.book.pageCount}
-        title={reader.book.title} authors={reader.book.authors}
+      notes={(close) => <NotesPanel book={notesBook}
+        jump={(locator) => {
+          const place = Locator.deserialize(locator)
+          if (place) void jumpTo(place)
+          close()
+        }}
         go={(item) => {
           const anchor = Locator.deserialize(item.value.locator)
           if (anchor) void jumpTo(anchor)
           close()
         }}
-        edit={(item) => openNote(item as Highlight)} /> : undefined}
+        edit={openNote} />}
       selection={selection && !draft ? <div className={styles.selectionActions}>
-        <button className={styles.control} type="button" disabled={saving || quotes.loading}
+        <button className={styles.control} type="button" disabled={highlights.saving}
           onClick={() => { if (desktop) void saveQuote(selection); else void saveHighlight(newNote(selection)) }}>{desktop ? 'Quote' : 'Highlight'}</button>
         <button className={styles.control} type="button" onClick={() => {
-          setAnnotationError('')
+          highlights.setError('')
           if (desktop) beginTextNote(selection)
           else setDraft(newNote(selection))
         }}>Note</button>
@@ -1116,7 +1083,7 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         }}>Retry</button>
       </div>}
       {passages && <PassageDialog passages={passages} close={() => setPassages(undefined)} apply={applyPassage} />}
-      {quotes.error && <span className="visually-hidden" role="alert">{quotes.error}</span>}
+      {highlights.error && !draft && <p className={styles.readerNotice} role="alert">{highlights.error}</p>}
       {wordLookup.overlay}
       {note && <NotePanel text={note.text} close={() => setNote(undefined)} go={note.target && (() => {
         const target = note.target
@@ -1124,10 +1091,10 @@ export default function EpubReader({ reader }: { reader?: BookReaderView }) {
         if (target) void jumpTo(target)
       })} />}
       {picture && <ImageViewer key={picture.src} picture={picture} close={() => setPicture(undefined)} />}
-      {draft && <HighlightDialog existing={draft.updatedAt > 0} quote={draft.locator.text?.highlight} note={draft.note} color={draft.color}
+      {draft && <HighlightDialog draft={draft}
         change={(next) => setDraft({ ...draft, ...next })} close={() => setDraft(undefined)}
         save={() => { void saveHighlight(draft) }} remove={() => { void saveHighlight(draft, true) }}
-        saving={saving} error={annotationError} />}
+        saving={highlights.saving} error={highlights.error} />}
     </ReaderShell>
   }
 

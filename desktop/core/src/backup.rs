@@ -166,7 +166,7 @@ impl Store {
         }
         let books: Vec<_> = library.books.values().cloned().collect();
         drop((current_state, library));
-        self.adopt_page_notes(&books)?;
+        self.adopt_notes(&books)?;
         Ok(summary)
     }
 }

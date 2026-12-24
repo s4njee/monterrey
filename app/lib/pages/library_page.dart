@@ -29,6 +29,7 @@ import 'filter_sheet.dart';
 import 'home_shelves.dart';
 import 'lists_page.dart';
 import 'manga_page.dart';
+import 'look_back.dart';
 import 'private_page.dart';
 import 'reader_page.dart';
 import 'series_page.dart';
@@ -1892,7 +1893,8 @@ class _LibraryPageState extends State<LibraryPage> {
                   itemBuilder: (context, index) => _textResult(books[index]),
                 ),
               )
-            else if (!_loading && _atHome)
+            else if (!_loading && _atHome) ...[
+              SliverToBoxAdapter(child: LookBack(session: session)),
               HomeShelves(
                 session: session,
                 shelves: _shelves!,
@@ -1904,8 +1906,8 @@ class _LibraryPageState extends State<LibraryPage> {
                 onAll: (choice) =>
                     unawaited(openShelf(context, session, choice)),
                 onArrange: _arrange,
-              )
-            else if (!_loading)
+              ),
+            ] else if (!_loading)
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 28),
                 sliver: SliverLayoutBuilder(

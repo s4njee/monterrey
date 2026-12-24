@@ -842,8 +842,16 @@ fn private_books_are_hidden_until_the_pin() {
     assert_eq!(call(&core, "PATCH", "/api/me/private", json!({"private": true, "books": [id]})).status, 200);
     assert_eq!(state(), json!({"on": true, "unlocked": true, "books": [id], "libraries": []}));
     assert_eq!(total(), all);
+    let note = json!({"kind": "pageNote", "note": "Kept quiet", "createdAt": 1, "updatedAt": 1,
+        "locator": {"href": "1", "type": "image/png", "locations": {"position": 1}}});
+    assert_eq!(call(&core, "PUT", &format!("/api/books/{id}/marks/quiet"), note).status, 200);
+    let notes = String::from_utf8(call(&core, "GET", "/api/notes", Value::Null).body).unwrap();
+    assert!(notes.contains("Kept quiet"), "{notes}");
+    // The notes folder leaves it out all the same, since a file can't be locked.
+    assert!(core.private_ids().contains(id));
 
     call(&core, "POST", "/api/me/private/lock", Value::Null);
+    assert!(core.private_ids().contains(id));
     assert_eq!(state(), json!({"on": true, "unlocked": false}));
     assert_eq!(total(), all - 1);
     // A sync, which asks for everything, brings nothing back and loses nothing.
@@ -857,6 +865,7 @@ fn private_books_are_hidden_until_the_pin() {
         "/api/me/history?of=all",
         "/api/me/stats",
         "/api/lists",
+        "/api/notes",
         mine.as_str(),
     ] {
         let body = String::from_utf8(call(&core, "GET", path, Value::Null).body).unwrap();

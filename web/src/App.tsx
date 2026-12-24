@@ -13,7 +13,8 @@ import { LibraryPage } from './pages/LibraryPage'
 import { KeepForOffline } from './components/KeepForOffline'
 import { backOnline, kept, offlinePage, removeAllKept, sendChanges, unsent, useKept } from './offline/kept'
 import styles from './pages/pages.module.css'
-import { browsePage, catalogsPage, desktop, downloadBooks, folderHref, gutenbergPage, joinPage, mangaPage, statsPage, useLocalFolders, useServerStatus, wordsPage } from './platform'
+import { browsePage, catalogsPage, desktop, downloadBooks, folderHref, gutenbergPage, joinPage, mangaPage, notesPage, statsPage, useLocalFolders, useServerStatus, wordsPage } from './platform'
+import { useNotesFolder } from './notesFolder'
 import { OpenResultsContext, useOpenResults, type OpenBatch } from './desktopOpen'
 import { useAppAppearance } from './useAppAppearance'
 import { openDesktopSettings } from './desktopSettings'
@@ -34,6 +35,7 @@ const JoinPage = lazy(() => import('./pages/JoinPage').then((m) => ({ default: m
 const ListPage = lazy(() => import('./pages/ListsPage').then((m) => ({ default: m.ListPage })))
 const ListsPage = lazy(() => import('./pages/ListsPage').then((m) => ({ default: m.ListsPage })))
 const MangaPage = lazy(() => import('./pages/MangaPage').then((m) => ({ default: m.MangaPage })))
+const NotesPage = lazy(() => import('./pages/NotesPage').then((m) => ({ default: m.NotesPage })))
 const OfflinePage = lazy(() => import('./pages/OfflinePage').then((m) => ({ default: m.OfflinePage })))
 const SeriesPage = lazy(() => import('./pages/SeriesPage').then((m) => ({ default: m.SeriesPage })))
 const ServerPage = lazy(() => import('./pages/ServerPage').then((m) => ({ default: m.ServerPage })))
@@ -182,6 +184,7 @@ export default function App() {
 }
 
 function DesktopRoutes({ startup }: { startup: StartupNotice | null }) {
+  useNotesFolder()
   const batches = useOpenResults()
   return <OpenResultsContext value={batches.length > 0}>
     <parts.OpenFailureAnnouncement batches={batches} />
@@ -335,6 +338,8 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
           actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink><parts.DesktopActions />{settingsButton}</>} />
       </main> : path === wordsPage ? <main className={styles.page}>
         <WordsPage key={shelves.version} actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>} />
+      </main> : path === notesPage ? <main className={styles.page}>
+        <NotesPage key={shelves.version} serverName={account?.name} actions={<><DesktopLink href={libraryHref()}>My library</DesktopLink>{settingsButton}</>} />
       </main> : path === '/server' ? <main className={styles.page}>
         <ServerPage back={libraryHref()} onChange={setServer} />
       </main> : <main className={styles.page}>
@@ -348,6 +353,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
           headerActions={<><DesktopLink href={gutenbergPage}>Project Gutenberg</DesktopLink>
             <DesktopLink href={mangaPage}>Manga and comics</DesktopLink>
             <DesktopLink href={catalogsPage}>Catalogs</DesktopLink>
+            <DesktopLink href={notesPage}>Notes</DesktopLink>
             <DesktopLink href={wordsPage}>Words</DesktopLink>
             <DesktopLink href={browsePage}>Browse</DesktopLink>
             <DesktopLink href={listsPage}>Reading lists</DesktopLink>
@@ -383,6 +389,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
     {link(browsePage, 'Browse')}
     {link(listsPage, 'Lists')}
     {link(statsPage, 'Statistics')}
+    {link(notesPage, 'Notes')}
     {link(wordsPage, 'Words')}
     {link(mangaPage, 'Manga')}
     {keptBooks.length > 0 && link(offlinePage, 'Offline')}
@@ -407,7 +414,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
       </header>
       <div className={styles.rule} />
       {onTasks ? <TasksPage /> : <AdminPage me={user} />}
-    </> : path === wordsPage ? <WordsPage key={shelves.version} actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={`${user.id} ${shelves.version}`} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
+    </> : path === notesPage ? <NotesPage key={shelves.version} actions={actions} /> : path === wordsPage ? <WordsPage key={shelves.version} actions={actions} /> : path === mangaPage ? <MangaPage onNavigate={navigate} actions={actions} /> : personalPage(actions) ?? <LibraryPage key={`${user.id} ${shelves.version}`} headerActions={actions} coverWidth={coverWidth} setCoverWidth={setCoverWidth}
       emptyLibrary={<div className={styles.welcome}>
         <p className="t-card-title">No books yet</p>
         {user.isAdmin ? <>

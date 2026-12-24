@@ -27,6 +27,7 @@ use crate::epub::{Epub, Meta};
 use crate::images::{COVER_SIZES, resize_jpeg};
 use crate::model::{Book, Kind, PageInfo};
 use crate::mounts::Mounts;
+use crate::notes::Target;
 use crate::pdf::{self, ImportResult};
 use crate::profile::{BLOCKED, Profile, ProfileFile};
 use crate::quotes::Quotes;
@@ -327,7 +328,7 @@ impl Store {
         };
         if !store.profile.blocked() {
             store.keep_searches();
-            let _ = store.adopt_page_notes(&store.books());
+            let _ = store.adopt_notes(&store.books());
             store.converter.sweep(&store.books().into_iter().map(|b| b.fingerprint).collect());
         }
         store
@@ -1430,30 +1431,69 @@ impl Store {
         })
     }
 
-    /// Page notes used to be kept with the notes on text, only on this computer. Files those of
-    /// `books` as marks and returns the ones that are new.
-    pub(crate) fn adopt_page_notes(&self, books: &[Book]) -> Result<Vec<SyncItem>, String> {
+    /// Quotes and notes used to be kept apart, only on this computer. Files those of `books`
+    /// as highlights, or as marks for a note on a page, and returns the ones that are new.
+    pub(crate) fn adopt_notes(&self, books: &[Book]) -> Result<Vec<SyncItem>, String> {
         let mut added = Vec::new();
         if books.is_empty() {
             return Ok(added);
         }
-        let notes = self.quotes.page_notes()?;
-        let mut moved = BTreeSet::new();
+        let (quotes, notes) = (self.quotes.saved()?, self.quotes.saved_notes()?);
+        let (mut quotes_moved, mut notes_moved) = (BTreeSet::new(), BTreeSet::new());
         for book in books {
             let key = crate::quotes::book_key(book);
+            let id = book.server_id.as_ref().unwrap_or(&book.id);
+            let state = self.state(id);
+            let mut save = |item: &str, at: i64, value: Value| -> Result<(), String> {
+                if state.highlights.get(item).is_none_or(|old| old.updated_at < at) {
+                    added.push(self.put_highlight(id, item, at, value)?);
+                }
+                Ok(())
+            };
+            let highlight = |locator: Value, note: &str| serde_json::json!({"deleted": false, "locator": locator, "color": "paper", "note": note});
+            let mut on_text: Vec<_> = notes
+                .iter()
+                .filter(|(of, _)| *of == key)
+                .filter_map(|(_, note)| match &note.target {
+                    Target::Text { text, anchor } => Some((note, anchor.locator(text, book.page_count))),
+                    Target::Page { .. } => None,
+                })
+                .collect();
+            for (_, quote) in quotes.iter().filter(|(of, _)| *of == key) {
+                quotes_moved.insert((key.clone(), quote.id.clone()));
+                // A copy of a highlight that's here already, or was removed since.
+                if state.highlights.keys().any(|of| crate::quotes::copy_of(of) == quote.id) {
+                    continue;
+                }
+                let locator = quote.anchor.locator(&quote.text, book.page_count);
+                // The note on the same words is the quote's own.
+                match on_text.iter().position(|(_, at)| *at == locator) {
+                    Some(at) => {
+                        let (note, _) = on_text.remove(at);
+                        notes_moved.insert((key.clone(), note.id.clone()));
+                        let changed = quote.created_at.max(note.updated_at);
+                        save(&quote.id, changed, highlight(locator, note.body.trim()))?;
+                    }
+                    None => save(&quote.id, quote.created_at, highlight(locator, ""))?,
+                }
+            }
+            for (note, locator) in on_text {
+                save(&note.id, note.updated_at, highlight(locator, note.body.trim()))?;
+                notes_moved.insert((key.clone(), note.id.clone()));
+            }
             for (_, note) in notes.iter().filter(|(of, _)| *of == key) {
                 let Some(locator) = note.target.place(book) else { continue };
-                let id = book.server_id.as_ref().unwrap_or(&book.id);
                 let value = serde_json::json!({"kind": "pageNote", "deleted": false, "locator": locator,
                     "note": note.body.trim(), "createdAt": note.created_at});
-                if self.state(id).marks.get(&note.id).is_none_or(|old| old.updated_at < note.updated_at) {
+                if state.marks.get(&note.id).is_none_or(|old| old.updated_at < note.updated_at) {
                     added.push(self.put_mark(id, &note.id, note.updated_at, value)?);
                 }
-                moved.insert((key.clone(), note.id.clone()));
+                notes_moved.insert((key.clone(), note.id.clone()));
             }
         }
-        // Only once they're saved as marks.
-        self.quotes.remove_notes(&moved)?;
+        // Only once they're saved.
+        self.quotes.forget("quotes", &quotes_moved)?;
+        self.quotes.forget("notes", &notes_moved)?;
         Ok(added)
     }
 

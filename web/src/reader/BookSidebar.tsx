@@ -1,5 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { Quote } from './quotes'
+import type { NoteRecord } from './notes'
+import { placeOf, quoteOf } from './quotes'
 import { BookNotes, type ReaderNotes } from './BookNotes'
 import { MarksPanel, type ReaderMarks } from './MarksPanel'
 import styles from './reader.module.css'
@@ -13,13 +14,15 @@ export type BookSidebarContent = {
   printed?: (page: number) => string | undefined
   reflow?: boolean
   quotesAvailable: boolean
-  quotes?: Quote[]
+  quotes?: NoteRecord[]
   quoteError?: string
   quoteSaved?: number
   removing?: string
-  openQuote?: (quote: Quote) => void
-  removeQuote?: (quote: Quote) => void
+  openQuote?: (quote: NoteRecord) => void
+  removeQuote?: (quote: NoteRecord) => void
   notes?: ReaderNotes
+  /** Whether what's saved here syncs (B7.6). */
+  syncs: string
 }
 
 export function BookSidebar({ content, tab, setTab, current, total, seek, legacyNotes, marks, afterMark, close }: {
@@ -29,7 +32,7 @@ export function BookSidebar({ content, tab, setTab, current, total, seek, legacy
   marks?: ReaderMarks; afterMark: () => void
 }) {
   const id = useId()
-  const [confirm, setConfirm] = useState<Quote>()
+  const [confirm, setConfirm] = useState<NoteRecord>()
   const tabs = marks ? bookTabs : bookTabs.slice(0, -1)
   return <aside id="book-sidebar" className={styles.bookSidebar} aria-label="Book sidebar" data-book-sidebar="">
     <div className={styles.bookTabs}>
@@ -50,6 +53,7 @@ export function BookSidebar({ content, tab, setTab, current, total, seek, legacy
       <button type="button" className={styles.control} aria-label="Hide book sidebar" onClick={close}>×</button>
     </div>
     <div id={`${id}-view`} role="tabpanel" aria-labelledby={`${id}-${tab}`} className={styles.bookTabPane}>
+      {tab !== 'Pages' && <p className={styles.pageSidebarHint} data-syncs="">{content.syncs}</p>}
       {tab === 'Pages' && <BookPages content={content} current={current} total={total} seek={seek} />}
       {tab === 'Quotes' && <>
         {!content.quotesAvailable ? <p>Select a book with readable text to save quotes.</p>
@@ -59,13 +63,12 @@ export function BookSidebar({ content, tab, setTab, current, total, seek, legacy
         {!!content.quotes?.length && <ul className={styles.quoteList}>
           {content.quotes.map((quote) => <li key={quote.id}>
             <button type="button" className={styles.quoteJump} onClick={() => content.openQuote?.(quote)}
-              title="Go to quote"><span>{quote.text}</span>
-              <small>{quote.anchor.format === 'pdf' ? `Page ${quote.anchor.page}`
-                : quote.anchor.locator.locations?.position ? `Page ${quote.anchor.locator.locations.position}` : 'Go to passage'}</small>
+              title="Go to quote"><span>{quoteOf(quote)}</span>
+              <small>{placeOf(quote).locations?.position ? `Page ${placeOf(quote).locations?.position}` : 'Go to passage'}{quote.value.note?.trim() && ' · has a note'}</small>
             </button>
             {confirm?.id === quote.id ? <div className={styles.noticeActions}>
               <button type="button" className={styles.control} disabled={content.removing === quote.id}
-                onClick={() => { content.removeQuote?.(quote); setConfirm(undefined) }}>Remove quote</button>
+                onClick={() => { content.removeQuote?.(quote); setConfirm(undefined) }}>{quote.value.note?.trim() ? 'Remove quote and its note' : 'Remove quote'}</button>
               <button type="button" className={styles.control} onClick={() => setConfirm(undefined)}>Cancel</button>
             </div> : <button type="button" className={styles.control} aria-label="Remove this quote"
               onClick={() => setConfirm(quote)}>Remove…</button>}

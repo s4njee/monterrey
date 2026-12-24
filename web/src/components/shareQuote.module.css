@@ -1,0 +1,4 @@
+.picture { display: block; max-inline-size: 100%; max-block-size: 46vh; margin-inline: auto; border: 1px solid var(--color-line); border-radius: var(--radius-control); }
+.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-block: 12px; }
+.choices [aria-pressed='true'] { background: var(--color-accent-soft); color: var(--color-accent); border-color: transparent; }
+.text { white-space: pre-line; user-select: text; font: 400 14px/1.5 var(--font-serif); color: var(--color-text-secondary); max-block-size: 8em; overflow: auto; }

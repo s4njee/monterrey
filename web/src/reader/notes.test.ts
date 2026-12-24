@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import shared from '../../../design/notes.json'
+import { lookBack, quoteWithSource } from './lookBack'
 import type { Chapter } from '../api'
-import { groupNotes, notesMarkdown, type NoteRecord } from './notes'
+import { filterNotes, groupNotes, readwiseCsv, tagsIn, typedTags, notesFiles, notesMarkdown, type NoteRecord, type NotesBook } from './notes'
 
 const at = new Date(2026, 10, 23, 12).getTime()
 const note = (id: string, position: number, quote: string, extra: Partial<NoteRecord['value']> = {}): NoteRecord =>
@@ -25,11 +27,26 @@ describe('notes', () => {
     expect(groupNotes(records, chapters, 100, '', 'rose')[0].chapter).toBe('Book II')
   })
 
+  const books = shared.books as unknown as NotesBook[]
+  it.each(shared.filters.cases)('lists the same notes as the app: $name', ({ book, color, query, tag, ids }) => {
+    expect(filterNotes(books, { book, color, query, tag }).flatMap(({ groups, pageNotes }) =>
+      [...groups.flatMap((group) => group.notes.map((n) => n.record.id)), ...pageNotes.map((n) => n.id)])).toEqual(ids)
+  })
+
+  it('has the same tags as the app', () => {
+    expect(tagsIn(books)).toEqual(shared.tags.used)
+    for (const { text, tags } of shared.tags.typed) expect(typedTags(text)).toEqual(tags)
+  })
+
+  it('looks back at the same highlights as the app, others each day (B7.7)', () => {
+    for (const { day, ids } of shared.lookBack) expect(lookBack(books, day).map(({ entry }) => entry.record.id)).toEqual(ids)
+    expect(quoteWithSource(' a quote\n', books[0])).toBe('“a quote”\n— George Eliot, Middlemarch')
+  })
+
   it('exports the same Markdown as the app', () => {
-    const md = notesMarkdown('Middlemarch', ['George Eliot'], records, chapters, 100)
-    expect(md.startsWith('# Middlemarch\n\n*George Eliot*\n')).toBe(true)
-    expect(md).toContain('## Book I\n\n> Miss Brooke had that kind of beauty\n\nOpening line\n')
-    expect(md).toContain('<sub>Page 70 · rose · 2026-11-23</sub>')
-    expect(md).not.toContain('gone')
+    expect(notesFiles(books, shared.colorNames).map(({ name, text }) => ({ name, text }))).toEqual(shared.files)
+    expect(readwiseCsv(books)).toBe(shared.readwise)
+    expect(notesMarkdown({ title: 'New', authors: [], highlights: [], contents: [], pageCount: 1 }))
+      .toBe('# New\n\nNo notes or highlights yet.\n')
   })
 })

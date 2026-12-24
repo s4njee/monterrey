@@ -1,0 +1,443 @@
+{
+ "description": "The Notes page and its Markdown export (B7.1), with its tags and named colours (B7.3), and as a CSV file for Readwise (B7.4), and the daily look back (B7.7), shared by the app (app/test/notes_test.dart) and the web and desktop (web/src/reader/notes.test.ts). Dates are at noon UTC.",
+ "books": [
+  {
+   "id": "m",
+   "title": "Middlemarch",
+   "authors": [
+    "George Eliot"
+   ],
+   "format": "epub",
+   "pageCount": 100,
+   "contents": [
+    {
+     "title": "Book I",
+     "href": "Book I.xhtml",
+     "level": 0,
+     "startPosition": 1,
+     "pages": 50,
+     "state": "unread"
+    },
+    {
+     "title": "Book II",
+     "href": "Book II.xhtml",
+     "level": 0,
+     "startPosition": 51,
+     "pages": 50,
+     "state": "unread"
+    }
+   ],
+   "highlights": [
+    {
+     "id": "c",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": false,
+      "locator": {
+       "href": "b1.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 70
+       },
+       "text": {
+        "highlight": "a later passage"
+       }
+      },
+      "color": "rose",
+      "note": ""
+     }
+    },
+    {
+     "id": "a",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": false,
+      "locator": {
+       "href": "b1.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 10
+       },
+       "text": {
+        "highlight": "Miss Brooke had\nthat kind of beauty"
+       }
+      },
+      "color": "paper",
+      "note": "Opening line"
+     }
+    },
+    {
+     "id": "b",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": false,
+      "locator": {
+       "href": "b1.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "totalProgression": 0.2
+       },
+       "text": {
+        "highlight": "a second passage"
+       }
+      },
+      "color": "sage",
+      "note": "",
+      "tags": [
+       "Nature",
+       "to read"
+      ]
+     }
+    },
+    {
+     "id": "d",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": true
+     }
+    }
+   ],
+   "marks": [
+    {
+     "id": "n2",
+     "updatedAt": 1795435200000,
+     "value": {
+      "kind": "pageNote",
+      "deleted": false,
+      "locator": {
+       "href": "b2.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 60
+       }
+      },
+      "note": "Compare with Book I",
+      "createdAt": 20
+     }
+    },
+    {
+     "id": "n1",
+     "updatedAt": 1795435200000,
+     "value": {
+      "kind": "pageNote",
+      "deleted": false,
+      "locator": {
+       "href": "b1.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 5
+       }
+      },
+      "note": "Who is speaking?",
+      "createdAt": 10,
+      "tags": [
+       "nature"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "g",
+   "title": "What/If: a guide?",
+   "authors": [
+    "A. One",
+    "B. Two"
+   ],
+   "format": "pdf",
+   "pageCount": 3,
+   "pageLabels": [
+    "i",
+    "ii",
+    "1"
+   ],
+   "contents": [],
+   "highlights": [],
+   "marks": [
+    {
+     "id": "n3",
+     "updatedAt": 1795435200000,
+     "value": {
+      "kind": "pageNote",
+      "deleted": false,
+      "locator": {
+       "href": "publication.pdf",
+       "type": "application/pdf",
+       "locations": {
+        "position": 2
+       }
+      },
+      "note": "Front matter",
+      "createdAt": 30
+     }
+    }
+   ]
+  },
+  {
+   "id": "m2",
+   "title": "Middlemarch",
+   "authors": [
+    "George Eliot"
+   ],
+   "format": "epub",
+   "pageCount": 10,
+   "contents": [],
+   "highlights": [
+    {
+     "id": "e",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": false,
+      "locator": {
+       "href": "b1.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "position": 3
+       },
+       "text": {
+        "highlight": "another edition"
+       }
+      },
+      "color": "rose",
+      "note": "Compare BEAUTY here",
+      "tags": [
+       "to read"
+      ]
+     }
+    }
+   ],
+   "marks": []
+  },
+  {
+   "id": "w",
+   "title": "Without a page",
+   "authors": [],
+   "format": "epub",
+   "pageCount": 20,
+   "contents": [
+    {
+     "title": "Before",
+     "href": "OEBPS/a.xhtml",
+     "level": 0,
+     "startPosition": 1,
+     "pages": 7,
+     "state": "unread"
+    },
+    {
+     "title": "After",
+     "href": "OEBPS/b.xhtml#start",
+     "level": 0,
+     "startPosition": 8,
+     "pages": 13,
+     "state": "unread"
+    }
+   ],
+   "highlights": [
+    {
+     "id": "h",
+     "updatedAt": 1795435200000,
+     "value": {
+      "deleted": false,
+      "locator": {
+       "href": "OEBPS/b.xhtml",
+       "type": "application/xhtml+xml",
+       "locations": {
+        "fragments": []
+       },
+       "text": {
+        "highlight": "placed by its file"
+       }
+      },
+      "color": "lavender",
+      "note": "",
+      "style": "underline"
+     }
+    }
+   ],
+   "marks": []
+  }
+ ],
+ "filters": {
+  "description": "What's listed, book by book in reading order: highlights, then page notes.",
+  "cases": [
+   {
+    "name": "everything",
+    "ids": [
+     "a",
+     "b",
+     "c",
+     "n1",
+     "n2",
+     "n3",
+     "e",
+     "h"
+    ]
+   },
+   {
+    "name": "one book",
+    "book": "m2",
+    "ids": [
+     "e"
+    ]
+   },
+   {
+    "name": "a colour leaves page notes out, which have none",
+    "color": "rose",
+    "ids": [
+     "c",
+     "e"
+    ]
+   },
+   {
+    "name": "words in a quote or a note, in any case",
+    "query": " beauty ",
+    "ids": [
+     "a",
+     "e"
+    ]
+   },
+   {
+    "name": "words in a page note",
+    "query": "front",
+    "ids": [
+     "n3"
+    ]
+   },
+   {
+    "name": "a colour and words",
+    "color": "rose",
+    "query": "beauty",
+    "ids": [
+     "e"
+    ]
+   },
+   {
+    "name": "a tag, in any case, on highlights and page notes",
+    "tag": "NATURE",
+    "ids": [
+     "b",
+     "n1"
+    ]
+   },
+   {
+    "name": "a tag and a colour",
+    "tag": "to read",
+    "color": "rose",
+    "ids": [
+     "e"
+    ]
+   },
+   {
+    "name": "nothing",
+    "query": "zzz",
+    "ids": []
+   }
+  ]
+ },
+ "tags": {
+  "description": "Every tag in use, spelled as it's first met, in order.",
+  "used": [
+   "Nature",
+   "to read"
+  ],
+  "typed": [
+   {
+    "text": "",
+    "tags": []
+   },
+   {
+    "text": " Nature,  to   read ,,",
+    "tags": [
+     "Nature",
+     "to read"
+    ]
+   },
+   {
+    "text": "#nature, Nature, #",
+    "tags": [
+     "nature"
+    ]
+   },
+   {
+    "text": "ééééééééééééééééééééééééééééééééééééééééé, b",
+    "tags": [
+     "éééééééééééééééééééééééééééééééééééééééé",
+     "b"
+    ]
+   },
+   {
+    "text": "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22",
+    "tags": [
+     "1",
+     "2",
+     "3",
+     "4",
+     "5",
+     "6",
+     "7",
+     "8",
+     "9",
+     "10",
+     "11",
+     "12",
+     "13",
+     "14",
+     "15",
+     "16",
+     "17",
+     "18",
+     "19",
+     "20"
+    ]
+   }
+  ]
+ },
+ "colorNames": {
+  "rose": "Definition"
+ },
+ "lookBack": [
+  {
+   "day": "2026-12-23",
+   "ids": [
+    "c",
+    "b",
+    "a",
+    "e",
+    "h"
+   ]
+  },
+  {
+   "day": "2026-12-24",
+   "ids": [
+    "a",
+    "b",
+    "c",
+    "e",
+    "h"
+   ]
+  },
+  {
+   "day": "2026-11-23",
+   "ids": []
+  }
+ ],
+ "readwise": "Highlight,Title,Author,URL,Note,Location,Date\n\"Miss Brooke had\nthat kind of beauty\",Middlemarch,George Eliot,,Opening line,10,2026-11-23 12:00:00\na second passage,Middlemarch,George Eliot,,.Nature .to-read,20,2026-11-23 12:00:00\na later passage,Middlemarch,George Eliot,,,70,2026-11-23 12:00:00\nWho is speaking?,Middlemarch,George Eliot,,.nature,5,2026-11-23 12:00:00\nCompare with Book I,Middlemarch,George Eliot,,,60,2026-11-23 12:00:00\nFront matter,What/If: a guide?,\"A. One, B. Two\",,,2,2026-11-23 12:00:00\nanother edition,Middlemarch,George Eliot,,\".to-read\nCompare BEAUTY here\",3,2026-11-23 12:00:00\nplaced by its file,Without a page,,,,8,2026-11-23 12:00:00\n",
+ "files": [
+  {
+   "name": "Middlemarch - George Eliot.md",
+   "text": "# Middlemarch\n\n*George Eliot*\n\n## Book I\n\n> Miss Brooke had\n> that kind of beauty\n\nOpening line\n\n<sub>Page 10 · paper · 2026-11-23</sub>\n\n> a second passage\n\n<sub>Page 20 · sage · 2026-11-23 · #Nature #to-read</sub>\n\n## Book II\n\n> a later passage\n\n<sub>Page 70 · Definition · 2026-11-23</sub>\n\n## Page notes\n\nWho is speaking?\n\n<sub>Page 5 · Book I · 2026-11-23 · #nature</sub>\n\nCompare with Book I\n\n<sub>Page 60 · Book II · 2026-11-23</sub>\n"
+  },
+  {
+   "name": "What If a guide - A. One, B. Two.md",
+   "text": "# What/If: a guide?\n\n*A. One, B. Two*\n\n## Page notes\n\nFront matter\n\n<sub>Page ii · 2026-11-23</sub>\n"
+  },
+  {
+   "name": "Middlemarch - George Eliot (2).md",
+   "text": "# Middlemarch\n\n*George Eliot*\n\n## Notes\n\n> another edition\n\nCompare BEAUTY here\n\n<sub>Page 3 · Definition · 2026-11-23 · #to-read</sub>\n"
+  },
+  {
+   "name": "Without a page.md",
+   "text": "# Without a page\n\n## After\n\n> placed by its file\n\n<sub>Page 8 · lavender · 2026-11-23</sub>\n"
+  }
+ ]
+}

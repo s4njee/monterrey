@@ -2,7 +2,7 @@
 //! listed until they give their PIN. The server checks the PIN and keeps what's private;
 //! this computer has its own copy of the library, so it hides them itself, offline too.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,14 @@ impl Server {
         away
     }
 
+    /// Everything kept private, locked or not.
+    fn private_ever(&self) -> Shelves {
+        let file = lock(&self.file);
+        let mut private = file.private.clone();
+        private.books.extend(file.private_elsewhere());
+        private
+    }
+
     fn private_unlocked(&self) -> bool {
         // By the clock on the wall, since an Instant may stand still while the computer
         // sleeps. One that was set back locks.
@@ -84,6 +92,16 @@ impl Server {
 }
 
 impl Core {
+    /// The ids of the books kept private, locked or not: for what's written outside Monterrey,
+    /// where it can't be locked again.
+    pub fn private_ids(&self) -> HashSet<String> {
+        let private = self.server.private_ever();
+        if private.is_empty() {
+            return HashSet::new();
+        }
+        self.every_book().into_iter().filter(|book| private.holds(book)).map(|book| book.id).collect()
+    }
+
     /// Answers `/api/me/private` for the pages, as the server does for a browser.
     pub(crate) fn private_state(&self) -> Response {
         let shelves = lock(&self.server.file).private.clone();
