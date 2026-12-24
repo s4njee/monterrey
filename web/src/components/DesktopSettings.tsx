@@ -14,6 +14,7 @@ import { useLocalFonts } from '../reader/localFonts'
 import { presentationCapabilities, resolveTypography, type PresentationKind } from '../reader/typography'
 import { changePresentation, resetPresentation, usePresentation } from '../reader/usePresentation'
 import type { AppAppearance } from '../useAppAppearance'
+import { UpdateChoice } from './AppUpdates'
 import { AppearanceSettings } from './AppearanceSettings'
 import { EInkSettings } from './EInkSettings'
 import { LibraryBackupControls } from './DesktopCatalog'
@@ -59,6 +60,7 @@ const entries: { category: Category; id: string; label: string; keywords?: strin
   { category: 'library', id: 'start', label: 'When Monterrey starts', keywords: 'startup launch open last book library gutenberg resume reopen session restore' },
   { category: 'library', id: 'sort', label: 'Default sort', keywords: 'order shelf books title author recent' },
   { category: 'library', id: 'cover-size', label: 'Cover size', keywords: 'grid shelf books density thumbnails' },
+  { category: 'library', id: 'updates', label: 'Updates', keywords: 'new version release upgrade check github daily' },
   { category: 'accessibility', id: 'zoom', label: 'Interface zoom', keywords: 'app scale magnification larger smaller size reset' },
   { category: 'accessibility', id: 'motion', label: 'Motion', keywords: 'reduce animation slide movement' },
   { category: 'accessibility', id: 'system-access', label: 'System accessibility', keywords: 'reduced motion high contrast keyboard screen reader' },
@@ -363,6 +365,7 @@ export function DesktopSettings({ appearance, coverWidth, setCoverWidth, openSer
                   value={coverWidth} aria-valuetext={`${coverWidth} pixels`}
                   onChange={(e) => setCoverWidth(Number(e.target.value))} />
               </label>
+              <UpdateChoice />
             </>}
             {category === 'accessibility' && <>
               <InterfaceZoom />

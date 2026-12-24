@@ -247,7 +247,7 @@ fn main() {
             }
 
             if !probe_active {
-                // News as books (B17.11), a minute after the start and then from time to time.
+                // News as books (B17.11) and a wanted check for a newer release (B1.7), a minute after the start and then from time to time.
                 let core = Arc::downgrade(&core);
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
@@ -257,6 +257,7 @@ fn main() {
                         if core.make_news() {
                             library_changed(&handle);
                         }
+                        core.check_updates();
                     }
                 });
             }

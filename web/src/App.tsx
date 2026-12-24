@@ -349,6 +349,7 @@ function Routes({ startup, opened }: { startup?: StartupNotice | null; opened?: 
         <ServerPage back={libraryHref()} onChange={setServer} />
       </main> : <main className={styles.page}>
         {startup && <parts.DesktopStartupNotice reason={startup} />}
+        <parts.UpdateNotice />
         {opened && <parts.OpenedPanel batches={opened} />}
         <parts.DesktopFolders folders={folders} current={folder} onNavigate={(id) => navigate(folderHref(id))} />
         <LibraryPage key={JSON.stringify([folder, account?.address, shelves.version])}

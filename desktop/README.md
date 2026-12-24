@@ -53,6 +53,7 @@ Desktop-only endpoints are under `/api/local/`.
 | `POST /api/local/files` `{paths}` | Adds files by path |
 | `POST /api/local/folders` `{path}` | Adds a folder and scans it |
 | `GET /api/local/news`, `POST` `{url, every, keep}`, `PUT` and `DELETE …/<id>`, `POST …/<id>/now` | Feeds that become books: `every` is `day` or `week`, `keep` 1 to 30 issues |
+| `GET /api/local/updates`, `PUT` `{check}` or `{dismiss}`, `POST …/now` | Whether there's a newer release: turns the daily check on, closes a version's notice, or asks now |
 | `POST /api/local/library/csv` with `{query}` | Asks where to save, then writes the books of a listing's query as CSV |
 | `DELETE /api/local/folders?folder=<id>` | Removes a folder from the library without deleting files or reading state |
 | `POST /api/local/rescan?folder=<id>` | Rescans one registered folder, or all folders if the id is omitted |
@@ -317,6 +318,14 @@ ones, but never one that's being read or has highlights or notes. Only the feed 
 are left out, and many feeds hold only the start of each article, with a link to the rest. Unsubscribing
 keeps the issues there are. Subscriptions are in `news.json` and issues in `news/` in the data folder;
 library backups have neither.
+
+### Newer releases
+
+**Settings → Library & Startup → Updates** can ask GitHub once a day whether there's a newer release,
+or only now. The daily check is off until the reader turns it on; then the library says when there's
+a newer version, with a link to it. Nothing is downloaded or installed. GitHub learns the computer's
+address, not the app's version or anything about the library. The choice and the last answer are in
+`updates.json` in the data folder. Test builds ask `MONTERREY_RELEASES_URL` instead, if it's set.
 
 ### Manga and comics
 
@@ -680,8 +689,9 @@ disk image you distribute.
 
 Verified on macOS 26.6.2 with a cold PDF launch, warm EPUB, CBZ, and CBR launches, a PDF
 byte-range check in WKWebView, and PDF page restore under Rosetta. The production disk image
-is 11.7 MB. The EPUB fixture rendered on a warm launch, but its last-opened timestamp did
-not update during the check.
+is 11.7 MB. The EPUB's last-opened time didn't change during that check, because the script opened
+the next file as soon as text showed. The reader records an opening when it's ready to turn pages,
+a moment later. The script now waits for that (not run on a Mac since).
 
 ### Performance budgets
 

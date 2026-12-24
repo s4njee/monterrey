@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
+import '../build_info.dart';
 import 'decades.dart';
 import 'filters.dart';
 import 'manga.dart';
@@ -11,6 +12,12 @@ import 'models.dart';
 import 'personal.dart';
 import 'reading_defaults.g.dart';
 import 'series.dart';
+
+/// The version of the server's API this app speaks (server/internal/httpapi.APIVersion).
+const apiVersion = 1;
+
+/// The status of an answer to an app that's too old for the server (B1.9).
+const updateNeeded = 426;
 
 /// The server's minimum password length (server/internal/auth.MinPasswordLen).
 const minPasswordLength = 10;
@@ -113,6 +120,8 @@ class MonterreyApi {
   }
 
   Map<String, String> get headers => {
+    // So a server this app is too old for can say so (426).
+    'X-Monterrey-Client': 'app/$appVersion',
     if (token != null) 'Authorization': 'Bearer $token',
   };
 
@@ -153,6 +162,10 @@ class MonterreyApi {
         401 when token == null => 'Check your username and password.',
         401 => 'Your session expired. Sign in again.',
         404 => 'This item is no longer available on the server.',
+        updateNeeded => switch (error.response?.data) {
+          {'error': final String message} => message,
+          _ => 'This app is too old for this server. Please update the app.',
+        },
         429 => 'Too many sign-in attempts. Wait a minute and try again.',
         >= 300 && < 400 =>
           'Enter the server’s final address instead of a redirect.',
@@ -187,13 +200,18 @@ class MonterreyApi {
           (info['version'] as String).isEmpty) {
         throw const AppError('wrong service');
       }
-      if (info['apiVersion'] != 1) {
-        throw const AppError('This app requires Monterrey API version 1.');
+      if (info['apiVersion'] case final version when version != apiVersion) {
+        throw AppError(
+          version is int && version > apiVersion
+              ? 'This app is too old for this server. Please update the app.'
+              : 'This server is too old for this app. Please update the server.',
+          status: updateNeeded,
+        );
       }
     } on AppError catch (error) {
       if (error.unreachable ||
           error.message.contains('HTTPS') ||
-          error.message.contains('version')) {
+          error.status == updateNeeded) {
         rethrow;
       }
       throw const AppError(

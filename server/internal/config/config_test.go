@@ -197,3 +197,24 @@ func TestParseSize(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupCommand(t *testing.T) {
+	for spec, want := range map[string][]string{
+		"":                                 nil,
+		"rclone copy {file} b2:cafe":       {"rclone", "copy", "{file}", "b2:cafe"},
+		`"/opt/my scripts/copy" 'a  b' ""`: {"/opt/my scripts/copy", "a  b", ""},
+		`cp {file} /mnt/back\ ups  "\"\d"`: {"cp", "{file}", "/mnt/back ups", `"\d`},
+	} {
+		c, err := Load(env(map[string]string{"MONTERREY_BACKUP_COMMAND": spec}))
+		if err != nil || !slices.Equal(c.BackupCommand, want) {
+			t.Errorf("%s: %q, %v", spec, c.BackupCommand, err)
+		}
+	}
+	for _, spec := range []string{`cp "{file}`, `cp \`, `"" x`} {
+		_, err := Load(env(map[string]string{"MONTERREY_BACKUP_COMMAND": spec}))
+		var ce *Error
+		if !errors.As(err, &ce) || ce.Key != "MONTERREY_BACKUP_COMMAND" {
+			t.Errorf("%s: %v", spec, err)
+		}
+	}
+}

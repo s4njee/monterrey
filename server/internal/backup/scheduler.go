@@ -20,12 +20,16 @@ type Scheduler struct {
 	Interval time.Duration // 0 turns scheduled backups off ("Back up now" still works)
 	Log      *slog.Logger
 	Tasks    *tasks.Runner // records each backup for Admin's Tasks page; nil doesn't
+	// Command runs after each backup, to copy it off the machine (B1.10); it needs Tasks.
+	Command []string
 
 	now func() time.Time
 	mu  sync.Mutex // one backup at a time; guards lastErr
 	// lastErr is the most recent failure, cleared by the next success.
 	lastErr   string
 	lastErrAt time.Time
+	made      chan struct{} // tells Run there's a backup to copy
+	madeOnce  sync.Once
 }
 
 // Status is what the admin page shows.
@@ -62,6 +66,10 @@ func (s *Scheduler) Now(ctx context.Context) (Info, error) {
 		return Info{}, err
 	}
 	s.lastErr = ""
+	select {
+	case s.wake() <- struct{}{}:
+	default:
+	}
 	return info, nil
 }
 
@@ -74,17 +82,17 @@ func (s *Scheduler) due() bool {
 	return s.clock().Sub(time.Unix(all[0].CreatedAt, 0)) >= s.Interval
 }
 
-// Run backs up when one is due, checking every few minutes, until ctx ends. After a
-// failure it waits an hour before trying again.
+// Run backs up when one is due, checking every few minutes, until ctx ends, and runs
+// Command for the newest backup. After a failure it waits an hour before trying again.
 func (s *Scheduler) Run(ctx context.Context, check time.Duration) {
-	if s.Interval <= 0 {
+	if s.Interval <= 0 && len(s.Command) == 0 {
 		return
 	}
 	for {
 		s.mu.Lock()
 		retry := s.lastErr == "" || s.clock().Sub(s.lastErrAt) >= time.Hour
 		s.mu.Unlock()
-		if retry && s.due() {
+		if retry && s.Interval > 0 && s.due() {
 			if info, err := s.Now(ctx); err != nil {
 				if ctx.Err() != nil {
 					return
@@ -94,9 +102,20 @@ func (s *Scheduler) Run(ctx context.Context, check time.Duration) {
 				s.Log.Info("backup made", "file", info.Name, "bytes", info.Size)
 			}
 		}
+		if s.copyDue(ctx) {
+			if err := s.Copy(ctx); err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+				s.Log.Error("copying the backup off this machine failed", "err", err)
+			} else {
+				s.Log.Info("backup copied off this machine")
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.wake():
 		case <-time.After(check):
 		}
 	}
