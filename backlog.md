@@ -16,42 +16,43 @@ account on someone else's server.
 ## First: what was lost with the home server
 
 The home server was wiped by accident on 25 December 2026. Cafe ran there, and its backups were on
-the same machine. This list comes from the project's records and from reading the code. Nobody has
-looked at the server, its disks or the iPads since.
+the same machine. Most of it survives: a full copy of Cafe's folder was made on the Mac on
+23 December, with the code, git history, settings files, covers and database. This list comes from
+that copy, the project's records and the code. Nobody has looked at the server, its disks or the
+iPads since.
 
-**Confirmed lost:** nothing yet. That needs a look at the disks.
+**Lost from the server**
+- [ ] **Reading after 23 December, 14:36 (US Central),** the time of the newest database backup in the
+  copy. On the afternoon of 24 December the server had at least one more book with a reading place,
+  three more synced items and one more reading session than that backup. The iPads may hold some of it.
 
 **Probably lost**
-- [ ] **The database:** accounts, reading places, highlights, notes, lists, ratings and reading time,
-  with the daily backups and the copy made before the update of 24 December. All were on the server.
-  A copy was used on the Mac that day to rehearse the update. Whether it still exists is not
-  confirmed. The iPads may hold part of this too (below).
-- [ ] **The server's settings:** `.env`, `compose.override.yaml` and any other files git ignores in the
-  project folder there, such as `deploy.env`, `vps.env`, `pi.env` and
-  `tools/release/publish.private`. They were left out of GitHub on purpose. Which of them existed, and
-  whether there are other copies, is not checked. `vps.env` and `pi.env` hold passwords.
-- [ ] **The library setup:** port 8080, a "Books" library beside the older one, the Marvel library
-  removed, and Akira and most of the sheet music hidden. All of it can be set up again by hand.
-- [ ] **Any edits made in the project folder after 22 December.** None are known, but nobody compared
-  the folder with GitHub after that day.
+- [ ] **The three books in the "Home ebooks" library.** They were in the home folder, not on the RAID.
+  Nobody has searched for other copies yet.
+- [ ] **Any later edits to files in the project folder.** The copy matches commit `8f39d1b`, which is in
+  `main`. On 24 December the server listed the same changed files, but only their names were compared.
+- The two folders of extra database backups on the server, from 23 and 24 December.
+- The Docker images. They can be built again from `main`.
 
 **Not lost**
+- **The database up to that backup:** accounts, places, highlights, notes, lists and reading time.
+- **The settings files,** as they were on 23 December. They hold passwords, so keep the copy private.
+- **The setup:** port 8080, host networking, the libraries (Library, Home ebooks and Books), the hidden
+  Marvel library, and the rules that leave out Akira and most of the sheet music. It's all in the
+  backup. The update of 24 December changed only the version.
 - **The uncommitted work in the project folder:** Epics 9 and 10, part of 11, the PDF year fix and
-  B1.11. All 485 files were matched by checksum and merged in
-  [pull request 1](https://github.com/s4njee/monterrey/pull/1) on 22 December. The folder went on
-  showing them as uncommitted because it was never brought up to date. There were no stashes or
-  unpushed commits then.
+  B1.11. All of it was merged in [pull request 1](https://github.com/s4njee/monterrey/pull/1) on
+  22 December.
 - **The server's code:** it ran `main` at `bbc9e73`, which is on GitHub.
-- **Covers, search text and resized pages:** Cafe makes them again from the books.
 
 **Not checked**
-- [ ] **The books and comics.** They were on a separate RAID array, which may have survived. Two books
-  were added to it by hand on 23 December: *Linux Kernel Programming* and a repaired *Travels with
-  Charley*. Their originals were in the Mac's Downloads folder.
+- [ ] **The other books and comics.** They were on a separate RAID pool, not the system disk, and may
+  have survived.
+- [ ] **The covers in the copy** (4.1 GB): whether they're complete. Cafe makes them again from the books.
 - [ ] **The two iPads.** The app keeps its own copy of downloaded books, reading places, highlights and
   notes, up to its last sync. iPad backups leave that copy out.
 
-**Before anything else, keep the iPads' copy safe**
+**Until the server is restored, keep the iPads' copy safe**
 - **Don't delete the app.** That erases its copy. Installing a new version over the old one, with the
   same bundle ID, keeps it. The installed version stops opening on 30 December, which erases nothing.
 - **Don't sign in to a new, empty server from the iPads.** If it has the old address and gives the
@@ -62,14 +63,19 @@ looked at the server, its disks or the iPads since.
 
 **Getting it back, in this order**
 - [ ] Write nothing to the wiped disk until it's decided whether to try recovering files from it.
-- [ ] Look for the database copy on the Mac, and keep a second copy of it.
-- [ ] Copy the app's data from both iPads to the Mac before reinstalling or signing in. Xcode can
+- [ ] Make a second copy of the Mac's copy, on another disk.
+- [ ] Try the backup on a temporary server first: `monterrey-20261223-203556.db`, from 23 December,
+  14:36. [Restore](deploy.md#backups) a copy of it and start `main` on that. SQLite's quick check
+  passes. The backup has schema 23 and `main` uses 33. Another copy with schema 23 updated
+  without trouble on 24 December, but this file hasn't been tried. Don't sign in to the trial from the iPads.
+- [ ] Check that the books on the RAID are there, and mount them at the same paths as before.
+- [ ] Copy the app's data from both iPads to the Mac, in case the next step goes wrong. Xcode can
   download an app's container from a connected device; this hasn't been tried with Cafe.
-- [ ] If a database copy turns up, [restore it](deploy.md#backups) instead of starting empty. The books
-  keep their IDs, so the iPads can send back what is newer (B1.11).
-- [ ] If none turns up, find a way to bring the iPads' places and notes into a new server before they
-  sign in to it. Nothing in Cafe does this today.
-- [ ] Set `MONTERREY_BACKUP_COMMAND` (B1.10) on the new server, so backups also go to another machine.
+- [ ] Restore the backup on the rebuilt server, **at the same address and port**, and only then sign in
+  from the iPads. Accounts and books keep their IDs, so the iPads send back the newer places,
+  highlights and notes they have (B1.11). At another address the app starts a separate, empty copy,
+  and sends nothing. Reading time isn't sent back.
+- [ ] Set `MONTERREY_BACKUP_COMMAND` (B1.10), so backups also go to another machine.
 
 ---
 
