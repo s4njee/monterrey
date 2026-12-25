@@ -13,6 +13,66 @@ The goal: **open any DRM-free book, comic or manga on any device, read it comfor
 place and your notes everywhere, and keep a large library in order.** It should work without an
 account on someone else's server.
 
+## First: what was lost with the home server
+
+The home server was wiped by accident on 25 December 2026. Cafe ran there, and its backups were on
+the same machine. This list comes from the project's records and from reading the code. Nobody has
+looked at the server, its disks or the iPads since.
+
+**Confirmed lost:** nothing yet. That needs a look at the disks.
+
+**Probably lost**
+- [ ] **The database:** accounts, reading places, highlights, notes, lists, ratings and reading time,
+  with the daily backups and the copy made before the update of 24 December. All were on the server.
+  A copy was used on the Mac that day to rehearse the update. Whether it still exists is not
+  confirmed. The iPads may hold part of this too (below).
+- [ ] **The server's settings:** `.env`, `compose.override.yaml` and any other files git ignores in the
+  project folder there, such as `deploy.env`, `vps.env`, `pi.env` and
+  `tools/release/publish.private`. They were left out of GitHub on purpose. Which of them existed, and
+  whether there are other copies, is not checked. `vps.env` and `pi.env` hold passwords.
+- [ ] **The library setup:** port 8080, a "Books" library beside the older one, the Marvel library
+  removed, and Akira and most of the sheet music hidden. All of it can be set up again by hand.
+- [ ] **Any edits made in the project folder after 22 December.** None are known, but nobody compared
+  the folder with GitHub after that day.
+
+**Not lost**
+- **The uncommitted work in the project folder:** Epics 9 and 10, part of 11, the PDF year fix and
+  B1.11. All 485 files were matched by checksum and merged in
+  [pull request 1](https://github.com/s4njee/monterrey/pull/1) on 22 December. The folder went on
+  showing them as uncommitted because it was never brought up to date. There were no stashes or
+  unpushed commits then.
+- **The server's code:** it ran `main` at `bbc9e73`, which is on GitHub.
+- **Covers, search text and resized pages:** Cafe makes them again from the books.
+
+**Not checked**
+- [ ] **The books and comics.** They were on a separate RAID array, which may have survived. Two books
+  were added to it by hand on 23 December: *Linux Kernel Programming* and a repaired *Travels with
+  Charley*. Their originals were in the Mac's Downloads folder.
+- [ ] **The two iPads.** The app keeps its own copy of downloaded books, reading places, highlights and
+  notes, up to its last sync. iPad backups leave that copy out.
+
+**Before anything else, keep the iPads' copy safe**
+- **Don't delete the app.** That erases its copy. Installing a new version over the old one, with the
+  same bundle ID, keeps it. The installed version stops opening on 30 December, which erases nothing.
+- **Don't sign in to a new, empty server from the iPads.** If it has the old address and gives the
+  account the same number, which is likely for the first account, the app takes it for the old server
+  restored from a backup. It then replaces the synced highlights, notes and places with what the new
+  server has. It doesn't send the old ones back, because a new server gives every book a new ID.
+- Signing out keeps places and notes. Downloaded books go only if you choose to remove them.
+
+**Getting it back, in this order**
+- [ ] Write nothing to the wiped disk until it's decided whether to try recovering files from it.
+- [ ] Look for the database copy on the Mac, and keep a second copy of it.
+- [ ] Copy the app's data from both iPads to the Mac before reinstalling or signing in. Xcode can
+  download an app's container from a connected device; this hasn't been tried with Cafe.
+- [ ] If a database copy turns up, [restore it](deploy.md#backups) instead of starting empty. The books
+  keep their IDs, so the iPads can send back what is newer (B1.11).
+- [ ] If none turns up, find a way to bring the iPads' places and notes into a new server before they
+  sign in to it. Nothing in Cafe does this today.
+- [ ] Set `MONTERREY_BACKUP_COMMAND` (B1.10) on the new server, so backups also go to another machine.
+
+---
+
 ## How to read this
 
 - **Stories** are `B<epic>.<number>`. "Was" names the old stories a story replaces. Their full
