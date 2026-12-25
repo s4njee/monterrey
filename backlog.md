@@ -44,10 +44,10 @@ iPads since.
   B1.11. All of it was merged in [pull request 1](https://github.com/s4njee/monterrey/pull/1) on
   22 December.
 - **The server's code:** it ran `main` at `bbc9e73`, which is on GitHub.
+- **The other books and comics.** They're on a separate RAID pool, which the owner says the wipe didn't
+  touch. Nobody has opened them since; the steps below include that check.
 
 **Not checked**
-- [ ] **The other books and comics.** They were on a separate RAID pool, not the system disk, and may
-  have survived.
 - [ ] **The covers in the copy** (4.1 GB): whether they're complete. Cafe makes them again from the books.
 - [ ] **The two iPads.** The app keeps its own copy of downloaded books, reading places, highlights and
   notes, up to its last sync. iPad backups leave that copy out.
@@ -68,7 +68,7 @@ iPads since.
   14:36. [Restore](deploy.md#backups) a copy of it and start `main` on that. SQLite's quick check
   passes. The backup has schema 23 and `main` uses 33. Another copy with schema 23 updated
   without trouble on 24 December, but this file hasn't been tried. Don't sign in to the trial from the iPads.
-- [ ] Check that the books on the RAID are there, and mount them at the same paths as before.
+- [ ] Check that the RAID mounts and its books open, and mount them at the same paths as before.
 - [ ] Copy the app's data from both iPads to the Mac, in case the next step goes wrong. Xcode can
   download an app's container from a connected device; this hasn't been tried with Cafe.
 - [ ] Restore the backup on the rebuilt server, **at the same address and port**, and only then sign in
